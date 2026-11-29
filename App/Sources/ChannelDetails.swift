@@ -193,6 +193,8 @@ struct FilesTab: View {
                 }
             }
         }
+        // on the section itself: an empty Section is never drawn, nor a sheet hung on it
+        .sheet(isPresented: $drop) { DropLinkSheet(id: id) }
         // screenshots `dropbox`: a new drop box link with its QR
         .onAppear { if model.launch.screen == "dropbox" && !drop { DispatchQueue.main.asyncAfter(deadline: .now() + 1) { drop = true } } }
         Section("Photos") {
@@ -204,7 +206,6 @@ struct FilesTab: View {
         if !others.isEmpty {
             Section("Files") { ForEach(others, id: \.url) { MediaView(media: $0) } }
         }
-        Section {}.sheet(isPresented: $drop) { DropLinkSheet(id: id) }
     }
 }
 

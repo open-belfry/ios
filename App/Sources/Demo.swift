@@ -16,6 +16,8 @@ enum DemoPictures {
         for (i, n) in names.enumerated() {
             ImageCache.shared.put(url(n), draw(i, wide: n.hasPrefix("cover")))
         }
+        // the homepage's Townsquare photo (-cast home): a wide one
+        ImageCache.shared.put(url("benches"), draw(3, wide: true))
     }
 
     /// A simple scene: a sky, a sun, the ground, a few shapes, in one of five palettes.
@@ -193,15 +195,16 @@ enum Demo {
             let p = LinkPreview(url: link, title: "Community garden grants open for 2027",
                                 description: "Neighbourhood groups can apply until 31 January for tools, seeds and raised beds.",
                                 site: "Riverside News")
-            let news = ev(ps["dev"]!, 9, now - 1500, Actions.postMessage("general", text: text).tags + p.tags(), text)
+            // after Maya's last message, its replies next to it: the thread shows as "3 replies"
+            let news = ev(ps["dev"]!, 9, now - 1100, Actions.postMessage("general", text: text).tags + p.tags(), text)
             evs.append(news)
-            reply(ps["ana"]!, news, now - 1300, "Let's apply! The raised beds need it.")
-            reply(ps["emma"]!, news, now - 1100, "I can write the application this weekend.")
-            reply(ps["ben"]!, news, now - 1000, "I'll send photos of the beds.")
-            react(ps["ana"]!, news, "👍", now - 1400)
-            react(ps["emma"]!, news, "👍", now - 1350)
-            react(you, news, "🙌", now - 1200)
-            let bench = ev(ps["ben"]!, 9, now - 700, [["h", "general"], ["imeta", "url " + DemoPictures.url("p2"), "m image/jpeg", "dim 900x900"]],
+            reply(ps["ana"]!, news, now - 1050, "Let's apply! The raised beds need it.")
+            reply(ps["emma"]!, news, now - 1000, "I can write the application this weekend.")
+            reply(ps["ben"]!, news, now - 950, "I'll send photos of the beds.")
+            react(ps["ana"]!, news, "👍", now - 1080)
+            react(ps["emma"]!, news, "👍", now - 1070)
+            react(you, news, "🙌", now - 1060)
+            let bench = ev(ps["ben"]!, 9, now - 700, [["h", "general"], ["imeta", "url " + DemoPictures.url("benches"), "m image/jpeg", "dim 1600x900"]],
                            "The new benches are in by the garden gate 🪑")
             evs.append(bench)
             react(ps["ana"]!, bench, "❤️", now - 650)
