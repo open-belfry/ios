@@ -200,14 +200,18 @@ final class MenuShots: XCTestCase {
         shot("56e-today-menu2")
     }
 
-    /// MSG-23: a long press on a reaction chip opens who reacted (a sheet), never the message's menu.
+    /// MSG-23: a long press on a reaction chip opens its own menu (who reacted, All reactions), never
+    /// the message's; All reactions opens the sheet.
     func testReactorsLongPress() {
         let app = launch("feed")
         let chip = app.buttons["reaction-chip"].firstMatch
         XCTAssertTrue(chip.waitForExistence(timeout: 10), "no reaction chip in the feed")
-        chip.press(forDuration: 0.8)
-        XCTAssertTrue(app.descendants(matching: .any)["reactors-sheet"].firstMatch.waitForExistence(timeout: 5), "the long press opened no Reactions sheet")
-        XCTAssertFalse(app.buttons["More reactions"].exists, "the message’s menu opened too")
+        chip.press(forDuration: 1.0)
+        let all = app.buttons["All reactions"].firstMatch
+        XCTAssertTrue(all.waitForExistence(timeout: 5), "the long press opened no menu of who reacted")
+        XCTAssertFalse(app.buttons["More reactions"].exists, "the message’s menu opened instead")
+        all.tap()
+        XCTAssertTrue(app.descendants(matching: .any)["reactors-sheet"].firstMatch.waitForExistence(timeout: 5), "All reactions opened no sheet")
         sleep(1)
         shot("135c-reactors-longpress")
     }

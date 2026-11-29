@@ -311,9 +311,16 @@ struct ReactionBar: View {
                         .overlay(Capsule().stroke(r.mine != nil ? Color.brand : .clear, lineWidth: 1))
                 }
                 .buttonStyle(.plain)
-                // the chip's own long press wins over the message's menu (a tap still toggles mine)
-                .highPriorityGesture(LongPressGesture(minimumDuration: 0.4).onEnded { _ in hideKeyboard(); showing = r.emoji })
-                .sensoryFeedback(.impact(weight: .light), trigger: showing) { _, new in new != nil }
+                // the chip's own menu: who reacted (a row opens the profile), then all reactions in the
+                // sheet. A menu, not a long-press gesture: the innermost context menu always wins over
+                // the message's, a gesture raced it (main run 46259821557 opened the message's menu)
+                .contextMenu {
+                    ForEach(r.newestFirst.prefix(10).map(\.pubkey), id: \.self) { pk in
+                        Button { model.openProfile = pk } label: { Text(pk == model.me ? "You" : model.name(pk)) }
+                    }
+                    Divider()
+                    Button { hideKeyboard(); showing = r.emoji } label: { Label("All reactions", systemImage: "face.smiling") }
+                }
                 .accessibilityLabel("\(r.emoji), \(r.who.count). \(r.who.map(model.name).joined(separator: ", "))")
                 .accessibilityAddTraits(r.mine != nil ? .isSelected : [])
                 .accessibilityAction(named: "Who reacted") { showing = r.emoji }
