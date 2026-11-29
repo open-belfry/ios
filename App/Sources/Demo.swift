@@ -213,11 +213,6 @@ enum Demo {
             react(ps["emma"]!, bench, "🎉", now - 500)
             react(you, bench, "🎉", now - 450)
             msg(ps["chloe"]!, "general", now - 240, "Count me in for painting them on Saturday 🎨")
-            // `feedtop`: enough below Kofi's link for the feed to open with it under the header
-            if ProcessInfo.processInfo.arguments.contains("feedtop") {
-                msg(ps["ana"]!, "general", now - 180, "I'll bring brushes 🖌️")
-                msg(ps["emma"]!, "general", now - 120, "Perfect, see you at 10!")
-            }
         }
         // a guest joins
         evs.append(ev(groupsKey, 9000, now - 2000, [["h", "general"], ["p", signer("guest").pubkey, "member"], ["guest", "2026-12-09"], ["invited-by", ps["ana"]!.pubkey], ["name", "Lou (neighbour)"]]))

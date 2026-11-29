@@ -59,7 +59,11 @@ struct ChannelView: View {
         let d = model.derive
         let g = model.group(id)
         // activity lines (d): collapsed only in 0.8.0 (the lead): a tap opens the item
-        let rows = d.feedRows(id, topic: topic, openThreads: openThreads, actions: true)
+        var rows = d.feedRows(id, topic: topic, openThreads: openThreads, actions: true)
+        // screenshots `feedtop` (the belfry.sh homepage): the feed from Kofi's link on, so nothing
+        // sits blurred under the header
+        if model.launch.screen == "feedtop", let k = d.messages(id).last(where: { $0.text.hasPrefix("The council opens grants") })?.id,
+           let i = rows.firstIndex(where: { $0.id == k }) { rows = Array(rows[i...]) }
         let threads = d.threadsOf(id)
         let reactions = d.reactions(id)
         let todos = d.todosBySource(id)
@@ -506,11 +510,7 @@ struct ChannelView: View {
             }
         case "add": DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { model.launchAdd = true }
         // the belfry.sh homepage's Townsquare: from Kofi's link down, its first line clear of the header
-        case "feedtop":
-            DispatchQueue.main.asyncAfter(deadline: .now() + 2.5) {
-                scrollTarget = nil
-                topTarget = model.derive.messages(id).last { $0.text.hasPrefix("The council opens grants") }?.id
-            }
+        case "feedtop": break
         default: break
         }
     }
