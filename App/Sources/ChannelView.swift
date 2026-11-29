@@ -73,6 +73,8 @@ struct ChannelView: View {
                 // the event's header moved (samples of the freeze, 2026-11-16). (The meeting hang
                 // seen with a plain stack came from view state written in layout callbacks, gone.)
                 FeedStack(lazy: !embedded) {
+                    // screenshots `feedtop`: its first message clear of the see-through header
+                    if model.launch.screen == "feedtop" { Color.clear.frame(height: 64) }
                     if rows.isEmpty {
                         if (model.guestReading || locked) && topic == nil {
                             Text("No messages here yet.").foregroundStyle(.secondary).padding(32).frame(maxWidth: .infinity)
