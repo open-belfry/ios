@@ -44,6 +44,7 @@ shot() { echo "$1 $2 $3" >> "$LIST"; }
 # a belfry member link's own screen (no channel behind it)
 # 2026-11-29: the belfry.sh homepage's ten screens, in its cast (the same people on iPhone, Android, Web)
 shot home-town cast-feed light
+shot home-town2 cast-feedtop light
 shot home-thread cast-thread light
 shot home-groups cast-groups light
 shot home-todos cast-todos light

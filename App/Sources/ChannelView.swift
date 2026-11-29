@@ -41,6 +41,8 @@ struct ChannelView: View {
     @State private var editing: Message?
     @State private var flash: String?
     @State private var scrollTarget: String?
+    /// screenshots `feedtop`: a message put at the top of the feed, under the header (no flash)
+    @State private var topTarget: String?
     @State private var thread: ThreadRoute?
     @State private var podAsk = false
     @State private var proposeSite: Message?
@@ -162,6 +164,7 @@ struct ChannelView: View {
                 if pendingThreadLaunch { openBusiestThread(proxy) }
             }
             .onChange(of: scrollTarget) { _, t in if let t { jump(to: t, proxy); scrollTarget = nil } }
+            .onChange(of: topTarget) { _, t in if let t { proxy.scrollTo(t, anchor: .top) } }
             .onChange(of: model.feedToEnd) { _, _ in if model.visibleChannel == id, !embedded { feedPos.toEnd(animated: true) } }
             .onChange(of: model.openThread) { _, _ in takeThread() }
             .onAppear {
@@ -502,6 +505,12 @@ struct ChannelView: View {
                 scrollTarget = model.derive.messages(id).first { $0.special == .podCard(podId: Demo.archivedGroup) }?.id
             }
         case "add": DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { model.launchAdd = true }
+        // the belfry.sh homepage's Townsquare: from Kofi's link down, its first line clear of the header
+        case "feedtop":
+            DispatchQueue.main.asyncAfter(deadline: .now() + 2.5) {
+                scrollTarget = nil
+                topTarget = model.derive.messages(id).last { $0.text.hasPrefix("The council opens grants") }?.id
+            }
         default: break
         }
     }
