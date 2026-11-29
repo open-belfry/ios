@@ -287,6 +287,8 @@ enum Demo {
         let ann = Actions.postMessage("general", text: "The hall is closed on Sunday for cleaning.", announce: true)
         evs.append(ev(ps["ana"]!, 9, now - 5000, ann.tags, ann.content))
         evs.append(ev(groupsKey, 1985, now - 1900, [["h", "general"], ["L", "belfry/guest"], ["l", "saved", "belfry/guest"], ["p", signer("guest").pubkey]]))
+        // the agent's own profile (ONB-75): a name, what it does, its model, marked as a bot
+        evs.append(ev(signer("helper"), 0, now - 1600, [], "{\"name\":\"Minutes helper\",\"about\":\"Writes the minutes of the Thursday meetings and posts the to-dos.\",\"model\":\"Claude Sonnet 4.5\",\"bot\":true}"))
         evs.append(ev(groupsKey, 9000, now - 1500, [["h", "general"], ["p", signer("helper").pubkey, "member"], ["invited-by", me], ["agent", "1"], ["name", "Minutes helper"]]))
         evs.append(ev(ps["ana"]!, 1985, now - 10 * day, Actions.setTopics("general", ["garden"]).tags))
         let rota = msg(ps["ben"]!, "garden-3f2a", now - 4 * day, "Tomatoes are in. Watering rota: Mon Ana, Wed me, Fri Chloé.")
