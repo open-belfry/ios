@@ -195,8 +195,6 @@ struct FilesTab: View {
         }
         // on the section itself: an empty Section is never drawn, nor a sheet hung on it
         .sheet(isPresented: $drop) { DropLinkSheet(id: id) }
-        // screenshots `dropbox`: a new drop box link with its QR
-        .onAppear { if model.launch.screen == "dropbox" && !drop { DispatchQueue.main.asyncAfter(deadline: .now() + 1) { drop = true } } }
         Section("Photos") {
             if photos.isEmpty { Text("No photos yet.").foregroundStyle(.secondary) }
             LazyVGrid(columns: [GridItem(.adaptive(minimum: 96), spacing: 6)], spacing: 6) {

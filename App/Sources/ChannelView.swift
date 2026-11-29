@@ -27,6 +27,9 @@ struct ChannelView: View {
     @State private var invite = false
     /// The Notifications row's sheet (the one row that opens a sheet: the owner's Notif-C).
     @State private var notify = false
+    /// screenshots `dropbox`: a new drop box link with its QR (from here: a sheet hung inside the
+    /// Files list came and went as the list redrew)
+    @State private var dropDemo = false
     @State private var search = false
     @State private var settingsIssue = false
     /// Settings changes of this channel refused for good (SPEC 19.37).
@@ -336,6 +339,7 @@ struct ChannelView: View {
         .onChange(of: place != nil || invite || search || podAsk || actionsFor != nil || editing != nil) { _, open in if open { hideKeyboard() } }
         .sheet(isPresented: $invite) { InviteSheet(id: id, external: model.launch.screen == "inviteexternal") }
         .sheet(isPresented: $notify) { NotifySheet(id: id) }
+        .sheet(isPresented: $dropDemo) { DropLinkSheet(id: id) }
         .sheet(isPresented: $search) {
             ChannelSearch(channel: id) { gid, mid in
                 search = false
@@ -461,7 +465,7 @@ struct ChannelView: View {
         case "members", "membersinvitech": DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { place = .members }
         case "todos", "todo", "todoassign": DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { place = .todos }
         case "files": DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { place = .photos }
-        case "dropbox": DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { place = .files }
+        case "dropbox": DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { dropDemo = true }
         case "log": DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { place = .log }
         case "chsettings", "chsettingsend", "chvisibility", "chpublic", "channelpin": DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { place = .settings }
         case "closedrequests": DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { place = .members }
