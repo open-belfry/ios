@@ -69,6 +69,8 @@ public struct Profile: Hashable, Sendable {
     /// An agent's model ("Claude Opus 5.5", "GPT-5"…), from its profile's `model` (the add-an-agent
     /// instructions ask it to say; Xavier, 29 Nov: to tell agents apart)
     public var model: String?
+    /// The profile says it is a bot (an agent's kind 0 `bot: true`, ONB-75).
+    public var bot = false
     public init(name: String? = nil, picture: String? = nil, nip05: String? = nil, about: String = "", at: Int = 0) {
         self.name = name
         self.picture = picture
@@ -608,6 +610,7 @@ public final class Derive {
             let dn = str("display_name").flatMap { $0.isEmpty ? nil : $0 }
             var prof = Profile(name: dn ?? str("name"), picture: str("picture"), nip05: str("nip05"), about: str("about") ?? "", at: e.createdAt)
             prof.model = str("model").map { $0.trimmingCharacters(in: .whitespacesAndNewlines).sliceUnits(40) }.flatMap { $0.isEmpty ? nil : $0 }
+            prof.bot = obj["bot"] as? Bool ?? false
             out[e.pubkey] = prof
         }
         for (pk, name) in guests where (out[pk]?.name ?? "").isEmpty {

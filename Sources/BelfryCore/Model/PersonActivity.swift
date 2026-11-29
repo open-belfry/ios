@@ -31,7 +31,15 @@ extension Derive {
     public func personActivity(of pk: String, limit: Int = 10) -> [PersonActivity] {
         var out = [PersonActivity]()
         let gone = deleted()
+        // UI-62's hard limits: never a DM (none are in this log), never a group the viewer can't read
+        // (a closed or private one they're not in), never a deleted message
+        func readable(_ h: String) -> Bool {
+            if h.isEmpty { return true }
+            guard let g = group(h) else { return false }
+            return !(g.closed || g.isPrivate) || g.members.contains(me)
+        }
         func add(_ e: NostrEvent, _ w: PersonActivity.What, group: String? = nil, target: String? = nil) {
+            guard readable(group ?? e.tag("h") ?? ""), readable(e.tag("h") ?? "") else { return }
             out.append(PersonActivity(id: e.id, at: e.createdAt, what: w, group: group ?? e.tag("h") ?? "", target: target ?? e.id))
         }
         // messages and replies in groups
