@@ -7,33 +7,23 @@ import SwiftUI
 // "agent": true}: it joins as my own agent and the belfry mirrors it into my channels) and shows
 // a one-line prompt with the instructions' address from the belfry's answer (`agent_url`), never
 // built from typed text. With my agent there already (one per member by default), the section
-// shows it with "Remove this agent…" instead of the button; stewards may have more.
+// shows it (a row that opens its profile: Rename, Remove there, UI-65); stewards may have more.
 
 struct AgentSection: View {
     @EnvironmentObject var model: AppModel
-    @State private var removing: String?
-    @State private var error: String?
 
     var body: some View {
         let d = model.derive
         let mine = d.agentsOf(model.me)
         Section {
-            // one row per agent: its name, its model, what it says it does; swipe left to remove
-            // (Xavier, 29 Nov: no Remove line repeated under each)
-            ForEach(mine, id: \.self) { a in
-                AgentRow(pubkey: a)
-                    .swipeActions(edge: .trailing, allowsFullSwipe: false) {
-                        Button(role: .destructive) { removing = a } label: { Label("Remove", systemImage: "trash") }
-                    }
-                    .contextMenu {
-                        Button(role: .destructive) { removing = a } label: { Label("Remove this agent…", systemImage: "person.badge.minus") }
-                    }
-            }
+            // one row per agent: its name, its model, what it says it does; a tap opens its profile,
+            // where it is renamed or removed (UI-65, Xavier 29 Nov: "Don't do the swipe to delete.
+            // Because it requires reviewing first the profile.")
+            ForEach(mine, id: \.self) { a in AgentRow(pubkey: a) }
             if mine.isEmpty || d.isCommunityAdmin {
                 Button { hideKeyboard(); model.showAddAgent = true } label: { Label(mine.isEmpty ? "Add an agent" : "Add another agent", systemImage: "sparkles") }
                     .accessibilityIdentifier("add-agent")
             }
-            if let error { Label(error, systemImage: "exclamationmark.circle").foregroundStyle(.red) }
         } header: {
             Text("Agents")
         } footer: {
@@ -42,12 +32,6 @@ struct AgentSection: View {
             }
         }
         .onAppear { if model.launch.screen == "addagent" { DispatchQueue.main.asyncAfter(deadline: .now() + 1) { model.showAddAgent = true } } }
-        .confirmationDialog("Remove this agent?", isPresented: Binding(get: { removing != nil }, set: { if !$0 { removing = nil } }), titleVisibility: .visible) {
-            Button("Remove", role: .destructive) {
-                guard let a = removing else { return }
-                Task { error = await model.setMyAgent(a, mine: false) }
-            }
-        } message: { Text("It is taken out of every channel. This can't be undone.") }
     }
 }
 
@@ -78,7 +62,7 @@ struct AgentRow: View {
         }
         .buttonStyle(.plain)
         .accessibilityElement(children: .combine)
-        .accessibilityHint("Swipe left to remove")
+        .accessibilityHint("Opens its profile")
     }
 }
 

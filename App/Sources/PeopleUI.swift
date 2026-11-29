@@ -60,6 +60,8 @@ struct ProfileView: View {
     @State private var edit = false
     @State private var error: String?
     @State private var confirmRemove = false
+    @State private var renaming = false
+    @State private var openTodo: TodoKey?
     /// Inside a sheet's own stack, a profile opens there.
     @Environment(\.showProfile) private var showProfile
 
@@ -103,6 +105,49 @@ struct ProfileView: View {
         }
     }
 
+    /// An agent under its name: its model (its own kind 0) and whose it is.
+    @ViewBuilder private func agentLine(_ d: Derive, _ p: Profile?) -> some View {
+        if let owner = d.agentOwner(pubkey) {
+            HStack(spacing: 6) {
+                if let m = p?.model {
+                    Text(m).font(.caption.weight(.medium)).foregroundStyle(.secondary)
+                        .padding(.horizontal, 6).padding(.vertical, 1).background(Color.secondary.opacity(0.15), in: Capsule()).lineLimit(1)
+                }
+                Text(owner == model.me ? "Your agent" : "Agent of \(model.name(owner))").font(.subheadline).foregroundStyle(.secondary)
+            }
+        }
+    }
+
+    /// UI-64 (boards home/profile-activity-ios): Working on now, On it, Done lately; a row opens its to-do.
+    private func todosSection(_ t: PersonTodos, _ d: Derive) -> some View {
+        Section("To-dos") {
+            if !t.working.isEmpty {
+                todoLabel("Working on now")
+                ForEach(t.working) { r in
+                    let mins = r.task.workingSince.map { max(1, (Int(Date().timeIntervalSince1970) - $0) / 60) }
+                    todoRow(r, d.label(r.group) + " · working on it" + (mins.map { " · \($0) min" } ?? ""))
+                }
+            }
+            if !t.onIt.isEmpty {
+                todoLabel("On it")
+                ForEach(t.onIt) { r in todoRow(r, d.label(r.group)) }
+            }
+            if !t.done.isEmpty {
+                todoLabel("Done lately")
+                ForEach(t.done) { r in todoRow(r, d.label(r.group) + (r.task.doneAt.map { " · " + ReactorsWhen.text($0) } ?? "")) }
+            }
+        }
+    }
+
+    private func todoLabel(_ s: String) -> some View {
+        Text(s).font(.caption.weight(.semibold)).foregroundStyle(.secondary).textCase(nil)
+            .listRowSeparator(.hidden, edges: .bottom).padding(.bottom, -6)
+    }
+
+    private func todoRow(_ r: PersonTodo, _ sub: String) -> some View {
+        TodoRow(t: r.task, group: r.group, subtitle: sub) { openTodo = TodoKey(group: r.group, task: r.task.id) }
+    }
+
     private func guestWords(_ g: Channel?, unsaved: Bool) -> String {
         var s = "Guest"
         if let g, g.named { s += " in " + (g.isPod || g.isEvent || g.isProposal ? g.name : "#" + g.name) }
@@ -124,6 +169,7 @@ struct ProfileView: View {
                         .font(.title.bold()).multilineTextAlignment(.center)
                     if let address { Text(address).font(.subheadline).foregroundStyle(.secondary).textSelection(.enabled) }
                     guestLine(d)
+                    agentLine(d, p)
                     HStack(spacing: 12) {
                         // a guest's card has Share only: a guest can't receive direct messages
                         if !me && !d.isGuest(model.me) && !d.isGuest(pubkey) {
@@ -144,6 +190,17 @@ struct ProfileView: View {
                 .frame(maxWidth: .infinity)
                 .listRowBackground(Color.clear)
             }
+            // UI-64: the to-dos first (working on now, on it, done lately), then what they did lately
+            let todos = d.personTodos(of: pubkey)
+            if !todos.isEmpty { todosSection(todos, d) }
+            let recent = d.personActivity(of: pubkey, limit: 10, skip: todos.ids)
+            if !recent.isEmpty {
+                Section("Recent activity") {
+                    ForEach(recent) { a in
+                        Button { openActivity(a) } label: { ActivityRow(a: a, me: me) }.buttonStyle(.plain)
+                    }
+                }
+            }
             if let about = p?.about, !about.isEmpty { Section("About") { MarkdownText(text: about) } }
             // a member's own tags; a guest's come from the belfry's register (read-only either way here)
             let tags = shownTags(x, d)
@@ -154,12 +211,7 @@ struct ProfileView: View {
             RoleSection(pubkey: pubkey) { error = $0 }
             if let group, model.group(group) != nil { GroupRoleSection(pubkey: pubkey, groupId: group) }
             if let owner = d.agentOwner(pubkey) {
-                Section("Owner") {
-                    ProfileRow(pubkey: owner, detail: owner == model.me ? "You" : nil)
-                    if owner == model.me || d.isCommunityAdmin {
-                        Button(role: .destructive) { confirmRemove = true } label: { Label("Remove this agent…", systemImage: "person.badge.minus") }
-                    }
-                }
+                if owner != model.me { Section("Owner") { ProfileRow(pubkey: owner) } }
             } else if me && !d.isGuest(model.me) && !d.isAgent(model.me) && !model.guestReading {
                 // Add an agent (members only): the button, or my agent with Remove
                 AgentSection()
@@ -174,15 +226,6 @@ struct ProfileView: View {
                     BusyButton { error = await model.setMyAgent(pubkey, mine: true) } label: { Label("Make it my agent", systemImage: "person.badge.key") }
                 } footer: { Text("It joins as yours: it stays while you do.") }
             }
-            // what they did lately, from what this phone holds (Xavier, 29 Nov)
-            let recent = d.personActivity(of: pubkey, limit: 10)
-            if !recent.isEmpty {
-                Section("Recent activity") {
-                    ForEach(recent) { a in
-                        Button { openActivity(a) } label: { ActivityRow(a: a, me: me) }.buttonStyle(.plain)
-                    }
-                }
-            }
             let shared = d.sharedGroups(pubkey)
             if !shared.isEmpty {
                 Section(me ? "Your channels" : "Channels in common") {
@@ -193,9 +236,26 @@ struct ProfileView: View {
                     }
                 }
             }
+            // UI-65: an agent is renamed (its owner) and removed (its owner, or an admin) here only,
+            // once its profile has been seen (Xavier, 29 Nov)
+            if let owner = d.agentOwner(pubkey), owner == model.me || d.isCommunityAdmin {
+                Section {
+                    if owner == model.me {
+                        Button { renaming = true } label: {
+                            HStack { Text("Rename").foregroundStyle(.primary); Spacer(); Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(.tertiary) }
+                        }
+                        .accessibilityIdentifier("agent-rename")
+                    }
+                    Button(role: .destructive) { confirmRemove = true } label: { Text("Remove this agent…") }
+                        .accessibilityIdentifier("agent-remove")
+                }
+            }
             if let error { Section { Label(error, systemImage: "exclamationmark.circle").foregroundStyle(.red) } }
         }
         .listStyle(.insetGrouped)
+        .navigationDestination(item: $openTodo) { k in TodoScreen(key: k).overRoot() }
+        .sheet(isPresented: $renaming) { RenameAgentSheet(pubkey: pubkey, current: model.name(pubkey)) }
+        .onAppear { if model.launch.screen == "agentrename" && !renaming { DispatchQueue.main.asyncAfter(deadline: .now() + 1) { renaming = true } } }
         .navigationTitle("")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar { if me { ToolbarItem(placement: .topBarTrailing) { Button("Edit") { edit = true } } } }
@@ -889,5 +949,51 @@ enum ReactorsWhen {
         }
         if cal.isDateInYesterday(d) { return "Yesterday" }
         return cal.isDate(d, equalTo: now, toGranularity: .year) ? d.formatted(.dateTime.month(.abbreviated).day()) : d.formatted(.dateTime.month(.abbreviated).day().year())
+    }
+}
+
+
+/// UI-65 (board home/agent-profile-ios-rename): Cancel · Rename · Save, one Name field. The
+/// description is the agent's own (its kind 0 `about`, ONB-75): only the name is the owner's.
+struct RenameAgentSheet: View {
+    @EnvironmentObject var model: AppModel
+    @Environment(\.dismiss) private var dismiss
+    let pubkey: String
+    let current: String
+    @State private var name = ""
+    @State private var error: String?
+    @State private var saving = false
+    @FocusState private var focused: Bool
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section {
+                    TextField("Name", text: $name).font(.body).focused($focused)
+                        .textInputAutocapitalization(.words).submitLabel(.done)
+                        .accessibilityIdentifier("agent-name")
+                } footer: {
+                    Text("1 to 60 characters. What everyone sees for your agent here. Its description is its own: it writes it itself.")
+                }
+                if let error { Section { Label(error, systemImage: "exclamationmark.circle").foregroundStyle(.red) } }
+            }
+            .disabled(saving)
+            .navigationTitle("Rename")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() }.disabled(saving) }
+                ToolbarItem(placement: .confirmationAction) {
+                    BusyButton("Save") {
+                        saving = true
+                        defer { saving = false }
+                        error = await model.renameAgent(pubkey, name: name)
+                        if error == nil { dismiss() }
+                    }
+                    .disabled(!(1...60).contains(name.trimmingCharacters(in: .whitespacesAndNewlines).count) || name == current)
+                }
+            }
+            .onAppear { if name.isEmpty { name = current }; focused = true }
+        }
+        .presentationDetents([.medium])
     }
 }

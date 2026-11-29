@@ -28,7 +28,8 @@ public struct PersonActivity: Hashable, Sendable, Identifiable {
 
 extension Derive {
     /// PK's latest activity, newest first, at most LIMIT.
-    public func personActivity(of pk: String, limit: Int = 10) -> [PersonActivity] {
+    /// SKIP: to-dos shown in the profile's To-dos section (UI-64): their lines are left out here.
+    public func personActivity(of pk: String, limit: Int = 10, skip: Set<String> = []) -> [PersonActivity] {
         var out = [PersonActivity]()
         let gone = deleted()
         // UI-62's hard limits: never a DM (none are in this log), never a group the viewer can't read
@@ -61,14 +62,58 @@ extension Derive {
         var titles = [String: String]()
         for e in ofKind(2100) {
             titles[e.id] = e.content
-            if authorOf(e) == pk, !gone.contains(e.id) { add(e, .createdTodo(title: e.content.sliceUnits(140))) }
+            if authorOf(e) == pk, !gone.contains(e.id), !skip.contains(e.id) { add(e, .createdTodo(title: e.content.sliceUnits(140))) }
         }
         for e in ofKind(2101) where authorOf(e) == pk && e.tag("action") == "done" {
-            guard let t = e.tag("e"), let title = titles[t] else { continue }
+            guard let t = e.tag("e"), !skip.contains(t), let title = titles[t] else { continue }
             add(e, .completedTodo(title: title.sliceUnits(140)), target: t)
         }
         // groups started
         for e in ofKind(9007) where authorOf(e) == pk { add(e, .createdGroup) }
         return Array(out.sorted { $0.at != $1.at ? $0.at > $1.at : $0.id < $1.id }.prefix(limit))
+    }
+}
+
+// UI-64 (Xavier, 29 Nov: "If the profile has claimed todos or recently done todos always show them
+// first. Then a different section for latest activity."): a profile's to-dos, first. Working on now
+// (a fresh heartbeat), then on it (claimed or given), then done lately (the last 14 days, at most 5,
+// by them: on it when done, or the one who ticked it). Only in groups the viewer can read.
+public struct PersonTodo: Hashable, Sendable, Identifiable {
+    public let group: String
+    public let task: TodoTask
+    public var id: String { task.id }
+}
+
+public struct PersonTodos: Hashable, Sendable {
+    public var working = [PersonTodo]()
+    public var onIt = [PersonTodo]()
+    public var done = [PersonTodo]()
+    public var isEmpty: Bool { working.isEmpty && onIt.isEmpty && done.isEmpty }
+    /// The to-dos shown here: Recent activity leaves their lines out.
+    public var ids: Set<String> { Set((working + onIt + done).map(\.task.id)) }
+}
+
+extension Derive {
+    public static let doneLatelyDays = 14
+    public static let doneLatelyMax = 5
+
+    public func personTodos(of pk: String, now: Int = Int(Date().timeIntervalSince1970)) -> PersonTodos {
+        var out = PersonTodos()
+        var ticked = Set<String>()
+        for e in ofKind(2101) where authorOf(e) == pk && e.tag("action") == "done" { if let t = e.tag("e") { ticked.insert(t) } }
+        let since = now - Derive.doneLatelyDays * 86400
+        for g in groups() where g.id != Derive.charterId && (!(g.closed || g.isPrivate) || g.members.contains(me)) {
+            for t in tasks(g.id) {
+                if !t.done, t.assignee == pk {
+                    if t.isWorking(now: now) { out.working.append(PersonTodo(group: g.id, task: t)) } else { out.onIt.append(PersonTodo(group: g.id, task: t)) }
+                } else if t.done, let at = t.doneAt, at >= since, t.assignee == pk || ticked.contains(t.id) {
+                    out.done.append(PersonTodo(group: g.id, task: t))
+                }
+            }
+        }
+        out.working.sort { ($0.task.beat ?? 0) > ($1.task.beat ?? 0) }
+        out.onIt.sort { $0.task.madeAt != $1.task.madeAt ? $0.task.madeAt > $1.task.madeAt : $0.task.id < $1.task.id }
+        out.done = Array(out.done.sorted { ($0.task.doneAt ?? 0) > ($1.task.doneAt ?? 0) }.prefix(Derive.doneLatelyMax))
+        return out
     }
 }

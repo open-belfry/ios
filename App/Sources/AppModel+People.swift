@@ -265,6 +265,21 @@ extension AppModel {
         } catch let e as ApiError { return e.message } catch { return BelfryAPI.generic }
     }
 
+    /// UI-65: rename my agent (its owner only); nil when done, else the message to show.
+    func renameAgent(_ pk: String, name: String) async -> String? {
+        let n = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard (1...60).contains(n.count) else { return "A name is 1 to 60 characters." }
+        if engine?.localOnly != false { agentNames[pk] = n; version += 1; return nil }
+        do {
+            let got = try await api.renameAgent(pk, name: n)
+            let back = got.agents.first { $0.pubkey == pk }?.name ?? ""
+            agentNames[pk] = back.isEmpty ? n : back
+            version += 1
+            await revalidateConfig(force: true)
+            return nil
+        } catch let e as ApiError { return e.message } catch { return BelfryAPI.generic }
+    }
+
     /// "Make it my agent": a guest agent, I am a member (not a guest or an agent), I invited it or am an admin.
     func mayMakeMine(_ pk: String) -> Bool {
         let d = derive

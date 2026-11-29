@@ -617,6 +617,10 @@ struct RootView: View {
         case "rolepicker":
             selection = .members
             DispatchQueue.main.asyncAfter(deadline: .now() + 2) { model.openProfile = Demo.signer("dev").pubkey }
+        case "myagent", "agentrename":
+            // UI-65: my agent's profile (Rename, Remove), and its Rename sheet
+            selection = .members
+            DispatchQueue.main.asyncAfter(deadline: .now() + 2) { model.openProfile = Demo.signer("helper").pubkey }
         case "guestprofile", "guestagentprofile":
             // a guest's card (board home/profile-guest): Lou, with the tags the register holds; the guest agent
             selection = .channel(generalId)

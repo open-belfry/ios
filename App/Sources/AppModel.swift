@@ -299,6 +299,8 @@ final class AppModel: ObservableObject {
     /// Guests' tags, as the belfry's register gave them with /whois (a guest edits them on the website).
     @Published var guestTags = [String: [String]]()
     private var whoisAsked = Set<String>()
+    /// UI-65: names I gave my agents in this session (the belfry's answer), shown until its own lists say so.
+    var agentNames = [String: String]()
     /// Keys the register has answered for (kept per account): an encrypted send to a guest is never
     /// decided before (format 3, §25).
     var whoisAnswered: Set<String> {
@@ -407,7 +409,7 @@ final class AppModel: ObservableObject {
 
     /// Any group that is there, archived ones too (`groups` has only the listed ones).
     func group(_ id: String) -> BelfryCore.Group? { derive.group(id) }
-    func name(_ pk: String) -> String { derive.displayName(pk, profiles) }
+    func name(_ pk: String) -> String { agentNames[pk] ?? derive.displayName(pk, profiles) }
     func realName(_ pk: String) -> String { Derive.realName(pk, profiles) }
     func pending(_ id: String) -> OutboxItem? { engine?.pending(id) }
     var online: Bool { engine?.online ?? true }
@@ -775,7 +777,7 @@ final class AppModel: ObservableObject {
         cfg.admins = launch.member ? [Demo.signer("ana").pubkey] : [(try! LocalSigner(secret: Demo.meSecret)).pubkey]
         // screenshots `members…`: the helper agent is Sam's own (it folds into Sam's row in Members)
         // `myprofile`: the agents list (UI-63) with its name, model and what it does
-        if ["membersagents", "memberssearch", "myprofile"].contains(launch.screen ?? "") {
+        if ["membersagents", "memberssearch", "myprofile", "myagent", "agentrename"].contains(launch.screen ?? "") {
             cfg.agentsMap = [Demo.signer("helper").pubkey: (try! LocalSigner(secret: Demo.meSecret)).pubkey]
         }
         // screenshots `brand…`: a belfry with a dark brand colour (the colours it serves per appearance)

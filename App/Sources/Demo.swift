@@ -443,6 +443,20 @@ enum Demo {
                       "Ordered: two cubic metres, delivered Thursday."))
         evs.append(ev(ps["chloe"]!, 2101, now - day, Actions.taskAction("general", taskId: compost.id, action: "done").tags))
         evs.append(ev(ps["ben"]!, 2103, now - day + 600, Actions.commentTask("general", taskId: compost.id, text: "Thanks Chloe!").tags, "Thanks Chloe!"))
+        // UI-64 (board home/profile-activity-ios): Ana's to-dos in #garden for her profile: one she
+        // works on now, one given to her, one she finished on Thursday
+        if ProcessInfo.processInfo.arguments.contains("profile") {
+            let hall = ev(ps["emma"]!, 2100, now - 2 * day, Actions.addTask("garden-3f2a", title: "Book the hall for the seed swap").tags, "Book the hall for the seed swap")
+            let flyers = ev(ps["emma"]!, 2100, now - 2 * day + 60, Actions.addTask("garden-3f2a", title: "Print the watering rota").tags, "Print the watering rota")
+            let stand = ev(ps["ben"]!, 2100, now - 6 * day, Actions.addTask("garden-3f2a", title: "Fix the bike stand by the gate").tags, "Fix the bike stand by the gate")
+            evs += [hall, flyers, stand]
+            evs.append(ev(ps["ana"]!, 2101, now - 3 * 3600, Actions.taskAction("garden-3f2a", taskId: hall.id, action: "claim").tags))
+            evs.append(ev(ps["ana"]!, 2101, now - 14 * 60, Actions.taskAction("garden-3f2a", taskId: hall.id, action: "working").tags))
+            evs.append(ev(ps["ana"]!, 2101, now - 60, Actions.taskAction("garden-3f2a", taskId: hall.id, action: "working").tags))
+            evs.append(ev(ps["emma"]!, 2101, now - day, [["e", flyers.id], ["action", "assign"], ["p", ps["ana"]!.pubkey]] + Actions.taskAction("garden-3f2a", taskId: flyers.id, action: "x").tags.filter { $0.first != "e" && $0.first != "action" }))
+            evs.append(ev(ps["ana"]!, 2101, now - 5 * day, Actions.taskAction("garden-3f2a", taskId: stand.id, action: "claim").tags))
+            evs.append(ev(ps["ana"]!, 2101, now - 3 * day, Actions.taskAction("garden-3f2a", taskId: stand.id, action: "done").tags))
+        }
         // ---- end of the to-do block ----
         engine.add(evs, verify: false)
         engine.add([ev(you, 30078, now - 3 * day, [["d", "seen:general"], ["h", "general"]])], verify: false)

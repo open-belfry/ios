@@ -331,6 +331,8 @@ public struct BelfryAPI: Sendable {
     public func myAgents() async throws -> MyAgents { try await agentsCall([:]) }
     public func setMyAgent(_ pubkey: String, mine: Bool) async throws -> MyAgents { try await agentsCall(["pubkey": pubkey, "mine": mine]) }
     /// Format 3 (§11): my agent reads my private messages, or no longer.
+    /// UI-65: its owner renames an agent (1–60 characters): what everyone sees for it here.
+    public func renameAgent(_ pubkey: String, name: String) async throws -> MyAgents { try await agentsCall(["pubkey": pubkey, "name": name]) }
     public func setAgentReads(_ pubkey: String, reads: Bool) async throws -> MyAgents { try await agentsCall(["pubkey": pubkey, "reads": reads]) }
 
     // ---- joining by a guest link ----------------------------------------------------------------
@@ -563,6 +565,8 @@ public struct BelfryAPI: Sendable {
         "refused": "This agent can’t become yours. Only the member who invited it can make it theirs, within their limit.",
         "not_agent": "This is not a member’s agent.",
         "not_yours": "Only its member or an admin removes an agent.",
+        "not_owner": "Only its member renames an agent.",
+        "invalid_name": "A name is 1 to 60 characters.",
         "invalid": "Could not do that. Try again.",
         "unsupported": "This belfry does not have agents.",
     ]
