@@ -853,7 +853,10 @@ struct ActivityRow: View {
         case .wrote(let t):
             // as the channel list's last line: no markdown marks, mentions and links by name (never an id as text)
             let plain = Rx("\\*\\*|__|~~|`").replace(t, with: "")
-            return model.derive.plainRefs(plain).replacingOccurrences(of: "\n", with: " ")
+            // a reference it can't name (a list, a note) is left out: never an id as text
+            let named = Rx("nostr:[a-z0-9]+").replace(model.derive.plainRefs(plain), with: "")
+            let line = named.replacingOccurrences(of: "\n", with: " ").trimmingCharacters(in: .whitespaces)
+            return line.isEmpty ? "Shared a link" : line
         case .createdEvent(let t): return "Created the event \(t)"
         case .rsvp(let r, let t): return (r == .accepted ? (me ? "Going to " : "Is going to ") : r == .tentative ? "Might go to " : "Can't go to ") + t
         case .createdTodo(let t): return "Made a to-do: \(t)"
