@@ -392,18 +392,7 @@ struct ReactorsSheet: View {
     }
 
     /// "Just now", "12 min ago", "2 h ago" today, "Yesterday", then a date ("Nov 27").
-    static func when(_ at: Int, now: Date = Date()) -> String {
-        let d = Date(timeIntervalSince1970: TimeInterval(at))
-        let cal = Calendar.current
-        let s = Int(now.timeIntervalSince(d))
-        if cal.isDateInToday(d) {
-            if s < 60 { return "Just now" }
-            if s < 3600 { return "\(s / 60) min ago" }
-            return "\(s / 3600) h ago"
-        }
-        if cal.isDateInYesterday(d) { return "Yesterday" }
-        return cal.isDate(d, equalTo: now, toGranularity: .year) ? d.formatted(.dateTime.month(.abbreviated).day()) : d.formatted(.dateTime.month(.abbreviated).day().year())
-    }
+    static func when(_ at: Int, now: Date = Date()) -> String { ReactorsWhen.text(at, now: now) }
 }
 
 struct MediaView: View {

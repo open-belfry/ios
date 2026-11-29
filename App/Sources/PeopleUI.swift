@@ -94,6 +94,15 @@ struct ProfileView: View {
         }
     }
 
+    private func openActivity(_ a: PersonActivity) {
+        if !pushed { dismiss() }
+        switch a.what {
+        case .createdEvent, .rsvp: if let t = a.target { model.openEvent = t }
+        case .wrote: if !a.group.isEmpty { openChannel(a.group, a.target) }
+        default: if !a.group.isEmpty { openChannel(a.group, nil) }
+        }
+    }
+
     private func guestWords(_ g: Channel?, unsaved: Bool) -> String {
         var s = "Guest"
         if let g, g.named { s += " in " + (g.isPod || g.isEvent || g.isProposal ? g.name : "#" + g.name) }
@@ -157,13 +166,22 @@ struct ProfileView: View {
             } else {
                 let theirs = model.config.agents.filter { $0.value == pubkey }.map(\.key).sorted()
                 if !theirs.isEmpty {
-                    Section("Agents") { ForEach(theirs, id: \.self) { a in ProfileRow(pubkey: a, detail: "Agent") } }
+                    Section("Agents") { ForEach(theirs, id: \.self) { a in AgentRow(pubkey: a) } }
                 }
             }
             if !me, model.mayMakeMine(pubkey) {
                 Section {
                     BusyButton { error = await model.setMyAgent(pubkey, mine: true) } label: { Label("Make it my agent", systemImage: "person.badge.key") }
                 } footer: { Text("It joins as yours: it stays while you do.") }
+            }
+            // what they did lately, from what this phone holds (Xavier, 29 Nov)
+            let recent = d.personActivity(of: pubkey, limit: 10)
+            if !recent.isEmpty {
+                Section("Recent activity") {
+                    ForEach(recent) { a in
+                        Button { openActivity(a) } label: { ActivityRow(a: a, me: me) }.buttonStyle(.plain)
+                    }
+                }
             }
             let shared = d.sharedGroups(pubkey)
             if !shared.isEmpty {
@@ -800,5 +818,70 @@ struct SaveAccountCard: View {
             }
         }
         .sheet(isPresented: $open) { JoinSheet(saveOnly: true) { savedAs = $0 } }
+    }
+}
+
+/// One line of a person's recent activity: its icon, what they did, where and when.
+struct ActivityRow: View {
+    @EnvironmentObject var model: AppModel
+    let a: PersonActivity
+    let me: Bool
+    var body: some View {
+        HStack(alignment: .top, spacing: 12) {
+            Image(systemName: icon).foregroundStyle(.secondary).frame(width: 22).padding(.top, 2).accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(line).font(.subheadline).foregroundStyle(.primary).lineLimit(3)
+                Text(sub).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+            }
+            Spacer(minLength: 0)
+        }
+        .contentShape(Rectangle())
+        .accessibilityElement(children: .combine)
+    }
+    private var icon: String {
+        switch a.what {
+        case .wrote: return "text.bubble"
+        case .createdEvent: return "calendar.badge.plus"
+        case .rsvp(let r, _): return r == .declined ? "calendar.badge.minus" : "calendar.badge.checkmark"
+        case .createdTodo: return "checklist"
+        case .completedTodo: return "checkmark.circle"
+        case .createdGroup: return "person.3"
+        }
+    }
+    private var line: String {
+        switch a.what {
+        case .wrote(let t): return t
+        case .createdEvent(let t): return "Created the event \(t)"
+        case .rsvp(let r, let t): return (r == .accepted ? (me ? "Going to " : "Is going to ") : r == .tentative ? "Might go to " : "Can't go to ") + t
+        case .createdTodo(let t): return "Made a to-do: \(t)"
+        case .completedTodo(let t): return "Completed a to-do: \(t)"
+        case .createdGroup: return "Created " + where_
+        }
+    }
+    private var where_: String {
+        guard !a.group.isEmpty, let g = model.group(a.group), g.named else { return "a group" }
+        return g.isPod || g.isEvent || g.isProposal ? g.name : "#" + g.name
+    }
+    private var sub: String {
+        let when = ReactorsWhen.text(a.at)
+        if case .wrote = a.what { return where_ + " · " + when }
+        if case .createdGroup = a.what { return when }
+        return a.group.isEmpty ? when : where_ + " · " + when
+    }
+}
+
+/// "Just now", "12 min ago", "2 h ago" today, "Yesterday", then a date (as reactions' times).
+enum ReactorsWhen {
+    static func text(_ at: Int, now: Date = Date()) -> String {
+        let d = Date(timeIntervalSince1970: TimeInterval(at))
+        let cal = Calendar.current
+        let s = Int(now.timeIntervalSince(d))
+        if cal.isDateInToday(d) {
+            if s < 60 { return "Just now" }
+            if s < 3600 { return "\(s / 60) min ago" }
+            return "\(s / 3600) h ago"
+        }
+        if cal.isDateInYesterday(d) { return "Yesterday" }
+        return cal.isDate(d, equalTo: now, toGranularity: .year) ? d.formatted(.dateTime.month(.abbreviated).day()) : d.formatted(.dateTime.month(.abbreviated).day().year())
     }
 }

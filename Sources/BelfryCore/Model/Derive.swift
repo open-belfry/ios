@@ -66,6 +66,9 @@ public struct Profile: Hashable, Sendable {
     public var nip05: String?
     public var about: String = ""
     public var at: Int = 0
+    /// An agent's model ("Claude Opus 5.5", "GPT-5"…), from its profile's `model` (the add-an-agent
+    /// instructions ask it to say; Xavier, 29 Nov: to tell agents apart)
+    public var model: String?
     public init(name: String? = nil, picture: String? = nil, nip05: String? = nil, about: String = "", at: Int = 0) {
         self.name = name
         self.picture = picture
@@ -603,7 +606,9 @@ public final class Derive {
             profileIds[e.pubkey] = e.id
             func str(_ k: String) -> String? { obj[k] as? String }
             let dn = str("display_name").flatMap { $0.isEmpty ? nil : $0 }
-            out[e.pubkey] = Profile(name: dn ?? str("name"), picture: str("picture"), nip05: str("nip05"), about: str("about") ?? "", at: e.createdAt)
+            var prof = Profile(name: dn ?? str("name"), picture: str("picture"), nip05: str("nip05"), about: str("about") ?? "", at: e.createdAt)
+            prof.model = str("model").map { $0.trimmingCharacters(in: .whitespacesAndNewlines).sliceUnits(40) }.flatMap { $0.isEmpty ? nil : $0 }
+            out[e.pubkey] = prof
         }
         for (pk, name) in guests where (out[pk]?.name ?? "").isEmpty {
             var p = out[pk] ?? Profile()

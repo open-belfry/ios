@@ -18,9 +18,16 @@ struct AgentSection: View {
         let d = model.derive
         let mine = d.agentsOf(model.me)
         Section {
+            // one row per agent: its name, its model, what it says it does; swipe left to remove
+            // (Xavier, 29 Nov: no Remove line repeated under each)
             ForEach(mine, id: \.self) { a in
-                ProfileRow(pubkey: a, detail: "Your agent")
-                Button(role: .destructive) { removing = a } label: { Label("Remove this agent…", systemImage: "person.badge.minus") }
+                AgentRow(pubkey: a)
+                    .swipeActions(edge: .trailing, allowsFullSwipe: false) {
+                        Button(role: .destructive) { removing = a } label: { Label("Remove", systemImage: "trash") }
+                    }
+                    .contextMenu {
+                        Button(role: .destructive) { removing = a } label: { Label("Remove this agent…", systemImage: "person.badge.minus") }
+                    }
             }
             if mine.isEmpty || d.isCommunityAdmin {
                 Button { hideKeyboard(); model.showAddAgent = true } label: { Label(mine.isEmpty ? "Add an agent" : "Add another agent", systemImage: "sparkles") }
@@ -41,6 +48,37 @@ struct AgentSection: View {
                 Task { error = await model.setMyAgent(a, mine: false) }
             }
         } message: { Text("It is taken out of every channel. This can't be undone.") }
+    }
+}
+
+/// An agent in a list: its face, its name, then its model and what it says about itself on one
+/// line each, so agents can be told apart; a tap opens its profile.
+struct AgentRow: View {
+    @EnvironmentObject var model: AppModel
+    @Environment(\.showProfile) private var showProfile
+    let pubkey: String
+    var body: some View {
+        let p = model.derive.profiles()[pubkey]
+        let about = (p?.about ?? "").split(whereSeparator: \.isNewline).first.map(String.init) ?? ""
+        Button { (showProfile ?? { model.openProfile = $0 })(pubkey) } label: {
+            HStack(spacing: 12) {
+                Avatar(pubkey: pubkey, size: 40)
+                VStack(alignment: .leading, spacing: 2) {
+                    HStack(spacing: 6) {
+                        Text(model.name(pubkey)).foregroundStyle(.primary).lineLimit(1)
+                        if let m = p?.model { Text(m).font(.caption.weight(.medium)).foregroundStyle(.secondary)
+                            .padding(.horizontal, 6).padding(.vertical, 1).background(Color.secondary.opacity(0.15), in: Capsule()).lineLimit(1) }
+                    }
+                    Text(about.isEmpty ? "No description yet" : about).font(.footnote).foregroundStyle(.secondary).lineLimit(2)
+                }
+                Spacer(minLength: 0)
+                Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(.tertiary)
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityElement(children: .combine)
+        .accessibilityHint("Swipe left to remove")
     }
 }
 
