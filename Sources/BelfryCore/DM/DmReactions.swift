@@ -11,8 +11,10 @@ public struct DmChip: Hashable, Sendable {
     public let who: [String]
     /// The viewer gave it.
     public let mine: Bool
-    /// When each person gave it (MSG-23)
+    /// When each person gave it (MSG-23; not part of a chip's identity)
     public var at: [String: Int] = [:]
+    public static func == (a: DmChip, b: DmChip) -> Bool { a.emoji == b.emoji && a.who == b.who && a.mine == b.mine }
+    public func hash(into h: inout Hasher) { h.combine(emoji); h.combine(who); h.combine(mine) }
 }
 
 /// What this phone has read of reactions: the reactions by their rumor id, and the kind 5s read
