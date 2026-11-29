@@ -172,7 +172,7 @@ enum Demo {
         }
         reply(ps["ben"]!, ladder, y - 3300, "Mine is 6 m if Sam's is too short")
         reply(you, ladder, y - 3100, "Let's try mine first")
-        reply(ps["chloe"]!, ladder, now - 600, "Done! Gutter is clean, thank you both 🙏")
+        reply(ps["chloe"]!, ladder, homeCast ? y - 2800 : now - 600, "Done! Gutter is clean, thank you both 🙏")
         reply(ps["dev"]!, budget, now - 2400, "Can we add a line for the repair café tools?")
         func react(_ who: LocalSigner, _ target: NostrEvent, _ emoji: String, _ at: Int) {
             let d = Actions.react("general", messageId: target.id, author: target.pubkey, emoji: emoji)
@@ -183,10 +183,38 @@ enum Demo {
         react(you, welcome, "❤️", y - 6900)
         react(ps["dev"]!, welcome, "❤️", y - 6800)
         react(ps["emma"]!, budget, "👀", now - 2900)
+        // the homepage's Townsquare (-cast home): a link with its preview box and a thread, a photo,
+        // reactions, four people at the bottom of the feed
+        if homeCast {
+            react(ps["dev"]!, ladder, "👍", y - 3500)
+            react(ps["emma"]!, ladder, "👍", y - 3400)
+            let link = "https://riverside.example/news/garden-grants"
+            let text = "The council opens grants for community gardens, up to €5,000: " + link
+            let p = LinkPreview(url: link, title: "Community garden grants open for 2027",
+                                description: "Neighbourhood groups can apply until 31 January for tools, seeds and raised beds.",
+                                site: "Riverside News")
+            let news = ev(ps["dev"]!, 9, now - 1500, Actions.postMessage("general", text: text).tags + p.tags(), text)
+            evs.append(news)
+            reply(ps["ana"]!, news, now - 1300, "Let's apply! The raised beds need it.")
+            reply(ps["emma"]!, news, now - 1100, "I can write the application this weekend.")
+            reply(ps["ben"]!, news, now - 1000, "I'll send photos of the beds.")
+            react(ps["ana"]!, news, "👍", now - 1400)
+            react(ps["emma"]!, news, "👍", now - 1350)
+            react(you, news, "🙌", now - 1200)
+            let bench = ev(ps["ben"]!, 9, now - 700, [["h", "general"], ["imeta", "url " + DemoPictures.url("p2"), "m image/jpeg", "dim 900x900"]],
+                           "The new benches are in by the garden gate 🪑")
+            evs.append(bench)
+            react(ps["ana"]!, bench, "❤️", now - 650)
+            react(ps["chloe"]!, bench, "❤️", now - 600)
+            react(ps["dev"]!, bench, "❤️", now - 560)
+            react(ps["emma"]!, bench, "🎉", now - 500)
+            react(you, bench, "🎉", now - 450)
+            msg(ps["chloe"]!, "general", now - 240, "Count me in for painting them on Saturday 🎨")
+        }
         // a guest joins
         evs.append(ev(groupsKey, 9000, now - 2000, [["h", "general"], ["p", signer("guest").pubkey, "member"], ["guest", "2026-12-09"], ["invited-by", ps["ana"]!.pubkey], ["name", "Lou (neighbour)"]]))
         // board one-shape/townsquare-join: "Lina Moreau joined Riverside Commons" (the belfry's own line)
-        evs.append(ev(groupsKey, 9000, now - 2600, [["h", "general"], ["p", signer("lina").pubkey, "member"], ["joined", "belfry"], ["name", "Lina Moreau"]]))
+        if !homeCast { evs.append(ev(groupsKey, 9000, now - 2600, [["h", "general"], ["p", signer("lina").pubkey, "member"], ["joined", "belfry"], ["name", "Lina Moreau"]])) }
         // seen events: who is active this month
         for (i, k) in ["ana", "ben", "chloe", "dev", "emma"].enumerated() {
             evs.append(ev(ps[k]!, 30078, now - i * 3600, [["d", "seen:general"], ["h", "general"]]))
@@ -345,6 +373,22 @@ enum Demo {
         evs.append(ev(ps["ben"]!, 9, now - 8 * day, [["h", "garden-3f2a"], ["pod", crew]], "⬡ New group: Garden crew · The people who keep the beds alive"))
         msg(ps["chloe"]!, crew, now - 3 * 3600, "Who waters on Sunday?")
         msg(ps["ben"]!, crew, now - 2 * 3600, "I'll bring the compost sieve on Saturday")
+        // the homepage's Groups (-cast home): three more groups Sam is in
+        if homeCast {
+            func group(_ id: String, _ name: String, _ about: String, _ owner: LocalSigner, _ members: [LocalSigner], _ last: LocalSigner, _ text: String, _ at: Int) {
+                evs.append(ev(owner, 9007, now - 7 * day, [["h", id]]))
+                evs.append(ev(owner, 9002, now - 7 * day, [["h", id], ["name", name], ["about", about], ["open"]]))
+                channel(id, name, about, admins: [owner.pubkey], members: [me] + members.map(\.pubkey), at: now - 7 * day)
+                evs.append(ev(owner, 9, now - 7 * day, [["h", "kitchen-7d10"], ["pod", id]], "⬡ New group: \(name) · \(about)"))
+                msg(last, id, at, text)
+            }
+            group("pod-street-party-3b7e", "Street party", "Planning the June street party", ps["emma"]!, [ps["emma"]!, ps["ana"]!, ps["dev"]!],
+                  ps["dev"]!, "I booked the sound system 🎶", now - 1800)
+            group("pod-bike-repair-6c2a", "Bike repair", "Fixing bikes on Saturdays", ps["ben"]!, [ps["ben"]!, ps["dev"]!],
+                  ps["ben"]!, "Two more bikes fixed this week 🚲", now - 5 * 3600)
+            group("pod-choir-9d4f", "Choir", "Singing together on Wednesdays", ps["chloe"]!, [ps["chloe"]!, ps["ana"]!, ps["emma"]!],
+                  ps["chloe"]!, "Rehearsal moved to 7 pm", now - day)
+        }
         if let lock = evs.first(where: { $0.kind == 2100 && $0.content == "Fix the hall's front door lock" }) {
             evs.append(ev(you, 2101, now - 3600, Actions.taskAction("general", taskId: lock.id, action: "claim").tags))
         }
@@ -482,6 +526,10 @@ enum Demo {
         // channels: the other screens keep their people), and a group of five
         let lina = signer("lina")
         engine.add([ev(lina, 0, now - 30 * day, [], "{\"name\":\"Lina Moreau\",\"nip05\":\"lina@demo.belfry.sh\"}")], verify: false)
+        if homeCast {
+            try? await dms.demoDM(from: lina, text: "Are you coming to the street party meeting on Thursday?", at: now - 27 * 3600)
+            try? await dms.demoSent(to: lina.pubkey, text: "Yes! I'll bring the list of chairs we can borrow.", at: now - 27 * 3600 + 300)
+        }
         try? await dms.demoDM(from: lina, text: cast("Can you bring the long ladder on Saturday?"), at: now - 26 * 3600)
         try? await dms.demoSent(to: lina.pubkey, text: cast("Yes, I'll drop it at the hall at 8:30."), at: now - 26 * 3600 + 120)
         try? await dms.demoDM(from: lina, text: cast("Thanks! The key is under the blue pot."), at: now - 2 * 3600 - 600)
@@ -502,7 +550,7 @@ enum Demo {
         // board messages/encryption-shared-history: Dev shared the earlier messages with this device
         dms.demoShared(conv: "n:" + ps["dev"]!.pubkey, by: ps["dev"]!.pubkey)
         // board messages/encryption-thread: one message that came without the lock ("Not sealed")
-        dms.demoUnsealed(conv: "n:" + lina.pubkey, text: cast("Thanks! The key is under the blue pot."))
+        if !homeCast { dms.demoUnsealed(conv: "n:" + lina.pubkey, text: cast("Thanks! The key is under the blue pot.")) }
         // the screenshots of a send that is not out yet (SPEC 19.50): my last message to Ana waits
         let args = ProcessInfo.processInfo.arguments
         // a direct message with its sender's preview (canvas channels/og-dm; SPEC 19.69): the newest conversation

@@ -43,21 +43,18 @@ shot() { echo "$1 $2 $3" >> "$LIST"; }
 # 2026-11-18 round 7: a to-do's own screen (claim / assign / unassign, discussion), Assign to…,
 # a belfry member link's own screen (no channel behind it)
 # 2026-11-29: the belfry.sh homepage's ten screens, in its cast (the same people on iPhone, Android, Web)
-shot home-town cast-town light
-shot home-feed cast-feed light
+shot home-town cast-feed light
 shot home-thread cast-threadscreen light
-shot home-thread2 cast-thread light
 shot home-groups cast-groups light
 shot home-todos cast-todos light
-shot home-meeting cast-meeting light
-shot home-meeting2 cast-meetingpeople light
-shot home-event cast-eventfull light
-shot home-event2 cast-eventup light
+shot home-meeting cast-eventonline light
+shot home-meeting2 cast-meeting light
+shot home-event cast-event light
+shot home-event2 cast-eventfull light
 shot home-dropbox cast-dropbox light
-shot home-invite cast-invite light
-shot home-agent cast-agentprofile light
+shot home-invite cast-inviteexternal light
+shot home-agent castm-agentprofile light
 shot home-private cast-encthread light
-shot home-private2 cast-conversation light
 shot 140-todos todos light
 shot 141-todo todo light
 shot 141b-todo-dark todo dark

@@ -35,6 +35,7 @@ def args(screen):
     if screen.startswith("card-in-"): return ["-demo", "-card", screen[8:]]
     if screen.startswith("card-"): return ["-card", screen[5:]]
     # the belfry.sh homepage's cast (Demo.homeCast): cast-<screen>
+    if screen.startswith("castm-"): return ["-demo", "-member", "-cast", "home", "-screen", screen[6:]]
     if screen.startswith("cast-"): return ["-demo", "-cast", "home", "-screen", screen[5:]]
     if screen == "join": return ["-join"]
     if screen == "join-member": return ["-join", "member"]

@@ -193,6 +193,8 @@ struct FilesTab: View {
                 }
             }
         }
+        // screenshots `dropbox`: a new drop box link with its QR
+        .onAppear { if model.launch.screen == "dropbox" && !drop { DispatchQueue.main.asyncAfter(deadline: .now() + 1) { drop = true } } }
         Section("Photos") {
             if photos.isEmpty { Text("No photos yet.").foregroundStyle(.secondary) }
             LazyVGrid(columns: [GridItem(.adaptive(minimum: 96), spacing: 6)], spacing: 6) {
@@ -203,8 +205,6 @@ struct FilesTab: View {
             Section("Files") { ForEach(others, id: \.url) { MediaView(media: $0) } }
         }
         Section {}.sheet(isPresented: $drop) { DropLinkSheet(id: id) }
-            // screenshots `dropbox`: a new drop box link with its QR
-            .onAppear { if model.launch.screen == "dropbox" { DispatchQueue.main.asyncAfter(deadline: .now() + 1) { drop = true } } }
     }
 }
 

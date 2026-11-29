@@ -237,7 +237,7 @@ struct ChannelView: View {
                                            todos: { closePull(); place = .todos }, pulled: pull != .closed, pull: { openPull() })
                         }
                     }
-                    if model.offerPush && pull == .closed && !locked { PushOffer() }
+                    if model.offerPush && pull == .closed && !locked && !Demo.homeCast { PushOffer() }
                     if let g, g.isEvent, let e = d.eventOfGroup(id) {
                         Button { model.openEvent = e.coord } label: {
                             HStack(spacing: 8) {
@@ -460,7 +460,8 @@ struct ChannelView: View {
         case "details": DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { openPull() }
         case "members", "membersinvitech": DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { place = .members }
         case "todos", "todo", "todoassign": DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { place = .todos }
-        case "files", "dropbox": DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { place = .photos }
+        case "files": DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { place = .photos }
+        case "dropbox": DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { place = .files }
         case "log": DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { place = .log }
         case "chsettings", "chsettingsend", "chvisibility", "chpublic", "channelpin": DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { place = .settings }
         case "closedrequests": DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { place = .members }

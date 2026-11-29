@@ -477,6 +477,8 @@ extension Demo {
                 DeviceNotice(id: "l3", at: now - 3 * 3600 + 600, who: me, what: .added, device: "Safari on Mac", kind: .computer),
                 DeviceNotice(id: "l4", at: now - 2400, who: pk("lina"), what: .locked, kind: .phone),
             ])
+        // the homepage (-cast home): Lena's conversation sealed, without device notices
+        if homeCast { s.convs[lina] = SealedConv(others: [SealedPerson(id: pk("lina"), devices: 2)]) }
         s.convs["n:" + pk("ana")] = SealedConv(since: now - 3600, others: [SealedPerson(id: pk("ana"), devices: 3, changeAt: now - 5 * 3600)])
         s.convs["n:" + pk("dev")] = SealedConv(others: [SealedPerson(id: pk("dev"), devices: 1)])
         let group = MailThreads.nostrConv(author: pk("emma"), pTags: [me, pk("ana"), pk("ben"), pk("lina")], me: me)
