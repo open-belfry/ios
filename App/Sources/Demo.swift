@@ -17,7 +17,9 @@ enum DemoPictures {
             ImageCache.shared.put(url(n), draw(i, wide: n.hasPrefix("cover")))
         }
         // the homepage's Townsquare photo (-cast home): a wide one
-        ImageCache.shared.put(url("benches"), draw(3, wide: true))
+        // drawn at its stated size (1600 x 700): shown whole, a little lower than the cover
+        let wide = draw(3, wide: true)
+        ImageCache.shared.put(url("benches"), UIGraphicsImageRenderer(size: CGSize(width: 1600, height: 700)).image { _ in wide.draw(in: CGRect(x: 0, y: -100, width: 1600, height: 900)) })
     }
 
     /// A simple scene: a sky, a sun, the ground, a few shapes, in one of five palettes.
@@ -204,7 +206,7 @@ enum Demo {
             react(ps["ana"]!, news, "👍", now - 1080)
             react(ps["emma"]!, news, "👍", now - 1070)
             react(you, news, "🙌", now - 1060)
-            let bench = ev(ps["ben"]!, 9, now - 700, [["h", "general"], ["imeta", "url " + DemoPictures.url("benches"), "m image/jpeg", "dim 1600x900"]],
+            let bench = ev(ps["ben"]!, 9, now - 700, [["h", "general"], ["imeta", "url " + DemoPictures.url("benches"), "m image/jpeg", "dim 1600x700"]],
                            "The new benches are in by the garden gate 🪑")
             evs.append(bench)
             react(ps["ana"]!, bench, "❤️", now - 650)
