@@ -141,11 +141,12 @@ struct ProfileView: View {
 
     private func todoLabel(_ s: String) -> some View {
         Text(s).font(.caption.weight(.semibold)).foregroundStyle(.secondary).textCase(nil)
-            .listRowSeparator(.hidden, edges: .bottom).padding(.bottom, -6)
+            .listRowSeparator(.hidden, edges: .bottom)
+            .listRowInsets(EdgeInsets(top: 10, leading: 16, bottom: 0, trailing: 16))
     }
 
     private func todoRow(_ r: PersonTodo, _ sub: String) -> some View {
-        TodoRow(t: r.task, group: r.group, subtitle: sub) { openTodo = TodoKey(group: r.group, task: r.task.id) }
+        TodoRow(t: r.task, group: r.group, subtitle: sub, subtitleOnly: true) { openTodo = TodoKey(group: r.group, task: r.task.id) }
     }
 
     private func guestWords(_ g: Channel?, unsaved: Bool) -> String {
@@ -161,7 +162,7 @@ struct ProfileView: View {
         let x = d.extras[pubkey]
         let me = pubkey == model.me
         let address = p?.nip05.flatMap { $0.contains("@") ? $0 : nil }
-        return List {
+        return ScrollViewReader { proxy in List {
             Section {
                 VStack(spacing: 8) {
                     Avatar(pubkey: pubkey, size: 104)
@@ -249,10 +250,13 @@ struct ProfileView: View {
                     Button(role: .destructive) { confirmRemove = true } label: { Text("Remove this agent…") }
                         .accessibilityIdentifier("agent-remove")
                 }
+                .id("agent-actions")
             }
             if let error { Section { Label(error, systemImage: "exclamationmark.circle").foregroundStyle(.red) } }
         }
         .listStyle(.insetGrouped)
+        // the to-dos' small labels are short rows
+        .environment(\.defaultMinListRowHeight, 24)
         .navigationDestination(item: $openTodo) { k in TodoScreen(key: k).overRoot() }
         .sheet(isPresented: $renaming) { RenameAgentSheet(pubkey: pubkey, current: model.name(pubkey)) }
         .onAppear { if model.launch.screen == "agentrename" && !renaming { DispatchQueue.main.asyncAfter(deadline: .now() + 1) { renaming = true } } }
@@ -267,6 +271,9 @@ struct ProfileView: View {
             await model.revalidateConfig()
             await model.askWhois([pubkey])
             await model.loadRoles()
+        }
+        // screenshots `myagent`: down to Rename and Remove
+        .onAppear { if model.launch.screen == "myagent" { DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { withAnimation { proxy.scrollTo("agent-actions", anchor: .bottom) } } } }
         }
     }
 }
@@ -914,7 +921,9 @@ struct ActivityRow: View {
             // as the channel list's last line: no markdown marks, mentions and links by name (never an id as text)
             let plain = Rx("\\*\\*|__|~~|`").replace(t, with: "")
             // a reference it can't name (a list, a note) is left out: never an id as text
-            let named = Rx("nostr:[a-z0-9]+").replace(model.derive.plainRefs(plain), with: "")
+            var named = Rx("nostr:[a-z0-9]+").replace(model.derive.plainRefs(plain), with: "")
+            // a link as its site only: an address can carry a key (never an id as text)
+            named = Rx("https?://([^/\\s]+)\\S*").replace(named, with: "$1")
             let line = named.replacingOccurrences(of: "\n", with: " ").trimmingCharacters(in: .whitespaces)
             return line.isEmpty ? "Shared a link" : line
         case .createdEvent(let t): return "Created the event \(t)"
@@ -992,7 +1001,7 @@ struct RenameAgentSheet: View {
                     .disabled(!(1...60).contains(name.trimmingCharacters(in: .whitespacesAndNewlines).count) || name == current)
                 }
             }
-            .onAppear { if name.isEmpty { name = current }; focused = true }
+            .onAppear { if name.isEmpty { name = current }; focused = model.launch.screen != "agentrename" }
         }
         .presentationDetents([.medium])
     }

@@ -21,6 +21,8 @@ struct TodoRow: View {
     let group: String
     /// Under the title instead of who is on it (My to-dos: the channel's name).
     var subtitle: String? = nil
+    /// The subtitle is the whole line (a profile's to-dos: whose they are is the profile's).
+    var subtitleOnly = false
     let open: () -> Void
 
     var body: some View {
@@ -55,6 +57,7 @@ struct TodoRow: View {
     private var line: String {
         let who = model.derive.todoWho(t)
         guard let subtitle else { return who }
+        if subtitleOnly { return subtitle }
         return t.assignee == nil ? subtitle : subtitle + " · " + who
     }
 }
