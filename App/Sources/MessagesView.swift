@@ -665,7 +665,7 @@ struct Bubble: View {
             if canReact {
                 let chips = model.dms?.chips(dm.rid) ?? []
                 if !chips.isEmpty {
-                    ReactionBar(reactions: chips.map { Reaction(emoji: $0.emoji, who: $0.who, mine: $0.mine ? dm.rid : nil) }) { e in react(e) }
+                    ReactionBar(reactions: chips.map { Reaction(emoji: $0.emoji, who: $0.who, mine: $0.mine ? dm.rid : nil, at: $0.at) }) { e in react(e) }
                         .accessibilityIdentifier("dm-reactions")
                 }
             }

@@ -93,6 +93,8 @@ shot 133d-channel-delete-confirm channelendconfirm light
 shot 133e-channel-archive channelarchive light
 shot 133f-channel-delete-confirm-dark channelendconfirm dark
 shot 134-header feed light
+shot 135-reactors reactors light
+shot 135b-reactors-dark reactors dark
 shot 134b-header-calm pullemptyclosed light
 shot 135-pulldown-admin pulldown light
 shot 135b-pulldown-member member-pulldown light

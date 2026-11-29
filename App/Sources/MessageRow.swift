@@ -292,6 +292,9 @@ struct ReactionBar: View {
     @EnvironmentObject var model: AppModel
     let reactions: [Reaction]
     let toggle: (String) -> Void
+    /// MSG-23: a long press on a chip shows who reacted with it, and when
+    @State private var showing: String?
+    @MainActor static var launched = false
 
     var body: some View {
         FlowRow(spacing: 6) {
@@ -308,10 +311,95 @@ struct ReactionBar: View {
                         .overlay(Capsule().stroke(r.mine != nil ? Color.brand : .clear, lineWidth: 1))
                 }
                 .buttonStyle(.plain)
+                // the chip's own long press wins over the message's menu (a tap still toggles mine)
+                .highPriorityGesture(LongPressGesture(minimumDuration: 0.4).onEnded { _ in hideKeyboard(); showing = r.emoji })
+                .sensoryFeedback(.impact(weight: .light), trigger: showing) { _, new in new != nil }
                 .accessibilityLabel("\(r.emoji), \(r.who.count). \(r.who.map(model.name).joined(separator: ", "))")
                 .accessibilityAddTraits(r.mine != nil ? .isSelected : [])
+                .accessibilityAction(named: "Who reacted") { showing = r.emoji }
+                .accessibilityIdentifier("reaction-chip")
             }
         }
+        .sheet(item: Binding(get: { showing.map(ReactorsPick.init) }, set: { showing = $0?.emoji })) { p in
+            ReactorsSheet(reactions: reactions, start: p.emoji)
+                .presentationDetents([.medium, .large])
+                .presentationDragIndicator(.visible)
+        }
+        // screenshots: the first message with several reactions shows its sheet (once)
+        .task {
+            guard model.launch.screen == "reactors", reactions.count > 1, !ReactionBar.launched else { return }
+            ReactionBar.launched = true
+            try? await Task.sleep(nanoseconds: 1_500_000_000)
+            showing = reactions[0].emoji
+        }
+    }
+}
+
+struct ReactorsPick: Identifiable { let emoji: String; var id: String { emoji } }
+
+/// Who reacted with an emoji, and when (MSG-23): one row per person (face, name, the time of their
+/// reaction), newest first, me as "You"; the emojis as tabs with their counts when there are several.
+struct ReactorsSheet: View {
+    @EnvironmentObject var model: AppModel
+    @Environment(\.dismiss) private var dismiss
+    let reactions: [Reaction]
+    @State var emoji: String
+
+    init(reactions: [Reaction], start: String) {
+        self.reactions = reactions
+        _emoji = State(initialValue: start)
+    }
+
+    var body: some View {
+        NavigationStack {
+            List {
+                if reactions.count > 1 {
+                    Picker("Reaction", selection: $emoji) {
+                        ForEach(reactions, id: \.emoji) { r in Text("\(r.emoji) \(r.who.count)").tag(r.emoji) }
+                    }
+                    .pickerStyle(.segmented)
+                    .listRowBackground(Color.clear)
+                    .listRowInsets(EdgeInsets(top: 4, leading: 0, bottom: 4, trailing: 0))
+                    .accessibilityIdentifier("reactors-tabs")
+                }
+                Section {
+                    ForEach((reactions.first { $0.emoji == emoji }?.newestFirst ?? []), id: \.pubkey) { p in
+                        Button {
+                            dismiss()
+                            if p.pubkey != model.me { DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { model.openProfile = p.pubkey } }
+                        } label: { row(p.pubkey, p.at) }
+                        .buttonStyle(.plain)
+                    }
+                }
+            }
+            .listStyle(.insetGrouped)
+            .navigationTitle(reactions.count > 1 ? "Reactions" : "\(emoji) \(reactions.first?.who.count ?? 0)")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
+        }
+        .accessibilityIdentifier("reactors-sheet")
+    }
+
+    private func row(_ pk: String, _ at: Int?) -> some View {
+        HStack(spacing: 12) {
+            Avatar(pubkey: pk, size: 36)
+            Text(pk == model.me ? "You" : model.name(pk)).font(.body).lineLimit(1)
+            Spacer(minLength: 8)
+            if let at { Text(ReactorsSheet.when(at)).font(.subheadline).foregroundStyle(.secondary).monospacedDigit() }
+            if reactions.count > 1 { Text(emoji).font(.body).accessibilityHidden(true) }
+        }
+        .contentShape(Rectangle())
+        .accessibilityElement(children: .combine)
+    }
+
+    /// "9:41 AM" today, "Yesterday 9:41 AM", else "Mon 9:41 AM" this week, "12 Nov".
+    static func when(_ at: Int) -> String {
+        let d = Date(timeIntervalSince1970: TimeInterval(at))
+        let cal = Calendar.current
+        if cal.isDateInToday(d) { return Format.time(at) }
+        if cal.isDateInYesterday(d) { return "Yesterday " + Format.time(at) }
+        if let days = cal.dateComponents([.day], from: d, to: Date()).day, days < 7 { return d.formatted(.dateTime.weekday(.abbreviated)) + " " + Format.time(at) }
+        return Format.day(at)
     }
 }
 

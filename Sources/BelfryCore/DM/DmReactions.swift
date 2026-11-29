@@ -11,6 +11,8 @@ public struct DmChip: Hashable, Sendable {
     public let who: [String]
     /// The viewer gave it.
     public let mine: Bool
+    /// When each person gave it (MSG-23)
+    public var at: [String: Int] = [:]
 }
 
 /// What this phone has read of reactions: the reactions by their rumor id, and the kind 5s read
@@ -59,15 +61,16 @@ public struct DmReactions: Codable, Hashable, Sendable {
         let list = reactions.filter { $0.value.target == target }.sorted { a, b in a.value.at != b.value.at ? a.value.at < b.value.at : a.key < b.key }
         var order = [String]()
         var who = [String: [String]]()
+        var at = [String: [String: Int]]()
         for (_, r) in list {
             if who[r.emoji] == nil { order.append(r.emoji) }
-            if who[r.emoji]?.contains(r.author) != true { who[r.emoji, default: []].append(r.author) }
+            if who[r.emoji]?.contains(r.author) != true { who[r.emoji, default: []].append(r.author); at[r.emoji, default: [:]][r.author] = r.at }
         }
         let ranked = order.enumerated().sorted { a, b in
             let ca = who[a.element]!.count, cb = who[b.element]!.count
             return ca != cb ? ca > cb : a.offset < b.offset
         }
-        return ranked.map { DmChip(emoji: $0.element, who: who[$0.element]!, mine: who[$0.element]!.contains(viewer)) }
+        return ranked.map { DmChip(emoji: $0.element, who: who[$0.element]!, mine: who[$0.element]!.contains(viewer), at: at[$0.element] ?? [:]) }
     }
 
     /// The viewer's reaction rumor with EMOJI on TARGET, if any (to take it back).

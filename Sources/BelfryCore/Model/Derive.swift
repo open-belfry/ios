@@ -300,7 +300,16 @@ public struct Reaction: Hashable, Sendable {
     public let emoji: String
     public var who: [String] // in first-seen order
     public var mine: String? // my reaction event id
-    public init(emoji: String, who: [String], mine: String? = nil) { self.emoji = emoji; self.who = who; self.mine = mine }
+    /// When each person reacted with it (their kind 7's created_at; MSG-23: who reacted, and when)
+    public var at: [String: Int] = [:]
+    public init(emoji: String, who: [String], mine: String? = nil, at: [String: Int] = [:]) { self.emoji = emoji; self.who = who; self.mine = mine; self.at = at }
+    /// The people who reacted with it, newest first.
+    public var newestFirst: [(pubkey: String, at: Int?)] {
+        who.enumerated().sorted { a, b in
+            let x = at[a.element] ?? 0, y = at[b.element] ?? 0
+            return x != y ? x > y : a.offset > b.offset
+        }.map { ($0.element, at[$0.element]) }
+    }
 }
 
 public struct ThreadInfo: Hashable, Sendable {
@@ -1086,10 +1095,10 @@ public final class Derive {
             guard !emoji.isEmpty, emoji.utf16.count <= 16 else { continue }
             var list = byMsg[target] ?? []
             if let i = list.firstIndex(where: { $0.emoji == emoji }) {
-                if !list[i].who.contains(e.pubkey) { list[i].who.append(e.pubkey) }
+                if !list[i].who.contains(e.pubkey) { list[i].who.append(e.pubkey); list[i].at[e.pubkey] = e.createdAt }
                 if e.pubkey == me { list[i].mine = e.id }
             } else {
-                list.append(Reaction(emoji: emoji, who: [e.pubkey], mine: e.pubkey == me ? e.id : nil))
+                list.append(Reaction(emoji: emoji, who: [e.pubkey], mine: e.pubkey == me ? e.id : nil, at: [e.pubkey: e.createdAt]))
             }
             byMsg[target] = list
         }
