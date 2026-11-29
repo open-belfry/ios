@@ -59,11 +59,7 @@ struct ChannelView: View {
         let d = model.derive
         let g = model.group(id)
         // activity lines (d): collapsed only in 0.8.0 (the lead): a tap opens the item
-        var rows = d.feedRows(id, topic: topic, openThreads: openThreads, actions: true)
-        // screenshots `feedtop` (the belfry.sh homepage): the feed from Kofi's link on, so nothing
-        // sits blurred under the header
-        if model.launch.screen == "feedtop", let k = d.messages(id).last(where: { $0.text.hasPrefix("The council opens grants") })?.id,
-           let i = rows.firstIndex(where: { $0.id == k }) { rows = Array(rows[i...]) }
+        let rows = shownRows(d.feedRows(id, topic: topic, openThreads: openThreads, actions: true), d)
         let threads = d.threadsOf(id)
         let reactions = d.reactions(id)
         let todos = d.todosBySource(id)
@@ -429,7 +425,15 @@ struct ChannelView: View {
     }
 
     /// Opening a channel: its end, once the lazy rows are laid out (twice: they settle).
-    func toEnd(_ proxy: ScrollViewProxy) {
+    /// screenshots `feedtop` (the belfry.sh homepage): the feed from Kofi's link on, so nothing sits
+    /// blurred under the header
+    func shownRows(_ rows: [FeedRow], _ d: Derive) -> [FeedRow] {
+        guard model.launch.screen == "feedtop", let k = d.messages(id).last(where: { $0.text.hasPrefix("The council opens grants") })?.id,
+              let i = rows.firstIndex(where: { $0.id == k }) else { return rows }
+        return Array(rows[i...])
+    }
+
+        func toEnd(_ proxy: ScrollViewProxy) {
         DispatchQueue.main.async { feedPos.toEnd() }
         // lazy rows are estimated first: scroll again once they are measured
         for t in [0.2, 0.5, 1.0] {
