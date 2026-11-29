@@ -66,7 +66,36 @@ enum Demo {
         ("ana", "Ana Silva"), ("ben", "Ben Okafor"), ("chloe", "Chloé Martin"), ("dev", "Dev Patel"), ("emma", "Emma Lind"),
     ]
 
-    static func signer(_ name: String) -> LocalSigner { try! LocalSigner(secret: secret(name)) }
+    /// `-cast home` (the belfry.sh homepage, 2026-11-29): the same demo with the cast the three
+    /// platforms share, so the iPhone / Android / Web tabs match: Sam Carter, Maya Okafor, Tomás Rivera,
+    /// Kofi Mensah, Inès Dubois, Lena Fischer, and Scout (Kofi's agent). Lina's conversation is Lena's.
+    static var homeCast = false
+    static let castNames: [(String, String)] = [
+        ("Sam Rivera", "Sam Carter"), ("Ana Silva", "Maya Okafor"), ("Ben Okafor", "Tomás Rivera"), ("Chloé Martin", "Inès Dubois"),
+        ("Dev Patel", "Kofi Mensah"), ("Emma Lind", "Lena Fischer"), ("Lina Moreau", "Lena Fischer"), ("Minutes helper", "Scout"),
+        ("Ana", "Maya"), ("Ben", "Tomás"), ("Chloé", "Inès"), ("Chloe", "Inès"), ("Dev", "Kofi"), ("Emma", "Lena"), ("Lina", "Lena"),
+        ("ana@", "maya@"), ("ben@", "tomas@"), ("chloe@", "ines@"), ("dev@demo", "kofi@demo"), ("emma@", "lena@"), ("lina@", "lena@"),
+    ]
+    private static let castRx: NSRegularExpression = {
+        let alts = castNames.map(\.0).sorted { $0.count > $1.count }
+            .map { NSRegularExpression.escapedPattern(for: $0) + ($0.last!.isLetter ? "\\b" : "") }
+        return try! NSRegularExpression(pattern: "\\b(?:" + alts.joined(separator: "|") + ")")
+    }()
+    /// A text of the demo in the homepage cast (unchanged otherwise).
+    static func cast(_ s: String) -> String {
+        guard homeCast else { return s }
+        let map = Dictionary(castNames, uniquingKeysWith: { a, _ in a })
+        let ns = s as NSString
+        var out = "", last = 0
+        for m in castRx.matches(in: s, range: NSRange(location: 0, length: ns.length)) {
+            out += ns.substring(with: NSRange(location: last, length: m.range.location - last))
+            out += map[ns.substring(with: m.range)] ?? ns.substring(with: m.range)
+            last = m.range.location + m.range.length
+        }
+        return out + ns.substring(from: last)
+    }
+
+    static func signer(_ name: String) -> LocalSigner { try! LocalSigner(secret: secret(homeCast && name == "lina" ? "emma" : name)) }
 
     static func seed(engine: SyncEngine, dms: DirectMessages) async {
         // Sam is the demo's member; on the guest-mode demo this phone is a reader, not Sam
@@ -76,7 +105,8 @@ enum Demo {
         let day = 86400
         var evs = [NostrEvent]()
         func ev(_ who: LocalSigner, _ kind: Int, _ at: Int, _ tags: [Tag], _ content: String = "") -> NostrEvent {
-            try! who.signNow(EventTemplate(kind: kind, content: content, tags: tags, createdAt: at))
+            let tags = homeCast ? tags.map { t in t.enumerated().map { $0.offset == 0 ? $0.element : cast($0.element) } } : tags
+            return try! who.signNow(EventTemplate(kind: kind, content: cast(content), tags: tags, createdAt: at))
         }
         let ps = Dictionary(uniqueKeysWithValues: people.map { ($0.0, signer($0.0)) })
         let relay = signer("relay")
@@ -452,14 +482,14 @@ enum Demo {
         // channels: the other screens keep their people), and a group of five
         let lina = signer("lina")
         engine.add([ev(lina, 0, now - 30 * day, [], "{\"name\":\"Lina Moreau\",\"nip05\":\"lina@demo.belfry.sh\"}")], verify: false)
-        try? await dms.demoDM(from: lina, text: "Can you bring the long ladder on Saturday?", at: now - 26 * 3600)
-        try? await dms.demoSent(to: lina.pubkey, text: "Yes, I'll drop it at the hall at 8:30.", at: now - 26 * 3600 + 120)
-        try? await dms.demoDM(from: lina, text: "Thanks! The key is under the blue pot.", at: now - 2 * 3600 - 600)
-        try? await dms.demoDM(from: lina, text: "Writing from my new phone 👋", at: now - 1800)
-        try? await dms.demoDM(from: ps["emma"]!, text: "Who brings the soup pots on Sunday?", at: now - 3 * day,
+        try? await dms.demoDM(from: lina, text: cast("Can you bring the long ladder on Saturday?"), at: now - 26 * 3600)
+        try? await dms.demoSent(to: lina.pubkey, text: cast("Yes, I'll drop it at the hall at 8:30."), at: now - 26 * 3600 + 120)
+        try? await dms.demoDM(from: lina, text: cast("Thanks! The key is under the blue pot."), at: now - 2 * 3600 - 600)
+        try? await dms.demoDM(from: lina, text: cast("Writing from my new phone 👋"), at: now - 1800)
+        try? await dms.demoDM(from: ps["emma"]!, text: cast("Who brings the soup pots on Sunday?"), at: now - 3 * day,
                               others: [ps["ana"]!.pubkey, ps["ben"]!.pubkey, lina.pubkey])
-        try? await dms.demoDM(from: ps["ana"]!, text: "Hi Sam! Can you open the hall on Saturday at 9?", at: now - 7200, reaction: "👍")
-        try? await dms.demoDM(from: ps["dev"]!, text: "I found the spare bike parts you asked about.", at: now - 2 * day)
+        try? await dms.demoDM(from: ps["ana"]!, text: cast("Hi Sam! Can you open the hall on Saturday at 9?"), at: now - 7200, reaction: "👍")
+        try? await dms.demoDM(from: ps["dev"]!, text: cast("I found the spare bike parts you asked about."), at: now - 2 * day)
         try? await dms.demoMail(bridgeSecret: secret("bridge"), sender: "\"Town Hall\" <events@townhall.example>", subject: "Street party permit",
                                 text: "Hello,\n\nYour request for the street party on 14 June is approved.\n\nKind regards,\nTown Hall", at: now - 5 * 3600)
         // boards messages/email-pictures (canvas v179): an e-mail with three pictures and a PDF
@@ -472,7 +502,7 @@ enum Demo {
         // board messages/encryption-shared-history: Dev shared the earlier messages with this device
         dms.demoShared(conv: "n:" + ps["dev"]!.pubkey, by: ps["dev"]!.pubkey)
         // board messages/encryption-thread: one message that came without the lock ("Not sealed")
-        dms.demoUnsealed(conv: "n:" + lina.pubkey, text: "Thanks! The key is under the blue pot.")
+        dms.demoUnsealed(conv: "n:" + lina.pubkey, text: cast("Thanks! The key is under the blue pot."))
         // the screenshots of a send that is not out yet (SPEC 19.50): my last message to Ana waits
         let args = ProcessInfo.processInfo.arguments
         // a direct message with its sender's preview (canvas channels/og-dm; SPEC 19.69): the newest conversation
@@ -480,7 +510,7 @@ enum Demo {
             let link = "https://toolshare.example/stories/street-library"
             let p = LinkPreview(url: link, title: "How a street tool library lends 400 drills a year",
                                 description: "Neighbours started lending their tools from a garage.", site: "ToolShare Journal")
-            dms.demoText("Did you see this? " + link, group: nil, in: "n:" + lina.pubkey, from: lina.pubkey, at: now - 60, preview: p.tags())
+            dms.demoText(cast("Did you see this? ") + link, group: nil, in: "n:" + lina.pubkey, from: lina.pubkey, at: now - 60, preview: p.tags())
         }
         // pictures, files and a recording in the conversation with Ana (boards messages/attach-*)
         if let i = args.firstIndex(of: "-screen"), i + 1 < args.count, args[i + 1].hasPrefix("dmfiles") {
@@ -491,14 +521,14 @@ enum Demo {
             for (k, n) in [2, 3, 4].enumerated() {
                 dms.demoFile(jpeg(n), mime: "image/jpeg", name: nil, dim: "900x900", group: g, in: ana, from: me, at: now - 3000 + k)
             }
-            dms.demoText("The seedlings came up!", group: g, in: ana, from: me, at: now - 2996)
+            dms.demoText(cast("The seedlings came up!"), group: g, in: ana, from: me, at: now - 2996)
             var pdf = Data("%PDF-1.4 demo".utf8); pdf.append(Data(count: 1_200_000))
             dms.demoFile(pdf, mime: "application/pdf", name: "Garden plan 2027.pdf", in: ana, from: ps["ana"]!.pubkey, at: now - 2000)
             dms.demoFile(Data(count: 60_000), mime: "audio/mp4", name: nil, duration: 42, in: ana, from: me, at: now - 1000)
             if args[i + 1] == "dmfilessending" { dms.demoPendingFiles(in: ana) }
         }
         if let i = args.firstIndex(of: "-screen"), i + 1 < args.count, ["sendstill", "sendnotyet"].contains(args[i + 1]) {
-            dms.demoPending(conv: "n:" + ps["ana"]!.pubkey, text: "Yes, I'll be there at 9 with the keys.", at: now - 40)
+            dms.demoPending(conv: "n:" + ps["ana"]!.pubkey, text: cast("Yes, I'll be there at 9 with the keys."), at: now - 40)
         }
 
         // ---- 0.8.0 (g), one shape's e-mail thread (boards one-shape/email-*): Lou's e-mail to
@@ -520,10 +550,10 @@ enum Demo {
                         ev(you, 1111, start + 1500, draft.tags, draftText)], verify: false)
         }
         // ---- one shape, 0.8.0 (canvas one-shape/dm-thread): a thread in the conversation with Ana
-        if let root = try? await dms.demoDM(from: ps["ana"]!, text: "And could you bring the extension cable from the store room?", at: now - 7100) {
-            try? await dms.demoSent(to: ps["ana"]!.pubkey, text: "The long orange one or the reel?", at: now - 6600, root: root)
-            try? await dms.demoDM(from: ps["ana"]!, text: "The reel, the bike stands need two plugs.", at: now - 6480, root: root)
-            try? await dms.demoSent(to: ps["ana"]!.pubkey, text: "Yes to both.", at: now - 6300)
+        if let root = try? await dms.demoDM(from: ps["ana"]!, text: cast("And could you bring the extension cable from the store room?"), at: now - 7100) {
+            try? await dms.demoSent(to: ps["ana"]!.pubkey, text: cast("The long orange one or the reel?"), at: now - 6600, root: root)
+            try? await dms.demoDM(from: ps["ana"]!, text: cast("The reel, the bike stands need two plugs."), at: now - 6480, root: root)
+            try? await dms.demoSent(to: ps["ana"]!.pubkey, text: cast("Yes to both."), at: now - 6300)
             await dms.process()
         }
     }

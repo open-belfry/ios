@@ -768,6 +768,7 @@ final class AppModel: ObservableObject {
         Drafts.clearAll() // the demo starts empty (only offered signed out, where drafts are gone already)
         let s = StoredSession(domain: "demo.belfry.sh", bunkerURL: nil, clientSecret: (reader ? Demo.readerSecret : Demo.meSecret).hex, pubkey: nil, demo: true,
                               reading: reader ? true : nil, guestChannel: reader ? generalId : nil)
+        Demo.homeCast = launch.cast == "home"
         var cfg = BelfryConfig.defaults(domain: "demo.belfry.sh")
         cfg.name = "Riverside Commons"
         // Sam administers the demo belfry (settings, roles, requests, the charter show); the reader is a guest
@@ -778,6 +779,8 @@ final class AppModel: ObservableObject {
         if ["membersagents", "memberssearch", "myprofile"].contains(launch.screen ?? "") {
             cfg.agentsMap = [Demo.signer("helper").pubkey: (try! LocalSigner(secret: Demo.meSecret)).pubkey]
         }
+        // the homepage cast: Scout is Kofi's agent
+        if Demo.homeCast { cfg.agentsMap = [Demo.signer("helper").pubkey: Demo.signer("dev").pubkey] }
         // screenshots `brand…`: a belfry with a dark brand colour (the colours it serves per appearance)
         if launch.screen?.hasPrefix("brand") == true {
             cfg.branding = Branding(primary: "#2b402e", secondary: "#ad6e21",
@@ -1254,6 +1257,8 @@ struct LaunchOptions {
     let joinMember: Bool
     /// `-card <id>`: a printed card scanned (the demo's cards, `AppModel+Cards`).
     let card: String?
+    /// `-cast home`: the demo with the belfry.sh homepage's cast (`Demo.homeCast`).
+    let cast: String?
 
     init() {
         let args = ProcessInfo.processInfo.arguments
@@ -1264,6 +1269,7 @@ struct LaunchOptions {
         if let i = args.firstIndex(of: "-signin"), i + 1 < args.count { signin = args[i + 1] } else { signin = nil }
         if let i = args.firstIndex(of: "-guest"), i + 1 < args.count { guest = args[i + 1] } else { guest = nil }
         if let i = args.firstIndex(of: "-card"), i + 1 < args.count { card = args[i + 1] } else { card = nil }
+        if let i = args.firstIndex(of: "-cast"), i + 1 < args.count { cast = args[i + 1] } else { cast = nil }
     }
 }
 

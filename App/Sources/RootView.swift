@@ -617,7 +617,7 @@ struct RootView: View {
         case "rolepicker":
             selection = .members
             DispatchQueue.main.asyncAfter(deadline: .now() + 2) { model.openProfile = Demo.signer("dev").pubkey }
-        case "guestprofile", "guestagentprofile":
+        case "guestprofile", "guestagentprofile", "agentprofile":
             // a guest's card (board home/profile-guest): Lou, with the tags the register holds; the guest agent
             selection = .channel(generalId)
             let who = Demo.signer(model.launch.screen == "guestprofile" ? "guest" : "helper").pubkey
@@ -635,7 +635,7 @@ struct RootView: View {
         case "editprofile", "me":
             selection = .channel(generalId)
             DispatchQueue.main.asyncAfter(deadline: .now() + 2) { account = true }
-        case "members", "todos", "todo", "todoassign", "files", "log", "chsettings", "pinned", "membersinvitech": selection = .channel(generalId)
+        case "members", "todos", "todo", "todoassign", "files", "dropbox", "log", "chsettings", "pinned", "membersinvitech": selection = .channel(generalId)
         // the end of a channel's Settings (E-mail, Pin): the garden, which Sam does not administer
         // by role but the demo's steward edits
         case "chsettingsend": selection = .channel("garden-3f2a")

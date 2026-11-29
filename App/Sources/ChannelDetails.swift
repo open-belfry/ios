@@ -203,6 +203,8 @@ struct FilesTab: View {
             Section("Files") { ForEach(others, id: \.url) { MediaView(media: $0) } }
         }
         Section {}.sheet(isPresented: $drop) { DropLinkSheet(id: id) }
+            // screenshots `dropbox`: a new drop box link with its QR
+            .onAppear { if model.launch.screen == "dropbox" { DispatchQueue.main.asyncAfter(deadline: .now() + 1) { drop = true } } }
     }
 }
 
@@ -233,6 +235,7 @@ struct DropLinkSheet: View {
                     Section { BusyButton("Make the link") { token = model.createDropLink(id, days: days, login: login) } }
                 }
             }
+            .task { if model.launch.screen == "dropbox" && token == nil { token = model.createDropLink(id, days: 7, login: false) } }
             .navigationTitle("Drop box link")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
