@@ -73,7 +73,7 @@ def blank(path, name):
 
 
 # screens whose scripted steps take longer (a link made after its sheet opened)
-EXTRA = {"cast-inviteexternal": 6, "cast-eventhalf": 3}
+EXTRA = {"cast-inviteexternal": 14, "cast-eventhalf": 3, "cast-dropbox": 4, "cast-membersinvite": 4, "cast-eventinvite": 4}
 
 
 def settle(path, screen=""):

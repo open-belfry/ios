@@ -53,6 +53,8 @@ shot home-event cast-eventhalf light
 shot home-event2 cast-eventfull light
 shot home-dropbox cast-dropbox light
 shot home-invite cast-inviteexternal light
+shot home-invite2 cast-membersinvite light
+shot home-invite3 cast-eventinvite light
 shot home-agent castm-agentprofile light
 shot home-private cast-encthread light
 shot 140-todos todos light
