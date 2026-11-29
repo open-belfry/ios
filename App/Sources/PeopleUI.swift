@@ -924,6 +924,7 @@ struct ActivityRow: View {
             var named = Rx("nostr:[a-z0-9]+").replace(model.derive.plainRefs(plain), with: "")
             // a link as its site only: an address can carry a key (never an id as text)
             named = Rx("https?://([^/\\s]+)\\S*").replace(named, with: "$1")
+            named = Rx("https?://").replace(named, with: "")
             let line = named.replacingOccurrences(of: "\n", with: " ").trimmingCharacters(in: .whitespaces)
             return line.isEmpty ? "Shared a link" : line
         case .createdEvent(let t): return "Created the event \(t)"
