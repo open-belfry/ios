@@ -193,6 +193,9 @@ struct FilesTab: View {
                 }
             }
         }
+        // on the drop box section itself: an empty Section is never drawn, nor a sheet hung on it
+        // (a probable fix for "New drop box link" doing nothing, seen only in screenshot runs)
+        .sheet(isPresented: $drop) { DropLinkSheet(id: id) }
         Section("Photos") {
             if photos.isEmpty { Text("No photos yet.").foregroundStyle(.secondary) }
             LazyVGrid(columns: [GridItem(.adaptive(minimum: 96), spacing: 6)], spacing: 6) {
@@ -202,7 +205,6 @@ struct FilesTab: View {
         if !others.isEmpty {
             Section("Files") { ForEach(others, id: \.url) { MediaView(media: $0) } }
         }
-        Section {}.sheet(isPresented: $drop) { DropLinkSheet(id: id) }
     }
 }
 

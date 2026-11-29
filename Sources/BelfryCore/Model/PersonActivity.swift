@@ -47,7 +47,9 @@ extension Derive {
         for k in [9, 1111] {
             for e in ofKind(k) where authorOf(e) == pk && !e.content.isEmpty && !gone.contains(e.id) {
                 let first = e.content.split(whereSeparator: \.isNewline).first.map(String.init) ?? e.content
-                add(e, .wrote(text: first.sliceUnits(140)))
+                // the whole first line (up to 1000): the screen shortens links first, then cuts by lines,
+                // so an address is never cut before it is shortened (a bare "https://" was shown)
+                add(e, .wrote(text: first.sliceUnits(1000)))
             }
         }
         // events made, and answered
