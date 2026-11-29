@@ -373,9 +373,9 @@ struct ReactorsSheet: View {
                 }
             }
             .listStyle(.insetGrouped)
-            .navigationTitle(reactions.count > 1 ? "Reactions" : "\(emoji) \(reactions.first?.who.count ?? 0)")
+            // boards channels/react-sheet, react-dm-single: "Reactions" with tabs; one emoji: "❤️ · 2"
+            .navigationTitle(reactions.count > 1 ? "Reactions" : "\(emoji) · \(reactions.first?.who.count ?? 0)")
             .navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
         }
         .accessibilityIdentifier("reactors-sheet")
     }
@@ -385,21 +385,24 @@ struct ReactorsSheet: View {
             Avatar(pubkey: pk, size: 36)
             Text(pk == model.me ? "You" : model.name(pk)).font(.body).lineLimit(1)
             Spacer(minLength: 8)
-            if let at { Text(ReactorsSheet.when(at)).font(.subheadline).foregroundStyle(.secondary).monospacedDigit() }
-            if reactions.count > 1 { Text(emoji).font(.body).accessibilityHidden(true) }
+            if let at { Text(ReactorsSheet.when(at)).font(.subheadline).foregroundStyle(.secondary) }
         }
         .contentShape(Rectangle())
         .accessibilityElement(children: .combine)
     }
 
-    /// "9:41 AM" today, "Yesterday 9:41 AM", else "Mon 9:41 AM" this week, "12 Nov".
-    static func when(_ at: Int) -> String {
+    /// "Just now", "12 min ago", "2 h ago" today, "Yesterday", then a date ("Nov 27").
+    static func when(_ at: Int, now: Date = Date()) -> String {
         let d = Date(timeIntervalSince1970: TimeInterval(at))
         let cal = Calendar.current
-        if cal.isDateInToday(d) { return Format.time(at) }
-        if cal.isDateInYesterday(d) { return "Yesterday " + Format.time(at) }
-        if let days = cal.dateComponents([.day], from: d, to: Date()).day, days < 7 { return d.formatted(.dateTime.weekday(.abbreviated)) + " " + Format.time(at) }
-        return Format.day(at)
+        let s = Int(now.timeIntervalSince(d))
+        if cal.isDateInToday(d) {
+            if s < 60 { return "Just now" }
+            if s < 3600 { return "\(s / 60) min ago" }
+            return "\(s / 3600) h ago"
+        }
+        if cal.isDateInYesterday(d) { return "Yesterday" }
+        return cal.isDate(d, equalTo: now, toGranularity: .year) ? d.formatted(.dateTime.month(.abbreviated).day()) : d.formatted(.dateTime.month(.abbreviated).day().year())
     }
 }
 
