@@ -467,13 +467,23 @@ struct ConversationView: View {
             } else if notes, model.sealed.format3 {
                 // format 3: "Encrypted for your N devices" under the name; a tap: Who can read this
                 ToolbarItem(placement: .principal) { Enc3NotesHeader { hideKeyboard(); encryption = true } }
-            } else if sealed != nil || model.sealed.notAllowed || (notes && model.notesLocked) {
-                // a group, an e-mail thread: its title with the lock (always while this device is not allowed)
+            } else if sealed != nil || model.sealed.notAllowed || (notes && model.notesLocked) || (mail && !MailThreads.isNewMail(conv)) {
+                // a group, an e-mail thread: its title with the lock (always while this device is not allowed);
+                // an e-mail thread names the address its replies go to under the subject (Xavier,
+                // 2026-12-01: replies went to the thread's Gmail address and nothing said so)
                 ToolbarItem(placement: .principal) {
-                    HStack(spacing: 0) {
-                        Text(mail && !MailThreads.isNewMail(conv) ? (model.dms?.threadName(conv) ?? "") : convName(model, conv))
-                            .font(.headline).lineLimit(1)
-                        SealedLock { hideKeyboard(); encryption = true }.frame(width: 24, height: 30)
+                    VStack(spacing: 0) {
+                        HStack(spacing: 0) {
+                            Text(mail && !MailThreads.isNewMail(conv) ? (model.dms?.threadName(conv) ?? "") : convName(model, conv))
+                                .font(.headline).lineLimit(1)
+                            if sealed != nil || model.sealed.notAllowed || (notes && model.notesLocked) {
+                                SealedLock { hideKeyboard(); encryption = true }.frame(width: 24, height: mail ? 22 : 30)
+                            }
+                        }
+                        if mail, !MailThreads.isNewMail(conv), !MailThreads.address(conv).isEmpty {
+                            Text(MailThreads.address(conv)).font(.caption).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
+                                .accessibilityIdentifier("mail-thread-address")
+                        }
                     }
                 }
             }
