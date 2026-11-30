@@ -67,3 +67,18 @@ final class DeviceRowsTests: XCTestCase {
         XCTAssertEqual(DeviceModel.name(identifier: "iPad14,1"), "iPad")
     }
 }
+
+final class ProfileLinkTests: XCTestCase {
+    func testProfileLink() {
+        XCTAssertEqual(ProfileLink.url(domain: "belfry.sh", username: "Lou"), "https://chat.belfry.sh/u/lou")
+        XCTAssertEqual(ProfileLink.username(address: "lou@belfry.sh", domain: "belfry.sh"), "lou")
+        XCTAssertNil(ProfileLink.username(address: "lou@other.org", domain: "belfry.sh"))
+        XCTAssertNil(ProfileLink.username(address: nil, domain: "belfry.sh"))
+        let p = ProfileLink.parse(URL(string: "https://chat.belfry.sh/u/lou")!)
+        XCTAssertEqual(p?.domain, "belfry.sh"); XCTAssertEqual(p?.username, "lou")
+        XCTAssertEqual(ProfileLink.parse(URL(string: "https://chat.belfry.sh/#/u/Ana.S")!)?.username, "ana.s")
+        XCTAssertNil(ProfileLink.parse(URL(string: "https://chat.belfry.sh/u/lou/extra")!))
+        XCTAssertNil(ProfileLink.parse(URL(string: "https://chat.belfry.sh/u/npub1x%20y")!))
+        XCTAssertNil(ProfileLink.parse(URL(string: "https://evil.example/u/lou")!))
+    }
+}

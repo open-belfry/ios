@@ -19,10 +19,28 @@ extension AppModel {
         if handleTicketURL(url) { return }
         if let c = CardLink.parse(url) { openCard(PendingCard(domain: c.domain, id: c.id, confirm: CardLink.confirmToken(url))); return }
         if let a = LoginLink.parse(url) { pendingLinkSecret = LoginLink.linkSecret(url); Task { await logIn(with: a) }; return }
+        if let p = ProfileLink.parse(url) { openProfileLink(p); return }
         guard let (domain, token) = InviteLink.parse(url) else { return }
         pendingInvite = PendingInvite(domain: domain, token: token)
         // signed out: straight to the channel in guest mode (one loading screen, no name asked)
         if phase == .signedOut, pendingCode == nil, !inviteSignInFirst { inviteProblem = nil; openInvite(pendingInvite!) }
+    }
+
+    /// A profile link (UI-68): the person's profile, found by their username on this belfry
+    /// (NIP-05). Another belfry, or signed out: nothing opens (a toast says why).
+    func openProfileLink(_ p: (domain: String, username: String)) {
+        guard phase == .ready, p.domain == config.domain else {
+            showToast("This profile is on \(p.domain). Open it with an account there.")
+            return
+        }
+        if let pk = derive.profiles().first(where: { ProfileLink.username(address: $0.value.nip05, domain: config.domain) == p.username })?.key {
+            openProfile = pk
+            return
+        }
+        Task { @MainActor in
+            if let pk = await Discovery.nip05(name: p.username, domain: config.domain) { openProfile = pk }
+            else { showToast("No one here goes by \(p.username).") }
+        }
     }
 
     /// Someone signed in uses a guest link: their account gets the channel (no second account).

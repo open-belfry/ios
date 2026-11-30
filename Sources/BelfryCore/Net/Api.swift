@@ -183,6 +183,33 @@ public enum InviteLink {
     }
 }
 
+/// A person's profile link (UI-68): https://chat.<domain>/u/<username> (the server answers 302 to
+/// /#/u/<username>; "/u/*" is in apple-app-site-association). Never an npub.
+public enum ProfileLink {
+    public static let usernameRx = Rx("^[a-z0-9][a-z0-9._-]{0,63}$")
+
+    public static func url(domain: String, username: String) -> String { "https://chat.\(domain)/u/\(username.lowercased())" }
+
+    /// The username of an address ("lou@belfry.sh" on belfry.sh → "lou"); nil for another domain.
+    public static func username(address: String?, domain: String) -> String? {
+        guard let a = address?.lowercased(), let at = a.firstIndex(of: "@"), String(a[a.index(after: at)...]) == domain.lowercased() else { return nil }
+        let u = String(a[..<at])
+        return usernameRx.test(u) ? u : nil
+    }
+
+    /// Only the domain and the username are read from the address.
+    public static func parse(_ url: URL) -> (domain: String, username: String)? {
+        guard url.scheme == "https", let host = url.host?.lowercased(), host.hasPrefix("chat.") else { return nil }
+        let domain = String(host.dropFirst(5))
+        guard Discovery.isDomain(domain) else { return nil }
+        var parts = url.path.split(separator: "/").map(String.init)
+        if parts.isEmpty, let f = url.fragment { parts = f.split(separator: "/").map(String.init) }
+        guard parts.count == 2, parts[0] == "u" else { return nil }
+        let u = parts[1].lowercased()
+        return usernameRx.test(u) ? (domain, u) : nil
+    }
+}
+
 public struct BelfryAPI: Sendable {
     public let config: BelfryConfig
     public let signer: Signer?
