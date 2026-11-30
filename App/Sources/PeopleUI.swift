@@ -281,7 +281,7 @@ struct ProfileView: View {
         .sheet(isPresented: $qr) { ProfileQRSheet(pubkey: pubkey) }
         .navigationDestination(isPresented: $picking) { RoleChoiceList(pubkey: pubkey, report: { error = $0 }).overRoot() }
         .onAppear {
-            if model.launch.screen == "profileqr" || model.launch.screen == "profileqremail" { DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) { qr = true } }
+            if model.launch.screen == "profileqr" || model.launch.screen == "profileqremail" { DispatchQueue.main.asyncAfter(deadline: .now() + 2.5) { qr = true } }
             if model.launch.screen == "rolepicker", model.derive.isCommunityAdmin { DispatchQueue.main.asyncAfter(deadline: .now() + 1) { picking = true } }
         }
         .onAppear { if model.launch.screen == "agentrename" && !renaming { DispatchQueue.main.asyncAfter(deadline: .now() + 1) { renaming = true } } }
