@@ -680,9 +680,13 @@ public final class DirectMessages: @unchecked Sendable {
 
     static let heldNote = "hold: this device is not added yet"
 
-    /// The person an e-mail's rumor names (§10): the belfry key when known (format 3 addresses it
-    /// as one more person of the message), else the bridge. A format-1 wrap ignores the tag.
-    func mailPeople(_ bridge: String) -> [Tag] { [["p", engine.config.belfryKey.flatMap { Enc.isKey($0) ? $0 : nil } ?? bridge]] }
+    /// The person an e-mail's rumor names (§10), only where format 3 is expected (format 3
+    /// addresses the belfry key as one more person of the message): the belfry key, else the
+    /// bridge. Format-1 bytes stay exactly as before (no p), as the web (chat 7401a37).
+    func mailPeople(_ bridge: String) -> [Tag] {
+        guard EncEngine.expected(db: engine.db, config: engine.config) else { return [] }
+        return [["p", engine.config.belfryKey.flatMap { Enc.isKey($0) ? $0 : nil } ?? bridge]]
+    }
 
     /// Why an e-mail was not sent, in words for its row (the held reason, else a fixed line).
     static func mailWhy(_ error: Error) -> String {
