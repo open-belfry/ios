@@ -55,6 +55,27 @@ final class MenuShots: XCTestCase {
         add(a)
     }
 
+    /// UI-68: the QR code button on my profile opens the sheet (Profile link | E-mail). The
+    /// screenshot hook never showed it (main 20b2e72); this taps the real button.
+    func testProfileQR() {
+        let app = launch("myprofile")
+        guard let qr = hittable(app.buttons.matching(identifier: "profile-qr"), timeout: 15) else {
+            shot("109h-profile-qr-no-button"); XCTFail("no QR code button on my profile"); return
+        }
+        waitStill(qr)
+        qr.tap()
+        let picker = app.segmentedControls["profile-qr-switch"]
+        let opened = picker.waitForExistence(timeout: 8) || app.otherElements["profile-qr-switch"].waitForExistence(timeout: 2)
+        sleep(1)
+        shot("109h-profile-qr-sheet")
+        XCTAssertTrue(opened, "the QR code button opened no sheet")
+        guard opened else { return }
+        let email = app.buttons["E-mail"]
+        if email.waitForExistence(timeout: 3) { email.tap(); sleep(1) }
+        shot("109i-profile-qr-sheet-email")
+        XCTAssertTrue(app.buttons["profile-qr-copy"].exists, "no Copy in the QR sheet")
+    }
+
     func testAddMenu() {
         let app = launch("composer")
         let add = app.buttons["composer-add"]

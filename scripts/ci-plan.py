@@ -43,7 +43,7 @@ MAP = [
     (r"App/Sources/(CardUI|AppModel\+Cards)", "card-.*|feed|chsettings", ""),
     (r"App/Sources/LinkPreviewUI", "og.*|feed|thread", "testKeyboardComposer"),
     (r"App/Sources/(SignInView|EventGateUI|AppModel\+SignIn|NoLinkUI|WayInUI|AppModel\+WayIn)", "signin.*", ""),
-    (r"App/Sources/(PeopleUI|ProfileParts|MembersDirectory|RequestsView|AppModel\+People)", "profileqr|profileqremail|myagent|profile|guestprofile|guestagentprofile|editprofile|me|meplace|enconlydevice|mycard|myprofile|members.*|directory|requests|rolepicker|eventrole", ""),
+    (r"App/Sources/(PeopleUI|ProfileParts|MembersDirectory|RequestsView|AppModel\+People)", "profileqr|profileqremail|myagent|profile|guestprofile|guestagentprofile|editprofile|me|meplace|enconlydevice|mycard|myprofile|members.*|directory|requests|rolepicker|eventrole", "testProfileQR"),
     (r"App/Sources/(BelfrySettings|RolesSettings|ChannelEnd)", "settings.*|channelend.*|channelarchive|rolepicker", "testDeleteEmptyChannel"),
     (r"App/Sources/(MailUI|AppModel\+MailReply)", "mail.*|fullmail", ""),
     (r"App/Sources/ProposalScreen", "proposal.*", ""),

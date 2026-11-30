@@ -123,3 +123,15 @@ final class SendMarkTests: XCTestCase {
         XCTAssertEqual(SendMark.triesLine(total: 1, byYou: 2), "2 · 0 by itself, 2 by you")
     }
 }
+
+/// receipts.md §3 (c8b006a): only a receipt's waiting copy is invisible.
+final class SilentReceiptTests: XCTestCase {
+    func testOnlyReceiptsAreInvisible() {
+        func outer(_ tags: [Tag]) -> NostrEvent { NostrEvent(pubkey: String(repeating: "a", count: 64), createdAt: 1, kind: 8572, tags: tags, content: "") }
+        XCTAssertTrue(Enc.silent(outer([["silent", "1"], ["receipt", "1"]])))
+        // my own copy of a real message is silent too: still counted when it can't be opened
+        XCTAssertFalse(Enc.silent(outer([["silent", "1"]])))
+        XCTAssertFalse(Enc.silent(outer([["receipt", "1"]])))
+        XCTAssertFalse(Enc.silent(outer([])))
+    }
+}

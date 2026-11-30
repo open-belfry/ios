@@ -560,7 +560,9 @@ public enum Enc {
 }
 
 public extension Enc {
-    /// A silent copy (["silent", "1"] on the outer 1059 / 8572, receipts.md §3): a receipt. One
-    /// that can't be opened yet is invisible: no placeholder, no unread, in no waiting count.
-    static func silent(_ e: NostrEvent) -> Bool { e.hasTag("silent", "1") }
+    /// A receipt's outer event (receipts.md §3, c8b006a: ["receipt", "1"] beside ["silent", "1"] on
+    /// the 1059 / 8572). One that can't be opened yet is invisible: no placeholder, no unread, in no
+    /// waiting count. ["silent", "1"] alone is NOT enough: my own copy of a real message is silent
+    /// too, and a device that can't open that one counts it (Xavier, 2026-11-22).
+    static func silent(_ e: NostrEvent) -> Bool { e.hasTag("silent", "1") && e.hasTag("receipt", "1") }
 }
