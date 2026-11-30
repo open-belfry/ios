@@ -65,7 +65,7 @@ final class EncEngineTests: XCTestCase {
     /// key, and judges the key rumor as made by a device on my list.
     func testAnEmailOutGoesToTheBelfryKeyAsOneMorePerson() async throws {
         let (_, enc) = try samOn()
-        let b = v.str("belfry")
+        let b = try XCTUnwrap(v.str("belfry"))
         XCTAssertEqual(enc.devices(b), .service)
         let rumor = Enc.withId(NostrEvent(pubkey: K["sam"]!, createdAt: Int.now, kind: 1301,
                                           tags: [["email-id", "e1"], ["mail-from", "sam@example.org"], ["rcpt-to", "x@example.com"], ["subject", "Hi"], ["p", b]],
