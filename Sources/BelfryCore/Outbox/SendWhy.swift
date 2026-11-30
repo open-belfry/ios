@@ -26,6 +26,8 @@ public struct SendWhy: Hashable, Sendable {
     public var limit: Int = 30
     /// Waiting: seconds into this try.
     public var elapsed: Int?
+    /// One plain line more ("This device's clock may be wrong" after date refusals).
+    public var note: String?
 
     public init(what: String, step: String, said: String? = nil, saidBy: String? = nil, at: Int? = nil, tries: Int = 0, online: Bool = true) {
         self.what = what; self.step = step; self.said = said; self.saidBy = saidBy; self.at = at; self.tries = tries; self.online = online
@@ -73,6 +75,7 @@ public struct SendWhy: Hashable, Sendable {
     public static let belfryLate = "The belfry did not answer in time"
     public static let relayLate = "The relay did not answer in time"
     public static let held = "Kept on this phone"
+    public static let clockNote = "This device's clock may be wrong"
 
     /// From the trace's step, the outbox's error and a hold here.
     public static func make(what: String, traceStep: String?, error: String?, held: String?, at: Int?, tries: Int, online: Bool,
@@ -87,7 +90,10 @@ public struct SendWhy: Hashable, Sendable {
         if let e = error, !e.isEmpty {
             if e.hasPrefix("timeout: the signer") { w.step = signer }
             else if e.hasPrefix("timeout") || e == "connection closed" { w.step = byBelfry ? belfryLate : relayLate }
-            else { w.step = byBelfry ? belfryRefused : refused; w.said = e; w.saidBy = byBelfry ? "The belfry" : "The relay" }
+            else {
+                w.step = byBelfry ? belfryRefused : refused; w.said = e; w.saidBy = byBelfry ? "The belfry" : "The relay"
+                if DirectMessages.staleDate(e) { w.note = SendWhy.clockNote }
+            }
             return w
         }
         if pending { w.state = .waiting; w.step = waitWords(traceStep) }

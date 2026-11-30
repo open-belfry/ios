@@ -112,7 +112,7 @@ struct SendWhySheet: View {
         NavigationStack {
             List {
                 Section {
-                    Text(why.lead(deadline: deadline)).font(.subheadline).foregroundStyle(.secondary)
+                    Text(why.lead(deadline: deadline) + (why.note.map { "\n" + $0 } ?? "")).font(.subheadline).foregroundStyle(.secondary)
                         .listRowBackground(Color.clear).listRowInsets(EdgeInsets(top: 0, leading: 4, bottom: 4, trailing: 4))
                         .accessibilityIdentifier("why-lead")
                 }
@@ -221,6 +221,7 @@ extension AppModel {
     /// a direct message with nothing in the outbox is made again (held ones re-checked).
     func retrySend(_ id: String) async {
         sendClock.restart(id)
+        dms?.resetStale(id)
         let items = engine?.outboxItems().filter { $0.localId == id || $0.dm == id } ?? []
         if items.isEmpty, let d = dms?.item(id) { dms?.retry(d) }
         for o in items { engine?.retry(o.localId) }
