@@ -117,10 +117,24 @@ struct SendDetailsSheet: View {
     var body: some View {
         NavigationStack {
             List {
+                // the state's mark at the left of the title, left-aligned (ticks-sheet-*); a row of the
+                // sheet, not a toolbar item (iOS 26 squeezes those into a glass circle: run 46403618844)
+                Section {
+                    VStack(alignment: .leading, spacing: 4) {
+                        HStack(spacing: 10) {
+                            SendMarkGlyph(mark: details.mark, font: .title3.weight(.semibold))
+                            Text(details.title).font(.title3.weight(.semibold)).foregroundStyle(.primary)
+                        }
+                        .accessibilityElement(children: .combine)
+                        .accessibilityAddTraits(.isHeader)
+                        .accessibilityIdentifier("send-title")
+                        Text(details.subtitle).font(.subheadline).foregroundStyle(.secondary)
+                    }
+                    .listRowBackground(Color.clear)
+                    .listRowInsets(EdgeInsets(top: 16, leading: 4, bottom: 0, trailing: 4))
+                }
                 Section {
                     ForEach(details.steps, id: \.self) { s in StepRow(step: s) }
-                } header: {
-                    Text(details.subtitle).textCase(nil)
                 }
                 if details.actions {
                     Section {
@@ -150,19 +164,7 @@ struct SendDetailsSheet: View {
                 }
             }
             .listStyle(.insetGrouped)
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                // the state's mark at the left of the title, left-aligned (ticks-sheet-*)
-                ToolbarItem(placement: .topBarLeading) {
-                    HStack(spacing: 8) {
-                        SendMarkGlyph(mark: details.mark, font: .headline)
-                        Text(details.title).font(.headline)
-                    }
-                    .accessibilityElement(children: .combine)
-                    .accessibilityAddTraits(.isHeader)
-                    .accessibilityIdentifier("send-title")
-                }
-            }
+            .toolbar(.hidden, for: .navigationBar)
         }
         .presentationDetents(details.actions ? [.medium, .large] : [.medium])
         .presentationDragIndicator(.visible)
