@@ -307,14 +307,16 @@ final class MenuShots: XCTestCase {
     /// over · Reassign… then), ••• → Unassign takes it off again (Assign to me back).
     func testTodoAssign() {
         let app = launch("todos")
-        let row = app.buttons["todo-open"].firstMatch
-        XCTAssertTrue(row.waitForExistence(timeout: 10), "no to-do row")
-        row.swipeRight()
+        // the To-dos screen's own list cell (the feed under it keeps its own to-do buttons in the tree)
+        let cell = app.cells.containing(.button, identifier: "todo-open").firstMatch
+        XCTAssertTrue(cell.waitForExistence(timeout: 12), "no to-do row in the To-dos list")
+        let row = cell.buttons["todo-open"].firstMatch
+        cell.swipeRight()
         XCTAssertTrue(app.buttons["Me"].firstMatch.waitForExistence(timeout: 5), "the right swipe offers no Me")
         XCTAssertTrue(app.buttons["Someone else…"].firstMatch.exists, "the right swipe offers no Someone else…")
         sleep(1)
         shot("58a-todo-swipe")
-        row.swipeLeft()
+        cell.swipeLeft()
         sleep(1)
         row.tap()
         let more = app.buttons["todo-more"].firstMatch
