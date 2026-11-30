@@ -27,6 +27,16 @@ struct MessageRow: View {
     @Environment(\.messageMenu) private var menu
     @State private var tapped = 0
 
+    /// My message's mark after its time: clock / ! while it is not out, else ✓ (the receipts come next).
+    @ViewBuilder private func ownMark(_ p: OutboxItem?) -> some View {
+        if let p {
+            if p.status == .failed { FailedSendLine(id: p.localId, tries: p.tries) { model.discard(p.localId) } }
+            else { SendLineView(id: p.localId, tries: p.tries) { model.discard(p.localId) } }
+        } else {
+            SendMarkButton(mark: .one, id: m.id, group: group)
+        }
+    }
+
     /// The line over a group's or a topic's card (canvas Cards onb-town-group / onb-town-topic):
     /// "created the group Sourdough starters", "created the topic #tool-library".
     private func createdLine(_ m: Message) -> String? {
@@ -68,6 +78,8 @@ struct MessageRow: View {
                         Text(d.nameOver(m)).font(.subheadline.weight(.semibold)).lineLimit(1).onTapGesture { model.openProfile = m.pubkey }
                         AgentTag(pubkey: m.pubkey)
                         Text(Format.time(m.ev.createdAt)).font(.caption).foregroundStyle(.secondary)
+                        // the ticks: the time and one mark on my own messages (no mark on activity lines)
+                        if m.ev.pubkey == model.me, m.special == .none { ownMark(pending) }
                         if case .memberMail = m.special { Text("via e-mail").font(.caption2).foregroundStyle(.secondary) }
                         if announce { Label("Announcement", systemImage: "megaphone").font(.caption2.weight(.semibold)).foregroundStyle(Color.brand) }
                         if pinned { Image(systemName: "pin").font(.caption2).foregroundStyle(.secondary).accessibilityLabel("Pinned") }
@@ -118,11 +130,15 @@ struct MessageRow: View {
                     .buttonStyle(.plain)
                     .accessibilityLabel("\(thread.count) \(thread.count == 1 ? "reply" : "replies"). Open the thread")
                 }
-                if let p = pending {
-                    if p.status == .failed {
-                        FailedSendLine(id: p.localId, tries: p.tries) { model.discard(p.localId) }
-                    } else {
-                        SendLineView(id: p.localId, tries: p.tries) { model.discard(p.localId) }
+                // a message under the first of a run has no header: its time and mark here, while it is not out
+                if let p = pending, !first || m.ev.pubkey != model.me || m.special != .none {
+                    HStack(spacing: 4) {
+                        Text(Format.time(m.ev.createdAt)).font(.caption2).foregroundStyle(.secondary)
+                        if p.status == .failed {
+                            FailedSendLine(id: p.localId, tries: p.tries) { model.discard(p.localId) }
+                        } else {
+                            SendLineView(id: p.localId, tries: p.tries) { model.discard(p.localId) }
+                        }
                     }
                 }
             }
@@ -511,6 +527,8 @@ struct ReplyRow: View {
                     if let p = model.pending(r.id) {
                         if p.status == .failed { FailedSendLine(id: p.localId, tries: p.tries, font: .caption2) { model.discard(p.localId) } }
                         else { SendLineView(id: p.localId, tries: p.tries, font: .caption2, icon: false) { model.discard(p.localId) } }
+                    } else if r.ev.pubkey == model.me {
+                        SendMarkButton(mark: .one, id: r.id, group: group)
                     }
                 }
                 if !r.text.isEmpty {

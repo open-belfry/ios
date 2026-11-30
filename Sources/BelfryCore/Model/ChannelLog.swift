@@ -77,14 +77,17 @@ public enum ChannelLog {
             return line(l == "pinned" || l == "unpinned" ? "📌" : l == "attended" ? "✅" : "🏷", labelWords[l] ?? "labelled something \(l)", e.tag("p").map(name), toMessage)
         case 30078:
             let d = e.tag("d") ?? ""
-            return d.hasPrefix("seen:") ? nil : line("⚙️", "changed a setting", d)
+            // seen marks and receipts (receipts.md) are never a line
+            return d.hasPrefix("seen:") || d.hasPrefix("belfry:receipt:") ? nil : line("⚙️", "changed a setting", d)
         case 31922, 31923:
             let meeting = e.hasTag("t", "meeting")
             return line(meeting ? "👥" : "📅", meeting ? "set the meeting" : "set the event", e.tag("title"))
         case 31925:
             let s = e.tag("status")
             return line("📅", "answered " + (s == "accepted" ? "going" : s == "declined" ? "can't go" : "maybe"))
-        default: return line("•", "kind \(e.kind)")
+        // receipts (38576), a private group's envelopes and wrapped messages (8571 / 8572 / 8573)
+        // and any kind this version does not know: never a line (the lead, 2026-11-30)
+        default: return nil
         }
     }
 }

@@ -187,7 +187,14 @@ final class ChannelLogTests: XCTestCase {
         XCTAssertEqual(words(1985, [["L", "#t"], ["l", "x", "#t"]]), "# changed the pinned topics")
         XCTAssertEqual(words(31923, [["t", "meeting"]]), "👥 set the meeting")
         XCTAssertEqual(words(31925, [["status", "declined"]]), "📅 answered can't go")
-        XCTAssertEqual(words(4242, []), "• kind 4242")
+        // unknown kinds, receipts and a private group's encrypted events: never a line
+        XCTAssertNil(words(4242, []))
+        XCTAssertNil(words(8576, [["delivered", "100"]]))
+        XCTAssertNil(words(38576, [["d", "g"], ["read", "100"]]))
+        XCTAssertNil(words(8571, []))
+        XCTAssertNil(words(8572, [["silent", "1"]]))
+        XCTAssertNil(words(30078, [["d", "belfry:receipt:g"], ["read", "100"]]))
+        XCTAssertEqual(words(30078, [["d", "belfry:web:g"]]), "⚙️ changed a setting")
         XCTAssertEqual(ChannelLog.short("a  b\n c", 80), "a b c")
         XCTAssertEqual(ChannelLog.short(String(repeating: "x", count: 100), 10), String(repeating: "x", count: 9) + "…")
     }

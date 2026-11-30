@@ -1,0 +1,1143 @@
+{
+ "about": "The ticks under my messages (open-belfry/server docs/receipts.md, MSG-80…86; Messages canvas v23). Shared by web, iPhone and Android. Written by belfry-webapp 2026-11-30 from receipts.md b3c1fc5 + c8b006a. Times are unix seconds. Marks: clock, one, two, half (first tick blue), blue, failed. A receipt is {delivered, read: number|'off', threads: {root: seconds}} with the highest values ever seen per author.",
+ "marks": [
+  {
+   "name": "queued at the relay: the clock",
+   "input": {
+    "where": "people",
+    "sent": "queued",
+    "at": 1000,
+    "others": [
+     "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    ]
+   },
+   "expect": "clock"
+  },
+  {
+   "name": "timeout or refusal: red !",
+   "input": {
+    "where": "people",
+    "sent": "failed",
+    "at": 1000,
+    "others": [
+     "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    ]
+   },
+   "expect": "failed"
+  },
+  {
+   "name": "relay OK, no receipt yet: one grey",
+   "input": {
+    "where": "people",
+    "sent": "ok",
+    "at": 1000,
+    "others": [
+     "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    ]
+   },
+   "expect": "one"
+  },
+  {
+   "name": "a never-seen person counts as not delivered",
+   "input": {
+    "where": "people",
+    "sent": "ok",
+    "at": 1000,
+    "others": [
+     "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    ],
+    "receipts": {}
+   },
+   "expect": "one"
+  },
+  {
+   "name": "1:1 delivered (delivered >= at): two grey",
+   "input": {
+    "where": "people",
+    "sent": "ok",
+    "at": 1000,
+    "others": [
+     "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    ],
+    "receipts": {
+     "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa": {
+      "delivered": 1000,
+      "read": 900,
+      "threads": {}
+     }
+    }
+   },
+   "expect": "two"
+  },
+  {
+   "name": "1:1 delivered before my message: still one",
+   "input": {
+    "where": "people",
+    "sent": "ok",
+    "at": 1000,
+    "others": [
+     "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    ],
+    "receipts": {
+     "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa": {
+      "delivered": 999,
+      "read": 999,
+      "threads": {}
+     }
+    }
+   },
+   "expect": "one"
+  },
+  {
+   "name": "1:1 read: two blue",
+   "input": {
+    "where": "people",
+    "sent": "ok",
+    "at": 1000,
+    "others": [
+     "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    ],
+    "receipts": {
+     "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa": {
+      "delivered": 1200,
+      "read": 1000,
+      "threads": {}
+     }
+    }
+   },
+   "expect": "blue"
+  },
+  {
+   "name": "1:1 never half-blue",
+   "input": {
+    "where": "people",
+    "sent": "ok",
+    "at": 1000,
+    "others": [
+     "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    ],
+    "receipts": {
+     "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa": {
+      "delivered": 1200,
+      "read": 999,
+      "threads": {}
+     }
+    }
+   },
+   "expect": "two"
+  },
+  {
+   "name": "3 people, one delivered: two grey",
+   "input": {
+    "where": "people",
+    "sent": "ok",
+    "at": 1000,
+    "others": [
+     "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+     "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+     "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+    ],
+    "receipts": {
+     "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa": {
+      "delivered": 1000,
+      "read": 0,
+      "threads": {}
+     }
+    }
+   },
+   "expect": "two"
+  },
+  {
+   "name": "3 people, one read: first tick blue",
+   "input": {
+    "where": "people",
+    "sent": "ok",
+    "at": 1000,
+    "others": [
+     "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+     "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+     "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+    ],
+    "receipts": {
+     "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa": {
+      "delivered": 1000,
+      "read": 1000,
+      "threads": {}
+     },
+     "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb": {
+      "delivered": 1000,
+      "read": 0,
+      "threads": {}
+     },
+     "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc": {
+      "delivered": 1000,
+      "read": 0,
+      "threads": {}
+     }
+    }
+   },
+   "expect": "half"
+  },
+  {
+   "name": "3 people, all read: two blue",
+   "input": {
+    "where": "people",
+    "sent": "ok",
+    "at": 1000,
+    "others": [
+     "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+     "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+     "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+    ],
+    "receipts": {
+     "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa": {
+      "delivered": 1000,
+      "read": 1000,
+      "threads": {}
+     },
+     "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb": {
+      "delivered": 1001,
+      "read": 1001,
+      "threads": {}
+     },
+     "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc": {
+      "delivered": 2000,
+      "read": 2000,
+      "threads": {}
+     }
+    }
+   },
+   "expect": "blue"
+  },
+  {
+   "name": "a never-seen person keeps 'all read' from coming early",
+   "input": {
+    "where": "people",
+    "sent": "ok",
+    "at": 1000,
+    "others": [
+     "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+     "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+     "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+    ],
+    "receipts": {
+     "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa": {
+      "delivered": 1000,
+      "read": 1000,
+      "threads": {}
+     },
+     "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb": {
+      "delivered": 1000,
+      "read": 1000,
+      "threads": {}
+     }
+    }
+   },
+   "expect": "half"
+  },
+  {
+   "name": "receipts off are left out of everyone: the others read = blue",
+   "input": {
+    "where": "people",
+    "sent": "ok",
+    "at": 1000,
+    "others": [
+     "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+     "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+     "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+    ],
+    "receipts": {
+     "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa": {
+      "delivered": 1000,
+      "read": 1000,
+      "threads": {}
+     },
+     "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb": {
+      "delivered": 1000,
+      "read": 1000,
+      "threads": {}
+     },
+     "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc": {
+      "delivered": 1000,
+      "read": "off",
+      "threads": {}
+     }
+    }
+   },
+   "expect": "blue"
+  },
+  {
+   "name": "nobody shares read receipts: stays at two grey",
+   "input": {
+    "where": "people",
+    "sent": "ok",
+    "at": 1000,
+    "others": [
+     "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+     "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+     "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+    ],
+    "receipts": {
+     "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa": {
+      "delivered": 1000,
+      "read": "off",
+      "threads": {}
+     },
+     "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb": {
+      "delivered": 1000,
+      "read": "off",
+      "threads": {}
+     },
+     "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc": {
+      "delivered": 1000,
+      "read": "off",
+      "threads": {}
+     }
+    }
+   },
+   "expect": "two"
+  },
+  {
+   "name": "my own receipts off: no blue on my messages",
+   "input": {
+    "where": "people",
+    "sent": "ok",
+    "at": 1000,
+    "others": [
+     "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+     "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+     "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+    ],
+    "receipts": {
+     "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa": {
+      "delivered": 1000,
+      "read": 1000,
+      "threads": {}
+     },
+     "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb": {
+      "delivered": 1000,
+      "read": 1000,
+      "threads": {}
+     },
+     "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc": {
+      "delivered": 1000,
+      "read": 1000,
+      "threads": {}
+     }
+    },
+    "my_receipts_off": true
+   },
+   "expect": "two"
+  },
+  {
+   "name": "agents never count",
+   "input": {
+    "where": "people",
+    "sent": "ok",
+    "at": 1000,
+    "others": [
+     "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+     "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+     "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+    ],
+    "agents": [
+     "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+    ],
+    "receipts": {
+     "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa": {
+      "delivered": 1000,
+      "read": 1000,
+      "threads": {}
+     },
+     "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb": {
+      "delivered": 1000,
+      "read": 1000,
+      "threads": {}
+     }
+    }
+   },
+   "expect": "blue"
+  },
+  {
+   "name": "an agent's receipt alone delivers nothing",
+   "input": {
+    "where": "people",
+    "sent": "ok",
+    "at": 1000,
+    "others": [
+     "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+     "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+     "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+    ],
+    "agents": [
+     "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+    ],
+    "receipts": {
+     "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc": {
+      "delivered": 1000,
+      "read": 1000,
+      "threads": {}
+     }
+    }
+   },
+   "expect": "one"
+  },
+  {
+   "name": "reading guests never count",
+   "input": {
+    "where": "people",
+    "sent": "ok",
+    "at": 1000,
+    "others": [
+     "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+     "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+     "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+    ],
+    "reading": [
+     "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+    ],
+    "receipts": {
+     "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa": {
+      "delivered": 1000,
+      "read": 1000,
+      "threads": {}
+     },
+     "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc": {
+      "delivered": 1000,
+      "read": 1000,
+      "threads": {}
+     }
+    }
+   },
+   "expect": "blue"
+  },
+  {
+   "name": "channel of 101 members: no receipts, one grey at most",
+   "input": {
+    "where": "channel",
+    "sent": "ok",
+    "at": 1000,
+    "others": [
+     "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    ],
+    "members": 101,
+    "receipts": {
+     "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa": {
+      "delivered": 2000,
+      "read": 2000,
+      "threads": {}
+     }
+    }
+   },
+   "expect": "one"
+  },
+  {
+   "name": "channel of exactly 100: receipts count",
+   "input": {
+    "where": "channel",
+    "sent": "ok",
+    "at": 1000,
+    "others": [
+     "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    ],
+    "members": 100,
+    "receipts": {
+     "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa": {
+      "delivered": 2000,
+      "read": 2000,
+      "threads": {}
+     }
+    }
+   },
+   "expect": "blue"
+  },
+  {
+   "name": "private group over 100: one",
+   "input": {
+    "where": "private-group",
+    "sent": "ok",
+    "at": 1000,
+    "others": [
+     "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    ],
+    "members": 150,
+    "receipts": {
+     "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa": {
+      "delivered": 2000,
+      "read": 2000,
+      "threads": {}
+     }
+    }
+   },
+   "expect": "one"
+  },
+  {
+   "name": "thread reply: delivered follows delivered, read follows the thread's entry (not read yet)",
+   "input": {
+    "where": "channel",
+    "sent": "ok",
+    "at": 1000,
+    "thread_root": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+    "others": [
+     "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    ],
+    "members": 3,
+    "receipts": {
+     "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa": {
+      "delivered": 1000,
+      "read": 5000,
+      "threads": {}
+     }
+    }
+   },
+   "expect": "two"
+  },
+  {
+   "name": "thread reply read in its thread: blue",
+   "input": {
+    "where": "channel",
+    "sent": "ok",
+    "at": 1000,
+    "thread_root": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+    "others": [
+     "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    ],
+    "members": 3,
+    "receipts": {
+     "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa": {
+      "delivered": 1000,
+      "read": 0,
+      "threads": {
+       "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee": 1000
+      }
+     }
+    }
+   },
+   "expect": "blue"
+  },
+  {
+   "name": "another thread's entry doesn't count",
+   "input": {
+    "where": "channel",
+    "sent": "ok",
+    "at": 1000,
+    "thread_root": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+    "others": [
+     "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    ],
+    "members": 3,
+    "receipts": {
+     "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa": {
+      "delivered": 1000,
+      "read": 0,
+      "threads": {
+       "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff": 9999
+      }
+     }
+    }
+   },
+   "expect": "two"
+  },
+  {
+   "name": "notes to myself: one tick at most",
+   "input": {
+    "where": "note",
+    "sent": "ok",
+    "at": 1000,
+    "others": [],
+    "receipts": {}
+   },
+   "expect": "one"
+  },
+  {
+   "name": "notes: still the clock while queued",
+   "input": {
+    "where": "note",
+    "sent": "queued",
+    "at": 1000,
+    "others": []
+   },
+   "expect": "clock"
+  },
+  {
+   "name": "e-mail at the belfry, no report yet: one",
+   "input": {
+    "where": "email",
+    "sent": "ok",
+    "at": 1000,
+    "others": [],
+    "email": {
+     "status": "queued",
+     "recipients": [
+      "lou@example.org"
+     ]
+    }
+   },
+   "expect": "one"
+  },
+  {
+   "name": "e-mail delayed: one",
+   "input": {
+    "where": "email",
+    "sent": "ok",
+    "at": 1000,
+    "others": [],
+    "email": {
+     "status": "delayed",
+     "recipients": [
+      "lou@example.org"
+     ]
+    }
+   },
+   "expect": "one"
+  },
+  {
+   "name": "e-mail 7679 delivered: two grey",
+   "input": {
+    "where": "email",
+    "sent": "ok",
+    "at": 1000,
+    "others": [],
+    "email": {
+     "status": "delivered",
+     "recipients": [
+      "lou@example.org"
+     ]
+    }
+   },
+   "expect": "two"
+  },
+  {
+   "name": "e-mail 7679 failed: red !",
+   "input": {
+    "where": "email",
+    "sent": "ok",
+    "at": 1000,
+    "others": [],
+    "email": {
+     "status": "failed",
+     "recipients": [
+      "lou@example.org"
+     ]
+    }
+   },
+   "expect": "failed"
+  },
+  {
+   "name": "e-mail opened (8577) by its one recipient: blue",
+   "input": {
+    "where": "email",
+    "sent": "ok",
+    "at": 1000,
+    "others": [],
+    "email": {
+     "status": "delivered",
+     "recipients": [
+      "lou@example.org"
+     ],
+     "opened": [
+      "Lou@Example.org"
+     ]
+    }
+   },
+   "expect": "blue"
+  },
+  {
+   "name": "e-mail to two, one opened: first tick blue",
+   "input": {
+    "where": "email",
+    "sent": "ok",
+    "at": 1000,
+    "others": [],
+    "email": {
+     "status": "delivered",
+     "recipients": [
+      "lou@example.org",
+      "office@park.example"
+     ],
+     "opened": [
+      "lou@example.org"
+     ]
+    }
+   },
+   "expect": "half"
+  },
+  {
+   "name": "e-mail to two, both opened: blue",
+   "input": {
+    "where": "email",
+    "sent": "ok",
+    "at": 1000,
+    "others": [],
+    "email": {
+     "status": "delivered",
+     "recipients": [
+      "lou@example.org",
+      "office@park.example"
+     ],
+     "opened": [
+      "office@park.example",
+      "lou@example.org"
+     ]
+    }
+   },
+   "expect": "blue"
+  },
+  {
+   "name": "e-mail, my receipts off: stops at two grey",
+   "input": {
+    "where": "email",
+    "sent": "ok",
+    "at": 1000,
+    "others": [],
+    "my_receipts_off": true,
+    "email": {
+     "status": "delivered",
+     "recipients": [
+      "lou@example.org"
+     ],
+     "opened": [
+      "lou@example.org"
+     ]
+    }
+   },
+   "expect": "two"
+  }
+ ],
+ "receipt_of": [
+  {
+   "name": "a full 38576",
+   "tags": [
+    [
+     "d",
+     "9999999999999999999999999999999999999999999999999999999999999999"
+    ],
+    [
+     "h",
+     "9999999999999999999999999999999999999999999999999999999999999999"
+    ],
+    [
+     "delivered",
+     "1700"
+    ],
+    [
+     "read",
+     "1650"
+    ],
+    [
+     "thread",
+     "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+     "1600"
+    ]
+   ],
+   "expect": {
+    "delivered": 1700,
+    "read": 1650,
+    "threads": {
+     "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee": 1600
+    }
+   }
+  },
+  {
+   "name": "read off",
+   "tags": [
+    [
+     "d",
+     "9999999999999999999999999999999999999999999999999999999999999999"
+    ],
+    [
+     "h",
+     "9999999999999999999999999999999999999999999999999999999999999999"
+    ],
+    [
+     "delivered",
+     "1700"
+    ],
+    [
+     "read",
+     "off"
+    ]
+   ],
+   "expect": {
+    "delivered": 1700,
+    "read": "off",
+    "threads": {}
+   }
+  },
+  {
+   "name": "bad numbers are ignored",
+   "tags": [
+    [
+     "delivered",
+     "-5"
+    ],
+    [
+     "read",
+     "soon"
+    ],
+    [
+     "thread",
+     "xyz",
+     "10"
+    ]
+   ],
+   "expect": null
+  },
+  {
+   "name": "only delivered",
+   "tags": [
+    [
+     "delivered",
+     "42"
+    ]
+   ],
+   "expect": {
+    "delivered": 42,
+    "read": 0,
+    "threads": {}
+   }
+  }
+ ],
+ "merge": [
+  {
+   "name": "a racing device's lower copy is not a step back",
+   "had": {
+    "delivered": 2000,
+    "read": 1900,
+    "threads": {
+     "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee": 1800
+    }
+   },
+   "next": {
+    "delivered": 1500,
+    "read": 1200,
+    "threads": {
+     "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee": 100,
+     "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff": 50
+    }
+   },
+   "next_is_newer": true,
+   "expect": {
+    "delivered": 2000,
+    "read": 1900,
+    "threads": {
+     "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee": 1800,
+     "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff": 50
+    }
+   }
+  },
+  {
+   "name": "read off from the newer copy wins",
+   "had": {
+    "delivered": 2000,
+    "read": 1900,
+    "threads": {}
+   },
+   "next": {
+    "delivered": 2100,
+    "read": "off",
+    "threads": {}
+   },
+   "next_is_newer": true,
+   "expect": {
+    "delivered": 2100,
+    "read": "off",
+    "threads": {}
+   }
+  },
+  {
+   "name": "an older copy's off does not undo a newer value",
+   "had": {
+    "delivered": 2000,
+    "read": 1900,
+    "threads": {}
+   },
+   "next": {
+    "delivered": 1000,
+    "read": "off",
+    "threads": {}
+   },
+   "next_is_newer": false,
+   "expect": {
+    "delivered": 2000,
+    "read": 1900,
+    "threads": {}
+   }
+  },
+  {
+   "name": "back on: the newer number replaces off",
+   "had": {
+    "delivered": 2000,
+    "read": "off",
+    "threads": {}
+   },
+   "next": {
+    "delivered": 2200,
+    "read": 2150,
+    "threads": {}
+   },
+   "next_is_newer": true,
+   "expect": {
+    "delivered": 2200,
+    "read": 2150,
+    "threads": {}
+   }
+  }
+ ],
+ "forward": [
+  {
+   "name": "never re-send an equal receipt",
+   "sent": {
+    "delivered": 1000,
+    "read": 900,
+    "threads": {
+     "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee": 800
+    }
+   },
+   "now": {
+    "delivered": 1000,
+    "read": 900,
+    "threads": {
+     "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee": 800
+    }
+   },
+   "expect": false
+  },
+  {
+   "name": "delivered moved",
+   "sent": {
+    "delivered": 1000,
+    "read": 900,
+    "threads": {}
+   },
+   "now": {
+    "delivered": 1001,
+    "read": 900,
+    "threads": {}
+   },
+   "expect": true
+  },
+  {
+   "name": "read moved",
+   "sent": {
+    "delivered": 1000,
+    "read": 900,
+    "threads": {}
+   },
+   "now": {
+    "delivered": 1000,
+    "read": 901,
+    "threads": {}
+   },
+   "expect": true
+  },
+  {
+   "name": "a thread moved",
+   "sent": {
+    "delivered": 1000,
+    "read": 900,
+    "threads": {
+     "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee": 800
+    }
+   },
+   "now": {
+    "delivered": 1000,
+    "read": 900,
+    "threads": {
+     "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee": 801
+    }
+   },
+   "expect": true
+  },
+  {
+   "name": "a lower value is not forward",
+   "sent": {
+    "delivered": 1000,
+    "read": 900,
+    "threads": {}
+   },
+   "now": {
+    "delivered": 999,
+    "read": 800,
+    "threads": {}
+   },
+   "expect": false
+  },
+  {
+   "name": "turning receipts off is a change",
+   "sent": {
+    "delivered": 1000,
+    "read": 900,
+    "threads": {}
+   },
+   "now": {
+    "delivered": 1000,
+    "read": "off",
+    "threads": {}
+   },
+   "expect": true
+  },
+  {
+   "name": "nothing sent yet, something to say",
+   "sent": null,
+   "now": {
+    "delivered": 1000,
+    "read": 900,
+    "threads": {}
+   },
+   "expect": true
+  }
+ ],
+ "triggers": [
+  {
+   "kind": 9,
+   "mine": false,
+   "expect": true
+  },
+  {
+   "kind": 1111,
+   "mine": false,
+   "expect": true
+  },
+  {
+   "kind": 9,
+   "mine": true,
+   "expect": false
+  },
+  {
+   "kind": 38576,
+   "mine": false,
+   "expect": false
+  },
+  {
+   "kind": 7,
+   "mine": false,
+   "expect": false
+  },
+  {
+   "kind": 8576,
+   "mine": false,
+   "expect": false
+  }
+ ],
+ "conversation": [
+  {
+   "name": "p tags + author = a known conversation",
+   "p": [
+    "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+   ],
+   "author": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+   "known": [
+    [
+     "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+     "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+    ],
+    [
+     "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+     "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+     "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+    ]
+   ],
+   "expect": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa,bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+  },
+  {
+   "name": "a set that matches no conversation is dropped (never creates one)",
+   "p": [
+    "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+    "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+   ],
+   "author": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+   "known": [
+    [
+     "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+     "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+    ]
+   ],
+   "expect": null
+  },
+  {
+   "name": "order and repeats don't matter",
+   "p": [
+    "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+    "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+    "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+   ],
+   "author": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+   "known": [
+    [
+     "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+     "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+     "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+    ]
+   ],
+   "expect": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa,bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb,cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+  }
+ ],
+ "hide_waiting": [
+  {
+   "name": "a receipt's copy (silent + receipt) that can't open yet: hidden",
+   "tags": [
+    [
+     "p",
+     "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    ],
+    [
+     "silent",
+     "1"
+    ],
+    [
+     "receipt",
+     "1"
+    ]
+   ],
+   "expect": true
+  },
+  {
+   "name": "my own copy of a real message (silent only): NOT hidden, still counted",
+   "tags": [
+    [
+     "p",
+     "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    ],
+    [
+     "silent",
+     "1"
+    ]
+   ],
+   "expect": false
+  },
+  {
+   "name": "receipt without silent: not hidden",
+   "tags": [
+    [
+     "p",
+     "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    ],
+    [
+     "receipt",
+     "1"
+    ]
+   ],
+   "expect": false
+  },
+  {
+   "name": "a three-element tag doesn't count",
+   "tags": [
+    [
+     "p",
+     "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    ],
+    [
+     "silent",
+     "1",
+     "x"
+    ],
+    [
+     "receipt",
+     "1"
+    ]
+   ],
+   "expect": false
+  }
+ ]
+}
