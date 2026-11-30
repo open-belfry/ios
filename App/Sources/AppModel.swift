@@ -325,6 +325,8 @@ final class AppModel: ObservableObject {
     private var watchChanges: Any?
 
     init() {
+        // ENC-17: a session made here is named by the phone's model
+        NativeSignIn.deviceModel = AppModel.deviceModel
         if LoopWatch.on { watchChanges = objectWillChange.sink { _ in LoopWatch.tick("model.objectWillChange") } }
         // screenshots and tests start clean: a card left from another launch never shows
         if launch.card == nil, launch.demo || launch.guest != nil || launch.signin != nil || ProcessInfo.processInfo.arguments.contains("-join") { pendingCard = nil }
@@ -574,6 +576,7 @@ final class AppModel: ObservableObject {
                 self.version += 1
                 await self.askWhois()
                 await d.loadBridge()
+                await self.nameThisSession()
                 self.updateAddress()
                 self.describeAccount()
                 await d.process()

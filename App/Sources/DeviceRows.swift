@@ -109,6 +109,15 @@ extension AppModel {
         return DeviceModel.name(identifier: id)
     }
 
+    /// ENC-17: this session named by the phone's model, once per start when the name the belfry
+    /// was last given differs (kv `session-device`). Silent on failure; never the device's own name.
+    func nameThisSession() async {
+        guard !isDemo, let s = session, !s.demo, let pk = s.pubkey, let db = engine?.db else { return }
+        let model = AppModel.deviceModel
+        guard db.get("session-device", as: String.self) != model else { return }
+        if await api.nameSession(device: model, account: pk, clientSecretHex: s.clientSecret) { db.set("session-device", model) }
+    }
+
     /// My agents that read my encrypted messages (format 3 readers), by name.
     var readerAgents: [(key: String, name: String)] {
         guard sealed.format3, let enc = encEngine else { return isDemo && sealed.format3 ? demoReaders : [] }

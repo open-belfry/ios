@@ -512,6 +512,18 @@ public struct BelfryAPI: Sendable {
         }
     }
 
+    /// ENC-17 (docs/encrypted.md §29): names this device's own session after the fact with the
+    /// phone's model, signed by the session's own client key; `pubkey` = the account, always.
+    /// Any failure is silent for the person (false).
+    public func nameSession(device: String, account: String, clientSecretHex: String) async -> Bool {
+        let url = base + "/sessions/device"
+        guard let body = try? JSONSerialization.data(withJSONObject: ["device": device, "pubkey": account]),
+              let signer = try? LocalSigner(secretHex: clientSecretHex),
+              let auth = try? await BelfryAPI.header(signer, url: url, method: "POST", body: body),
+              let a = try? await send(url, method: "POST", body: body, authorization: auth) else { return false }
+        return a.ok
+    }
+
     public func revokeSession(_ bunkerPubkey: String) async throws {
         let a = try await signed(base + "/me/sessions/revoke", method: "POST", json: ["bunker_pubkey": bunkerPubkey])
         if !a.ok { throw BelfryAPI.fail(a, [:], "Not ended. Try again.") }
