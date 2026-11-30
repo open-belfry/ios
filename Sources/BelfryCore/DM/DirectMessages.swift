@@ -1106,7 +1106,10 @@ public final class DirectMessages: @unchecked Sendable {
         // MSG-82: an e-mail an earlier version kept without anything to send: made again first
         if let n = rebuildMail(d) { d = n }
         resetStale(d.rid)
-        lock.lock(); items[d.rid]?.tries = (items[d.rid]?.tries ?? 0) + 1; lock.unlock()
+        lock.lock()
+        let triedBefore = items[d.rid]?.tries ?? 0
+        items[d.rid]?.tries = triedBefore + 1
+        lock.unlock()
         if d.kind == 1301, let e = d.emailId, lock.withLock({ reports[e]?.status }) == "unconfirmed", republishUnconfirmed(d) { return }
         if heldByEncryption(d), let rj = d.rumor, let rumor = NostrEvent.from(json: rj) {
             lock.lock(); items[d.rid]?.failed = nil; items[d.rid]?.pending = true; lock.unlock()
