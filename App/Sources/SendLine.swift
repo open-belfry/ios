@@ -3,7 +3,8 @@ import SwiftUI
 
 // The line under a message that is not out yet (SPEC 19.50, the same words on the three apps):
 // "Sending…"; after 5 s "Still sending… · connecting / encrypting / uploading 2.2 of 4.8 MB /
-// waiting for the server"; after 30 s (2 min uploading) "Not sent · Try again · Discard" (UI-66).
+// waiting for the server"; after 30 s (2 min uploading) "Not sent · Try again · Discard · Why?" (UI-66;
+// the outbox keeps trying quietly, at most once a minute, and the item becomes sent if it goes).
 // Offline: "Waiting for the connection…". The line opens Why? (UI-66).
 // Read again every second while it shows (the trace's steps and the clock).
 
@@ -38,6 +39,8 @@ struct SendLineView: View {
                         BusyButton("Discard", role: .destructive) { discard() }.font(font.weight(.semibold))
                             .accessibilityIdentifier("send-discard")
                     }
+                    Button("Why?") { hideKeyboard(); why = true }.font(font.weight(.semibold))
+                        .accessibilityIdentifier("send-why-button")
                 }
             }
             .font(font)
@@ -75,6 +78,8 @@ struct FailedSendLine: View {
             .font(font.weight(.semibold)).accessibilityIdentifier("send-retry")
             BusyButton("Discard", role: .destructive) { discard() }.font(font.weight(.semibold))
                 .accessibilityIdentifier("send-discard")
+            Button("Why?") { hideKeyboard(); why = true }.font(font.weight(.semibold))
+                .accessibilityIdentifier("send-why-button")
         }
         .font(font)
         .sheet(isPresented: $why) {
