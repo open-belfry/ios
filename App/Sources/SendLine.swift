@@ -5,7 +5,7 @@ import SwiftUI
 // "Sending…"; after 5 s "Still sending… · connecting / encrypting / uploading 2.2 of 4.8 MB /
 // waiting for the server"; after 30 s (2 min uploading) "Not sent · Try again · Discard · Why?" (UI-66;
 // the outbox keeps trying quietly, at most once a minute, and the item becomes sent if it goes).
-// Offline: "Waiting for the connection…". The line opens Why? (UI-66).
+// Offline: "Waiting for the connection". The line opens Why? (UI-66).
 // Read again every second while it shows (the trace's steps and the clock).
 
 struct SendLineView: View {
@@ -39,8 +39,6 @@ struct SendLineView: View {
                         BusyButton("Discard", role: .destructive) { discard() }.font(font.weight(.semibold))
                             .accessibilityIdentifier("send-discard")
                     }
-                    Button("Why?") { hideKeyboard(); why = true }.font(font.weight(.semibold))
-                        .accessibilityIdentifier("send-why-button")
                 }
             }
             .font(font)
@@ -48,7 +46,12 @@ struct SendLineView: View {
             .accessibilityIdentifier("send-line")
         }
         .sheet(isPresented: $why) {
-            if model.launch.screen != "sendwhy", let d = model.dms?.item(id) { SendWhySheet(why: model.dmWhy(d)) } else { SendWhySheet(why: model.sendWhy(id, tries: tries)) }
+            let failed = model.sendLine(id, tries: tries).retry
+            if model.launch.screen != "sendwhy", let d = model.dms?.item(id) {
+                SendWhySheet(why: model.dmWhy(d, pending: !failed), retry: { await model.retrySend(id) }, discard: discard)
+            } else {
+                SendWhySheet(why: model.sendWhy(id, tries: tries, pending: !failed), retry: { await model.retrySend(id) }, discard: discard)
+            }
         }
         .task { if model.launch.screen == "sendwhy" { try? await Task.sleep(nanoseconds: 1_500_000_000); why = true } }
     }
@@ -78,52 +81,105 @@ struct FailedSendLine: View {
             .font(font.weight(.semibold)).accessibilityIdentifier("send-retry")
             BusyButton("Discard", role: .destructive) { discard() }.font(font.weight(.semibold))
                 .accessibilityIdentifier("send-discard")
-            Button("Why?") { hideKeyboard(); why = true }.font(font.weight(.semibold))
-                .accessibilityIdentifier("send-why-button")
         }
         .font(font)
         .sheet(isPresented: $why) {
-            if let d = model.dms?.item(id) { SendWhySheet(why: model.dmWhy(d)) } else { SendWhySheet(why: model.sendWhy(id, tries: tries)) }
+            let again: () async -> Void = { if let retry { model.sendClock.restart(id); retry() } else { await model.retrySend(id) } }
+            if let d = model.dms?.item(id) { SendWhySheet(why: model.dmWhy(d), retry: again, discard: discard) }
+            else { SendWhySheet(why: model.sendWhy(id, tries: tries), retry: again, discard: discard) }
         }
     }
 }
 
-/// Why? (UI-66): the step in plain words, the relay's or the belfry's own words, when, how many
-/// tries, Copy details (no message text, name or key).
+/// Why? as the boards (messages/send-why, send-waiting-why, send-email-why): the title (Not sent /
+/// Still sending / The belfry did not confirm), a line, What failed · Its words · When · Tries (or
+/// Waiting for · First try · This try), Try again · Discard (an e-mail's Discard warns), Copy
+/// details and the bug-report line. Never the message text or a key.
 struct SendWhySheet: View {
     @Environment(\.dismiss) private var dismiss
     let why: SendWhy
+    var retry: (() async -> Void)? = nil
+    var discard: (() -> Void)? = nil
+    /// "It may already have gone out to Lou. Discard only removes it here." (an unconfirmed e-mail)
+    var warning: String? = nil
 
     var body: some View {
         NavigationStack {
             List {
-                Section("What happened") {
-                    Text(why.step).accessibilityIdentifier("why-step")
+                Section {
+                    Text(why.lead(deadline: deadline)).font(.subheadline).foregroundStyle(.secondary)
+                        .listRowBackground(Color.clear).listRowInsets(EdgeInsets(top: 0, leading: 4, bottom: 4, trailing: 4))
+                        .accessibilityIdentifier("why-lead")
                 }
-                if let said = why.said {
-                    Section(why.saidBy.map { $0 + " said" } ?? "Said") {
-                        Text(said).textSelection(.enabled).accessibilityIdentifier("why-said")
+                Section {
+                    if why.state == .waiting {
+                        LabeledContent("Waiting for", value: why.step)
+                        if let at = why.at { LabeledContent("First try", value: SendWhySheet.when(at) + (why.online ? "" : " · no connection")) }
+                        if let e = why.elapsed { LabeledContent("This try", value: "\(e) of \(why.limit) seconds") }
+                    } else {
+                        LabeledContent("What failed", value: why.step).accessibilityIdentifier("why-step")
+                        if let said = why.said {
+                            LabeledContent("Its words") { Text(said).font(.subheadline.monospaced()).textSelection(.enabled) }
+                                .accessibilityIdentifier("why-said")
+                        }
+                        if let at = why.at { LabeledContent("When", value: SendWhySheet.when(at)) }
+                        LabeledContent("Tries", value: why.triesLine)
                     }
                 }
                 Section {
-                    LabeledContent("What", value: why.what)
-                    if let at = why.at, at > 0 { LabeledContent("Written", value: Date(timeIntervalSince1970: TimeInterval(at)).formatted(date: .abbreviated, time: .standard)) }
-                    LabeledContent("Tries", value: "\(why.tries)")
-                    LabeledContent("Connection", value: why.online ? "Online" : "Offline")
+                    HStack(spacing: 10) {
+                        if let retry, why.state != .waiting {
+                            BusyButton { await retry(); dismiss() } label: { Text("Try again").frame(maxWidth: .infinity) }
+                                .buttonStyle(.brand).accessibilityIdentifier("why-retry")
+                        }
+                        if let discard {
+                            Button(role: .destructive) { discard(); dismiss() } label: { Text("Discard").frame(maxWidth: .infinity) }
+                                .buttonStyle(.bordered).tint(.red).accessibilityIdentifier("why-discard")
+                        }
+                    }
+                    .controlSize(.large)
+                    .listRowBackground(Color.clear).listRowInsets(EdgeInsets(top: 0, leading: 0, bottom: 0, trailing: 0))
+                    if let warning { Text(warning).font(.footnote).foregroundStyle(.red).listRowBackground(Color.clear) }
                 }
                 Section {
                     CopyRow(text: why.details(app: "Belfry for iPhone \(AboutScreen.version) (\(AboutScreen.build))"), title: "Copy details")
                 } footer: {
-                    Text("No message text, name or key is copied.")
+                    Text("For a bug report: the steps, times and answers. Never your message or any key.").frame(maxWidth: .infinity)
                 }
             }
             .listStyle(.insetGrouped)
-            .navigationTitle("Why?")
+            .navigationTitle(why.title)
             .navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
         }
         .presentationDetents([.medium, .large])
+        .presentationDragIndicator(.visible)
         .accessibilityIdentifier("why-sheet")
+    }
+
+    /// When this try runs out ("10:44"), while waiting.
+    private var deadline: String? {
+        guard why.state == .waiting, let e = why.elapsed else { return nil }
+        return Date().addingTimeInterval(TimeInterval(max(0, why.limit - e))).formatted(date: .omitted, time: .shortened)
+    }
+
+    /// "Today 10:42", "Yesterday 18:05", "28 Nov 9:31"
+    static func when(_ at: Int) -> String {
+        let d = Date(timeIntervalSince1970: TimeInterval(at))
+        let t = d.formatted(date: .omitted, time: .shortened)
+        if Calendar.current.isDateInToday(d) { return "Today " + t }
+        if Calendar.current.isDateInYesterday(d) { return "Yesterday " + t }
+        return d.formatted(.dateTime.day().month(.abbreviated)) + " " + t
+    }
+}
+
+extension SendWhy {
+    /// While waiting: seconds into this try and its limit, from the trace.
+    func withTry(_ trace: SendTrace?, _ id: String) -> SendWhy {
+        guard state == .waiting, let trace, let p = trace.progress(id) else { return self }
+        var w = self
+        w.elapsed = Int(trace.now - p.since)
+        w.limit = Int(SendState.timeout(p.step))
+        return w
     }
 }
 
@@ -167,9 +223,9 @@ extension AppModel {
     }
 
     /// Why? for the send ID (an outbox item, or a direct message's rumor id).
-    func sendWhy(_ id: String, tries: Int) -> SendWhy {
+    func sendWhy(_ id: String, tries: Int, pending: Bool = false) -> SendWhy {
         if launch.screen == "sendwhy" {
-            return SendWhy(what: "A direct message", step: "The relay refused it", said: "restricted: you can't write to this person yet",
+            return SendWhy(what: "A direct message", step: SendWhy.refused, said: "rate-limited: slow down",
                            saidBy: "The relay", at: Int.now - 95, tries: 2, online: true)
         }
         let items = engine?.outboxItems().filter { $0.localId == id || $0.dm == id } ?? []
@@ -179,16 +235,17 @@ extension AppModel {
         return SendWhy.make(what: what, traceStep: engine?.trace.progress(id)?.step, error: items.compactMap(\.error).first,
                             held: d.flatMap { dms?.heldByEncryption($0) == true ? $0.failed : nil },
                             at: d?.at ?? items.map(\.createdAt).min(), tries: max(tries, items.map(\.tries).max() ?? 0),
-                            online: engine?.online ?? true, byBelfry: items.first?.target == .api)
+                            online: engine?.online ?? true, byBelfry: items.first?.target == .api, pending: pending)
+            .withTry(engine?.trace, id)
     }
 
     /// Why? for a direct message that failed or is held (its row's reason opens it).
-    func dmWhy(_ d: Dm) -> SendWhy {
+    func dmWhy(_ d: Dm, pending: Bool = false) -> SendWhy {
         let r = d.emailId.flatMap { dms?.report($0) }
         if r?.status == "unconfirmed" || r?.details == DirectMessages.waitingForBelfry {
             return SendWhy.make(what: "An e-mail", traceStep: nil, error: nil, held: nil, at: d.at, tries: dmTries(d.rid), online: engine?.online ?? true, waitingForBelfry: true)
         }
-        var w = sendWhy(d.rid, tries: dmTries(d.rid))
+        var w = sendWhy(d.rid, tries: dmTries(d.rid), pending: pending && d.failed == nil)
         if w.said == nil, let f = d.failed, !f.isEmpty, f != "not sent" { w.said = f; w.saidBy = w.saidBy ?? "This phone" }
         return w
     }
