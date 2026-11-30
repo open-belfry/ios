@@ -210,6 +210,8 @@ final class MenuShots: XCTestCase {
         let all = app.buttons["All reactions"].firstMatch
         XCTAssertTrue(all.waitForExistence(timeout: 5), "the long press opened no menu of who reacted")
         XCTAssertFalse(app.buttons["More reactions"].exists, "the message’s menu opened instead")
+        sleep(1)
+        shot("135b-reactors-menu")
         all.tap()
         XCTAssertTrue(app.descendants(matching: .any)["reactors-sheet"].firstMatch.waitForExistence(timeout: 5), "All reactions opened no sheet")
         sleep(1)
