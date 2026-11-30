@@ -378,7 +378,10 @@ final class MenuShots: XCTestCase {
         app.buttons["Copy link"].firstMatch.tap()
         let field = app.textFields["todo-comment"].firstMatch
         XCTAssertTrue(field.waitForExistence(timeout: 5), "no Comment field")
+        sleep(1) // the menu finishes closing first
         field.tap()
+        if !app.keyboards.firstMatch.waitForExistence(timeout: 3) { field.tap() }
+        XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5), "the Comment field took no focus")
         field.typeText("Held comment")
         app.buttons["Send the comment"].firstMatch.tap()
         let said = app.staticTexts["Held comment"].firstMatch
