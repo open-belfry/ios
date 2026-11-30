@@ -351,13 +351,22 @@ final class MenuShots: XCTestCase {
         let cell = app.cells.containing(.button, identifier: "todo-open").firstMatch
         XCTAssertTrue(cell.waitForExistence(timeout: 12), "no to-do row in the To-dos list")
         let row = cell.buttons["todo-open"].firstMatch
-        cell.swipeRight()
+        // a slow drag from the row's left edge (a fast swipeRight() left the row in place, run 46506622424)
+        func dragRight() {
+            let from = cell.coordinate(withNormalizedOffset: CGVector(dx: 0.05, dy: 0.5))
+            from.press(forDuration: 0.1, thenDragTo: cell.coordinate(withNormalizedOffset: CGVector(dx: 0.55, dy: 0.5)),
+                       withVelocity: .slow, thenHoldForDuration: 0.2)
+        }
+        dragRight()
+        if !app.buttons["Me"].firstMatch.waitForExistence(timeout: 3) { dragRight() }
         XCTAssertTrue(app.buttons["Me"].firstMatch.waitForExistence(timeout: 5), "the right swipe offers no Me")
         XCTAssertTrue(app.buttons["Someone else…"].firstMatch.exists, "the right swipe offers no Someone else…")
         sleep(1)
         shot("58a-todo-swipe")
-        cell.swipeLeft()
+        // close the actions: a tap on the row's text side closes them without opening
+        cell.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.5)).tap()
         sleep(1)
+        if !row.isHittable { cell.swipeLeft(); sleep(1) }
         row.tap()
         let more = app.buttons["todo-more"].firstMatch
         XCTAssertTrue(more.waitForExistence(timeout: 5), "the to-do's screen did not open")
