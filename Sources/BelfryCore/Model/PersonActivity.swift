@@ -119,3 +119,16 @@ extension Derive {
         return out
     }
 }
+
+public extension Derive {
+    /// UI-68 "Active in": each place of ACTIVITY (newest first) once, with its latest time, most
+    /// recent first. Only what the viewer may read: ACTIVITY is already filtered (UI-62).
+    static func activeIn(_ activity: [PersonActivity]) -> [(group: String, at: Int)] {
+        var seen = Set<String>(), out = [(group: String, at: Int)]()
+        for a in activity where !a.group.isEmpty && !seen.contains(a.group) {
+            seen.insert(a.group)
+            out.append((a.group, a.at))
+        }
+        return out
+    }
+}

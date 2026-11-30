@@ -567,7 +567,7 @@ struct RootView: View {
             model.tab = .home
         case "whoagreed": selection = .charter // CharterView opens the first rule's list
         case "agreement": selection = .charter // CharterView opens the new agreement form
-        case "myprofile":
+        case "myprofile", "profileqr", "profileqremail":
             selection = .channel(generalId)
             DispatchQueue.main.asyncAfter(deadline: .now() + 2) { model.openProfile = model.me }
         case "addagent":

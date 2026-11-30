@@ -62,6 +62,9 @@ struct ProfileView: View {
     @State private var confirmRemove = false
     @State private var renaming = false
     @State private var openTodo: TodoKey?
+    @State private var qr = false
+    /// An admin changes the person's role from its chip (the Role section is gone, UI-68).
+    @State private var picking = false
     /// Inside a sheet's own stack, a profile opens there.
     @Environment(\.showProfile) private var showProfile
 
@@ -94,6 +97,12 @@ struct ProfileView: View {
                 }
             }
         }
+    }
+
+    /// A place of Active in: an event opens its screen, a channel or group its conversation.
+    private func openPlace(_ h: String) {
+        if let g = model.group(h), g.isEvent, let ev = model.derive.eventOfGroup(h) { model.openEvent = ev.coord; return }
+        openChannel(h, nil)
     }
 
     private func openActivity(_ a: PersonActivity) {
@@ -162,7 +171,10 @@ struct ProfileView: View {
         let x = d.extras[pubkey]
         let me = pubkey == model.me
         let address = p?.nip05.flatMap { $0.contains("@") ? $0 : nil }
+        let owner = d.agentOwner(pubkey)
         return ScrollViewReader { proxy in List {
+            // UI-68 (boards home/profile-*-ios): face, name, address; one or two lines of place,
+            // role chips and tags, no labels; Message · E-mail · QR code (mine: QR code only)
             Section {
                 VStack(spacing: 8) {
                     Avatar(pubkey: pubkey, size: 104)
@@ -170,53 +182,70 @@ struct ProfileView: View {
                         .font(.title.bold()).multilineTextAlignment(.center)
                     if let address { Text(address).font(.subheadline).foregroundStyle(.secondary).textSelection(.enabled) }
                     guestLine(d)
-                    agentLine(d, p)
+                    ProfileMetaLine(pubkey: pubkey, place: x?.place, tags: shownTags(x, d), model_: p?.model, roleAction: d.isCommunityAdmin && owner == nil ? { picking = true } : nil)
                     HStack(spacing: 12) {
-                        // a guest's card has Share only: a guest can't receive direct messages
+                        // a guest can't receive direct messages
                         if !me && !d.isGuest(model.me) && !d.isGuest(pubkey) {
                             RoundAction(symbol: "message.fill", title: "Message") { model.messageAuthor = pubkey; if !pushed { dismiss() } }
                         }
-                        if let address, !me, !d.isGuest(pubkey) {
+                        if let address, !me, owner == nil, !d.isGuest(pubkey) {
                             RoundAction(symbol: "envelope.fill", title: "E-mail") {
                                 if let u = URL(string: "mailto:" + address) { UIApplication.shared.open(u) }
                             }
                         }
-                        if let n = Bech32.npub(pubkey) {
-                            ShareLink(item: address ?? n) { RoundActionLabel(symbol: "square.and.arrow.up", title: "Share") }
-                                .buttonStyle(.plain)
+                        if ProfileLink.username(address: address, domain: model.config.domain) != nil {
+                            RoundAction(symbol: "qrcode", title: "QR code") { hideKeyboard(); qr = true }
+                                .accessibilityIdentifier("profile-qr")
                         }
                     }
                     .padding(.top, 6)
+                    .accessibilityElement(children: .contain)
                 }
                 .frame(maxWidth: .infinity)
                 .listRowBackground(Color.clear)
             }
-            // UI-64: the to-dos first (working on now, on it, done lately), then what they did lately
+            // UI-64: the to-dos first (working on now, on it, done lately)
             let todos = d.personTodos(of: pubkey)
             if !todos.isEmpty { todosSection(todos, d) }
-            let recent = d.personActivity(of: pubkey, limit: 10, skip: todos.ids)
-            if !recent.isEmpty {
+            if me && !d.isGuest(model.me) && !d.isAgent(model.me) && !model.guestReading {
+                // Me (board home/me-agents-ios): my agents, each opens its profile; Add an agent
+                AgentSection()
+            }
+            if let group, model.group(group) != nil { GroupRoleSection(pubkey: pubkey, groupId: group) }
+            // UI-68: Recent activity, the 5 latest, then View all N (a pushed list by day)
+            let all = d.personActivity(of: pubkey, limit: 500, skip: todos.ids)
+            if !all.isEmpty {
                 Section("Recent activity") {
-                    ForEach(recent) { a in
+                    ForEach(all.prefix(5)) { a in
                         Button { openActivity(a) } label: { ActivityRow(a: a, me: me) }.buttonStyle(.plain)
+                    }
+                    if all.count > 5 {
+                        NavigationLink { ProfileActivityAll(pubkey: pubkey, items: all, me: me, open: openActivity).overRoot() } label: {
+                            Text("View all \(all.count)").foregroundStyle(Color.brand)
+                        }
+                        .accessibilityIdentifier("profile-activity-all")
                     }
                 }
             }
-            if let about = p?.about, !about.isEmpty { Section("About") { MarkdownText(text: about) } }
-            // a member's own tags; a guest's come from the belfry's register (read-only either way here)
-            let tags = shownTags(x, d)
-            if !tags.isEmpty {
-                Section("Tags") { FlowRow(spacing: 6) { ForEach(tags, id: \.self) { Chip(text: "#" + $0) } } }
+            // UI-68: Active in, the 5 channels with their latest activity, then View all N
+            let places = Derive.activeIn(all)
+            if !places.isEmpty {
+                Section("Active in") {
+                    ForEach(places.prefix(5), id: \.group) { pl in
+                        Button { if !pushed { dismiss() }; openPlace(pl.group) } label: { ActiveInRow(group: pl.group, at: pl.at, chevron: false) }.buttonStyle(.plain)
+                    }
+                    if places.count > 5 {
+                        NavigationLink { ProfileChannelsAll(pubkey: pubkey, places: places, open: { openPlace($0) }).overRoot() } label: {
+                            Text("View all \(places.count)").foregroundStyle(Color.brand)
+                        }
+                        .accessibilityIdentifier("profile-channels-all")
+                    }
+                }
             }
-            if let place = x?.place { Section("Place") { Label(People.placeLabel(place), systemImage: "mappin.and.ellipse") } }
-            RoleSection(pubkey: pubkey) { error = $0 }
-            if let group, model.group(group) != nil { GroupRoleSection(pubkey: pubkey, groupId: group) }
-            if let owner = d.agentOwner(pubkey) {
-                if owner != model.me { Section("Owner") { ProfileRow(pubkey: owner) } }
-            } else if me && !d.isGuest(model.me) && !d.isAgent(model.me) && !model.guestReading {
-                // Add an agent (members only): the button, or my agent with Remove
-                AgentSection()
-            } else {
+            // an agent keeps its own words (UI-68); a person's are on the edit screen only
+            if owner != nil, let about = p?.about, !about.isEmpty { Section("About") { MarkdownText(text: about) } }
+            if let owner, owner != model.me { Section("Owner") { ProfileRow(pubkey: owner) } }
+            if !me, owner == nil {
                 let theirs = model.config.agents.filter { $0.value == pubkey }.map(\.key).sorted()
                 if !theirs.isEmpty {
                     Section("Agents") { ForEach(theirs, id: \.self) { a in AgentRow(pubkey: a) } }
@@ -227,27 +256,17 @@ struct ProfileView: View {
                     BusyButton { error = await model.setMyAgent(pubkey, mine: true) } label: { Label("Make it my agent", systemImage: "person.badge.key") }
                 } footer: { Text("It joins as yours: it stays while you do.") }
             }
-            let shared = d.sharedGroups(pubkey)
-            if !shared.isEmpty {
-                Section(me ? "Your channels" : "Channels in common") {
-                    ForEach(shared) { g in
-                        Button { if !pushed { dismiss() }; openChannel(g.id, nil) } label: {
-                            HStack(spacing: 10) { ChannelGlyph(group: g, size: 18); GroupTitle(group: g, id: g.id).foregroundStyle(.primary) }
-                        }
-                    }
-                }
-            }
             // UI-65: an agent is renamed (its owner) and removed (its owner, or an admin) here only,
             // once its profile has been seen (Xavier, 29 Nov)
             if let owner = d.agentOwner(pubkey), owner == model.me || d.isCommunityAdmin {
                 Section {
                     if owner == model.me {
                         Button { renaming = true } label: {
-                            HStack { Text("Rename").foregroundStyle(.primary); Spacer(); Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(.tertiary) }
+                            HStack { Label("Rename", systemImage: "pencil"); Spacer(); Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(.tertiary) }
                         }
                         .accessibilityIdentifier("agent-rename")
                     }
-                    Button(role: .destructive) { confirmRemove = true } label: { Text("Remove this agent…") }
+                    Button(role: .destructive) { confirmRemove = true } label: { Label("Remove this agent…", systemImage: "trash") }
                         .accessibilityIdentifier("agent-remove")
                 }
                 .id("agent-actions")
@@ -259,6 +278,12 @@ struct ProfileView: View {
         .environment(\.defaultMinListRowHeight, 24)
         .navigationDestination(item: $openTodo) { k in TodoScreen(key: k).overRoot() }
         .sheet(isPresented: $renaming) { RenameAgentSheet(pubkey: pubkey, current: model.name(pubkey)) }
+        .sheet(isPresented: $qr) { ProfileQRSheet(pubkey: pubkey) }
+        .navigationDestination(isPresented: $picking) { RoleChoiceList(pubkey: pubkey, report: { error = $0 }).overRoot() }
+        .onAppear {
+            if model.launch.screen == "profileqr" || model.launch.screen == "profileqremail" { DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) { qr = true } }
+            if model.launch.screen == "rolepicker", model.derive.isCommunityAdmin { DispatchQueue.main.asyncAfter(deadline: .now() + 1) { picking = true } }
+        }
         .onAppear { if model.launch.screen == "agentrename" && !renaming { DispatchQueue.main.asyncAfter(deadline: .now() + 1) { renaming = true } } }
         .navigationTitle("")
         .navigationBarTitleDisplayMode(.inline)

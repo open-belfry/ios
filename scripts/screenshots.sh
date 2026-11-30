@@ -195,6 +195,8 @@ shot 107b-charter-dark charter dark
 shot 108-charter-who whoagreed light
 shot 108b-agreement-form agreement light
 shot 109-my-profile-agent myprofile light
+shot 109f-profile-qr profileqr light
+shot 109g-profile-qr-email profileqremail light
 shot 109d-my-agent myagent light
 shot 109e-agent-rename agentrename light
 shot 109b-add-agent addagent light
