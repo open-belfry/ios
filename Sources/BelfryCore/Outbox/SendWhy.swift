@@ -28,6 +28,8 @@ public struct SendWhy: Hashable, Sendable {
     public var elapsed: Int?
     /// One plain line more ("This device's clock may be wrong" after date refusals).
     public var note: String?
+    /// An e-mail's times (MSG-82): accepted by the relay, the belfry's report written, seen here.
+    public var times: String?
 
     public init(what: String, step: String, said: String? = nil, saidBy: String? = nil, at: Int? = nil, tries: Int = 0, online: Bool = true) {
         self.what = what; self.step = step; self.said = said; self.saidBy = saidBy; self.at = at; self.tries = tries; self.online = online
@@ -75,6 +77,8 @@ public struct SendWhy: Hashable, Sendable {
     public static let belfryLate = "The belfry did not answer in time"
     public static let relayLate = "The relay did not answer in time"
     public static let held = "Kept on this phone"
+    /// MSG-82: an earlier version left it without a send job.
+    public static let orphan = "Nothing on this phone was sending it"
     public static let clockNote = "This device's clock may be wrong"
 
     /// From the trace's step, the outbox's error and a hold here.
@@ -120,6 +124,7 @@ public struct SendWhy: Hashable, Sendable {
         if let said { lines.append("Its words (\((saidBy ?? "").lowercased())): \(said)") }
         if let at { lines.append("First try: " + f.string(from: Date(timeIntervalSince1970: TimeInterval(at)))) }
         lines.append("Tries: \(tries), each given \(limit) s")
+        if let times { lines.append("Times: " + times) }
         lines.append("Connection: " + (online ? "online" : "offline"))
         lines.append("Now: " + f.string(from: now))
         lines.append("App: " + app)

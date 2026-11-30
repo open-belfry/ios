@@ -17,51 +17,19 @@ struct SendLineView: View {
     var icon = true
     /// Discard (UI-66): the send taken back. nil: no Discard here.
     var discard: (() -> Void)? = nil
-    @State private var why = false
 
+    // the ticks (Messages canvas v23, ticks-sheet-clock): still on this phone = the clock; it
+    // opens the details (which step it waits on; after the time-out Tries · Try again · Discard)
     var body: some View {
-        TimelineView(.periodic(from: .now, by: 1)) { _ in
-            let l = model.sendLine(id, tries: tries)
-            HStack(spacing: 8) {
-                // the line itself opens Why? (UI-66), failed or still waiting
-                Button { hideKeyboard(); why = true } label: {
-                    if icon { Label(l.text, systemImage: l.retry ? "exclamationmark.circle" : "clock") } else { Text(l.text) }
-                }
-                .buttonStyle(.plain)
-                .foregroundStyle(l.retry ? Color.red : Color.secondary)
-                .accessibilityHint("Shows why")
-                .accessibilityIdentifier("send-why")
-                if l.retry {
-                    Text("·").accessibilityHidden(true)
-                    BusyButton("Try again") { await model.retrySend(id) }.font(font.weight(.semibold))
-                        .accessibilityIdentifier("send-retry")
-                    if let discard {
-                        BusyButton("Discard", role: .destructive) { discard() }.font(font.weight(.semibold))
-                            .accessibilityIdentifier("send-discard")
-                    }
-                    // the lead, 30 Nov: Why? stays visible on the iPhone line (the whole line opens it too)
-                    Button("Why?") { hideKeyboard(); why = true }.font(font.weight(.semibold))
-                        .accessibilityIdentifier("send-why-button")
-                }
-            }
-            .font(font)
-            .foregroundStyle(.secondary)
+        SendMarkButton(mark: model.launch.screen == "sendnotyet" || model.launch.screen == "sendwhy" ? .failed : .clock,
+                       id: id, tries: tries, discard: discard, openAtStart: model.launch.screen == "sendwhy")
             .accessibilityIdentifier("send-line")
-        }
-        .sheet(isPresented: $why) {
-            let failed = model.sendLine(id, tries: tries).retry
-            if model.launch.screen != "sendwhy", let d = model.dms?.item(id) {
-                SendWhySheet(why: model.dmWhy(d, pending: !failed), retry: { await model.retrySend(id) }, discard: discard)
-            } else {
-                SendWhySheet(why: model.sendWhy(id, tries: tries, pending: !failed), retry: { await model.retrySend(id) }, discard: discard)
-            }
-        }
-        .task { if model.launch.screen == "sendwhy" { try? await Task.sleep(nanoseconds: 1_500_000_000); why = true } }
     }
 }
 
-/// A send refused for good: "Not sent" (opens Why?) · Try again · Discard (UI-66), the same in
-/// every list. RETRY: what Try again does when it isn't the outbox's own retry (a file, a DM).
+/// A send refused for good: the red ! (ticks-sheet-failed); Try again and Discard live in its
+/// sheet, not under the bubble. RETRY: what Try again does when it isn't the outbox's own retry
+/// (a file, a DM).
 struct FailedSendLine: View {
     @EnvironmentObject var model: AppModel
     let id: String
@@ -69,30 +37,9 @@ struct FailedSendLine: View {
     var font: Font = .caption
     var retry: (() -> Void)? = nil
     let discard: () -> Void
-    @State private var why = false
 
     var body: some View {
-        HStack(spacing: 8) {
-            Button { hideKeyboard(); why = true } label: { Label("Not sent", systemImage: "exclamationmark.circle") }
-                .buttonStyle(.plain).foregroundStyle(.red)
-                .accessibilityHint("Shows why")
-                .accessibilityIdentifier("send-why")
-            Text("·").accessibilityHidden(true).foregroundStyle(.secondary)
-            BusyButton("Try again") {
-                if let retry { model.sendClock.restart(id); retry() } else { await model.retrySend(id) }
-            }
-            .font(font.weight(.semibold)).accessibilityIdentifier("send-retry")
-            BusyButton("Discard", role: .destructive) { discard() }.font(font.weight(.semibold))
-                .accessibilityIdentifier("send-discard")
-            Button("Why?") { hideKeyboard(); why = true }.font(font.weight(.semibold))
-                .accessibilityIdentifier("send-why-button")
-        }
-        .font(font)
-        .sheet(isPresented: $why) {
-            let again: () async -> Void = { if let retry { model.sendClock.restart(id); retry() } else { await model.retrySend(id) } }
-            if let d = model.dms?.item(id) { SendWhySheet(why: model.dmWhy(d), retry: again, discard: discard) }
-            else { SendWhySheet(why: model.sendWhy(id, tries: tries), retry: again, discard: discard) }
-        }
+        SendMarkButton(mark: .failed, id: id, tries: tries, retry: retry == nil ? nil : { () async -> Void in model.sendClock.restart(id); retry?() }, discard: discard)
     }
 }
 
@@ -212,7 +159,8 @@ extension AppModel {
     }
 
     /// The most tries among a direct message's wraps.
-    func dmTries(_ rid: String) -> Int { engine?.outboxItems().filter { $0.dm == rid }.map(\.tries).max() ?? 0 }
+    /// Every try counted, Try again included (MSG-82).
+    func dmTries(_ rid: String) -> Int { dms?.tries(rid) ?? engine?.outboxItems().filter { $0.dm == rid }.map(\.tries).max() ?? 0 }
 
     /// "Not sent yet · Retry": every socket asked now, a fresh 30 s, a pass at once.
     func retrySends() { engine?.retryNow(); dms?.resumeFiles() }
@@ -224,6 +172,8 @@ extension AppModel {
         dms?.resetStale(id)
         let items = engine?.outboxItems().filter { $0.localId == id || $0.dm == id } ?? []
         if items.isEmpty, let d = dms?.item(id) { dms?.retry(d) }
+        // a direct message counts its own (Dm.tries); an outbox send's Try again here
+        if dms?.item(id) == nil, !items.isEmpty { ManualTries.counts[id, default: 0] += 1 }
         for o in items { engine?.retry(o.localId) }
         retrySends()
     }
@@ -252,13 +202,20 @@ extension AppModel {
             // the belfry's 7679 "Not delivered: <its words>": it could not send the e-mail
             var w = SendWhy(what: "An e-mail", step: "The belfry could not send the e-mail", said: r?.details, saidBy: "The belfry", at: d.at, tries: max(1, dmTries(d.rid)), online: engine?.online ?? true)
             w.limit = 120
+            w.times = r.map { DeliveryReport.times($0) }
             return w
         }
         if r?.status == "unconfirmed" || r?.details == DirectMessages.waitingForBelfry {
-            return SendWhy.make(what: "An e-mail", traceStep: nil, error: nil, held: nil, at: d.at, tries: dmTries(d.rid), online: engine?.online ?? true, waitingForBelfry: true)
+            var w = SendWhy.make(what: "An e-mail", traceStep: nil, error: nil, held: nil, at: d.at, tries: dmTries(d.rid), online: engine?.online ?? true, waitingForBelfry: true)
+            w.times = r.map { DeliveryReport.times($0) }
+            return w
         }
         var w = sendWhy(d.rid, tries: dmTries(d.rid), pending: pending && d.failed == nil)
+        if d.failed == DirectMessages.earlierVersion || d.failed == DirectMessages.noCopy {
+            w.state = .failed; w.step = SendWhy.orphan; w.said = d.failed; w.saidBy = "This phone"
+        }
         if w.said == nil, let f = d.failed, !f.isEmpty, f != "not sent" { w.said = f; w.saidBy = w.saidBy ?? "This phone" }
+        if let r { w.times = DeliveryReport.times(r) }
         return w
     }
 }

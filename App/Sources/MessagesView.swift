@@ -104,14 +104,18 @@ struct MessagesView: View {
             guard !didLaunch else { return }
             didLaunch = true
             let screen = model.launch.screen ?? ""
-            if ["conversation", "mail", "encmail", "encmaildevices", "sendstill", "sendnotyet", "sendwhy", "dmfiles", "dmfilessending", "typingdm", "ogdm"].contains(screen) {
+            if ["conversation", "mail", "encmail", "encmaildevices", "sendstill", "sendnotyet", "sendwhy", "tickssheet", "dmfiles", "dmfilessending", "typingdm", "ogdm"].contains(screen) {
                 // the demo's e-mail may still be on its way in: look a few times
                 Task { @MainActor in
                     for _ in 0..<6 {
                         try? await Task.sleep(nanoseconds: 700_000_000)
                         let list = model.dms?.threads() ?? []
                         let wantsMail = ["mail", "encmail", "encmaildevices"].contains(screen)
-                        let pick = wantsMail ? list.first { MailThreads.isMail($0.conv) } : list.first { !MailThreads.isMail($0.conv) }
+                        // the send screens: the conversation holding the demo's message not out yet (Ana's)
+                        let sending = ["sendstill", "sendnotyet", "sendwhy"].contains(screen)
+                        let pick = wantsMail ? list.first { MailThreads.isMail($0.conv) }
+                            : sending ? list.first { t in (model.dms?.thread(t.conv) ?? []).contains { $0.pending == true } }
+                            : list.first { !MailThreads.isMail($0.conv) }
                         if let pick { navigate(pick.conv); return }
                     }
                 }
@@ -647,17 +651,7 @@ struct Bubble: View {
             }
                 .padding(10)
                 .background(dm.mine ? Color.brand.opacity(0.14) : Color(uiColor: .secondarySystemBackground), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
-                // UI-66 (board messages/send-not-sent): a red ! beside a message that was not sent
-                .overlay(alignment: .leading) {
-                    if dm.mine {
-                        TimelineView(.periodic(from: .now, by: 2)) { _ in
-                            if notSent {
-                                Image(systemName: "exclamationmark.circle.fill").font(.title3).foregroundStyle(.red)
-                                    .offset(x: -28).accessibilityLabel("Not sent")
-                            }
-                        }
-                    }
-                }
+                // the red ! is the mark after the time (ticks-dm: one mark, no second one beside the bubble)
                 .contentShape(.contextMenuPreview, RoundedRectangle(cornerRadius: 18, style: .continuous))
                 .contextMenu {
                     // the reactions row, then the menu (board home/conversation); not on e-mails
@@ -693,13 +687,12 @@ struct Bubble: View {
             }
             HStack(spacing: 6) {
                 Text(Format.time(dm.at)).font(.caption2).foregroundStyle(.secondary)
-                if let f = dm.failed, model.dms?.heldByEncryption(dm) == true {
-                    // format 3: held here, never sent unencrypted (encrypted/state-held); the reason opens Why? (UI-66)
-                    Button { hideKeyboard(); why = true } label: { Text(f).multilineTextAlignment(.trailing) }
-                        .buttonStyle(.plain).font(.caption2).foregroundStyle(.secondary).accessibilityHint("Shows why")
-                    BusyButton("Try again") { model.sendClock.restart(dm.rid); model.dms?.retry(dm) }.font(.caption2.weight(.semibold))
-                    Button("Why?") { hideKeyboard(); why = true }.font(.caption2.weight(.semibold))
-                    BusyButton("Delete", role: .destructive) { model.dms?.dropUnsent(dm); model.version += 1 }.font(.caption2.weight(.semibold))
+                if dm.failed != nil, model.dms?.heldByEncryption(dm) == true {
+                    // format 3: held here, never sent unencrypted (encrypted/state-held): the red !,
+                    // its sheet says why, with Try again and Discard (ticks-sheet-failed)
+                    SendMarkButton(mark: .failed, id: dm.rid, tries: model.dmTries(dm.rid),
+                                   retry: { model.sendClock.restart(dm.rid); model.dms?.retry(dm) },
+                                   discard: { model.dms?.dropUnsent(dm); model.version += 1 })
                 } else if dm.failed != nil {
                     FailedSendLine(id: dm.rid, tries: model.dmTries(dm.rid), font: .caption2, retry: { model.sendClock.restart(dm.rid); model.dms?.retry(dm) }) {
                         model.dms?.discard(dm.rid); model.version += 1
@@ -734,17 +727,16 @@ struct Bubble: View {
                             .presentationCompactAdaptation(.popover)
                     }
                 } else if dm.mine, let r = report {
-                    // an e-mail's report; waiting for the belfry or not confirmed: Why? (UI-66)
-                    Button { hideKeyboard(); why = true } label: { Text(r.details) }
-                        .buttonStyle(.plain).font(.caption2).foregroundStyle(r.status == "failed" || r.status == "unconfirmed" ? .red : .secondary)
-                        .disabled(r.status == "delivered")
-                    if r.status == "unconfirmed" || r.status == "failed" {
-                        // UI-69: the same event again; Discard only removes it here. A failed report is
-                        // the belfry's 7679 "Not delivered: <its words>" (the belfry could not send it)
-                        if r.status == "unconfirmed" { BusyButton("Try again") { model.dms?.retry(dm) }.font(.caption2.weight(.semibold)) }
-                        Button("Discard", role: .destructive) { discardAsk = true }.font(.caption2.weight(.semibold))
-                        Button("Why?") { hideKeyboard(); why = true }.font(.caption2.weight(.semibold))
-                    }
+                    // an e-mail out: ✓ the belfry got it, grey ✓✓ delivered, ! not sent (ticks-email); not
+                    // confirmed (UI-69): ✓, its sheet has Try again (the same event again) and Discard
+                    SendMarkButton(mark: SendMark.email(pending: false, failed: false, report: r), id: dm.rid, tries: model.dmTries(dm.rid),
+                                   retry: { model.dms?.retry(dm) },
+                                   // a mail the provider refused: Discard and Copy details only (ruling 1)
+                                   canRetry: r.status != "failed",
+                                   discard: { model.dms?.discard(dm.rid); model.version += 1 })
+                } else if dm.mine {
+                    // at the belfry (the receipts come next)
+                    SendMarkButton(mark: .one, id: dm.rid, tries: model.dmTries(dm.rid), openAtStart: TicksScreen.take(model.launch.screen))
                 }
             }
             // an e-mail's pictures show in the message; its other files are rows (PicturesUI)
@@ -752,16 +744,6 @@ struct Bubble: View {
         }
         .frame(maxWidth: .infinity, alignment: dm.mine ? .trailing : .leading)
         .accessibilityElement(children: .combine)
-        .sheet(isPresented: $why) {
-            // UI-69: an unconfirmed e-mail's Discard warns that it may already have gone out
-            let r = dm.emailId.flatMap { model.dms?.report($0) }
-            SendWhySheet(why: model.dmWhy(dm), retry: { model.sendClock.restart(dm.rid); model.dms?.retry(dm) },
-                         discard: { if model.dms?.heldByEncryption(dm) == true { model.dms?.dropUnsent(dm) } else { model.dms?.discard(dm.rid) }; model.version += 1 },
-                         warning: r?.status == "unconfirmed" ? "It may already have gone out to \(convName(model, dm.conv)). Discard only removes it here." : nil)
-        }
-        .confirmationDialog("Discard this e-mail?", isPresented: $discardAsk, titleVisibility: .visible) {
-            Button("Discard", role: .destructive) { model.dms?.discard(dm.rid); model.version += 1 }
-        } message: { Text("It may already have gone out to \(convName(model, dm.conv)). Discard only removes it here.") }
         .sheet(isPresented: $moreEmoji) {
             ReactionPicker { e in
                 moreEmoji = false

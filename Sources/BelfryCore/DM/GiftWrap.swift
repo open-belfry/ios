@@ -60,6 +60,10 @@ public struct Dm: Codable, Hashable, Sendable, Identifiable {
     /// A note written while this device was not among my devices: only on this phone until it is.
     public var held: Bool?
     public var failed: String?
+    /// Tries started: the first send and every Try again (MSG-82).
+    public var tries: Int?
+    /// When the relay accepted it (this phone's clock, seconds).
+    public var sentAt: Int?
     /// An earlier message someone shared with this device after I started fresh (sealed.md 8):
     /// who shared it. It is not proven to be authentic; the mark stays on this device.
     public var sharedBy: String?
@@ -100,8 +104,36 @@ public struct Dm: Codable, Hashable, Sendable, Identifiable {
 }
 
 public struct DeliveryReport: Codable, Hashable, Sendable {
-    public var status: String // delivered | failed | delayed | queued
+    public var status: String // delivered | failed | delayed | queued | unconfirmed
     public var details: String
+    /// When the relay accepted the event carrying it (this phone's clock, seconds; MSG-82).
+    public var sentAt: Int?
+    /// The belfry's 7679: its created_at, and when this phone first had it.
+    public var reportAt: Int?
+    public var seenAt: Int?
+
+    public init(status: String, details: String, sentAt: Int? = nil, reportAt: Int? = nil, seenAt: Int? = nil) {
+        self.status = status; self.details = details; self.sentAt = sentAt; self.reportAt = reportAt; self.seenAt = seenAt
+    }
+
+    /// OLD moved to STATUS / DETAILS, its times kept.
+    public static func next(_ old: DeliveryReport?, _ status: String, _ details: String) -> DeliveryReport {
+        var r = old ?? DeliveryReport(status: status, details: details)
+        r.status = status; r.details = details
+        return r
+    }
+
+    /// "accepted 08:27:05 · written 08:27:09 (+4 s) · seen 08:28:40 (+95 s)": where a wait was.
+    public static func times(_ r: DeliveryReport, zone: TimeZone = .current) -> String {
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "en_US_POSIX"); f.timeZone = zone; f.dateFormat = "HH:mm:ss"
+        func t(_ s: Int) -> String { f.string(from: Date(timeIntervalSince1970: TimeInterval(s))) }
+        var parts = [String]()
+        if let a = r.sentAt { parts.append("accepted " + t(a)) }
+        if let w = r.reportAt { parts.append("written " + t(w) + (r.sentAt.map { " (+\(w - $0) s)" } ?? "")) }
+        if let s = r.seenAt { parts.append("seen " + t(s) + (r.sentAt.map { " (+\(s - $0) s)" } ?? "")) }
+        return parts.isEmpty ? "no times" : parts.joined(separator: " · ")
+    }
 }
 
 public enum DmReader {
