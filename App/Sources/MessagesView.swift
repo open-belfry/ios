@@ -624,9 +624,10 @@ struct Bubble: View {
 
     /// Mine and not sent: failed, held, past the time limit, or an e-mail the belfry didn't send / confirm.
     private var notSent: Bool {
+        // the e-mail card has no "!" (board messages/send-email-failed)
+        if dm.kind == 1301 { return false }
         if dm.failed != nil { return true }
         if dm.pending == true { return model.sendLine(dm.rid, tries: model.dmTries(dm.rid)).retry }
-        if let r = model.dms?.report(dm.emailId), r.status == "unconfirmed" || r.status == "failed" { return true }
         return false
     }
 
