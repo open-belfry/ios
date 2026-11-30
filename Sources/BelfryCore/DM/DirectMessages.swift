@@ -847,6 +847,15 @@ public final class DirectMessages: @unchecked Sendable {
     /// Outbox news: a DM is out once no wrap for someone else waits any more.
     public func outboxSent(_ item: OutboxItem) {
         guard let rid = item.dm else { return }
+        // an e-mail's events as they went out: Try again on one the belfry didn't confirm
+        // publishes the SAME events again (UI-69: same ids, never a second e-mail)
+        lock.lock()
+        if items[rid]?.kind == 1301, let ev = item.signed, !(mailSent[rid] ?? []).contains(where: { $0.id == ev.id }) {
+            mailSent[rid, default: []].append(ev)
+            let all = mailSent.mapValues { $0.map(Sealed.json) }
+            lock.unlock()
+            db.set("dm-mail-sent", all)
+        } else { lock.unlock() }
         if !engine.outboxItems().contains(where: { $0.dm == rid }) {
             lock.lock()
             queued[rid] = nil
@@ -924,7 +933,27 @@ public final class DirectMessages: @unchecked Sendable {
         save()
     }
 
+    /// An e-mail's events as they went out (kept for UI-69's Try again).
+    private lazy var mailSent: [String: [NostrEvent]] = (db.get("dm-mail-sent", as: [String: [String]].self) ?? [:])
+        .mapValues { $0.compactMap(NostrEvent.from(json:)) }
+
+    /// UI-69: Try again on an e-mail the belfry didn't confirm publishes the same events again
+    /// (same ids: the belfry sends a mail once per event). False: nothing kept to publish.
+    @discardableResult
+    public func republishUnconfirmed(_ d: Dm) -> Bool {
+        lock.lock()
+        let evs = mailSent[d.rid] ?? []
+        guard d.kind == 1301, !evs.isEmpty else { lock.unlock(); return false }
+        items[d.rid]?.pending = true
+        if let e = d.emailId { reports[e] = DeliveryReport(status: "queued", details: "Sending again…") }
+        lock.unlock()
+        for ev in evs { _ = engine.enqueueSigned(ev, target: .main, dm: d.rid) }
+        save()
+        return true
+    }
+
     public func retry(_ d: Dm) {
+        if d.kind == 1301, let e = d.emailId, lock.withLock({ reports[e]?.status }) == "unconfirmed", republishUnconfirmed(d) { return }
         if heldByEncryption(d), let rj = d.rumor, let rumor = NostrEvent.from(json: rj) {
             lock.lock(); items[d.rid]?.failed = nil; items[d.rid]?.pending = true; lock.unlock()
             save()

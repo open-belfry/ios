@@ -611,6 +611,7 @@ struct Bubble: View {
     @State private var notSealed = false
     @State private var moreEmoji = false
     @State private var why = false
+    @State private var discardAsk = false
 
     /// A direct message that went out or came in (never an e-mail, never one still sending).
     private var canReact: Bool { dm.kind == 14 && dm.pending != true && dm.failed == nil && !model.guestReading }
@@ -716,6 +717,11 @@ struct Bubble: View {
                     Button { hideKeyboard(); why = true } label: { Text(r.details) }
                         .buttonStyle(.plain).font(.caption2).foregroundStyle(r.status == "failed" || r.status == "unconfirmed" ? .red : .secondary)
                         .disabled(r.status == "delivered")
+                    if r.status == "unconfirmed" {
+                        // UI-69: the same event again; Discard only removes it here
+                        BusyButton("Try again") { model.dms?.retry(dm) }.font(.caption2.weight(.semibold))
+                        Button("Discard", role: .destructive) { discardAsk = true }.font(.caption2.weight(.semibold))
+                    }
                 }
             }
             // an e-mail's pictures show in the message; its other files are rows (PicturesUI)
@@ -724,6 +730,9 @@ struct Bubble: View {
         .frame(maxWidth: .infinity, alignment: dm.mine ? .trailing : .leading)
         .accessibilityElement(children: .combine)
         .sheet(isPresented: $why) { SendWhySheet(why: model.dmWhy(dm)) }
+        .confirmationDialog("Discard this e-mail?", isPresented: $discardAsk, titleVisibility: .visible) {
+            Button("Discard", role: .destructive) { model.dms?.discard(dm.rid); model.version += 1 }
+        } message: { Text("It may already have gone out to \(convName(model, dm.conv)). Discard only removes it here.") }
         .sheet(isPresented: $moreEmoji) {
             ReactionPicker { e in
                 moreEmoji = false
