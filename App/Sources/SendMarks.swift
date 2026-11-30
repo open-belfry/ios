@@ -290,7 +290,8 @@ extension AppModel {
         } else if let h = item?.tags.first(where: { $0.first == "h" && $0.count > 1 })?[1] ?? inGroup, !h.isEmpty {
             group = self.group(h)
             to = derive.label(h)
-            what = group?.type == .channel ? "Message in #" : "Message in "
+            // the label already carries the # of a channel ("##Repair café" in run 46538832199)
+            what = group?.type == .channel && !to.hasPrefix("#") ? "Message in #" : "Message in "
         }
         if mail, let a = d.map({ MailThreads.address($0.conv) }), !a.isEmpty, a != to { to += " (\(a))" }
         let first = mail ? convName(self, d!.conv) : (note ? "you" : to.components(separatedBy: " ").first ?? to)
