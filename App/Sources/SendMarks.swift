@@ -243,11 +243,10 @@ private struct StepRow: View {
 /// The screenshot screens receiptssome / receiptsall / receiptsoff: the demo message's mark opens
 /// its sheet (once).
 enum ReceiptsScreen {
-    nonisolated(unsafe) private static var taken = false
+    /// Not used up by a render: the lazy feed builds a row more than once before one appears.
     static func take(_ screen: String?, _ m: Message) -> Bool {
-        guard let screen, screen.hasPrefix("receipts"), m.text == Demo.receiptsText, !taken else { return false }
-        taken = true
-        return true
+        guard let screen, screen.hasPrefix("receipts") else { return false }
+        return m.text == Demo.receiptsText
     }
 }
 

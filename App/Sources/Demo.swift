@@ -474,7 +474,7 @@ enum Demo {
             }
             receipt("ana", now - 890, now - 600)
             receipt("ben", now - 890, all ? now - 500 : now - 2000)
-            if all { receipt("dev", now - 880, now - 400) }
+            if all { receipt("dev", now - 880, now - 400); receipt("chloe", now - 870, now - 300) }
         }
         engine.add(evs, verify: false)
         engine.add([ev(you, 30078, now - 3 * day, [["d", "seen:general"], ["h", "general"]])], verify: false)
