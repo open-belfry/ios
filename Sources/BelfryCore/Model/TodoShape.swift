@@ -153,3 +153,42 @@ public extension Actions {
         return editTask(task, current: cur, title: title, due: due, description: TodoDue.description(cur))
     }
 }
+
+/// One step of a done to-do's timeline (CH-87, To-dos canvas v8 todos/done-iphone).
+public struct TodoStep: Hashable, Sendable {
+    public enum Kind: Hashable, Sendable {
+        case done, taken, assigned(to: String), edited, made, reopened
+    }
+    public let kind: Kind
+    public let by: String
+    public let at: Int
+}
+
+public extension Derive {
+    /// A to-do's timeline, newest first: Done by · Reopened by · Taken by · Assigned to X by Y ·
+    /// Edited by · Made by, only the steps that happened (no comments, due changes, let-gos).
+    func todoTimeline(_ groupId: String, _ taskId: String) -> [TodoStep] {
+        guard let t = tasks(groupId).first(where: { $0.id == taskId }) else { return [] }
+        var out = [TodoStep]()
+        for l in todoLines(groupId, taskId) {
+            switch l.what {
+            case .made: out.append(TodoStep(kind: .made, by: l.author, at: l.at))
+            case .claimed: out.append(TodoStep(kind: .taken, by: l.author, at: l.at))
+            case .assigned(let to): out.append(TodoStep(kind: to == l.author ? .taken : .assigned(to: to), by: l.author, at: l.at))
+            case .done: out.append(TodoStep(kind: .done, by: l.author, at: l.at))
+            case .reopened: out.append(TodoStep(kind: .reopened, by: l.author, at: l.at))
+            default: continue
+            }
+        }
+        for e in ofKind(Derive.editKind) where e.tag("e") == taskId && e.pubkey == t.author && !isDeleted(e.id) {
+            out.append(TodoStep(kind: .edited, by: e.pubkey, at: e.createdAt))
+        }
+        return out.enumerated().sorted { a, b in a.element.at != b.element.at ? a.element.at > b.element.at : a.offset > b.offset }.map(\.element)
+    }
+
+    /// Who marked it done, and when: its last "done" step (nil while open).
+    func todoDoneBy(_ groupId: String, _ t: TodoTask) -> TodoStep? {
+        guard t.done else { return nil }
+        return todoTimeline(groupId, t.id).first { $0.kind == .done }
+    }
+}

@@ -46,6 +46,26 @@ final class TodoShapeTests: XCTestCase {
         XCTAssertEqual(d.todoLines("g", task.id).map(\.what), [.made(from: nil), .claimed, .comment("Thanks"), .done])
         XCTAssertEqual(d.tasks("g").first?.doneAt, 130)
     }
+
+    /// CH-87: a done to-do's timeline, newest first, only the steps that happened.
+    func testDoneTimeline() throws {
+        let task = ev(A, 2100, 100, Actions.taskTags("g"), "Fix the gate")
+        let assign = ev(A, 2101, 105, [["e", task.id], ["action", "assign"], ["p", B]] + Actions.taskTags("g"))
+        let edit = ev(A, 1010, 108, Actions.setTaskDue(task, title: "Fix the gate", due: nil).tags, "Fix the gate")
+        let claim = ev(B, 2101, 110, [["e", task.id], ["action", "claim"]] + Actions.taskTags("g"))
+        let comment = ev(A, 2103, 120, [["e", task.id]] + Actions.taskTags("g"), "Thanks")
+        let done = ev(B, 2101, 130, [["e", task.id], ["action", "done"]] + Actions.taskTags("g"))
+        let d = Derive(events: [task, assign, edit, claim, comment, done], me: A)
+        let steps = d.todoTimeline("g", task.id)
+        XCTAssertEqual(steps.map(\.kind), [.done, .taken, .edited, .assigned(to: B), .made])
+        XCTAssertEqual(steps.map(\.at), [130, 110, 108, 105, 100])
+        XCTAssertEqual(d.todoDoneBy("g", try XCTUnwrap(d.tasks("g").first))?.by, B)
+        // reopened: on top, and no longer done
+        let undone = ev(A, 2101, 140, [["e", task.id], ["action", "undone"]] + Actions.taskTags("g"))
+        let d2 = Derive(events: [task, assign, edit, claim, comment, done, undone], me: A)
+        XCTAssertEqual(d2.todoTimeline("g", task.id).first?.kind, .reopened)
+        XCTAssertNil(d2.todoDoneBy("g", try XCTUnwrap(d2.tasks("g").first)))
+    }
 }
 
 /// The to-do's description (the lead's ruling, docs/one-shape.md): ["description", Markdown ≤ 2000]
