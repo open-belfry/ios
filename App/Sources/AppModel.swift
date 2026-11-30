@@ -80,6 +80,8 @@ final class AppModel: ObservableObject {
     var remoteEvents = [String: (at: Date, event: ApiEvent)]()
     /// Text to put in a channel's composer (an event's URL after making it from the channel's ＋).
     @Published var composerPrefill = [String: String]()
+    /// A person to @mention in a channel's composer (CH-86: Reply on an activity line).
+    @Published var composerMention = [String: String]()
     @Published var config: BelfryConfig = .defaults(domain: "belfry.sh") {
         didSet { if config.branding != oldValue.branding { Theme.branding = config.branding } }
     }

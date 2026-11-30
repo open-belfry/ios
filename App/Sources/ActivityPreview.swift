@@ -80,7 +80,11 @@ struct ActivityPreviewRow: View {
                 .controlGroupStyle(.compactMenu)
             }
             if case .todo = a.item { Button(action: openItem) { Label("Open the to-do", systemImage: "checklist") } }
-            if !model.guestReading && !model.locked(group) { Button(action: openItem) { Label("Reply", systemImage: "arrowshape.turn.up.left") } }
+            // CH-86 (shared ruling): Reply focuses the channel's composer with an @mention of the
+            // line's author; it starts no thread
+            if !model.guestReading && !model.locked(group) {
+                Button { model.composerMention[group] = a.who } label: { Label("Reply", systemImage: "arrowshape.turn.up.left") }
+            }
             Button {
                 UIPasteboard.general.string = model.derive.messageURL(group, itemId)
             } label: { Label("Copy link", systemImage: "link") }
