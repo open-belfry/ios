@@ -286,6 +286,10 @@ public final class SyncEngine: @unchecked Sendable {
 
     /// SPEC 19.50: 1 s, 2 s, 4 s, 8 s, 16 s, then every 30 s.
     public static let steps: [TimeInterval] = [1, 2, 4, 8, 16, 30]
+    /// The outbox's own passes (UI-66, shared ruling): the same start, then at most once a minute
+    /// once an item says "Not sent"; it keeps trying quietly and becomes sent if it goes out later.
+    public static let outboxSteps: [TimeInterval] = [1, 2, 4, 8, 16, 30, 60]
+    static func outboxStep(_ n: Int) -> TimeInterval { outboxSteps[min(max(n, 0), outboxSteps.count - 1)] }
     static func step(_ n: Int) -> TimeInterval { steps[min(max(n, 0), steps.count - 1)] }
 
     /// A pass left items to try again: the next one after 1, 2, 4… s (not the 15 s watchdog).
@@ -293,7 +297,7 @@ public final class SyncEngine: @unchecked Sendable {
         lock.lock()
         if retryPending { lock.unlock(); return }
         retryPending = true
-        let delay = SyncEngine.step(retryStep)
+        let delay = SyncEngine.outboxStep(retryStep)
         retryStep += 1
         lock.unlock()
         DispatchQueue.global().asyncAfter(deadline: .now() + delay) { [weak self] in
