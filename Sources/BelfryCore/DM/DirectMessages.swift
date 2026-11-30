@@ -909,10 +909,19 @@ public final class DirectMessages: @unchecked Sendable {
     /// (the same event); if the relay refuses it for its date, the message is made again with a fresh
     /// date (new ids) and that goes. Why? shows the relay's words in between. Once per refusal.
     private var remaking = Set<String>()
+    /// Date refusals in a row per message: after three it stops (this device's clock may be wrong,
+    /// the web found the loop); Try again gives it three more.
+    private var staleRefusals = [String: Int]()
+    public static let staleLimit = 3
+    public func resetStale(_ rid: String) { lock.lock(); staleRefusals[rid] = nil; lock.unlock() }
     private func remakeIfStale(_ item: OutboxItem) -> Bool {
         guard [Enc.key, Enc.msg, Enc.pack].contains(item.kind), let rid = item.dm, let err = item.error, DirectMessages.staleDate(err) else { return false }
         lock.lock()
         guard !remaking.contains(rid), let d = items[rid], let rumor = queued[rid] ?? d.rumor.flatMap(NostrEvent.from(json:)) else { lock.unlock(); return false }
+        let n = (staleRefusals[rid] ?? 0) + 1
+        staleRefusals[rid] = n
+        // the third refusal in a row: stop; it reads "Not sent" with the relay's words
+        if n >= DirectMessages.staleLimit { lock.unlock(); return false }
         remaking.insert(rid)
         mailSent[rid] = nil
         lock.unlock()
@@ -996,6 +1005,7 @@ public final class DirectMessages: @unchecked Sendable {
     }
 
     public func retry(_ d: Dm) {
+        resetStale(d.rid)
         if d.kind == 1301, let e = d.emailId, lock.withLock({ reports[e]?.status }) == "unconfirmed", republishUnconfirmed(d) { return }
         if heldByEncryption(d), let rj = d.rumor, let rumor = NostrEvent.from(json: rj) {
             lock.lock(); items[d.rid]?.failed = nil; items[d.rid]?.pending = true; lock.unlock()

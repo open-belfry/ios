@@ -165,5 +165,9 @@ final class StaleDateTests: XCTestCase {
         XCTAssertFalse(DirectMessages.staleDate("duplicate: already have this event"))
         XCTAssertFalse(DirectMessages.staleDate("restricted: not a member"))
         XCTAssertFalse(DirectMessages.staleDate("rate-limited: slow down"))
+        let w = SendWhy.make(what: "A direct message", traceStep: nil, error: "invalid: created_at must be within 300 seconds of the relay's clock", held: nil, at: 0, tries: 3, online: true)
+        XCTAssertEqual(w.step, "The relay refused it")
+        XCTAssertEqual(w.note, "This device's clock may be wrong")
+        XCTAssertEqual(DirectMessages.staleLimit, 3)
     }
 }
