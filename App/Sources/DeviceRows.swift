@@ -140,8 +140,11 @@ extension AppModel {
                                   sessions: mySessions ?? [], mySession: mySessionKey, agents: readerAgents, now: Int.now)
     }
 
-    /// My sessions read again (the one source of both lists), kept for the next launch.
-    func loadSessions() async {
+    /// My sessions read again (the one source of both lists), kept for the next launch. Only the
+    /// lists' own refresh writes `mySessions`: sessions() is called from the encryption upkeep too,
+    /// and publishing there redrew the whole app on every call (the demo's times change each
+    /// second: a loop that kept the feed re-rendering and its menus from opening, run 46355657063).
+    @MainActor func loadSessions() async {
         if case .success(let l) = await sessions() { setMySessions(l) }
     }
 
