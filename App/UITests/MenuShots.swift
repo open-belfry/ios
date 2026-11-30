@@ -302,37 +302,39 @@ final class MenuShots: XCTestCase {
     private func endRow(_ app: XCUIApplication, _ text: String) -> XCUIElement {
         app.buttons.matching(identifier: "channel-end").matching(NSPredicate(format: "label CONTAINS %@", text)).firstMatch
     }
-    /// Round 7, in one shape (2026-11-22): a to-do row opens its own screen (not the tick); ••• →
-    /// Assign to… puts it on someone (the header's row names them), ••• → Unassign takes it off
-    /// again ("Unassigned"), and ••• then offers Claim it.
+    /// IOS-31: a to-do row swiped right offers Me and Someone else…; its screen says who is on
+    /// it at the top: Assign to… opens the people list (a sheet), a person puts it on them (Take it
+    /// over · Reassign… then), ••• → Unassign takes it off again (Assign to me back).
     func testTodoAssign() {
         let app = launch("todos")
         let row = app.buttons["todo-open"].firstMatch
         XCTAssertTrue(row.waitForExistence(timeout: 10), "no to-do row")
+        row.swipeRight()
+        XCTAssertTrue(app.buttons["Me"].firstMatch.waitForExistence(timeout: 5), "the right swipe offers no Me")
+        XCTAssertTrue(app.buttons["Someone else…"].firstMatch.exists, "the right swipe offers no Someone else…")
+        sleep(1)
+        shot("58a-todo-swipe")
+        row.swipeLeft()
+        sleep(1)
         row.tap()
         let more = app.buttons["todo-more"].firstMatch
         XCTAssertTrue(more.waitForExistence(timeout: 5), "the to-do's screen did not open")
+        let assignTo = app.buttons["assign-to"].firstMatch
+        XCTAssertTrue(assignTo.waitForExistence(timeout: 5), "no Who is on it with Assign to…")
         shot("58-todo")
-        more.tap()
-        let assign = app.buttons["Assign to…"].firstMatch
-        XCTAssertTrue(assign.waitForExistence(timeout: 5), "no Assign to… in •••")
-        assign.tap()
+        assignTo.tap()
         let person = app.buttons.matching(identifier: "assign-person").element(boundBy: 1)
         XCTAssertTrue(person.waitForExistence(timeout: 5), "no one to assign")
         shot("58-todo-assign")
         person.tap()
-        let header = app.buttons["todo-header"].firstMatch
-        XCTAssertTrue(header.waitForExistence(timeout: 5), "no header after assigning")
-        expectation(for: NSPredicate(format: "NOT (label CONTAINS 'Unassigned')"), evaluatedWith: header)
-        waitForExpectations(timeout: 8)
+        XCTAssertTrue(app.buttons["Reassign…"].firstMatch.waitForExistence(timeout: 8), "assigning did not offer Reassign…")
+        sleep(1)
+        shot("58b-todo-assigned")
         more.tap()
         let unassign = app.buttons["Unassign"].firstMatch
         XCTAssertTrue(unassign.waitForExistence(timeout: 5), "assigning did not offer Unassign")
         unassign.tap()
-        expectation(for: NSPredicate(format: "label CONTAINS 'Unassigned'"), evaluatedWith: header)
-        waitForExpectations(timeout: 8)
-        more.tap()
-        XCTAssertTrue(app.buttons["Claim it"].firstMatch.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["Assign to me"].firstMatch.waitForExistence(timeout: 8), "unassigning did not bring back Assign to me")
     }
 
     /// Round 7: a member link shows "You're invited…" (no channel); Sign up → name, e-mail, the

@@ -135,6 +135,7 @@ struct TodosTab: View {
     /// Opens a to-do's own screen (pushed by the screen this list is in).
     let open: (TodoTask) -> Void
     @State private var newTodo = ""
+    @State private var assigning: TodoTask?
 
     var body: some View {
         let tasks = model.derive.tasks(id)
@@ -159,7 +160,18 @@ struct TodosTab: View {
         Section("To do") {
             let todo = tasks.filter { !$0.done }
             if todo.isEmpty { Text("Nothing to do.").foregroundStyle(.secondary) }
-            ForEach(todo) { t in TodoRow(t: t, group: id) { open(t) } }
+            ForEach(todo) { t in
+                TodoRow(t: t, group: id) { open(t) }
+                    // IOS-31: right swipe: Me; further: Someone else… (the people list)
+                    .assignSwipe(!model.locked(id) && !model.guestReading,
+                                 me: { model.assignTodo(t, in: id, to: model.me) },
+                                 someoneElse: { assigning = t })
+            }
+        }
+        .sheet(item: $assigning) { t in
+            AssignPickerSheet(subtitle: t.title, group: id, current: t.assignee,
+                              secondary: { pk in TodoAssign.onWords(model.derive, id, pk) },
+                              assign: { pk in if t.assignee != pk { model.assignTodo(t, in: id, to: pk) } })
         }
         let done = tasks.filter(\.done)
         if !done.isEmpty { Section("Done") { ForEach(done) { t in TodoRow(t: t, group: id) { open(t) } } } }

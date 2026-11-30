@@ -130,6 +130,16 @@ struct TodoScreen: View {
         let about = d.todoDescription(key.group, t)
         ScrollViewReader { proxy in
             List {
+                // IOS-31: who is on it, at the top; nobody: Assign to me · Assign to…
+                if !t.done && !locked {
+                    WhoIsOnItCard(title: "Who is on it", state: d.todoAssignState(key.group, t), nobody: "Nobody on it yet", sinceWord: "On it since",
+                                  assignMe: { model.assignTodo(t, in: key.group, to: model.me) },
+                                  pick: { hideKeyboard(); picking = true },
+                                  markDone: { model.todo(t, in: key.group, "done") })
+                        .listRowSeparator(.hidden)
+                        .listRowBackground(Color.clear)
+                        .listRowInsets(EdgeInsets(top: 8, leading: 16, bottom: 8, trailing: 16))
+                }
                 if lv == .pulled || (lv == .mid && (t.due != nil || about != nil)) {
                     TodoTop(t: t, group: key.group, about: about, pulled: lv == .pulled, mayEdit: t.author == model.me && !locked, go: go,
                             more: { withAnimation(.snappy) { level = .pulled } }, due: { hideKeyboard(); dueOpen = true },
@@ -175,7 +185,11 @@ struct TodoScreen: View {
                 dismiss()
             }
         } message: { Text("It goes for everyone in \(channelName).") }
-        .navigationDestination(isPresented: $picking) { AssignPicker(key: key).overRoot() }
+        .sheet(isPresented: $picking) {
+            AssignPickerSheet(subtitle: t.title, group: key.group, current: t.assignee,
+                              secondary: { pk in TodoAssign.onWords(d, key.group, pk) },
+                              assign: { pk in if t.assignee != pk { model.assignTodo(t, in: key.group, to: pk) } })
+        }
         .navigationDestination(isPresented: $dueOpen) { TodoDueScreen(key: key).overRoot() }
         .navigationDestination(isPresented: $editOpen) { TodoEditScreen(key: key).overRoot() }
         .onAppear {
@@ -192,13 +206,8 @@ struct TodoScreen: View {
     private func moreMenu(_ t: TodoTask) -> some View {
         let mine = t.assignee == model.me
         return Menu {
+            // IOS-31: Assign to me / Take it over / Reassign… are on the screen; Unassign and Delete here
             if !t.done {
-                if !mine {
-                    Button { model.assignTodo(t, in: key.group, to: model.me) } label: {
-                        Label(t.assignee == nil ? "Claim it" : "Take it over", systemImage: "hand.raised")
-                    }
-                }
-                Button { hideKeyboard(); picking = true } label: { Label("Assign to…", systemImage: "person.badge.plus") }
                 if t.assignee != nil {
                     Button { model.assignTodo(t, in: key.group, to: nil) } label: {
                         Label(mine ? "Let it go" : "Unassign", systemImage: "person.crop.circle.badge.minus")
@@ -240,6 +249,14 @@ struct TodoScreen: View {
 
     private var channelName: String {
         model.derive.label(key.group)
+    }
+}
+
+enum TodoAssign {
+    /// "On 2 to-dos here" (open ones in GROUP), nil for none.
+    static func onWords(_ d: Derive, _ group: String, _ pk: String) -> String? {
+        let n = d.tasks(group).filter { !$0.done && $0.assignee == pk }.count
+        return n == 0 ? nil : n == 1 ? "On 1 to-do here" : "On \(n) to-dos here"
     }
 }
 
