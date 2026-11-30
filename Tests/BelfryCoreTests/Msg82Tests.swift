@@ -134,4 +134,11 @@ final class SilentReceiptTests: XCTestCase {
         XCTAssertFalse(Enc.silent(outer([["receipt", "1"]])))
         XCTAssertFalse(Enc.silent(outer([])))
     }
+
+    /// vectors/receipts.json (open-belfry/chat d64633e) hide_waiting, byte for byte the web's.
+    func testHideWaitingVectors() throws {
+        for c in try vector("receipts").list("hide_waiting") {
+            XCTAssertEqual(Enc.silent(tags: tags(c["tags"])), c["expect"] as? Bool, c.str("name") ?? "")
+        }
+    }
 }

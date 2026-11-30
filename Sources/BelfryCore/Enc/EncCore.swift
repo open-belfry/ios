@@ -564,5 +564,9 @@ public extension Enc {
     /// the 1059 / 8572). One that can't be opened yet is invisible: no placeholder, no unread, in no
     /// waiting count. ["silent", "1"] alone is NOT enough: my own copy of a real message is silent
     /// too, and a device that can't open that one counts it (Xavier, 2026-11-22).
-    static func silent(_ e: NostrEvent) -> Bool { e.hasTag("silent", "1") && e.hasTag("receipt", "1") }
+    static func silent(_ e: NostrEvent) -> Bool { silent(tags: e.tags) }
+
+    /// Exactly ["silent", "1"] and ["receipt", "1"] (two elements each: vectors/receipts.json
+    /// hide_waiting, "a three-element tag doesn't count").
+    static func silent(tags: [Tag]) -> Bool { tags.contains(["silent", "1"]) && tags.contains(["receipt", "1"]) }
 }
