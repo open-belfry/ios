@@ -116,23 +116,26 @@ struct SendDetailsSheet: View {
 
     var body: some View {
         NavigationStack {
-            List {
-                // the state's mark at the left of the title, left-aligned (ticks-sheet-*); a row of the
-                // sheet, not a toolbar item (iOS 26 squeezes those into a glass circle: run 46403618844)
-                Section {
-                    VStack(alignment: .leading, spacing: 4) {
-                        HStack(spacing: 10) {
-                            SendMarkGlyph(mark: details.mark, font: .title3.weight(.semibold))
-                            Text(details.title).font(.title3.weight(.semibold)).foregroundStyle(.primary)
-                        }
-                        .accessibilityElement(children: .combine)
-                        .accessibilityAddTraits(.isHeader)
-                        .accessibilityIdentifier("send-title")
-                        Text(details.subtitle).font(.subheadline).foregroundStyle(.secondary)
-                    }
-                    .listRowBackground(Color.clear)
-                    .listRowInsets(EdgeInsets(top: 16, leading: 4, bottom: 0, trailing: 4))
+            VStack(spacing: 0) {
+            // the state's mark at the left of the title, left-aligned (ticks-sheet-*); above the list,
+            // not a toolbar item (iOS 26 squeezes those into a glass circle: run 46403618844) nor a
+            // row (its inset clipped the subtitle's first letter: run 46410331185)
+            VStack(alignment: .leading, spacing: 4) {
+                HStack(spacing: 10) {
+                    SendMarkGlyph(mark: details.mark, font: .title3.weight(.semibold))
+                    Text(details.title).font(.title3.weight(.semibold)).foregroundStyle(.primary)
                 }
+                .accessibilityElement(children: .combine)
+                .accessibilityAddTraits(.isHeader)
+                .accessibilityIdentifier("send-title")
+                Text(details.subtitle).font(.subheadline).foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, 20)
+            .padding(.top, 24)
+            .padding(.bottom, 4)
+            List {
                 Section {
                     ForEach(details.steps, id: \.self) { s in StepRow(step: s) }
                 }
@@ -164,6 +167,9 @@ struct SendDetailsSheet: View {
                 }
             }
             .listStyle(.insetGrouped)
+            .contentMargins(.top, 8, for: .scrollContent)
+            }
+            .background(Color(uiColor: .systemGroupedBackground))
             .toolbar(.hidden, for: .navigationBar)
         }
         .presentationDetents(details.actions ? [.medium, .large] : [.medium])
