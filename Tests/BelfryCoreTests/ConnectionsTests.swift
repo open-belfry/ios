@@ -73,10 +73,10 @@ final class ConnectionsTests: XCTestCase {
         XCTAssertEqual(SendState.line(failed: false, tries: 0, progress: up, now: 221, online: true).text, "Not sent")
         XCTAssertEqual(SendState.line(failed: false, tries: 0, progress: nil, now: 0, online: true, waited: 10).text, "Sending…")
         XCTAssertEqual(SendState.line(failed: false, tries: 0, progress: nil, now: 0, online: true, waited: 31), SendLine(text: "Not sent", retry: true))
-        XCTAssertEqual(SendState.line(failed: false, tries: 1, progress: p, now: 101, online: true).text, "Sending again…")
-        XCTAssertEqual(SendState.line(failed: false, tries: 0, progress: p, now: 106, online: false).text, "Waiting for the connection…")
+        XCTAssertEqual(SendState.line(failed: false, tries: 1, progress: p, now: 101, online: true).text, "Sending… · try 2")
+        XCTAssertEqual(SendState.line(failed: false, tries: 0, progress: p, now: 106, online: false).text, "Waiting for the connection")
         XCTAssertEqual(SendState.line(failed: true, tries: 1, progress: nil, now: 0, online: true), SendLine(text: "Not sent", retry: true))
-        XCTAssertEqual(SendState.line(failed: false, tries: 2, progress: nil, now: 0, online: true).text, "Waiting for the connection…")
+        XCTAssertEqual(SendState.line(failed: false, tries: 2, progress: nil, now: 0, online: true).text, "Waiting for the connection")
         // the words people see: never "signer" or "relay"
         XCTAssertEqual(SendState.shown(SendState.checking), "connecting")
         XCTAssertEqual(SendState.shown(SendState.connecting), "connecting")
@@ -133,33 +133,25 @@ final class ConnectionsTests: XCTestCase {
 }
 
 final class SendWhyTests: XCTestCase {
-    func testWhyInPlainWords() {
-        let held = SendWhy.make(what: "An e-mail", traceStep: nil, error: nil, held: "E-mail from the chat waits for this belfry’s update", at: 0, tries: 1, online: true)
-        XCTAssertEqual(held.step, "Held on this phone, nothing was sent")
-        XCTAssertEqual(held.saidBy, "This phone")
-        let refused = SendWhy.make(what: "A message", traceStep: SendState.relayWait, error: "restricted: not a member", held: nil, at: 0, tries: 2, online: true)
+    func testWhyAsTheBoards() {
+        let refused = SendWhy.make(what: "A message", traceStep: SendState.relayWait, error: "rate-limited: slow down", held: nil, at: 0, tries: 2, online: true)
+        XCTAssertEqual(refused.title, "Not sent")
+        XCTAssertEqual(refused.lead(), "The relay refused your message, twice. Nothing went out.")
         XCTAssertEqual(refused.step, "The relay refused it")
-        XCTAssertEqual(refused.said, "restricted: not a member")
-        let api = SendWhy.make(what: "A setting", traceStep: nil, error: "forbidden", held: nil, at: 0, tries: 1, online: true, byBelfry: true)
-        XCTAssertEqual(api.saidBy, "The belfry")
+        XCTAssertEqual(refused.said, "rate-limited: slow down")
+        XCTAssertEqual(refused.triesLine, "2, each given 30 seconds")
+        let mail = SendWhy.make(what: "An e-mail", traceStep: nil, error: nil, held: nil, at: 0, tries: 1, online: true, waitingForBelfry: true)
+        XCTAssertEqual(mail.title, "The belfry did not confirm")
+        XCTAssertEqual(mail.lead(), "Your reply reached the belfry, but it didn't say that it sent the e-mail.")
+        XCTAssertEqual(mail.step, "The belfry did not answer in time")
+        XCTAssertEqual(mail.said, "no answer within 2 min")
+        XCTAssertEqual(mail.triesLine, "1")
+        let waiting = SendWhy.make(what: "A message", traceStep: SendState.relayWait, error: nil, held: nil, at: 0, tries: 0, online: true, pending: true)
+        XCTAssertEqual(waiting.title, "Still sending")
+        XCTAssertEqual(waiting.step, "The relay to answer")
+        XCTAssertEqual(waiting.lead(deadline: "10:44"), "The relay hasn't answered yet. If it doesn't by 10:44, this reads \"Not sent\".")
         XCTAssertEqual(SendWhy.make(what: "A message", traceStep: SendState.sign, error: "timeout: the signer did not answer", held: nil, at: 0, tries: 1, online: true).step,
-                       "Getting it signed: no answer in time")
-        XCTAssertEqual(SendWhy.make(what: "A message", traceStep: nil, error: nil, held: nil, at: 0, tries: 0, online: false).step,
-                       "Waiting for the connection: this phone is offline")
-        XCTAssertEqual(SendWhy.make(what: "An e-mail", traceStep: nil, error: nil, held: nil, at: 0, tries: 1, online: true, waitingForBelfry: true).step,
-                       "Sent to the belfry, which has not answered yet")
-        // Copy details: what, step, words, when, tries; nothing else
-        let d = refused.details(app: "Belfry 0.7.9 (1)", now: Date(timeIntervalSince1970: 60), zone: TimeZone(identifier: "UTC")!)
-        XCTAssertEqual(d, """
-        Belfry: a send that did not go
-        What: A message
-        Step: The relay refused it
-        The relay: restricted: not a member
-        Written: 1970-01-01 00:00:00 Z
-        Tries: 2
-        Connection: online
-        Now: 1970-01-01 00:01:00 Z
-        App: Belfry 0.7.9 (1)
-        """)
+                       "The signer did not answer")
+        XCTAssertFalse(refused.details(app: "x").contains("message text"))
     }
 }

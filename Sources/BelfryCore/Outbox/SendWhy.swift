@@ -1,75 +1,119 @@
 import Foundation
 
-// "Why?" (UI-66, open-belfry/server docs/requirements/ui-rules.md): tapping a send that failed or
-// still waits says the step that failed in plain words, the relay's or the belfry's own words,
-// when, how many tries, and gives Copy details. Never a key, a name or the message's text.
+// "Why?" (UI-66 / UI-69; Messages canvas boards messages/send-not-sent, send-why, send-waiting-why,
+// send-email-waiting, send-email-failed, send-email-why, note n-messages-send; the lead: the three
+// apps read the board's words). Never a key, a name or the message's text.
 
 public struct SendWhy: Hashable, Sendable {
-    /// "A message", "A direct message", "An e-mail", "A file".
+    public enum State: Hashable, Sendable { case failed, waiting, unconfirmed }
+    public var state: State = .failed
+    /// "A message", "A direct message", "An e-mail", "A file", "A change".
     public var what: String
-    /// The step, in plain words ("Connecting to the belfry", "Held on this phone"…).
+    /// What failed, in plain words: "No connection", "The relay refused it", "The signer did not
+    /// answer", "The belfry did not answer in time", "The belfry could not send the e-mail"; while
+    /// waiting: what it waits for ("The relay to answer").
     public var step: String
-    /// The relay's or the belfry's own words (or the reason it is held here), as they came.
+    /// Its words: the relay's or the belfry's own answer, as it came (or the reason it is held).
     public var said: String?
-    /// Who said it: "The relay", "The belfry", "This phone".
     public var saidBy: String?
-    /// When it was written (seconds).
+    /// When it was written / first tried (seconds).
     public var at: Int?
+    /// The latest try's start (seconds), when known.
+    public var lastTry: Int?
     public var tries: Int
     public var online: Bool
+    /// Seconds each try is given (30 for a message, 120 for an upload or the e-mail's answer).
+    public var limit: Int = 30
+    /// Waiting: seconds into this try.
+    public var elapsed: Int?
 
     public init(what: String, step: String, said: String? = nil, saidBy: String? = nil, at: Int? = nil, tries: Int = 0, online: Bool = true) {
         self.what = what; self.step = step; self.said = said; self.saidBy = saidBy; self.at = at; self.tries = tries; self.online = online
     }
 
-    /// The step's words from the trace's step (SendState), the outbox's error and the hold here.
-    /// The order: held here, refused with words, no answer in time, the step it was at.
-    public static func make(what: String, traceStep: String?, error: String?, held: String?, at: Int?, tries: Int, online: Bool,
-                            waitingForBelfry: Bool = false, byBelfry: Bool = false) -> SendWhy {
-        if let held, !held.isEmpty {
-            return SendWhy(what: what, step: "Held on this phone, nothing was sent", said: held, saidBy: "This phone", at: at, tries: tries, online: online)
+    /// The sheet's title: "Not sent", "Still sending", "The belfry did not confirm".
+    public var title: String {
+        switch state {
+        case .failed: return "Not sent"
+        case .waiting: return "Still sending"
+        case .unconfirmed: return "The belfry did not confirm"
         }
-        if !online {
-            return SendWhy(what: what, step: "Waiting for the connection: this phone is offline", at: at, tries: tries, online: online)
-        }
-        if let e = error, !e.isEmpty {
-            if e.hasPrefix("timeout") || e == "connection closed" {
-                return SendWhy(what: what, step: stepWords(traceStep) + ": no answer in time", at: at, tries: tries, online: online)
+    }
+
+    /// The line under the title (board send-why: "The relay refused your message, twice. Nothing went out.").
+    public func lead(deadline: String? = nil) -> String {
+        switch state {
+        case .unconfirmed: return "Your reply reached the belfry, but it didn't say that it sent the e-mail."
+        case .waiting:
+            return "The relay hasn't answered yet." + (deadline.map { " If it doesn't by \($0), this reads \"Not sent\"." } ?? "")
+        case .failed:
+            let times = tries == 2 ? ", twice" : tries > 2 ? ", \(tries) times" : ""
+            switch step {
+            case SendWhy.refused: return "The relay refused your \(noun)\(times). Nothing went out."
+            case SendWhy.belfryRefused: return "The belfry refused your \(noun)\(times). Nothing went out."
+            case SendWhy.noConnection: return "This phone had no connection. Nothing went out."
+            case SendWhy.held: return "It was kept on this phone. Nothing went out."
+            default: return "\(step)\(times). Nothing went out."
             }
-            // an HTTP call (outbox target `api`) is answered by the belfry; an event by the relay
-            let api = byBelfry
-            return SendWhy(what: what, step: api ? "The belfry refused it" : "The relay refused it", said: e, saidBy: api ? "The belfry" : "The relay",
-                           at: at, tries: tries, online: online)
         }
+    }
+
+    private var noun: String { what == "An e-mail" ? "e-mail" : what == "A file" ? "file" : "message" }
+
+    /// "2, each given 30 seconds"
+    public var triesLine: String {
+        let each = limit >= 120 && limit % 60 == 0 ? "\(limit / 60) minutes" : "\(limit) seconds"
+        return tries <= 1 ? "\(max(tries, 1))" : "\(tries), each given \(each)"
+    }
+
+    public static let refused = "The relay refused it"
+    public static let belfryRefused = "The belfry refused it"
+    public static let noConnection = "No connection"
+    public static let signer = "The signer did not answer"
+    public static let belfryLate = "The belfry did not answer in time"
+    public static let relayLate = "The relay did not answer in time"
+    public static let held = "Kept on this phone"
+
+    /// From the trace's step, the outbox's error and a hold here.
+    public static func make(what: String, traceStep: String?, error: String?, held: String?, at: Int?, tries: Int, online: Bool,
+                            waitingForBelfry: Bool = false, byBelfry: Bool = false, pending: Bool = false) -> SendWhy {
+        var w = SendWhy(what: what, step: SendWhy.relayLate, at: at, tries: tries, online: online)
         if waitingForBelfry {
-            return SendWhy(what: what, step: "Sent to the belfry, which has not answered yet", at: at, tries: tries, online: online)
+            w.state = .unconfirmed; w.step = belfryLate; w.said = "no answer within 2 min"; w.saidBy = "The belfry"; w.limit = 120; w.tries = max(tries, 1)
+            return w
         }
-        if traceStep == nil {
-            return SendWhy(what: what, step: "Not being sent right now: Try again sends it", at: at, tries: tries, online: online)
+        if let held, !held.isEmpty { w.step = SendWhy.held; w.said = held; w.saidBy = "This phone"; return w }
+        if !online { w.step = noConnection; w.state = pending ? .waiting : .failed; return w }
+        if let e = error, !e.isEmpty {
+            if e.hasPrefix("timeout: the signer") { w.step = signer }
+            else if e.hasPrefix("timeout") || e == "connection closed" { w.step = byBelfry ? belfryLate : relayLate }
+            else { w.step = byBelfry ? belfryRefused : refused; w.said = e; w.saidBy = byBelfry ? "The belfry" : "The relay" }
+            return w
         }
-        return SendWhy(what: what, step: stepWords(traceStep), at: at, tries: tries, online: online)
+        if pending { w.state = .waiting; w.step = waitWords(traceStep) }
+        return w
     }
 
-    /// The trace's step in plain words.
-    public static func stepWords(_ step: String?) -> String {
-        guard let step else { return "Waiting to be sent" }
-        if step == SendState.checking || step == SendState.connecting || step == SendState.again { return "Connecting to the belfry" }
-        if step == SendState.prepare { return "Encrypting it on this phone" }
-        if step == SendState.sign { return "Getting it signed" }
-        if step.hasPrefix(SendState.uploadStep) { return "Uploading the file" }
-        return "Waiting for the belfry's answer"
+    /// While waiting: what it waits for.
+    public static func waitWords(_ step: String?) -> String {
+        guard let step else { return "Its turn to be sent" }
+        if step == SendState.checking || step == SendState.connecting || step == SendState.again { return "The connection" }
+        if step == SendState.prepare { return "This phone to encrypt it" }
+        if step == SendState.sign { return "The signer" }
+        if step.hasPrefix(SendState.uploadStep) { return "The upload" }
+        return "The relay to answer"
     }
 
-    /// What Copy details puts on the clipboard: no key, no name, no message text.
+    /// What Copy details puts on the clipboard: the steps, times and answers; never the message or a key.
     public func details(app: String, now: Date = Date(), zone: TimeZone = .current) -> String {
         let f = DateFormatter()
         f.locale = Locale(identifier: "en_US_POSIX")
         f.timeZone = zone
         f.dateFormat = "yyyy-MM-dd HH:mm:ss ZZZZZ"
-        var lines = ["Belfry: a send that did not go", "What: \(what)", "Step: \(step)"]
-        if let said { lines.append("\(saidBy ?? "Said"): \(said)") }
-        if let at { lines.append("Written: " + f.string(from: Date(timeIntervalSince1970: TimeInterval(at)))) }
-        lines.append("Tries: \(tries)")
+        var lines = ["Belfry: " + title, "What: \(what)", (state == .waiting ? "Waiting for: " : "What failed: ") + step]
+        if let said { lines.append("Its words (\((saidBy ?? "").lowercased())): \(said)") }
+        if let at { lines.append("First try: " + f.string(from: Date(timeIntervalSince1970: TimeInterval(at)))) }
+        lines.append("Tries: \(tries), each given \(limit) s")
         lines.append("Connection: " + (online ? "online" : "offline"))
         lines.append("Now: " + f.string(from: now))
         lines.append("App: " + app)
