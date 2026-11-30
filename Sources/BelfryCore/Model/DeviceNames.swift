@@ -16,15 +16,15 @@ public enum DeviceNames {
         let a = app.trimmingCharacters(in: .whitespacesAndNewlines)
         if a.isEmpty { return unknown }
         if a.lowercased() == "chat" { return "Chat in a browser" }
-        if let m = chatRx.firstMatch(a) {
-            let rest = m.count > 2 ? m[2].trimmingCharacters(in: .whitespaces) : ""
+        if let m = chatRx.first(a) {
+            let rest = (m[2] ?? "").trimmingCharacters(in: .whitespaces)
             return rest.isEmpty ? "Chat in a browser" : "Chat in " + rest
         }
         return a
     }
 
     /// "chat.belfry.sh", "apps.belfry.sh/chat", each maybe followed by " · <browser> on <device>".
-    static let chatRx = Rx("^(chat\\.[^\\s/·]+|apps\\.[^\\s/·]+/chat)\\s*(?:·\\s*(.*))?$", "i")
+    static let chatRx = Rx("^(chat\\.[^\\s/·]+|apps\\.[^\\s/·]+/chat)\\s*(?:·\\s*(.*))?$", .caseInsensitive)
 }
 
 public extension SessionInfo {
