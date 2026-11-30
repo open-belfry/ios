@@ -120,13 +120,9 @@ struct MessageRow: View {
                 }
                 if let p = pending {
                     if p.status == .failed {
-                        HStack(spacing: 10) {
-                            Label("Not sent", systemImage: "exclamationmark.circle").foregroundStyle(.red)
-                            BusyButton("Retry") { model.retry(p.localId) }.font(.caption.weight(.semibold))
-                            BusyButton("Discard", role: .destructive) { model.discard(p.localId) }.font(.caption.weight(.semibold))
-                        }.font(.caption)
+                        FailedSendLine(id: p.localId, tries: p.tries) { model.discard(p.localId) }
                     } else {
-                        SendLineView(id: p.localId, tries: p.tries)
+                        SendLineView(id: p.localId, tries: p.tries) { model.discard(p.localId) }
                     }
                 }
             }
@@ -513,8 +509,8 @@ struct ReplyRow: View {
                     Text(Format.time(r.ev.createdAt)).font(.caption).foregroundStyle(.secondary)
                     if r.edited != nil { Text("edited").font(.caption2).foregroundStyle(.secondary) }
                     if let p = model.pending(r.id) {
-                        if p.status == .failed { Text(p.stateText).font(.caption2).foregroundStyle(.red) }
-                        else { SendLineView(id: p.localId, tries: p.tries, font: .caption2, icon: false) }
+                        if p.status == .failed { FailedSendLine(id: p.localId, tries: p.tries, font: .caption2) { model.discard(p.localId) } }
+                        else { SendLineView(id: p.localId, tries: p.tries, font: .caption2, icon: false) { model.discard(p.localId) } }
                     }
                 }
                 if !r.text.isEmpty {

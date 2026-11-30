@@ -125,6 +125,7 @@ shot 150b-website-buttons-dark website dark
 shot 060c-send-still sendstill light
 shot 060d-send-not-yet sendnotyet light
 shot 060e-send-not-yet-dark sendnotyet dark
+shot 060f-send-why sendwhy light
 shot 060f-diagnostics diagnostics light
 # 2026-11-21 pictures, files and a recording in a direct message (boards messages/attach-thread, attach-sending)
 shot 061-dm-files dmfiles light

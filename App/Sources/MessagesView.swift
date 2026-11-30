@@ -104,7 +104,7 @@ struct MessagesView: View {
             guard !didLaunch else { return }
             didLaunch = true
             let screen = model.launch.screen ?? ""
-            if ["conversation", "mail", "encmail", "encmaildevices", "sendstill", "sendnotyet", "dmfiles", "dmfilessending", "typingdm", "ogdm"].contains(screen) {
+            if ["conversation", "mail", "encmail", "encmaildevices", "sendstill", "sendnotyet", "sendwhy", "dmfiles", "dmfilessending", "typingdm", "ogdm"].contains(screen) {
                 // the demo's e-mail may still be on its way in: look a few times
                 Task { @MainActor in
                     for _ in 0..<6 {
@@ -610,6 +610,8 @@ struct Bubble: View {
     var reply: (() -> Void)? = nil
     @State private var notSealed = false
     @State private var moreEmoji = false
+    @State private var why = false
+    @State private var discardAsk = false
 
     /// A direct message that went out or came in (never an e-mail, never one still sending).
     private var canReact: Bool { dm.kind == 14 && dm.pending != true && dm.failed == nil && !model.guestReading }
@@ -672,18 +674,20 @@ struct Bubble: View {
             HStack(spacing: 6) {
                 Text(Format.time(dm.at)).font(.caption2).foregroundStyle(.secondary)
                 if let f = dm.failed, model.dms?.heldByEncryption(dm) == true {
-                    // format 3: held here, never sent unencrypted (encrypted/state-held)
-                    Text(f).font(.caption2).foregroundStyle(.secondary).multilineTextAlignment(.trailing)
-                    Button("Try again") { model.dms?.retry(dm) }.font(.caption2.weight(.semibold))
-                    Button("Delete", role: .destructive) { model.dms?.dropUnsent(dm); model.version += 1 }.font(.caption2.weight(.semibold))
-                } else if let f = dm.failed {
-                    Label("Not sent", systemImage: "exclamationmark.circle").font(.caption2).foregroundStyle(.red).help(f)
-                    Button("Retry") { model.dms?.retry(dm) }.font(.caption2.weight(.semibold))
+                    // format 3: held here, never sent unencrypted (encrypted/state-held); the reason opens Why? (UI-66)
+                    Button { hideKeyboard(); why = true } label: { Text(f).multilineTextAlignment(.trailing) }
+                        .buttonStyle(.plain).font(.caption2).foregroundStyle(.secondary).accessibilityHint("Shows why")
+                    BusyButton("Try again") { model.sendClock.restart(dm.rid); model.dms?.retry(dm) }.font(.caption2.weight(.semibold))
+                    BusyButton("Delete", role: .destructive) { model.dms?.dropUnsent(dm); model.version += 1 }.font(.caption2.weight(.semibold))
+                } else if dm.failed != nil {
+                    FailedSendLine(id: dm.rid, tries: model.dmTries(dm.rid), font: .caption2, retry: { model.sendClock.restart(dm.rid); model.dms?.retry(dm) }) {
+                        model.dms?.discard(dm.rid); model.version += 1
+                    }
                 } else if dm.pending == true, model.lockedHere(dm.conv) {
                     // held while this device is out of my head: the locked line's words (board messages/encryption-locked-thread, v123)
                     Label("You can write here once this device is added.", systemImage: "lock.fill").font(.caption2).foregroundStyle(.secondary)
                 } else if dm.pending == true {
-                    SendLineView(id: dm.rid, tries: model.dmTries(dm.rid), font: .caption2, icon: false)
+                    SendLineView(id: dm.rid, tries: model.dmTries(dm.rid), font: .caption2, icon: false) { model.dms?.discard(dm.rid); model.version += 1 }
                 } else if dm.clear == true {
                     // §17.2: came clear into a conversation encrypted before it (format 3)
                     Text("Not encrypted").font(.caption2).foregroundStyle(.secondary).accessibilityIdentifier("dm-clear")
@@ -709,7 +713,15 @@ struct Bubble: View {
                             .presentationCompactAdaptation(.popover)
                     }
                 } else if dm.mine, let r = report {
-                    Text(r.details).font(.caption2).foregroundStyle(r.status == "failed" ? .red : .secondary)
+                    // an e-mail's report; waiting for the belfry or not confirmed: Why? (UI-66)
+                    Button { hideKeyboard(); why = true } label: { Text(r.details) }
+                        .buttonStyle(.plain).font(.caption2).foregroundStyle(r.status == "failed" || r.status == "unconfirmed" ? .red : .secondary)
+                        .disabled(r.status == "delivered")
+                    if r.status == "unconfirmed" {
+                        // UI-69: the same event again; Discard only removes it here
+                        BusyButton("Try again") { model.dms?.retry(dm) }.font(.caption2.weight(.semibold))
+                        Button("Discard", role: .destructive) { discardAsk = true }.font(.caption2.weight(.semibold))
+                    }
                 }
             }
             // an e-mail's pictures show in the message; its other files are rows (PicturesUI)
@@ -717,6 +729,10 @@ struct Bubble: View {
         }
         .frame(maxWidth: .infinity, alignment: dm.mine ? .trailing : .leading)
         .accessibilityElement(children: .combine)
+        .sheet(isPresented: $why) { SendWhySheet(why: model.dmWhy(dm)) }
+        .confirmationDialog("Discard this e-mail?", isPresented: $discardAsk, titleVisibility: .visible) {
+            Button("Discard", role: .destructive) { model.dms?.discard(dm.rid); model.version += 1 }
+        } message: { Text("It may already have gone out to \(convName(model, dm.conv)). Discard only removes it here.") }
         .sheet(isPresented: $moreEmoji) {
             ReactionPicker { e in
                 moreEmoji = false

@@ -66,7 +66,13 @@ final class ConnectionsTests: XCTestCase {
         XCTAssertEqual(SendState.line(failed: false, tries: 0, progress: p, now: 102, online: true).text, "Sending…")
         XCTAssertEqual(SendState.line(failed: false, tries: 0, progress: p, now: 106, online: true).text, "Still sending… · waiting for the server")
         let late = SendState.line(failed: false, tries: 0, progress: p, now: 131, online: true)
-        XCTAssertEqual(late, SendLine(text: "Not sent yet", retry: true))
+        XCTAssertEqual(late, SendLine(text: "Not sent", retry: true))
+        // UI-66: an upload has 2 minutes; nothing working on a send times out too
+        let up = SendProgress(since: 100, step: SendState.uploading(1, 2))
+        XCTAssertEqual(SendState.line(failed: false, tries: 0, progress: up, now: 160, online: true).text, "Still sending… · uploading 0.0 of 0.0 MB")
+        XCTAssertEqual(SendState.line(failed: false, tries: 0, progress: up, now: 221, online: true).text, "Not sent")
+        XCTAssertEqual(SendState.line(failed: false, tries: 0, progress: nil, now: 0, online: true, waited: 10).text, "Sending…")
+        XCTAssertEqual(SendState.line(failed: false, tries: 0, progress: nil, now: 0, online: true, waited: 31), SendLine(text: "Not sent", retry: true))
         XCTAssertEqual(SendState.line(failed: false, tries: 1, progress: p, now: 101, online: true).text, "Sending again…")
         XCTAssertEqual(SendState.line(failed: false, tries: 0, progress: p, now: 106, online: false).text, "Waiting for the connection…")
         XCTAssertEqual(SendState.line(failed: true, tries: 1, progress: nil, now: 0, online: true), SendLine(text: "Not sent", retry: true))
@@ -123,5 +129,37 @@ final class ConnectionsTests: XCTestCase {
         var api = item("d", .api, at: 1)
         api.http = HttpCall(url: "https://x.org/api/v1/group-meta", json: [:])
         XCTAssertEqual(SendTrace.label(api), "API /api/v1/group-meta")
+    }
+}
+
+final class SendWhyTests: XCTestCase {
+    func testWhyInPlainWords() {
+        let held = SendWhy.make(what: "An e-mail", traceStep: nil, error: nil, held: "E-mail from the chat waits for this belfry’s update", at: 0, tries: 1, online: true)
+        XCTAssertEqual(held.step, "Held on this phone, nothing was sent")
+        XCTAssertEqual(held.saidBy, "This phone")
+        let refused = SendWhy.make(what: "A message", traceStep: SendState.relayWait, error: "restricted: not a member", held: nil, at: 0, tries: 2, online: true)
+        XCTAssertEqual(refused.step, "The relay refused it")
+        XCTAssertEqual(refused.said, "restricted: not a member")
+        let api = SendWhy.make(what: "A setting", traceStep: nil, error: "forbidden", held: nil, at: 0, tries: 1, online: true, byBelfry: true)
+        XCTAssertEqual(api.saidBy, "The belfry")
+        XCTAssertEqual(SendWhy.make(what: "A message", traceStep: SendState.sign, error: "timeout: the signer did not answer", held: nil, at: 0, tries: 1, online: true).step,
+                       "Getting it signed: no answer in time")
+        XCTAssertEqual(SendWhy.make(what: "A message", traceStep: nil, error: nil, held: nil, at: 0, tries: 0, online: false).step,
+                       "Waiting for the connection: this phone is offline")
+        XCTAssertEqual(SendWhy.make(what: "An e-mail", traceStep: nil, error: nil, held: nil, at: 0, tries: 1, online: true, waitingForBelfry: true).step,
+                       "Sent to the belfry, which has not answered yet")
+        // Copy details: what, step, words, when, tries; nothing else
+        let d = refused.details(app: "Belfry 0.7.9 (1)", now: Date(timeIntervalSince1970: 60), zone: TimeZone(identifier: "UTC")!)
+        XCTAssertEqual(d, """
+        Belfry: a send that did not go
+        What: A message
+        Step: The relay refused it
+        The relay: restricted: not a member
+        Written: 1970-01-01 00:00:00 Z
+        Tries: 2
+        Connection: online
+        Now: 1970-01-01 00:01:00 Z
+        App: Belfry 0.7.9 (1)
+        """)
     }
 }

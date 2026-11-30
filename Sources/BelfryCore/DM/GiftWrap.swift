@@ -124,6 +124,9 @@ public enum DmReader {
             return d
         }
         guard rumor.kind == 1301 else { return nil }
+        // my answer as a shared inbox (an `e` to its card): its card shows in the channel; my own
+        // copy of it (format 3 sends me one, §10) is not filed among my mail (as the web)
+        if mine, rumor.tag("e") != nil { return nil }
         var address: String?
         if mine, let to = rumor.tag("rcpt-to") { address = to.lowercased() }
         else if let from = rumor.tag("mail-from"), rumor.pubkey == bridge { address = from.lowercased() }

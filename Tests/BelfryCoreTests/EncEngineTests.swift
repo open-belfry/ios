@@ -60,6 +60,34 @@ final class EncEngineTests: XCTestCase {
         XCTAssertTrue(enc.isEncrypted([K["sam"]!, K["lina"]!]))
     }
 
+    /// §10, format 3: an e-mail out is a people message to {me, the belfry key}. The belfry is a
+    /// service (its own device, no list): it gets an envelope and a copy it opens with its own
+    /// key, and judges the key rumor as made by a device on my list.
+    func testAnEmailOutGoesToTheBelfryKeyAsOneMorePerson() async throws {
+        let (_, enc) = try samOn()
+        let b = try XCTUnwrap(v.str("belfry"))
+        XCTAssertEqual(enc.devices(b), .service)
+        let rumor = Enc.withId(NostrEvent(pubkey: K["sam"]!, createdAt: Int.now, kind: 1301,
+                                          tags: [["email-id", "e1"], ["mail-from", "sam@example.org"], ["rcpt-to", "x@example.com"], ["subject", "Hi"], ["p", b]],
+                                          content: "raw mail"))
+        XCTAssertEqual(Enc.peopleOf(rumor), Enc.peopleId([K["sam"]!, b]))
+        let got = try await enc.encrypt(rumor, people: [b])
+        let out = try XCTUnwrap(got)
+        XCTAssertEqual(out.missing, [])
+        let env = try XCTUnwrap(out.events.first { $0.kind == Enc.key && $0.hasTag("p", b) }, "an envelope for the belfry key")
+        let msg = try XCTUnwrap(out.events.first { $0.kind == Enc.msg && $0.hasTag("p", b) }, "a copy for the belfry key")
+        XCTAssertNotNil(out.events.first { $0.kind == Enc.msg && $0.hasTag("p", K["sam"]!) }, "my own copy")
+        // the mail server, with the belfry's secret, opens it as an app would
+        if Enc.pub(sk("belfry")) == b {
+            let o = try XCTUnwrap(try Enc.openPeopleEnvelope(device: sk("belfry"), env))
+            let lists = enc.devices
+            XCTAssertEqual(Enc.acceptKeyRumor(o.rumor, receiver: b, devices: lists), .ok)
+            let opened = try Enc.openPeopleMessage(k: o.rumor.content, msg)
+            XCTAssertEqual(opened.rumor.id, rumor.id)
+            XCTAssertEqual(opened.rumor.tag("rcpt-to"), "x@example.com")
+        }
+    }
+
     func testHeld() async throws {
         let (_, enc) = try samOn()
         // someone with no list known: held, never sent clear, never on their account key (§17.1)

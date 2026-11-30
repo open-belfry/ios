@@ -217,8 +217,8 @@ struct MailTeamRow: View {
                     Text(Format.time(r.ev.createdAt)).font(.caption).foregroundStyle(.secondary)
                     if r.edited != nil { Text("edited").font(.caption2).foregroundStyle(.secondary) }
                     if let p = model.pending(r.id) {
-                        if p.status == .failed { Text(p.stateText).font(.caption2).foregroundStyle(.red) }
-                        else { SendLineView(id: p.localId, tries: p.tries, font: .caption2, icon: false) }
+                        if p.status == .failed { FailedSendLine(id: p.localId, tries: p.tries, font: .caption2) { model.discard(p.localId) } }
+                        else { SendLineView(id: p.localId, tries: p.tries, font: .caption2, icon: false) { model.discard(p.localId) } }
                     }
                     Spacer(minLength: 0)
                 }

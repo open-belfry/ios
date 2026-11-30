@@ -52,12 +52,13 @@ struct DmFilesBlock: View {
             HStack(spacing: 6) {
                 Text(Format.time(files.first?.at ?? 0)).font(.caption2).foregroundStyle(.secondary)
                 if let f = failed {
-                    Label("Not sent", systemImage: "exclamationmark.circle").font(.caption2).foregroundStyle(.red).help(f.failed ?? "")
-                    Button("Retry") { model.dms?.retryFile(f) }.font(.caption2.weight(.semibold))
+                    FailedSendLine(id: f.rid, tries: model.dmTries(f.rid), font: .caption2, retry: { model.dms?.retryFile(f) }) {
+                        model.dms?.discard(f.rid); model.version += 1
+                    }
                 } else if pending != nil, let c = files.first?.conv, model.lockedHere(c) {
                     Label("You can write here once this device is added.", systemImage: "lock.fill").font(.caption2).foregroundStyle(.secondary)
                 } else if let p = pending {
-                    SendLineView(id: p.rid, tries: model.dmTries(p.rid), font: .caption2, icon: false)
+                    SendLineView(id: p.rid, tries: model.dmTries(p.rid), font: .caption2, icon: false) { model.dms?.discard(p.rid); model.version += 1 }
                 }
             }
         }

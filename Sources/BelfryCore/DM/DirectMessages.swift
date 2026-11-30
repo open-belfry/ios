@@ -344,6 +344,21 @@ public final class DirectMessages: @unchecked Sendable {
     /// This phone's own marks (seeded once into the shared read state).
     public var readMarks: [String: Int] { lock.lock(); defer { lock.unlock() }; return read }
 
+    /// One of the messages by its rumor id.
+    public func item(_ rid: String) -> Dm? { lock.lock(); defer { lock.unlock() }; return items[rid] }
+
+    /// Discard (UI-66): a send of mine that did not go, taken back: its queued wraps and its row.
+    public func discard(_ rid: String) {
+        for o in engine.outboxItems() where o.dm == rid { engine.cancel(o.localId) }
+        lock.lock()
+        if items[rid]?.mine == true { items[rid] = nil }
+        queued[rid] = nil
+        let all = queued.mapValues(Sealed.json)
+        lock.unlock()
+        db.set("dm-queued", all)
+        save()
+    }
+
     public func report(_ emailId: String?) -> DeliveryReport? {
         guard let emailId else { return nil }
         lock.lock(); defer { lock.unlock() }
@@ -385,6 +400,19 @@ public final class DirectMessages: @unchecked Sendable {
             if EncEngine.expected(db: engine.db, config: engine.config) || encConv {
                 let f: Int? = enc == nil ? nil : await enc!.sendFormat()
                 if isMail {
+                    // §10: e-mail out on format 3 = a people message to {me, the belfry key}: the
+                    // belfry key is one more person of that one message (a service: no list), my
+                    // own devices get their copies; the mail server opens it and sends it on
+                    if f == 3 {
+                        guard let enc else { throw EncEngine.Held.format }
+                        guard let b = engine.config.belfryKey, Enc.isKey(b), Enc.values(rumor.tags, "p").contains(b) else { throw EncEngine.Held.noBelfry }
+                        guard let r = try await enc.encrypt(rumor, people: [b]) else { throw EncEngine.Held.format }
+                        hold(rumor)
+                        for e in r.events { engine.enqueueSigned(e, target: .main, dm: rumor.id) }
+                        lock.lock(); items[rumor.id]?.rumor = Sealed.json(rumor); lock.unlock()
+                        save()
+                        return
+                    }
                     if f != 1 { throw EncEngine.Held.mail }
                 } else if f == 3 || encConv {
                     guard let enc else { throw EncEngine.Held.format }
@@ -667,6 +695,21 @@ public final class DirectMessages: @unchecked Sendable {
 
     static let heldNote = "hold: this device is not added yet"
 
+    /// The person an e-mail's rumor names (§10), only where format 3 is expected (format 3
+    /// addresses the belfry key as one more person of the message): the belfry key, else the
+    /// bridge. Format-1 bytes stay exactly as before (no p), as the web (chat 7401a37).
+    func mailPeople(_ bridge: String) -> [Tag] {
+        guard EncEngine.expected(db: engine.db, config: engine.config) else { return [] }
+        return [["p", engine.config.belfryKey.flatMap { Enc.isKey($0) ? $0 : nil } ?? bridge]]
+    }
+
+    /// Why an e-mail was not sent, in words for its row (the held reason, else a fixed line).
+    static func mailWhy(_ error: Error) -> String {
+        if let h = error as? EncEngine.Held { return h.errorDescription ?? "Not sent" }
+        if let b = error as? BelfryError, case .invalid(let m) = b { return m }
+        return "It could not be prepared. Try again."
+    }
+
     /// The preview tags a direct message may carry: `["preview","none"]`, or the `preview` tag
     /// with, at most, a picture that is encrypted (an `imeta` with a key); a picture in the clear
     /// is dropped (the preview goes without it).
@@ -729,8 +772,9 @@ public final class DirectMessages: @unchecked Sendable {
                                           inReplyTo: before?.messageId, references: before?.references, domain: engine.config.domain)
         let target = fresh ? MailThreads.thread(address: to, subject: subj) : conv
         let emailId = UUID().uuidString.lowercased()
-        let rumor = GiftWrap.rumor(kind: 1301, pubkey: me, tags: [["email-id", emailId], ["mail-from", from], ["rcpt-to", to], ["subject", subj]], content: raw)
+        let rumor = GiftWrap.rumor(kind: 1301, pubkey: me, tags: [["email-id", emailId], ["mail-from", from], ["rcpt-to", to], ["subject", subj]] + mailPeople(b), content: raw)
         var d = Dm(rid: rumor.id, conv: target, from: me, mine: true, at: rumor.createdAt, kind: 1301, text: text)
+        d.rumor = Sealed.json(rumor)
         d.subject = subj
         d.emailId = emailId
         d.raw = raw
@@ -745,10 +789,11 @@ public final class DirectMessages: @unchecked Sendable {
         do {
             try await deliver(rumor, to: [b], mail: true)
         } catch {
+            let why = DirectMessages.mailWhy(error)
             lock.lock()
-            reports[emailId] = DeliveryReport(status: "failed", details: (error as? EncEngine.Held)?.errorDescription ?? "It could not be prepared. Try again.")
+            reports[emailId] = DeliveryReport(status: "failed", details: why)
             items[rumor.id]?.pending = false
-            items[rumor.id]?.failed = "not sent"
+            items[rumor.id]?.failed = why
             lock.unlock()
         }
         if engine.localOnly {
@@ -776,9 +821,11 @@ public final class DirectMessages: @unchecked Sendable {
                                   inReplyTo: inReplyTo, references: references, domain: engine.config.domain)
         let emailId = UUID().uuidString.lowercased()
         // Reply all (one-shape.md §4): one rcpt-to per person; the draft it came from
+        // the web's order (chat 7401a37): email-id, mail-from, rcpt-to…, subject, e, (draft), then the one p
         var tags: [Tag] = [["email-id", emailId], ["mail-from", from]] + ([to] + cc).map { ["rcpt-to", $0] }
         tags += [["subject", subject], ["e", cardId]]
         if let draft, !draft.isEmpty { tags.append(["draft", draft]) }
+        tags += mailPeople(b)
         let rumor = GiftWrap.rumor(kind: 1301, pubkey: me, tags: tags, content: raw)
         if engine.localOnly {
             lock.lock(); reports[emailId] = DeliveryReport(status: "failed", details: "Demo mode sends no e-mail."); lock.unlock()
@@ -800,6 +847,15 @@ public final class DirectMessages: @unchecked Sendable {
     /// Outbox news: a DM is out once no wrap for someone else waits any more.
     public func outboxSent(_ item: OutboxItem) {
         guard let rid = item.dm else { return }
+        // an e-mail's events as they went out: Try again on one the belfry didn't confirm
+        // publishes the SAME events again (UI-69: same ids, never a second e-mail)
+        lock.lock()
+        if items[rid]?.kind == 1301, let ev = item.signed, !(mailSent[rid] ?? []).contains(where: { $0.id == ev.id }) {
+            mailSent[rid, default: []].append(ev)
+            let all = mailSent.mapValues { $0.map(Sealed.json) }
+            lock.unlock()
+            db.set("dm-mail-sent", all)
+        } else { lock.unlock() }
         if !engine.outboxItems().contains(where: { $0.dm == rid }) {
             lock.lock()
             queued[rid] = nil
@@ -813,15 +869,30 @@ public final class DirectMessages: @unchecked Sendable {
         items[rid]?.pending = false
         items[rid]?.failed = nil
         let emailId = items[rid]?.kind == 1301 ? items[rid]?.emailId : nil
-        if let emailId { reports[emailId] = DeliveryReport(status: "queued", details: "Sent: waiting for the delivery report…") }
+        if let emailId { reports[emailId] = DeliveryReport(status: "queued", details: DirectMessages.waitingForBelfry) }
         lock.unlock()
         save()
         if emailId != nil, !engine.localOnly {
             for wait in [3.0, 10, 30, 90] {
                 DispatchQueue.global().asyncAfter(deadline: .now() + wait) { Task { await self.checkReports() } }
             }
+            // no report by then: said so (the mail is not "sent" until the belfry's 7679 says so);
+            // a report that comes later still lands (checkReports keeps asking for it)
+            DispatchQueue.global().asyncAfter(deadline: .now() + DirectMessages.reportTimeout) { [weak self] in
+                guard let self, let emailId else { return }
+                self.lock.lock()
+                let open = self.reports[emailId]?.status == "queued"
+                if open { self.reports[emailId] = DeliveryReport(status: "unconfirmed", details: DirectMessages.notConfirmed) }
+                self.lock.unlock()
+                if open { self.save() }
+            }
         }
     }
+
+    public static let waitingForBelfry = "Sent to the belfry, waiting for its answer…"
+    public static let notConfirmed = "The belfry did not confirm"
+    /// How long an e-mail out waits for the belfry's report before saying it did not confirm.
+    public static let reportTimeout: TimeInterval = 120
 
     public func outboxFailed(_ item: OutboxItem) {
         // (a wrap to me alone only counts for a note: there it is the one wrap)
@@ -836,7 +907,7 @@ public final class DirectMessages: @unchecked Sendable {
 
     /// A format-3 message held here (nothing of it queued): encrypted again now, or held again.
     public func heldByEncryption(_ d: Dm) -> Bool {
-        guard d.failed != nil, d.kind == 14, d.rumor != nil else { return false }
+        guard d.failed != nil, d.kind == 14 || d.kind == 1301, d.rumor != nil else { return false }
         return !engine.outboxItems().contains { $0.dm == d.rid }
     }
 
@@ -846,7 +917,7 @@ public final class DirectMessages: @unchecked Sendable {
     public func retryHeld() {
         lock.lock()
         let now = Date()
-        let held = items.values.filter { $0.mine && $0.failed != nil && $0.kind == 14 && $0.rumor != nil }.filter { d in
+        let held = items.values.filter { $0.mine && $0.failed != nil && ($0.kind == 14 || $0.kind == 1301) && $0.rumor != nil }.filter { d in
             guard let t = heldTries[d.rid] else { return true }
             return now.timeIntervalSince(t.at) >= min(3600, 120 * pow(2, Double(t.n)))
         }
@@ -862,13 +933,46 @@ public final class DirectMessages: @unchecked Sendable {
         save()
     }
 
+    /// An e-mail's events as they went out (kept for UI-69's Try again).
+    private lazy var mailSent: [String: [NostrEvent]] = (db.get("dm-mail-sent", as: [String: [String]].self) ?? [:])
+        .mapValues { $0.compactMap(NostrEvent.from(json:)) }
+
+    /// UI-69: Try again on an e-mail the belfry didn't confirm publishes the same events again
+    /// (same ids: the belfry sends a mail once per event). False: nothing kept to publish.
+    @discardableResult
+    public func republishUnconfirmed(_ d: Dm) -> Bool {
+        lock.lock()
+        let evs = mailSent[d.rid] ?? []
+        guard d.kind == 1301, !evs.isEmpty else { lock.unlock(); return false }
+        items[d.rid]?.pending = true
+        if let e = d.emailId { reports[e] = DeliveryReport(status: "queued", details: "Sending again…") }
+        lock.unlock()
+        for ev in evs { _ = engine.enqueueSigned(ev, target: .main, dm: d.rid) }
+        save()
+        return true
+    }
+
     public func retry(_ d: Dm) {
+        if d.kind == 1301, let e = d.emailId, lock.withLock({ reports[e]?.status }) == "unconfirmed", republishUnconfirmed(d) { return }
         if heldByEncryption(d), let rj = d.rumor, let rumor = NostrEvent.from(json: rj) {
             lock.lock(); items[d.rid]?.failed = nil; items[d.rid]?.pending = true; lock.unlock()
             save()
+            if let e = d.emailId { lock.lock(); reports[e] = DeliveryReport(status: "queued", details: "Sending…"); lock.unlock() }
             Task {
-                do { try await deliver(rumor, to: MailThreads.peers(d.conv).filter { $0 != me }, conv: d.conv) } catch {
-                    lock.lock(); items[d.rid]?.failed = (error as? LocalizedError)?.errorDescription ?? "Not sent"; items[d.rid]?.pending = false; lock.unlock()
+                do {
+                    if d.kind == 1301 {
+                        // an e-mail: to the bridge as when it was written (format 3: the belfry key, §10)
+                        guard let b = bridge else { throw BelfryError.invalid("This belfry does not send e-mail yet.") }
+                        try await deliver(rumor, to: [b], mail: true)
+                    } else {
+                        try await deliver(rumor, to: MailThreads.peers(d.conv).filter { $0 != me }, conv: d.conv)
+                    }
+                } catch {
+                    let why = d.kind == 1301 ? DirectMessages.mailWhy(error) : ((error as? LocalizedError)?.errorDescription ?? "Not sent")
+                    lock.lock()
+                    items[d.rid]?.failed = why; items[d.rid]?.pending = false
+                    if let e = d.emailId { reports[e] = DeliveryReport(status: "failed", details: why) }
+                    lock.unlock()
                     save()
                 }
             }
@@ -888,7 +992,7 @@ public final class DirectMessages: @unchecked Sendable {
     public func checkReports() async {
         guard let b = bridge, !engine.localOnly else { return }
         lock.lock()
-        let open = items.values.filter { $0.mine && $0.emailId != nil && ["queued", nil].contains(reports[$0.emailId!]?.status) }.compactMap(\.emailId)
+        let open = items.values.filter { $0.mine && $0.emailId != nil && ["queued", "unconfirmed", nil].contains(reports[$0.emailId!]?.status) }.compactMap(\.emailId)
         lock.unlock()
         guard !open.isEmpty else { return }
         let found = await engine.query(.main, [["kinds": [7679], "authors": [b], "#r": Array(open.suffix(50))]])
