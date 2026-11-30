@@ -48,6 +48,9 @@ struct SendMarkButton: View {
     var group: String? = nil
     /// Try again; nil: the send's own (model.retrySend).
     var retry: (() async -> Void)? = nil
+    /// False: no Try again at all (a mail the provider refused: Discard and Copy details only,
+    /// receipts.md 439d45b ruling 1).
+    var canRetry = true
     var discard: (() -> Void)? = nil
     /// Opens by itself (the screenshot screens).
     var openAtStart = false
@@ -64,7 +67,7 @@ struct SendMarkButton: View {
         .accessibilityIdentifier(mark == .failed ? "send-why" : "send-mark")
         .sheet(isPresented: $open) {
             let again: () async -> Void = retry ?? { await model.retrySend(id) }
-            SendDetailsSheet(details: model.sendDetails(id, tries: tries, mark: mark, group: group), retry: again, discard: discard)
+            SendDetailsSheet(details: model.sendDetails(id, tries: tries, mark: mark, group: group), retry: canRetry ? again : nil, discard: discard)
         }
         .task {
             guard openAtStart else { return }
@@ -244,7 +247,8 @@ extension AppModel {
             case "delivered": steps.append(SendStep(title: "Delivered to \(name)'s mail", time: report?.reportAt, detail: nil, state: .done))
             case "failed": steps.append(SendStep(title: "Refused by \(name)'s mail", time: report?.reportAt, detail: report?.details, state: .failed))
             case "delayed": steps.append(SendStep(title: "Delivered to \(name)'s mail", time: nil, detail: report?.details, state: .waiting))
-            case "unconfirmed": steps.append(SendStep(title: "Delivered to \(name)'s mail", time: nil, detail: "The belfry didn't say that it sent the e-mail", state: .failed))
+            // ruling 2: no report two minutes after the relay took it = one grey tick, never !
+            case "unconfirmed": steps.append(SendStep(title: "Delivered to \(name)'s mail", time: nil, detail: "The belfry has not confirmed yet", state: .waiting))
             default: steps.append(SendStep(title: "Delivered to \(name)'s mail", time: nil, detail: nil, state: mark == .one ? .waiting : .unknown))
             }
             steps.append(SendStep(title: "Opened by \(name)", time: nil, detail: "Mail programs may fetch or block pictures on their own, so this can be wrong", state: .unknown))
@@ -263,7 +267,7 @@ extension AppModel {
         case .clock: title = timedOut ? "Not sent yet" : "Sending"
         case .two: title = "Delivered"
         case .someRead, .read: title = mail ? "Opened" : "Read"
-        case .one: title = report?.status == "unconfirmed" ? "The belfry did not confirm" : "At the belfry"
+        case .one: title = "At the belfry"
         }
 
         // tries: the first send and every Try again
