@@ -158,6 +158,7 @@ final class SendWhyTests: XCTestCase {
 
 final class StaleDateTests: XCTestCase {
     func testDateRefusals() {
+        XCTAssertTrue(DirectMessages.staleDate("invalid: created_at must be within 300 seconds of the relay's clock"))
         XCTAssertTrue(DirectMessages.staleDate("invalid: event creation date is too far off from the current time"))
         XCTAssertTrue(DirectMessages.staleDate("invalid: created_at too early"))
         XCTAssertTrue(DirectMessages.staleDate("restricted: created_at more than 300 s from now"))
