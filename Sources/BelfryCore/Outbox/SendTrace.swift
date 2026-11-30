@@ -54,13 +54,13 @@ public enum SendState {
     /// Xavier's e-mail reply on build 29932697 said "Sending…" with nothing being sent).
     public static func line(failed: Bool, tries: Int, progress p: SendProgress?, now: TimeInterval, online: Bool, waited: TimeInterval? = nil) -> SendLine {
         if failed { return SendLine(text: "Not sent", retry: true) }
-        if !online { return SendLine(text: "Waiting for the connection…") }
+        if !online { return SendLine(text: "Waiting for the connection") }
         // tried before and not going now (after a restart): it waits for the connection
         guard let p else {
             if let w = waited, w >= notYet { return SendLine(text: "Not sent", retry: true) }
-            return SendLine(text: tries > 0 ? "Waiting for the connection…" : "Sending…")
+            return SendLine(text: tries > 0 ? "Waiting for the connection" : "Sending…")
         }
-        let first = tries > 0 ? "Sending again…" : "Sending…"
+        let first = tries > 0 ? "Sending… · try \(tries + 1)" : "Sending…"
         let waited = now - p.since
         if waited < still { return SendLine(text: first) }
         if waited < timeout(p.step) { return SendLine(text: "Still sending… · " + shown(p.step)) }

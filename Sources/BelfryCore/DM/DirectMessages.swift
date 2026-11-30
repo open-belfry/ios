@@ -783,7 +783,7 @@ public final class DirectMessages: @unchecked Sendable {
         d.pending = true
         lock.lock()
         items[rumor.id] = d
-        reports[emailId] = DeliveryReport(status: "queued", details: "Waiting for the connection…")
+        reports[emailId] = DeliveryReport(status: "queued", details: "Waiting for the connection")
         lock.unlock()
         save()
         do {
@@ -889,7 +889,7 @@ public final class DirectMessages: @unchecked Sendable {
         }
     }
 
-    public static let waitingForBelfry = "Sent to the belfry, waiting for its answer…"
+    public static let waitingForBelfry = "Sent to the belfry, waiting for its answer"
     public static let notConfirmed = "The belfry did not confirm"
     /// How long an e-mail out waits for the belfry's report before saying it did not confirm.
     public static let reportTimeout: TimeInterval = 120
@@ -983,7 +983,7 @@ public final class DirectMessages: @unchecked Sendable {
         lock.lock()
         items[d.rid]?.failed = nil
         items[d.rid]?.pending = true
-        if let e = d.emailId { reports[e] = DeliveryReport(status: "queued", details: "Waiting for the connection…") }
+        if let e = d.emailId { reports[e] = DeliveryReport(status: "queued", details: "Waiting for the connection") }
         lock.unlock()
         save()
     }

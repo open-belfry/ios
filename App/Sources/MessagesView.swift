@@ -729,7 +729,13 @@ struct Bubble: View {
         }
         .frame(maxWidth: .infinity, alignment: dm.mine ? .trailing : .leading)
         .accessibilityElement(children: .combine)
-        .sheet(isPresented: $why) { SendWhySheet(why: model.dmWhy(dm)) }
+        .sheet(isPresented: $why) {
+            // UI-69: an unconfirmed e-mail's Discard warns that it may already have gone out
+            let r = dm.emailId.flatMap { model.dms?.report($0) }
+            SendWhySheet(why: model.dmWhy(dm), retry: { model.sendClock.restart(dm.rid); model.dms?.retry(dm) },
+                         discard: { if model.dms?.heldByEncryption(dm) == true { model.dms?.dropUnsent(dm) } else { model.dms?.discard(dm.rid) }; model.version += 1 },
+                         warning: r?.status == "unconfirmed" ? "It may already have gone out to \(convName(model, dm.conv)). Discard only removes it here." : nil)
+        }
         .confirmationDialog("Discard this e-mail?", isPresented: $discardAsk, titleVisibility: .visible) {
             Button("Discard", role: .destructive) { model.dms?.discard(dm.rid); model.version += 1 }
         } message: { Text("It may already have gone out to \(convName(model, dm.conv)). Discard only removes it here.") }
