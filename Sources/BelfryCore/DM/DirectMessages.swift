@@ -344,6 +344,21 @@ public final class DirectMessages: @unchecked Sendable {
     /// This phone's own marks (seeded once into the shared read state).
     public var readMarks: [String: Int] { lock.lock(); defer { lock.unlock() }; return read }
 
+    /// One of the messages by its rumor id.
+    public func item(_ rid: String) -> Dm? { lock.lock(); defer { lock.unlock() }; return items[rid] }
+
+    /// Discard (UI-66): a send of mine that did not go, taken back: its queued wraps and its row.
+    public func discard(_ rid: String) {
+        for o in engine.outboxItems() where o.dm == rid { engine.cancel(o.localId) }
+        lock.lock()
+        if items[rid]?.mine == true { items[rid] = nil }
+        queued[rid] = nil
+        let all = queued.mapValues(Sealed.json)
+        lock.unlock()
+        db.set("dm-queued", all)
+        save()
+    }
+
     public func report(_ emailId: String?) -> DeliveryReport? {
         guard let emailId else { return nil }
         lock.lock(); defer { lock.unlock() }

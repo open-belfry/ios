@@ -17,11 +17,15 @@ public struct SendLine: Hashable, Sendable {
     public init(text: String, retry: Bool = false) { self.text = text; self.retry = retry }
 }
 
-/// "Sending…"; after 5 s "Still sending…" and what it is doing; after 30 s "Not sent yet" with
-/// Retry. Offline: waiting for the connection. Refused for good: "Not sent" (with Retry).
+/// "Sending…"; after 5 s "Still sending…" and what it is doing; after 30 s (2 min while a file
+/// uploads) "Not sent" with Try again · Discard (UI-66). Offline: waiting for the connection. Refused for good: "Not sent" (with Retry).
 public enum SendState {
     public static let still: TimeInterval = 5
     public static let notYet: TimeInterval = 30
+    /// While a file uploads, an attempt has longer (UI-66: "longer for an upload").
+    public static let uploadNotYet: TimeInterval = 120
+    /// How long an attempt at STEP may take before it says "Not sent" (UI-66).
+    public static func timeout(_ step: String?) -> TimeInterval { step?.hasPrefix(uploadStep) == true ? uploadNotYet : notYet }
     public static let prepare = "preparing"
     public static let sign = "signing"
     public static let uploadStep = "uploading"
@@ -45,16 +49,22 @@ public enum SendState {
 
     static func mb(_ n: Int64) -> String { String(format: "%.1f", locale: Locale(identifier: "en_US_POSIX"), Double(n) / 1_000_000) }
 
-    public static func line(failed: Bool, tries: Int, progress p: SendProgress?, now: TimeInterval, online: Bool) -> SendLine {
+    /// WAITED: how long the send has shown without any step of an attempt (nothing in the outbox
+    /// is working on it): past the timeout it is "Not sent" too, never "Sending…" for ever (UI-66;
+    /// Xavier's e-mail reply on build 29932697 said "Sending…" with nothing being sent).
+    public static func line(failed: Bool, tries: Int, progress p: SendProgress?, now: TimeInterval, online: Bool, waited: TimeInterval? = nil) -> SendLine {
         if failed { return SendLine(text: "Not sent", retry: true) }
         if !online { return SendLine(text: "Waiting for the connection…") }
         // tried before and not going now (after a restart): it waits for the connection
-        guard let p else { return SendLine(text: tries > 0 ? "Waiting for the connection…" : "Sending…") }
+        guard let p else {
+            if let w = waited, w >= notYet { return SendLine(text: "Not sent", retry: true) }
+            return SendLine(text: tries > 0 ? "Waiting for the connection…" : "Sending…")
+        }
         let first = tries > 0 ? "Sending again…" : "Sending…"
         let waited = now - p.since
         if waited < still { return SendLine(text: first) }
-        if waited < notYet { return SendLine(text: "Still sending… · " + shown(p.step)) }
-        return SendLine(text: "Not sent yet", retry: true)
+        if waited < timeout(p.step) { return SendLine(text: "Still sending… · " + shown(p.step)) }
+        return SendLine(text: "Not sent", retry: true)
     }
 
     /// In how many seconds `line` says something else without any news (nil: never).
@@ -62,7 +72,7 @@ public enum SendState {
         guard let p else { return nil }
         let waited = now - p.since
         if waited < still { return still - waited }
-        if waited < notYet { return notYet - waited }
+        if waited < timeout(p.step) { return timeout(p.step) - waited }
         return nil
     }
 }

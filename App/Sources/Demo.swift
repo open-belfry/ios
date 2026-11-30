@@ -511,7 +511,7 @@ enum Demo {
             dms.demoFile(Data(count: 60_000), mime: "audio/mp4", name: nil, duration: 42, in: ana, from: me, at: now - 1000)
             if args[i + 1] == "dmfilessending" { dms.demoPendingFiles(in: ana) }
         }
-        if let i = args.firstIndex(of: "-screen"), i + 1 < args.count, ["sendstill", "sendnotyet"].contains(args[i + 1]) {
+        if let i = args.firstIndex(of: "-screen"), i + 1 < args.count, ["sendstill", "sendnotyet", "sendwhy"].contains(args[i + 1]) {
             dms.demoPending(conv: "n:" + ps["ana"]!.pubkey, text: "Yes, I'll be there at 9 with the keys.", at: now - 40)
         }
 

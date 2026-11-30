@@ -31,6 +31,8 @@ final class AppModel: ObservableObject {
     @Published var version = 0 { didSet { LoopWatch.tick("model.version") } }
     /// Who types where (SPEC 19.66): its own object, so a typing event redraws only its lines.
     let typing = TypingCenter()
+    /// When each send began to wait with nothing working on it (UI-66).
+    let sendClock = SendClock()
     /// A guest link waiting to be used (kept through sign-in; only its domain and token).
     @Published var pendingInvite: PendingInvite? = (UserDefaults.standard.data(forKey: "belfry-invite")).flatMap { try? JSONDecoder().decode(PendingInvite.self, from: $0) } {
         didSet { UserDefaults.standard.set(pendingInvite.flatMap { try? JSONEncoder().encode($0) }, forKey: "belfry-invite") }
