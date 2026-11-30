@@ -802,9 +802,11 @@ public final class DirectMessages: @unchecked Sendable {
                                   inReplyTo: inReplyTo, references: references, domain: engine.config.domain)
         let emailId = UUID().uuidString.lowercased()
         // Reply all (one-shape.md §4): one rcpt-to per person; the draft it came from
-        var tags: [Tag] = [["email-id", emailId], ["mail-from", from]] + ([to] + cc).map { ["rcpt-to", $0] } + mailPeople(b)
+        // the web's order (chat 7401a37): email-id, mail-from, rcpt-to…, subject, e, (draft), then the one p
+        var tags: [Tag] = [["email-id", emailId], ["mail-from", from]] + ([to] + cc).map { ["rcpt-to", $0] }
         tags += [["subject", subject], ["e", cardId]]
         if let draft, !draft.isEmpty { tags.append(["draft", draft]) }
+        tags += mailPeople(b)
         let rumor = GiftWrap.rumor(kind: 1301, pubkey: me, tags: tags, content: raw)
         if engine.localOnly {
             lock.lock(); reports[emailId] = DeliveryReport(status: "failed", details: "Demo mode sends no e-mail."); lock.unlock()
