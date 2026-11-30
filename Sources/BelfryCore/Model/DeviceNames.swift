@@ -104,12 +104,15 @@ public enum DeviceRows {
                          line: line(lastActivity: SessionInfo.time(s.lastActivity), this: this, now: now), session: s.bunkerPubkey, device: s.clientPubkey)
     }
 
-    static func agentRow(_ a: (key: String, name: String)) -> DeviceRow {
-        DeviceRow(id: a.key, name: a.name, kind: .agent, this: false, agent: true, line: "Reads your messages for you", session: nil, device: a.key)
+    /// An agent never shows "Active …" (the lead, Encrypted v48, n-enc-ui67): "Your agent · access
+    /// given 2 Oct", the day its owner gave it access; no chip; the trash stays.
+    static func agentRow(_ a: (key: String, name: String, since: Int?)) -> DeviceRow {
+        DeviceRow(id: a.key, name: a.name, kind: .agent, this: false, agent: true,
+                  line: "Your agent" + (a.since.map { " · access given " + SealedWords.date($0) } ?? ""), session: nil, device: a.key)
     }
 
     /// Me › Devices: every session of mine (this one first), then my agents.
-    public static func forSessions(_ sessions: [SessionInfo], mySession: String?, agents: [(key: String, name: String)] = [], now: Int) -> [DeviceRow] {
+    public static func forSessions(_ sessions: [SessionInfo], mySession: String?, agents: [(key: String, name: String, since: Int?)] = [], now: Int) -> [DeviceRow] {
         let rows = sessions.map { row($0, mySession: mySession, now: now) }
         return rows.filter(\.this) + rows.filter { !$0.this } + agents.map(agentRow)
     }
@@ -118,7 +121,7 @@ public enum DeviceRows {
     /// device key); one with no session is "A signed-out device". Sessions that aren't chat
     /// devices (the setup page) never show here: only listed devices do. This device first.
     public static func forList(devices: [String], thisDevice: String, thisName: String, sessions: [SessionInfo], mySession: String?,
-                               agents: [(key: String, name: String)] = [], now: Int) -> [DeviceRow] {
+                               agents: [(key: String, name: String, since: Int?)] = [], now: Int) -> [DeviceRow] {
         let rows: [DeviceRow] = devices.map { d in
             if let s = sessions.first(where: { $0.clientPubkey == d }) {
                 let r = row(s, mySession: mySession, now: now)
