@@ -622,6 +622,14 @@ struct Bubble: View {
         Task { try? await model.dms?.react(emoji, on: dm) }
     }
 
+    /// Mine and not sent: failed, held, past the time limit, or an e-mail the belfry didn't send / confirm.
+    private var notSent: Bool {
+        if dm.failed != nil { return true }
+        if dm.pending == true { return model.sendLine(dm.rid, tries: model.dmTries(dm.rid)).retry }
+        if let r = model.dms?.report(dm.emailId), r.status == "unconfirmed" || r.status == "failed" { return true }
+        return false
+    }
+
     var body: some View {
         let report = model.dms?.report(dm.emailId)
         VStack(alignment: dm.mine ? .trailing : .leading, spacing: 4) {
@@ -638,6 +646,17 @@ struct Bubble: View {
             }
                 .padding(10)
                 .background(dm.mine ? Color.brand.opacity(0.14) : Color(uiColor: .secondarySystemBackground), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+                // UI-66 (board messages/send-not-sent): a red ! beside a message that was not sent
+                .overlay(alignment: .leading) {
+                    if dm.mine {
+                        TimelineView(.periodic(from: .now, by: 2)) { _ in
+                            if notSent {
+                                Image(systemName: "exclamationmark.circle.fill").font(.title3).foregroundStyle(.red)
+                                    .offset(x: -28).accessibilityLabel("Not sent")
+                            }
+                        }
+                    }
+                }
                 .contentShape(.contextMenuPreview, RoundedRectangle(cornerRadius: 18, style: .continuous))
                 .contextMenu {
                     // the reactions row, then the menu (board home/conversation); not on e-mails
@@ -678,6 +697,7 @@ struct Bubble: View {
                     Button { hideKeyboard(); why = true } label: { Text(f).multilineTextAlignment(.trailing) }
                         .buttonStyle(.plain).font(.caption2).foregroundStyle(.secondary).accessibilityHint("Shows why")
                     BusyButton("Try again") { model.sendClock.restart(dm.rid); model.dms?.retry(dm) }.font(.caption2.weight(.semibold))
+                    Button("Why?") { hideKeyboard(); why = true }.font(.caption2.weight(.semibold))
                     BusyButton("Delete", role: .destructive) { model.dms?.dropUnsent(dm); model.version += 1 }.font(.caption2.weight(.semibold))
                 } else if dm.failed != nil {
                     FailedSendLine(id: dm.rid, tries: model.dmTries(dm.rid), font: .caption2, retry: { model.sendClock.restart(dm.rid); model.dms?.retry(dm) }) {
@@ -717,10 +737,12 @@ struct Bubble: View {
                     Button { hideKeyboard(); why = true } label: { Text(r.details) }
                         .buttonStyle(.plain).font(.caption2).foregroundStyle(r.status == "failed" || r.status == "unconfirmed" ? .red : .secondary)
                         .disabled(r.status == "delivered")
-                    if r.status == "unconfirmed" {
-                        // UI-69: the same event again; Discard only removes it here
-                        BusyButton("Try again") { model.dms?.retry(dm) }.font(.caption2.weight(.semibold))
+                    if r.status == "unconfirmed" || r.status == "failed" {
+                        // UI-69: the same event again; Discard only removes it here. A failed report is
+                        // the belfry's 7679 "Not delivered: <its words>" (the belfry could not send it)
+                        if r.status == "unconfirmed" { BusyButton("Try again") { model.dms?.retry(dm) }.font(.caption2.weight(.semibold)) }
                         Button("Discard", role: .destructive) { discardAsk = true }.font(.caption2.weight(.semibold))
+                        Button("Why?") { hideKeyboard(); why = true }.font(.caption2.weight(.semibold))
                     }
                 }
             }
