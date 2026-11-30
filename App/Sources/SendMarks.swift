@@ -12,6 +12,7 @@ import SwiftUI
 
 struct SendMarkGlyph: View {
     let mark: SendMark
+    var font: Font = .caption2.weight(.semibold)
 
     var body: some View {
         SwiftUI.Group {
@@ -24,7 +25,7 @@ struct SendMarkGlyph: View {
             case .failed: Image(systemName: "exclamationmark.circle.fill").foregroundStyle(.red)
             }
         }
-        .font(.caption2.weight(.semibold))
+        .font(font)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(mark.spoken)
     }
@@ -80,16 +81,22 @@ struct SendMarkButton: View {
 /// One step of a send in the sheet.
 struct SendStep: Hashable {
     enum State: Hashable { case done, waiting, failed, unknown }
+    /// Which step it is: its own mark once it happened (ticks-sheet-one: a pencil for Sent, ✓
+    /// Arrived, grey ✓✓ Delivered, blue ✓✓ Read / Opened).
+    enum Role: Hashable { case sent, arrived, delivered, read }
     var title: String
     var time: Int?
     /// Its reason or what it waits on, in plain words, under the step.
     var detail: String?
     var state: State
+    var role: Role = .sent
 }
 
 struct SendDetails {
     /// "Read", "Delivered", "At the belfry", "Not sent yet", "Not sent", "Opened".
     var title: String
+    /// The state's mark, at the left of the title.
+    var mark: SendMark
     /// "Message to Lina Moreau · Today"
     var subtitle: String
     var steps: [SendStep]
@@ -143,8 +150,19 @@ struct SendDetailsSheet: View {
                 }
             }
             .listStyle(.insetGrouped)
-            .navigationTitle(details.title)
             .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                // the state's mark at the left of the title, left-aligned (ticks-sheet-*)
+                ToolbarItem(placement: .topBarLeading) {
+                    HStack(spacing: 8) {
+                        SendMarkGlyph(mark: details.mark, font: .headline)
+                        Text(details.title).font(.headline)
+                    }
+                    .accessibilityElement(children: .combine)
+                    .accessibilityAddTraits(.isHeader)
+                    .accessibilityIdentifier("send-title")
+                }
+            }
         }
         .presentationDetents(details.actions ? [.medium, .large] : [.medium])
         .presentationDragIndicator(.visible)
@@ -178,10 +196,16 @@ private struct StepRow: View {
 
     @ViewBuilder private var icon: some View {
         switch step.state {
-        case .done: Image(systemName: "checkmark.circle.fill").foregroundStyle(.secondary)
-        case .waiting: Image(systemName: "clock").foregroundStyle(.secondary)
         case .failed: Image(systemName: "exclamationmark.circle.fill").foregroundStyle(.red)
-        case .unknown: Image(systemName: "circle").foregroundStyle(.tertiary)
+        case .waiting: Image(systemName: "clock").foregroundStyle(.secondary)
+        case .unknown: Image(systemName: "circle").font(.caption2).foregroundStyle(.tertiary)
+        case .done:
+            switch step.role {
+            case .sent: Image(systemName: "pencil").foregroundStyle(.secondary)
+            case .arrived: SendMarkGlyph(mark: .one, font: .body.weight(.semibold))
+            case .delivered: SendMarkGlyph(mark: .two, font: .body.weight(.semibold))
+            case .read: SendMarkGlyph(mark: .read, font: .body.weight(.semibold))
+            }
         }
     }
 }
@@ -234,30 +258,30 @@ extension AppModel {
         let arrived = mail ? "The belfry got it" : "Arrived at the belfry"
         let timedOut = pending && sendLine(id, tries: tries).retry
         if mark == .failed && report?.status != "failed" {
-            steps.append(SendStep(title: failedTitle(why), time: nil, detail: why.said ?? why.note, state: .failed))
+            steps.append(SendStep(title: failedTitle(why), time: nil, detail: why.said ?? why.note, state: .failed, role: .arrived))
         } else if pending {
             let wait = online ? "Waiting for " + lowerFirst(SendWhy.waitWords(engine?.trace.progress(id)?.step)) : "No connection"
-            steps.append(SendStep(title: arrived, time: nil, detail: wait, state: .waiting))
+            steps.append(SendStep(title: arrived, time: nil, detail: wait, state: .waiting, role: .arrived))
         } else {
-            steps.append(SendStep(title: arrived, time: d?.sentAt ?? report?.sentAt, detail: nil, state: .done))
+            steps.append(SendStep(title: arrived, time: d?.sentAt ?? report?.sentAt ?? item?.createdAt ?? at, detail: nil, state: .done, role: .arrived))
         }
         if mail {
             let name = convName(self, d!.conv)
             switch report?.status {
-            case "delivered": steps.append(SendStep(title: "Delivered to \(name)'s mail", time: report?.reportAt, detail: nil, state: .done))
-            case "failed": steps.append(SendStep(title: "Refused by \(name)'s mail", time: report?.reportAt, detail: report?.details, state: .failed))
-            case "delayed": steps.append(SendStep(title: "Delivered to \(name)'s mail", time: nil, detail: report?.details, state: .waiting))
+            case "delivered": steps.append(SendStep(title: "Delivered to \(name)'s mail", time: report?.reportAt, detail: nil, state: .done, role: .delivered))
+            case "failed": steps.append(SendStep(title: "Refused by \(name)'s mail", time: report?.reportAt, detail: report?.details, state: .failed, role: .delivered))
+            case "delayed": steps.append(SendStep(title: "Delivered to \(name)'s mail", time: nil, detail: report?.details, state: .waiting, role: .delivered))
             // ruling 2: no report two minutes after the relay took it = one grey tick, never !
-            case "unconfirmed": steps.append(SendStep(title: "Delivered to \(name)'s mail", time: nil, detail: "The belfry has not confirmed yet", state: .waiting))
-            default: steps.append(SendStep(title: "Delivered to \(name)'s mail", time: nil, detail: nil, state: mark == .one ? .waiting : .unknown))
+            case "unconfirmed": steps.append(SendStep(title: "Delivered to \(name)'s mail", time: nil, detail: "The belfry has not confirmed yet", state: .waiting, role: .delivered))
+            default: steps.append(SendStep(title: "Delivered to \(name)'s mail", time: nil, detail: nil, state: mark == .one ? .waiting : .unknown, role: .delivered))
             }
-            steps.append(SendStep(title: "Opened by \(name)", time: nil, detail: "Mail programs may fetch or block pictures on their own, so this can be wrong", state: .unknown))
+            steps.append(SendStep(title: "Opened by \(name)", time: nil, detail: "Mail programs may fetch or block pictures on their own, so this can be wrong", state: .unknown, role: .read))
         } else if !note {
             let big = (group.map { $0.members.union($0.admins).count } ?? 0) > SendMark.receiptsLimit
             let one = d.map { MailThreads.peers($0.conv).filter { $0 != me }.count == 1 } ?? false
             steps.append(SendStep(title: one ? "Delivered to \(first)" : "Delivered", time: nil,
-                                  detail: big ? "No receipts in a channel of more than \(SendMark.receiptsLimit) people" : nil, state: .unknown))
-            if !big { steps.append(SendStep(title: one ? "Read by \(first)" : "Read", time: nil, detail: nil, state: .unknown)) }
+                                  detail: big ? "No receipts in a channel of more than \(SendMark.receiptsLimit) people" : nil, state: .unknown, role: .delivered))
+            if !big { steps.append(SendStep(title: one ? "Read by \(first)" : "Read", time: nil, detail: nil, state: .unknown, role: .read)) }
         }
 
         // the title
@@ -276,7 +300,7 @@ extension AppModel {
         let unconfirmed = report?.status == "unconfirmed"
         let actions = mark == .failed || timedOut || unconfirmed || total > 1
         let warning = unconfirmed ? "It may already have gone out to \(first). Discard only removes it here." : nil
-        return SendDetails(title: title, subtitle: what + to + " · " + dayWord(at), steps: steps, actions: actions,
+        return SendDetails(title: title, mark: mark, subtitle: what + to + " · " + dayWord(at), steps: steps, actions: actions,
                            tries: SendMark.triesLine(total: total, byYou: byYou), connection: online ? "Online" : "None",
                            warning: warning, why: why)
     }
