@@ -354,8 +354,8 @@ final class MenuShots: XCTestCase {
         // a slow drag from the row's left edge (a fast swipeRight() left the row in place, run 46506622424)
         func dragRight() {
             let from = cell.coordinate(withNormalizedOffset: CGVector(dx: 0.05, dy: 0.5))
-            from.press(forDuration: 0.1, thenDragTo: cell.coordinate(withNormalizedOffset: CGVector(dx: 0.55, dy: 0.5)),
-                       withVelocity: .slow, thenHoldForDuration: 0.2)
+            from.press(forDuration: 0.1, thenDragTo: cell.coordinate(withNormalizedOffset: CGVector(dx: 0.4, dy: 0.5)),
+                       withVelocity: .default, thenHoldForDuration: 0.3)
         }
         dragRight()
         if !app.buttons["Me"].firstMatch.waitForExistence(timeout: 3) { dragRight() }
@@ -371,7 +371,13 @@ final class MenuShots: XCTestCase {
         let more = app.buttons["todo-more"].firstMatch
         XCTAssertTrue(more.waitForExistence(timeout: 5), "the to-do's screen did not open")
         let assignTo = app.buttons["assign-to"].firstMatch
-        XCTAssertTrue(assignTo.waitForExistence(timeout: 5), "no Who is on it with Assign to…")
+        if !assignTo.waitForExistence(timeout: 4) {
+            // the drag went all the way and took it ("Me"): let it go to start from nobody
+            more.tap()
+            let letGo = app.buttons["Let it go"].firstMatch
+            if letGo.waitForExistence(timeout: 4) { letGo.tap() }
+        }
+        XCTAssertTrue(assignTo.waitForExistence(timeout: 8), "no Who is on it with Assign to…")
         shot("58-todo")
         assignTo.tap()
         let person = app.buttons.matching(identifier: "assign-person").element(boundBy: 1)
