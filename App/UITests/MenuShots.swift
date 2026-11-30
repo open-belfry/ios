@@ -370,7 +370,8 @@ final class MenuShots: XCTestCase {
         row.tap()
         let more = app.buttons["todo-more"].firstMatch
         XCTAssertTrue(more.waitForExistence(timeout: 5), "the to-do's screen did not open")
-        let assignTo = app.buttons["assign-to"].firstMatch
+        // any element type: the bordered button can come through as another type (run 46528570904)
+        let assignTo = app.descendants(matching: .any).matching(identifier: "assign-to").firstMatch
         if !assignTo.waitForExistence(timeout: 4) {
             // the drag went all the way and took it ("Me"): let it go to start from nobody
             more.tap()
