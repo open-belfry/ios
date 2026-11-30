@@ -46,6 +46,7 @@ MAP = [
     (r"App/Sources/(PeopleUI|ProfileParts|MembersDirectory|RequestsView|AppModel\+People)", "profileqr|profileqremail|myagent|profile|guestprofile|guestagentprofile|editprofile|me|meplace|enconlydevice|mycard|myprofile|members.*|directory|requests|rolepicker|eventrole", "testProfileQR"),
     (r"App/Sources/(BelfrySettings|RolesSettings|ChannelEnd)", "settings.*|channelend.*|channelarchive|rolepicker", "testDeleteEmptyChannel"),
     (r"App/Sources/(MailUI|AppModel\+MailReply)", "mail.*|fullmail", ""),
+    (r"App/Sources/MailSwipe", "mailfeed", "testMailSwipe"),
     (r"App/Sources/ProposalScreen", "proposal.*", ""),
     (r"App/Sources/PicturesUI", "mailpictures|feed|mailfeed|mailthread|thread|conversation", "testMessageMenu"),
     (r"App/Sources/(MessagesView|MentionsView)", "messages|notesempty|notesunsealed|homemessages|conversation|dmthread|mentions|mail|mailpictures|enc.*|sendstill|sendnotyet|tickssheet|dmfiles|dmfilessending", "testPushedHasNoDrawer testDmMenu"),

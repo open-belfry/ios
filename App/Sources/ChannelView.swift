@@ -102,7 +102,8 @@ struct ChannelView: View {
                             JoinLine(join: j)
                         case .mailThread(let t):
                             // one row per e-mail thread (SPEC 19.33): it opens the thread
-                            MailThreadRow(t: t, group: id) { thread = ThreadRoute(group: id, root: t.id) }
+                            // swipes (Xavier, 2026-12-01): right Assign to me / Someone else…, left Close / Delete
+                            MailFeedRow(t: t, group: id) { thread = ThreadRoute(group: id, root: t.id) }
                                 .id("mail:" + t.id)
                         case .action(let a):
                             ActivityPreviewRow(a: a, group: id).id("do:" + a.id)

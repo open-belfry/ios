@@ -379,6 +379,27 @@ final class MenuShots: XCTestCase {
         XCTAssertTrue(app.buttons["Assign to me"].firstMatch.waitForExistence(timeout: 8), "unassigning did not bring back Assign to me")
     }
 
+    /// Xavier 2026-12-01: an e-mail thread in the inbox's feed swipes right to Assign to me and
+    /// left to Close (Delete waits for the lead's live check: not in this build).
+    func testMailSwipe() {
+        let app = launch("mailfeed")
+        let row = app.buttons["mail-thread-row"].firstMatch
+        XCTAssertTrue(row.waitForExistence(timeout: 12), "no e-mail thread in the feed")
+        func drag(_ to: CGFloat) {
+            let from = row.coordinate(withNormalizedOffset: CGVector(dx: to > 0 ? 0.1 : 0.9, dy: 0.5))
+            from.press(forDuration: 0.05, thenDragTo: row.coordinate(withNormalizedOffset: CGVector(dx: (to > 0 ? 0.1 : 0.9) + to, dy: 0.5)),
+                       withVelocity: .slow, thenHoldForDuration: 0.2)
+        }
+        drag(0.35) // past the first stage (80 pt), short of the second (190 pt)
+        XCTAssertTrue(app.staticTexts["You have it"].firstMatch.waitForExistence(timeout: 8), "a right swipe did not assign it to me")
+        sleep(1)
+        shot("120c-mail-swipe-mine")
+        drag(-0.35)
+        XCTAssertTrue(app.staticTexts["Closed"].firstMatch.waitForExistence(timeout: 8), "a left swipe did not close it")
+        sleep(1)
+        shot("120d-mail-swipe-closed")
+    }
+
     /// Round 7: a member link shows "You're invited…" (no channel); Sign up → name, e-mail, the
     /// code (demo 123456) → a member: no guest Home, no application form.
     func testMemberLinkSignUp() {
