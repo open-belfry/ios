@@ -1234,8 +1234,11 @@ public final class DirectMessages: @unchecked Sendable {
                   obj["status"] as? String == "opened", let who = (obj["recipient"] as? String)?.lowercased(), !who.isEmpty else { continue }
             let at = (obj["opened_at"] as? NSNumber)?.intValue ?? e.createdAt
             lock.lock()
-            if reports[r] != nil, reports[r]?.opened?[who] == nil {
-                reports[r]?.opened = (reports[r]?.opened ?? [:]).merging([who: at]) { a, _ in a }
+            if var rep = reports[r], rep.opened?[who] == nil {
+                var o = rep.opened ?? [:]
+                o[who] = at
+                rep.opened = o
+                reports[r] = rep
                 changed = true
             }
             lock.unlock()
