@@ -71,7 +71,8 @@ final class EncEngineTests: XCTestCase {
                                           tags: [["email-id", "e1"], ["mail-from", "sam@example.org"], ["rcpt-to", "x@example.com"], ["subject", "Hi"], ["p", b]],
                                           content: "raw mail"))
         XCTAssertEqual(Enc.peopleOf(rumor), Enc.peopleId([K["sam"]!, b]))
-        let out = try XCTUnwrap(try await enc.encrypt(rumor, people: [b]))
+        let got = try await enc.encrypt(rumor, people: [b])
+        let out = try XCTUnwrap(got)
         XCTAssertEqual(out.missing, [])
         let env = try XCTUnwrap(out.events.first { $0.kind == Enc.key && $0.hasTag("p", b) }, "an envelope for the belfry key")
         let msg = try XCTUnwrap(out.events.first { $0.kind == Enc.msg && $0.hasTag("p", b) }, "a copy for the belfry key")
