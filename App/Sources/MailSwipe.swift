@@ -130,12 +130,12 @@ struct MailFeedRow: View {
         } message: { Text("This can't be undone.") }
     }
 
-    /// Right: Assign to me, further: Someone else… (CH-92), for anyone who may write here.
+    /// Right: Me, further: Someone else… (CH-92 board, CH-94), for anyone who may write here.
     private var leading: [SwipeAction] {
         guard t.root != nil, t.state.status != .closed, MailAssign.mayAssign(model, group) else { return [] }
         var out = [SwipeAction]()
         if t.state.assignee != model.me {
-            out.append(SwipeAction(title: "Assign to me", icon: "person.badge.plus", tint: .blue, id: "mail-swipe-me") {
+            out.append(SwipeAction(title: "Me", icon: "person.badge.plus", tint: .blue, id: "mail-swipe-me") {
                 if let root = t.root { model.assignCard(root, in: group, to: model.me) }
             })
         }
