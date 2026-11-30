@@ -894,7 +894,47 @@ public final class DirectMessages: @unchecked Sendable {
     /// How long an e-mail out waits for the belfry's report before saying it did not confirm.
     public static let reportTimeout: TimeInterval = 120
 
+    /// A relay's refusal of an event for its date (the community relay takes 8571–8573 only
+    /// within 300 s of its clock), never a duplicate.
+    public static func staleDate(_ message: String) -> Bool {
+        let m = message.lowercased()
+        guard !m.hasPrefix("duplicate") else { return false }
+        return Rx("created[_ ]at|timestamp|too old|too far|too early|too late|in the future|clock|time window|stale").test(m)
+    }
+
+    /// The shared rule (the lead, 2026-11-30): a queued 8571 / 8572 / 8573 is first published as it is
+    /// (the same event); if the relay refuses it for its date, the message is made again with a fresh
+    /// date (new ids) and that goes. Why? shows the relay's words in between. Once per refusal.
+    private var remaking = Set<String>()
+    private func remakeIfStale(_ item: OutboxItem) -> Bool {
+        guard [Enc.key, Enc.msg, Enc.pack].contains(item.kind), let rid = item.dm, let err = item.error, DirectMessages.staleDate(err) else { return false }
+        lock.lock()
+        guard !remaking.contains(rid), let d = items[rid], let rumor = queued[rid] ?? d.rumor.flatMap(NostrEvent.from(json:)) else { lock.unlock(); return false }
+        remaking.insert(rid)
+        mailSent[rid] = nil
+        lock.unlock()
+        // the old events go: the fresh ones replace them
+        for o in engine.outboxItems() where o.dm == rid { engine.cancel(o.localId) }
+        Task {
+            defer { lock.lock(); remaking.remove(rid); lock.unlock() }
+            do {
+                if d.kind == 1301 {
+                    guard let b = bridge else { return }
+                    try await deliver(rumor, to: [b], mail: true)
+                } else {
+                    try await deliver(rumor, to: MailThreads.peers(d.conv).filter { $0 != me }, conv: d.conv)
+                }
+            } catch {
+                let why = d.kind == 1301 ? DirectMessages.mailWhy(error) : ((error as? LocalizedError)?.errorDescription ?? "Not sent")
+                lock.lock(); items[rid]?.failed = why; items[rid]?.pending = false; lock.unlock()
+                save()
+            }
+        }
+        return true
+    }
+
     public func outboxFailed(_ item: OutboxItem) {
+        if remakeIfStale(item) { return }
         // (a wrap to me alone only counts for a note: there it is the one wrap)
         lock.lock(); let note = item.dm.flatMap { items[$0] }.map { Notes.isNotes($0.conv, me: me) } ?? false; lock.unlock()
         guard let rid = item.dm, note || item.tags.contains(where: { $0.first == "p" && $0.count > 1 && $0[1] != me }) else { return }

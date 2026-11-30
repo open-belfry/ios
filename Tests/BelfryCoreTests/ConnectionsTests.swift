@@ -155,3 +155,14 @@ final class SendWhyTests: XCTestCase {
         XCTAssertFalse(refused.details(app: "x").contains("message text"))
     }
 }
+
+final class StaleDateTests: XCTestCase {
+    func testDateRefusals() {
+        XCTAssertTrue(DirectMessages.staleDate("invalid: event creation date is too far off from the current time"))
+        XCTAssertTrue(DirectMessages.staleDate("invalid: created_at too early"))
+        XCTAssertTrue(DirectMessages.staleDate("restricted: created_at more than 300 s from now"))
+        XCTAssertFalse(DirectMessages.staleDate("duplicate: already have this event"))
+        XCTAssertFalse(DirectMessages.staleDate("restricted: not a member"))
+        XCTAssertFalse(DirectMessages.staleDate("rate-limited: slow down"))
+    }
+}
