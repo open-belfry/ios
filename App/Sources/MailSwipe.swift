@@ -24,9 +24,13 @@ struct SwipeAction {
 
 /// A row that swipes sideways in a scroll view: one or two stages per side, chosen by how far it
 /// went when the finger lifts; the label and colour under it show which one it will do.
+/// When the last sideways drag started: a tap ending that drag must not open the row.
+final class SwipeClock { var at = Date.distantPast; var recent: Bool { Date().timeIntervalSince(at) < 0.8 } }
+
 struct SwipeRow<Content: View>: View {
     var leading: [SwipeAction] = []   // swiped right
     var trailing: [SwipeAction] = []  // swiped left
+    var clock: SwipeClock? = nil
     @ViewBuilder var content: () -> Content
     @State private var dx: CGFloat = 0
     @State private var axis: Axis?
@@ -81,6 +85,7 @@ struct SwipeRow<Content: View>: View {
                 if axis == nil {
                     axis = abs(v.translation.width) > abs(v.translation.height) * 1.5 ? .horizontal : .vertical
                 }
+                if axis == .horizontal { clock?.at = Date() }
                 guard axis == .horizontal else { return }
                 var w = v.translation.width
                 if w > 0 && leading.isEmpty || w < 0 && trailing.isEmpty { w = 0 }
@@ -115,10 +120,12 @@ struct MailFeedRow: View {
     let open: () -> Void
     @State private var assigning = false
     @State private var askDelete = false
+    @State private var clock = SwipeClock()
 
     var body: some View {
-        SwipeRow(leading: leading, trailing: trailing) {
-            MailThreadRow(t: t, group: group, open: open)
+        SwipeRow(leading: leading, trailing: trailing, clock: clock) {
+            // the finger lifting at the end of a swipe is no tap on the row
+            MailThreadRow(t: t, group: group, open: { if !clock.recent { open() } })
         }
         .sheet(isPresented: $assigning) {
             AssignPickerSheet(subtitle: t.subject.isEmpty ? "(no subject)" : t.subject, group: group, current: t.state.assignee,
