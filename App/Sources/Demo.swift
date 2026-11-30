@@ -463,12 +463,12 @@ enum Demo {
         // ---- end of the to-do block ----
         // receipts (docs/receipts.md §2; canvas messages/ticks-sheet-group): Sam's question in the
         // repair café, and the others' 38576 for screens receiptssome / receiptsall / receiptsoff
-        let args = ProcessInfo.processInfo.arguments
-        if let i = args.firstIndex(of: "-screen"), i + 1 < args.count, args[i + 1].hasPrefix("receipts") {
+        let rargs = ProcessInfo.processInfo.arguments
+        if let i = rargs.firstIndex(of: "-screen"), i + 1 < rargs.count, rargs[i + 1].hasPrefix("receipts") {
             let g = "repair-cafe-91bc"
             let asked = ev(you, 9, now - 900, [["h", g]], Demo.receiptsText)
             evs.append(asked)
-            let all = args[i + 1] != "receiptssome"
+            let all = rargs[i + 1] != "receiptssome"
             func receipt(_ k: String, _ delivered: Int, _ read: Int) {
                 evs.append(ev(ps[k]!, Receipts.groupKind, now - 300, Receipts.groupTags(g, Receipt(delivered: delivered, read: .at(read)))))
             }
