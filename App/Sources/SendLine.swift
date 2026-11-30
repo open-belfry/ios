@@ -39,6 +39,9 @@ struct SendLineView: View {
                         BusyButton("Discard", role: .destructive) { discard() }.font(font.weight(.semibold))
                             .accessibilityIdentifier("send-discard")
                     }
+                    // the lead, 30 Nov: Why? stays visible on the iPhone line (the whole line opens it too)
+                    Button("Why?") { hideKeyboard(); why = true }.font(font.weight(.semibold))
+                        .accessibilityIdentifier("send-why-button")
                 }
             }
             .font(font)
@@ -81,6 +84,8 @@ struct FailedSendLine: View {
             .font(font.weight(.semibold)).accessibilityIdentifier("send-retry")
             BusyButton("Discard", role: .destructive) { discard() }.font(font.weight(.semibold))
                 .accessibilityIdentifier("send-discard")
+            Button("Why?") { hideKeyboard(); why = true }.font(font.weight(.semibold))
+                .accessibilityIdentifier("send-why-button")
         }
         .font(font)
         .sheet(isPresented: $why) {
@@ -242,6 +247,12 @@ extension AppModel {
     /// Why? for a direct message that failed or is held (its row's reason opens it).
     func dmWhy(_ d: Dm, pending: Bool = false) -> SendWhy {
         let r = d.emailId.flatMap { dms?.report($0) }
+        if r?.status == "failed", d.failed == nil {
+            // the belfry's 7679 "Not delivered: <its words>": it could not send the e-mail
+            var w = SendWhy(what: "An e-mail", step: "The belfry could not send the e-mail", said: r?.details, saidBy: "The belfry", at: d.at, tries: max(1, dmTries(d.rid)), online: engine?.online ?? true)
+            w.limit = 120
+            return w
+        }
         if r?.status == "unconfirmed" || r?.details == DirectMessages.waitingForBelfry {
             return SendWhy.make(what: "An e-mail", traceStep: nil, error: nil, held: nil, at: d.at, tries: dmTries(d.rid), online: engine?.online ?? true, waitingForBelfry: true)
         }
