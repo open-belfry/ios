@@ -35,7 +35,7 @@ public final class EncEngine: @unchecked Sendable {
     /// Why a message could not be encrypted now: held on the device with its text kept (§9, §17).
     public enum Held: Error, Equatable, LocalizedError {
         public var errorDescription: String? { text { _ in "This person" } }
-        case noList(String?), notListed, noDevice(String), tooMany, full, fork(String), guest, cantCheckGroup, mail, format
+        case noList(String?), notListed, noDevice(String), tooMany, full, fork(String), guest, cantCheckGroup, mail, format, noBelfry
         public func text(_ name: (String) -> String) -> String {
             switch self {
             case .noDevice(let who): return "\(name(who)) isn’t signed in on any device · It will be sent when they are"
@@ -45,6 +45,7 @@ public final class EncEngine: @unchecked Sendable {
             case .guest: return "Not sent: this encrypted conversation now includes a guest, and guests can’t read encrypted messages yet"
             case .cantCheckGroup: return "Not sent: couldn’t check who can read this group"
             case .mail: return "E-mail from the chat waits for this belfry’s update"
+            case .noBelfry: return "Not sent: this belfry’s key for e-mail isn’t known yet"
             default: return "Not sent: couldn’t check who can read this conversation"
             }
         }
