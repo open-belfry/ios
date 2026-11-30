@@ -70,6 +70,8 @@ public enum ActivityRuns {
             switch verb {
             case Activity.madeTodo: return (" made ", "\(n) to-dos", "")
             case Activity.finished: return (" marked ", "\(n) to-dos done", "")
+            case Activity.took: return (" took ", "\(n) to-dos", "")
+            case Activity.gave: return (" gave ", "\(n) to-dos", " to others")
             case Activity.going: return (" is going to ", "\(n) events", "")
             case Activity.maybe: return (" might go to ", "\(n) events", "")
             case Activity.voted: return (" voted on ", "\(n) proposals", "")

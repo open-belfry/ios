@@ -108,16 +108,17 @@ struct ActivityPreviewRow: View {
     }
 
     private var line: Text {
-        // the boards' words for a finished to-do: "Emma marked Plant the garlic done"
-        a.verb == Activity.finished
-            ? Text(who).fontWeight(.semibold).foregroundColor(.primary) + Text(" marked ").foregroundColor(.secondary)
-                + Text(a.title).foregroundColor(.primary) + Text(" done").foregroundColor(.secondary)
-            : Text(who).fontWeight(.semibold).foregroundColor(.primary)
-                + Text(" " + a.verb + ": ").foregroundColor(.secondary)
-                + Text(a.title).foregroundColor(.primary)
+        // SPEC 19.71 (vectors/activity.json "words"): "Emma marked Plant the garlic done",
+        // "Ana took Water the seedlings", "Lina gave Fix the gate to Ben", "Dev made a to-do: …"
+        let w = ActivityRules.words(verb: a.verb, title: a.title, to: a.to.map { model.firstName($0) })
+        return Text(who).fontWeight(.semibold).foregroundColor(.primary)
+            + Text(w.before).foregroundColor(.secondary) + Text(a.title).foregroundColor(.primary) + Text(w.after).foregroundColor(.secondary)
     }
 
-    private var spoken: String { "\(model.name(a.who)) \(a.verb): \(a.title), \(Format.time(a.at))" }
+    private var spoken: String {
+        let w = ActivityRules.words(verb: a.verb, title: a.title, to: a.to.map { model.firstName($0) })
+        return model.name(a.who) + w.before + a.title + w.after + ", " + Format.time(a.at)
+    }
 
     private func openItem() {
         switch a.item {
