@@ -328,6 +328,7 @@ struct TodoTimelineSection: View {
         case .reopened: return "Reopened by " + name(s.by)
         case .taken: return "Taken by " + name(s.by)
         case .assigned(let to): return "Assigned to \(name(to)) by \(name(s.by))"
+        case .unassigned: return "Unassigned by " + name(s.by)
         case .edited: return "Edited by " + name(s.by)
         case .made: return "Made by " + name(s.by)
         }
@@ -338,6 +339,7 @@ struct TodoTimelineSection: View {
         case .done: return "checkmark.circle.fill"
         case .reopened: return "arrow.uturn.backward.circle"
         case .taken, .assigned: return "person.crop.circle"
+        case .unassigned: return "person.crop.circle.badge.minus"
         case .edited: return "pencil"
         case .made: return "plus.circle"
         }

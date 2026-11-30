@@ -157,7 +157,7 @@ public extension Actions {
 /// One step of a done to-do's timeline (CH-87, To-dos canvas v8 todos/done-iphone).
 public struct TodoStep: Hashable, Sendable {
     public enum Kind: Hashable, Sendable {
-        case done, taken, assigned(to: String), edited, made, reopened
+        case done, taken, assigned(to: String), unassigned, edited, made, reopened
     }
     public let kind: Kind
     public let by: String
@@ -165,8 +165,9 @@ public struct TodoStep: Hashable, Sendable {
 }
 
 public extension Derive {
-    /// A to-do's timeline, newest first: Done by · Reopened by · Taken by · Assigned to X by Y ·
-    /// Edited by · Made by, only the steps that happened (no comments, due changes, let-gos).
+    /// A to-do's timeline, newest first by time: Done by · Reopened by · Taken by · Assigned to X by Y ·
+    /// Unassigned by X (letting go too) · Edited by · Made by, only the steps that happened (no
+    /// comments or due changes). To-dos canvas v9 note, web 50c7084.
     func todoTimeline(_ groupId: String, _ taskId: String) -> [TodoStep] {
         guard let t = tasks(groupId).first(where: { $0.id == taskId }) else { return [] }
         var out = [TodoStep]()
@@ -177,6 +178,7 @@ public extension Derive {
             case .assigned(let to): out.append(TodoStep(kind: to == l.author ? .taken : .assigned(to: to), by: l.author, at: l.at))
             case .done: out.append(TodoStep(kind: .done, by: l.author, at: l.at))
             case .reopened: out.append(TodoStep(kind: .reopened, by: l.author, at: l.at))
+            case .unassigned, .letGo: out.append(TodoStep(kind: .unassigned, by: l.author, at: l.at))
             default: continue
             }
         }
