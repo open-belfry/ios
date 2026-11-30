@@ -212,7 +212,8 @@ extension AppModel {
     }
 
     /// The most tries among a direct message's wraps.
-    func dmTries(_ rid: String) -> Int { engine?.outboxItems().filter { $0.dm == rid }.map(\.tries).max() ?? 0 }
+    /// Every try counted, Try again included (MSG-82).
+    func dmTries(_ rid: String) -> Int { dms?.tries(rid) ?? engine?.outboxItems().filter { $0.dm == rid }.map(\.tries).max() ?? 0 }
 
     /// "Not sent yet · Retry": every socket asked now, a fresh 30 s, a pass at once.
     func retrySends() { engine?.retryNow(); dms?.resumeFiles() }
@@ -252,13 +253,20 @@ extension AppModel {
             // the belfry's 7679 "Not delivered: <its words>": it could not send the e-mail
             var w = SendWhy(what: "An e-mail", step: "The belfry could not send the e-mail", said: r?.details, saidBy: "The belfry", at: d.at, tries: max(1, dmTries(d.rid)), online: engine?.online ?? true)
             w.limit = 120
+            w.times = r.map { DeliveryReport.times($0) }
             return w
         }
         if r?.status == "unconfirmed" || r?.details == DirectMessages.waitingForBelfry {
-            return SendWhy.make(what: "An e-mail", traceStep: nil, error: nil, held: nil, at: d.at, tries: dmTries(d.rid), online: engine?.online ?? true, waitingForBelfry: true)
+            var w = SendWhy.make(what: "An e-mail", traceStep: nil, error: nil, held: nil, at: d.at, tries: dmTries(d.rid), online: engine?.online ?? true, waitingForBelfry: true)
+            w.times = r.map { DeliveryReport.times($0) }
+            return w
         }
         var w = sendWhy(d.rid, tries: dmTries(d.rid), pending: pending && d.failed == nil)
+        if d.failed == DirectMessages.earlierVersion || d.failed == DirectMessages.noCopy {
+            w.state = .failed; w.step = SendWhy.orphan; w.said = d.failed; w.saidBy = "This phone"
+        }
         if w.said == nil, let f = d.failed, !f.isEmpty, f != "not sent" { w.said = f; w.saidBy = w.saidBy ?? "This phone" }
+        if let r { w.times = DeliveryReport.times(r) }
         return w
     }
 }

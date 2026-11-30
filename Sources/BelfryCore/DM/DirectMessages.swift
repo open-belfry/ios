@@ -91,6 +91,73 @@ public final class DirectMessages: @unchecked Sendable {
     public private(set) var bridge: String?
     public var onChange: (() -> Void)?
 
+    /// A channel's answers by e-mail: their rumor's id → e-mail id (their reports are followed).
+    var channelMail = [String: String]()
+
+    // ---- MSG-82: messages an earlier version left without a send job --------------------------------
+
+    public static let noCopy = "This phone kept nothing it can send: it was written on an earlier version of the app. Copy the text and send it again."
+    public static let earlierVersion = "Not sent yet: it was written on an earlier version of the app. Try again sends it."
+
+    /// Messages of mine still pending or failed with nothing on this phone to send them: an e-mail
+    /// whose text was kept is shown failed with Try again (which makes it again); anything else is
+    /// shown failed with the reason. Never "Sending…" for something nobody sends.
+    func adoptOrphans() {
+        let jobs = Set(engine.outboxItems().compactMap(\.dm))
+        var changed = false
+        lock.lock()
+        for (rid, d) in items where d.mine && d.sharedBy == nil && d.held != true && (d.pending == true || d.failed != nil) && !jobs.contains(rid) {
+            guard d.rumor == nil, queued[rid] == nil, d.kind == 14 || d.kind == 1301 else { continue }
+            let canMake = d.kind == 1301 && !(d.raw ?? "").isEmpty
+            let why = canMake ? DirectMessages.earlierVersion : DirectMessages.noCopy
+            if d.failed == why && d.pending != true { continue }
+            items[rid]?.pending = false
+            items[rid]?.failed = why
+            if let e = d.emailId, reports[e]?.status != "delivered" { reports[e] = DeliveryReport.next(reports[e], "failed", why) }
+            changed = true
+        }
+        lock.unlock()
+        if changed {
+            lock.lock(); let list = Array(items.values), rp = reports; lock.unlock()
+            db.set("dm-items", list); db.set("dm-reports", rp)
+        }
+    }
+
+    /// An e-mail of mine kept by an earlier version without its rumor (0.8 kept only the text and
+    /// made no send job on format 3): its rumor made again from the MIME it kept, filed under the
+    /// new rumor's id (my own copy coming back finds it). Nil when there is nothing to make.
+    func rebuildMail(_ d: Dm) -> Dm? {
+        guard d.kind == 1301, d.mine, d.rumor == nil, let raw = d.raw, !raw.isEmpty, let b = bridge else { return nil }
+        let m = MIME.parse(raw)
+        let from = MIME.address(m.from).address.lowercased()
+        let to = MailThreads.address(d.conv)
+        guard !from.isEmpty, !to.isEmpty else { return nil }
+        let emailId = d.emailId ?? UUID().uuidString.lowercased()
+        let subj = d.subject ?? (m.subject.isEmpty ? "(no subject)" : m.subject)
+        let rumor = GiftWrap.rumor(kind: 1301, pubkey: me, tags: [["email-id", emailId], ["mail-from", from], ["rcpt-to", to], ["subject", subj]] + mailPeople(b),
+                                   content: raw, createdAt: d.at)
+        var n = d
+        n.rid = rumor.id
+        n.rumor = Sealed.json(rumor)
+        n.emailId = emailId
+        n.subject = subj
+        if n.failed == nil { n.failed = DirectMessages.earlierVersion }
+        lock.lock()
+        items[d.rid] = nil
+        items[rumor.id] = n
+        lock.unlock()
+        engine.trace.note("e-mail · made again from the text an earlier version kept")
+        save()
+        return n
+    }
+
+    /// How many times it was tried: the first send and every Try again (MSG-82), or the outbox's
+    /// count when that is higher (its own retries).
+    public func tries(_ rid: String) -> Int {
+        let mine = lock.withLock { items[rid]?.tries ?? 0 }
+        return max(mine, engine.outboxItems().filter { $0.dm == rid }.map(\.tries).max() ?? 0)
+    }
+
     public init(engine: SyncEngine) {
         self.engine = engine
         self.db = engine.db
@@ -102,6 +169,8 @@ public final class DirectMessages: @unchecked Sendable {
         reactions = db.get("dm-reactions", as: DmReactions.self) ?? DmReactions()
         for (rid, json) in db.get("dm-queued", as: [String: String].self) ?? [:] { if let r = NostrEvent.from(json: json) { queued[rid] = r } }
         waitingReactions = db.get("dm-waiting-reactions", as: [String: Waiting].self) ?? [:]
+        channelMail = db.get("dm-channel-mail", as: [String: String].self) ?? [:]
+        adoptOrphans()
         // from the first moment: every queued wrap is looked at before it leaves
         engine.reseal = { [weak self] item in try await self?.reseal(item) }
     }
@@ -156,7 +225,7 @@ public final class DirectMessages: @unchecked Sendable {
             if e.kind == Enc.msg {
                 guard let enc else { continue }
                 switch await enc.open(e) {
-                case .keep(let unreadable): if unreadable { locked += 1 }; continue
+                case .keep(let unreadable): if unreadable && !Enc.silent(e) { locked += 1 }; continue
                 case .drop: break
                 case .rumor(let r, _): take(r, sharedBy: nil)
                 }
@@ -173,7 +242,7 @@ public final class DirectMessages: @unchecked Sendable {
                 switch s.open(e) {
                 case .keep:
                     // the banner: only a wrap to a letterbox of my own chain that this device has no key for
-                    if s.isLocked(e) { locked += 1 } else if s.isUnknown(e) { unknown += 1 }
+                    if Enc.silent(e) {} else if s.isLocked(e) { locked += 1 } else if s.isUnknown(e) { unknown += 1 }
                     continue
                 case .drop: break
                 case .rumor(let rumor): take(rumor, sharedBy: nil)
@@ -781,9 +850,10 @@ public final class DirectMessages: @unchecked Sendable {
         d.messageId = messageId
         d.references = before.map { [$0.references, $0.messageId].compactMap { $0 }.joined(separator: " ") }
         d.pending = true
+        d.tries = 1
         lock.lock()
         items[rumor.id] = d
-        reports[emailId] = DeliveryReport(status: "queued", details: "Waiting for the connection")
+        reports[emailId] = DeliveryReport.next(reports[emailId], "queued", "Waiting for the connection")
         lock.unlock()
         save()
         do {
@@ -791,14 +861,14 @@ public final class DirectMessages: @unchecked Sendable {
         } catch {
             let why = DirectMessages.mailWhy(error)
             lock.lock()
-            reports[emailId] = DeliveryReport(status: "failed", details: why)
+            reports[emailId] = DeliveryReport.next(reports[emailId], "failed", why)
             items[rumor.id]?.pending = false
             items[rumor.id]?.failed = why
             lock.unlock()
         }
         if engine.localOnly {
             lock.lock()
-            reports[emailId] = DeliveryReport(status: "failed", details: "Demo mode sends no e-mail.")
+            reports[emailId] = DeliveryReport.next(reports[emailId], "failed", "Demo mode sends no e-mail.")
             items[rumor.id]?.pending = false
             lock.unlock()
         }
@@ -828,16 +898,21 @@ public final class DirectMessages: @unchecked Sendable {
         tags += mailPeople(b)
         let rumor = GiftWrap.rumor(kind: 1301, pubkey: me, tags: tags, content: raw)
         if engine.localOnly {
-            lock.lock(); reports[emailId] = DeliveryReport(status: "failed", details: "Demo mode sends no e-mail."); lock.unlock()
+            lock.lock(); reports[emailId] = DeliveryReport.next(reports[emailId], "failed", "Demo mode sends no e-mail."); lock.unlock()
             save()
             return emailId
         }
-        lock.lock(); reports[emailId] = DeliveryReport(status: "queued", details: "Sending…"); lock.unlock()
+        lock.lock()
+        reports[emailId] = DeliveryReport.next(reports[emailId], "queued", "Sending…")
+        channelMail[rumor.id] = emailId
+        let cm = channelMail
+        lock.unlock()
+        db.set("dm-channel-mail", cm)
         save()
         do {
             try await deliver(rumor, to: [b], selfCopy: false, mail: true)
         } catch {
-            lock.lock(); reports[emailId] = DeliveryReport(status: "failed", details: (error as? EncEngine.Held)?.errorDescription ?? "It could not be prepared. Try again."); lock.unlock()
+            lock.lock(); reports[emailId] = DeliveryReport.next(reports[emailId], "failed", (error as? EncEngine.Held)?.errorDescription ?? "It could not be prepared. Try again."); lock.unlock()
             save()
             throw BelfryError.invalid("The e-mail could not be prepared. Try again.")
         }
@@ -865,27 +940,49 @@ public final class DirectMessages: @unchecked Sendable {
         }
         let left = engine.outboxItems().filter { $0.dm == rid && $0.tags.contains { $0.first == "p" && $0.count > 1 && $0[1] != me } }
         guard left.isEmpty else { return }
+        let now = Int.now
         lock.lock()
-        items[rid]?.pending = false
-        items[rid]?.failed = nil
-        let emailId = items[rid]?.kind == 1301 ? items[rid]?.emailId : nil
-        if let emailId { reports[emailId] = DeliveryReport(status: "queued", details: DirectMessages.waitingForBelfry) }
+        // a channel's answer by e-mail is not among my items: its report is followed all the same
+        let channel = channelMail[rid]
+        if items[rid] != nil {
+            items[rid]?.pending = false
+            items[rid]?.failed = nil
+            items[rid]?.sentAt = now
+        }
+        let emailId = items[rid]?.kind == 1301 ? items[rid]?.emailId : channel
+        if let emailId {
+            reports[emailId] = DeliveryReport.next(reports[emailId], "queued", DirectMessages.waitingForBelfry)
+            reports[emailId]?.sentAt = now
+        }
         lock.unlock()
         save()
-        if emailId != nil, !engine.localOnly {
-            for wait in [3.0, 10, 30, 90] {
-                DispatchQueue.global().asyncAfter(deadline: .now() + wait) { Task { await self.checkReports() } }
+        if let emailId {
+            engine.trace.note("e-mail · accepted by the relay, waiting for the belfry's report")
+            watchReport(emailId)
+        }
+    }
+
+    /// When the report of an e-mail out is asked for, in seconds after the relay accepted it (the
+    /// belfry usually answers within seconds; "Longer message" sat on waiting for 4 checks).
+    public static let reportChecks: [Double] = [2, 4, 7, 10, 15, 20, 30, 45, 60, 90, 120, 180, 300, 600]
+
+    /// Asks for EMAILID's report again and again; no report within `reportTimeout`: said so (the
+    /// mail is not "sent" until the belfry's 7679 says so). A report that comes later still lands.
+    func watchReport(_ emailId: String) {
+        guard !engine.localOnly else { return }
+        for wait in DirectMessages.reportChecks {
+            DispatchQueue.global().asyncAfter(deadline: .now() + wait) { [weak self] in
+                guard let self, self.lock.withLock({ ["queued", "unconfirmed"].contains(self.reports[emailId]?.status) }) else { return }
+                Task { await self.checkReports() }
             }
-            // no report by then: said so (the mail is not "sent" until the belfry's 7679 says so);
-            // a report that comes later still lands (checkReports keeps asking for it)
-            DispatchQueue.global().asyncAfter(deadline: .now() + DirectMessages.reportTimeout) { [weak self] in
-                guard let self, let emailId else { return }
-                self.lock.lock()
-                let open = self.reports[emailId]?.status == "queued"
-                if open { self.reports[emailId] = DeliveryReport(status: "unconfirmed", details: DirectMessages.notConfirmed) }
-                self.lock.unlock()
-                if open { self.save() }
-            }
+        }
+        DispatchQueue.global().asyncAfter(deadline: .now() + DirectMessages.reportTimeout) { [weak self] in
+            guard let self else { return }
+            self.lock.lock()
+            let open = self.reports[emailId]?.status == "queued"
+            if open { self.reports[emailId] = DeliveryReport.next(self.reports[emailId], "unconfirmed", DirectMessages.notConfirmed) }
+            self.lock.unlock()
+            if open { self.save() }
         }
     }
 
@@ -952,7 +1049,7 @@ public final class DirectMessages: @unchecked Sendable {
         guard let rid = item.dm, note || item.tags.contains(where: { $0.first == "p" && $0.count > 1 && $0[1] != me }) else { return }
         lock.lock()
         items[rid]?.failed = item.error ?? "The relay refused it."
-        if let e = items[rid]?.emailId { reports[e] = DeliveryReport(status: "failed", details: "The relay refused it.") }
+        if let e = items[rid]?.emailId { reports[e] = DeliveryReport.next(reports[e], "failed", "The relay refused it.") }
         lock.unlock()
         save()
     }
@@ -997,20 +1094,24 @@ public final class DirectMessages: @unchecked Sendable {
         let evs = mailSent[d.rid] ?? []
         guard d.kind == 1301, !evs.isEmpty else { lock.unlock(); return false }
         items[d.rid]?.pending = true
-        if let e = d.emailId { reports[e] = DeliveryReport(status: "queued", details: "Sending again…") }
+        if let e = d.emailId { reports[e] = DeliveryReport.next(reports[e], "queued", "Sending again…") }
         lock.unlock()
         for ev in evs { _ = engine.enqueueSigned(ev, target: .main, dm: d.rid) }
         save()
         return true
     }
 
-    public func retry(_ d: Dm) {
+    public func retry(_ d0: Dm) {
+        var d = d0
+        // MSG-82: an e-mail an earlier version kept without anything to send: made again first
+        if let n = rebuildMail(d) { d = n }
         resetStale(d.rid)
+        lock.lock(); items[d.rid]?.tries = (items[d.rid]?.tries ?? 0) + 1; lock.unlock()
         if d.kind == 1301, let e = d.emailId, lock.withLock({ reports[e]?.status }) == "unconfirmed", republishUnconfirmed(d) { return }
         if heldByEncryption(d), let rj = d.rumor, let rumor = NostrEvent.from(json: rj) {
             lock.lock(); items[d.rid]?.failed = nil; items[d.rid]?.pending = true; lock.unlock()
             save()
-            if let e = d.emailId { lock.lock(); reports[e] = DeliveryReport(status: "queued", details: "Sending…"); lock.unlock() }
+            if let e = d.emailId { lock.lock(); reports[e] = DeliveryReport.next(reports[e], "queued", "Sending…"); lock.unlock() }
             Task {
                 do {
                     if d.kind == 1301 {
@@ -1024,7 +1125,7 @@ public final class DirectMessages: @unchecked Sendable {
                     let why = d.kind == 1301 ? DirectMessages.mailWhy(error) : ((error as? LocalizedError)?.errorDescription ?? "Not sent")
                     lock.lock()
                     items[d.rid]?.failed = why; items[d.rid]?.pending = false
-                    if let e = d.emailId { reports[e] = DeliveryReport(status: "failed", details: why) }
+                    if let e = d.emailId { reports[e] = DeliveryReport.next(reports[e], "failed", why) }
                     lock.unlock()
                     save()
                 }
@@ -1032,11 +1133,23 @@ public final class DirectMessages: @unchecked Sendable {
             return
         }
         if d.kind == DmFiles.kind { retryFile(d) }
-        for o in engine.outboxItems() where o.dm == d.rid { engine.retry(o.localId) }
+        let jobs = engine.outboxItems().filter { $0.dm == d.rid }
+        // nothing on this phone can send it (MSG-82): said so, never "Sending…" with nothing going
+        if jobs.isEmpty, d.kind != DmFiles.kind {
+            // its send is under way (made from its rumor a moment ago): counted, nothing more
+            if d.rumor != nil, lock.withLock({ items[d.rid]?.pending == true }) { save(); return }
+            lock.lock()
+            items[d.rid]?.failed = DirectMessages.noCopy; items[d.rid]?.pending = false
+            if let e = d.emailId { reports[e] = DeliveryReport.next(reports[e], "failed", DirectMessages.noCopy) }
+            lock.unlock()
+            save()
+            return
+        }
+        for o in jobs { engine.retry(o.localId) }
         lock.lock()
         items[d.rid]?.failed = nil
         items[d.rid]?.pending = true
-        if let e = d.emailId { reports[e] = DeliveryReport(status: "queued", details: "Waiting for the connection") }
+        if let e = d.emailId { reports[e] = DeliveryReport.next(reports[e], "queued", "Waiting for the connection") }
         lock.unlock()
         save()
     }
@@ -1045,7 +1158,10 @@ public final class DirectMessages: @unchecked Sendable {
     public func checkReports() async {
         guard let b = bridge, !engine.localOnly else { return }
         lock.lock()
-        let open = items.values.filter { $0.mine && $0.emailId != nil && ["queued", "unconfirmed", nil].contains(reports[$0.emailId!]?.status) }.compactMap(\.emailId)
+        var open = items.values.filter { $0.mine && $0.emailId != nil && ["queued", "unconfirmed", nil].contains(reports[$0.emailId!]?.status) }.compactMap(\.emailId)
+        // a channel's answers by e-mail, still waiting (sent: past the relay)
+        let mine = Set(open)
+        open += Set(channelMail.values).filter { !mine.contains($0) && reports[$0]?.sentAt != nil && ["queued", "unconfirmed"].contains(reports[$0]?.status) }
         lock.unlock()
         guard !open.isEmpty else { return }
         let found = await engine.query(.main, [["kinds": [7679], "authors": [b], "#r": Array(open.suffix(50))]])
@@ -1065,7 +1181,15 @@ public final class DirectMessages: @unchecked Sendable {
             case "delayed": fixed = "Delayed: the receiving server will be tried again."
             default: fixed = "Sent: waiting for the delivery report…"
             }
-            lock.lock(); reports[r] = DeliveryReport(status: status, details: fixed); lock.unlock()
+            lock.lock()
+            let had = reports[r]
+            let first = had?.reportAt == nil || had?.status != status
+            reports[r] = DeliveryReport.next(had, status, fixed)
+            if first { reports[r]?.reportAt = e.createdAt; reports[r]?.seenAt = Int.now }
+            let rep = reports[r]
+            lock.unlock()
+            // where a wait was (MSG-82): accepted by the relay, the report written, and seen here
+            if first, let rep { engine.trace.note("e-mail · report \(status): " + DeliveryReport.times(rep)) }
         }
         save()
     }

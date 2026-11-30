@@ -558,3 +558,9 @@ public enum Enc {
         return false
     }
 }
+
+public extension Enc {
+    /// A silent copy (["silent", "1"] on the outer 1059 / 8572, receipts.md §3): a receipt. One
+    /// that can't be opened yet is invisible: no placeholder, no unread, in no waiting count.
+    static func silent(_ e: NostrEvent) -> Bool { e.hasTag("silent", "1") }
+}

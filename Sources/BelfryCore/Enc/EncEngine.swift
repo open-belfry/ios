@@ -615,7 +615,8 @@ public final class EncEngine: @unchecked Sendable {
 
     /// How many messages for me this device can't open (format-3 copies whose key it has no copy of).
     public func unresolvedCount() -> Int {
-        engine.snapshot().filter { $0.kind == Enc.msg && $0.hasTag("p", me) }.filter { e in Enc.named(e).map { d in lock.withLock { byAlias[d] == nil } } ?? false }.count
+        // a silent copy (a receipt, receipts.md §3) that can't be opened yet is never counted
+        engine.snapshot().filter { $0.kind == Enc.msg && $0.hasTag("p", me) && !Enc.silent($0) }.filter { e in Enc.named(e).map { d in lock.withLock { byAlias[d] == nil } } ?? false }.count
     }
     public var askedAt: Int? { asked?.at }
     /// §7.3: ask my other devices for earlier messages. Again only after 24 h, or when another of my devices appeared.
