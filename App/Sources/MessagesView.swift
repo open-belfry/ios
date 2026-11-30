@@ -654,7 +654,10 @@ struct Bubble: View {
                     if dm.verified == true { Image(systemName: "checkmark.seal.fill").font(.caption2).foregroundStyle(.green).accessibilityLabel("Verified sender") }
                 }
             }
-            if dm.kind == 1301, let s = dm.subject { Text(s).font(.caption.weight(.semibold)).foregroundStyle(.secondary) }
+            // the subject only when it differs from the thread's, already in the header (Xavier, 2026-12-01)
+            if dm.kind == 1301, let s = dm.subject, MailThreads.baseSubject(s).lowercased() != MailThreads.baseSubject(model.dms?.threadName(dm.conv)).lowercased() {
+                Text(s).font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+            }
             // a direct message ends with a reference: its box under the bubble's text (not in e-mails)
             VStack(alignment: .leading, spacing: 6) {
                 if dm.kind == 1301 { MarkdownText(text: dm.text.isEmpty ? " " : dm.text) } else { MessageText(text: dm.text.isEmpty ? " " : dm.text) }
