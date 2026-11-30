@@ -495,7 +495,7 @@ here is protocol, not layout, and is meant to be ported back into sections 7 to 
 core implements it in `core/src/main/kotlin/sh/belfry/core/model/` (`World`, `Actions`); the iOS
 core in `Sources/BelfryCore/Model/` (`Derive` + its extensions `Events`, `Proposals`,
 `ChannelLine`, `ChannelRefs`, `Access`, `People`, `Actions2`), since 2026-11-11. `vectors/` is
-kept identical in both repositories (opencollective/belfry-ios and opencollective/belfry-android)
+kept identical in both repositories (open-belfry/ios, formerly opencollective/belfry-ios, and opencollective/belfry-android)
 and this file differs only in this paragraph and the (iOS) notes that end 19.19 and 19.20:
 change both in both. Android's 19.21 (web changes of 2026-11-11 / 12) and 19.22 (snapshots built
 on the one before), 19.23 to 19.25 are not ported here yet. 19.26 (guest mode) is Android's text
