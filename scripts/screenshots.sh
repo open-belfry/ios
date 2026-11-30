@@ -128,6 +128,8 @@ shot 060e-send-not-yet-dark sendnotyet dark
 shot 060f-send-why sendwhy light
 shot 061-bell-sheet bellsheet light
 shot 061b-bell-everything belleverything light
+shot 062-activity-folded activityfolded light
+shot 062b-activity-open activityopen light
 shot 060f-diagnostics diagnostics light
 # 2026-11-21 pictures, files and a recording in a direct message (boards messages/attach-thread, attach-sending)
 shot 061-dm-files dmfiles light

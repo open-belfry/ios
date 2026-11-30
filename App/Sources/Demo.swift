@@ -457,6 +457,25 @@ enum Demo {
             evs.append(ev(ps["ana"]!, 2101, now - 5 * day, Actions.taskAction("garden-3f2a", taskId: stand.id, action: "claim").tags))
             evs.append(ev(ps["ana"]!, 2101, now - 3 * day, Actions.taskAction("garden-3f2a", taskId: stand.id, action: "done").tags))
         }
+        // CH-85/86 (boards channels/activity-*): in the Townsquare, Dev made six to-dos in a row
+        // and Ben marked four done: two runs that fold; a 🎉 on one of Ben's lines
+        if ProcessInfo.processInfo.arguments.contains(where: { $0.hasPrefix("activity") }) {
+            let titles = ["Water the seedlings", "Fix the gate latch", "Order seed potatoes", "Sharpen the shears", "Empty the left compost bin", "Paint the shed door"]
+            var made = [NostrEvent]()
+            for (i, t) in titles.enumerated() {
+                let e = ev(ps["dev"]!, 2100, now - 3600 + i * 20, Actions.addTask("general", title: t).tags, t)
+                made.append(e); evs.append(e)
+            }
+            evs.append(ev(ps["ana"]!, 2101, now - 3000, Actions.taskAction("general", taskId: made[0].id, action: "claim").tags))
+            var done = [NostrEvent]()
+            for i in 1...4 {
+                let d = ev(ps["ben"]!, 2101, now - 1800 + i * 30, Actions.taskAction("general", taskId: made[i].id, action: "done").tags)
+                done.append(d); evs.append(d)
+            }
+            for who in ["ana", "emma"] {
+                evs.append(ev(ps[who]!, 7, now - 1200, Actions.react("general", messageId: done[0].id, author: ps["ben"]!.pubkey, emoji: "🎉", kind: 2101).tags, "🎉"))
+            }
+        }
         // ---- end of the to-do block ----
         engine.add(evs, verify: false)
         engine.add([ev(you, 30078, now - 3 * day, [["d", "seen:general"], ["h", "general"]])], verify: false)

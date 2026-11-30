@@ -27,7 +27,7 @@ MAP = [
     (r"App/Sources/MessageActions", "menu|delete|edit|feed|thread|threadscreen", "testMessageMenu"),
     (r"App/Sources/DmThreadUI", "dmthread|conversation", "testDmMenu"),
     (r"App/Sources/ThreadView", "thread|threadscreen|mentions", ""),
-    (r"App/Sources/(OneShapeUI|ChannelHeader|ActivityPreview)", "feed|thread|threadscreen|pulldown|mailfeed|inbox.*|town|todos", ""),
+    (r"App/Sources/(OneShapeUI|ChannelHeader|ActivityPreview|ActivityRunsUI)", "activityfolded|activityopen|feed|thread|threadscreen|pulldown|mailfeed|inbox.*|town|todos", ""),
     (r"App/Sources/(PullDown|ChannelPlaces|ChannelDetails|NotifySheet)", "inbox.*|pull.*|member-pulldown|pinned|chsettings|chvisibility|chpublic|notify|members|membersinvitech|todos|files|log|closedrequests", ""),
     (r"App/Sources/(TodoScreen|AppModel\+Due|AssignUI)", "todo.*|mytodos", "testTodoAssign"),
     (r"App/Sources/(TownDrawer|Tabs)", ".*drawer|home|town|calendar|groups|messagestab", "testDrawerSwipe testMenuRows testHomeDrawer testCalendarAndGroupsDrawer"),

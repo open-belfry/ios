@@ -82,3 +82,32 @@ final class ProfileLinkTests: XCTestCase {
         XCTAssertNil(ProfileLink.parse(URL(string: "https://evil.example/u/lou")!))
     }
 }
+
+final class ActivityRunsTests: XCTestCase {
+    func act(_ id: String, _ who: String, _ verb: String, at: Int = 0) -> FeedRow {
+        FeedRow(item: .action(Activity(id: id, at: at, who: who, verb: verb, title: "t" + id, item: .todo(id))), newDay: false, first: false)
+    }
+    func testFoldFromFour() {
+        let three = (1...3).map { act("a\($0)", "dev", Activity.madeTodo) }
+        XCTAssertEqual(ActivityRuns.fold(three).count, 3, "one, two or three stay plain lines")
+        let four = (1...4).map { act("b\($0)", "dev", Activity.madeTodo) }
+        let f = ActivityRuns.fold(four)
+        XCTAssertEqual(f.count, 1)
+        guard case .run(let r) = f[0] else { return XCTFail("not folded") }
+        XCTAssertEqual(r.count, 4)
+        XCTAssertEqual(ActivityRuns.words(r).count, "4 to-dos")
+        // another author or another verb ends the run
+        let mixed = (1...4).map { act("c\($0)", "dev", Activity.madeTodo) } + [act("d", "ben", Activity.madeTodo)] + (1...4).map { act("e\($0)", "ben", Activity.finished) }
+        let m = ActivityRuns.fold(mixed)
+        XCTAssertEqual(m.count, 3)
+        if case .run(let r2) = m[2] { XCTAssertEqual(ActivityRuns.words(r2).count, "4 to-dos done") } else { XCTFail() }
+        // a new day ends a run too
+        var days = (1...4).map { act("f\($0)", "dev", Activity.madeTodo) }
+        days[2] = FeedRow(item: days[2].item, newDay: true, first: false)
+        XCTAssertEqual(ActivityRuns.fold(days).count, 4)
+    }
+    func testKinds() {
+        XCTAssertEqual(ActivityRuns.eventKind(Activity(id: "x", at: 0, who: "a", verb: Activity.madeTodo, title: "", item: .todo("x"))), 2100)
+        XCTAssertEqual(ActivityRuns.eventKind(Activity(id: "x", at: 0, who: "a", verb: Activity.finished, title: "", item: .todo("x"))), 2101)
+    }
+}
