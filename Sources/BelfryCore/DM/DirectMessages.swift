@@ -897,6 +897,9 @@ public final class DirectMessages: @unchecked Sendable {
     /// A relay's refusal of an event for its date (the community relay takes 8571–8573 only
     /// within 300 s of its clock), never a duplicate.
     public static func staleDate(_ message: String) -> Bool {
+        // the community relay (open-belfry/server infra/relay patch 0001): OK false "invalid: created_at
+        // must be within <max_skew> seconds of the relay's clock"; other relays by their words
+        if message.hasPrefix("invalid: created_at must be within ") { return true }
         let m = message.lowercased()
         guard !m.hasPrefix("duplicate") else { return false }
         return Rx("created[_ ]at|timestamp|too old|too far|too early|too late|in the future|clock|time window|stale").test(m)
