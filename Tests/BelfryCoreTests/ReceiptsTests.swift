@@ -121,15 +121,15 @@ final class ReceiptBookTests: XCTestCase {
     }
 
     func testSettingsKeepUnknownKeys() throws {
-        var s = try XCTUnwrap(BelfrySettings.parse(#"{"v":1,"read_receipts":true,"theme":{"x":[1,"y"]},"n":3}"#))
+        var s = try XCTUnwrap(MySettings.parse(#"{"v":1,"read_receipts":true,"theme":{"x":[1,"y"]},"n":3}"#))
         XCTAssertTrue(s.readReceipts)
         s.readReceipts = false
-        let back = try XCTUnwrap(BelfrySettings.parse(s.serialize()))
+        let back = try XCTUnwrap(MySettings.parse(s.serialize()))
         XCTAssertFalse(back.readReceipts)
         XCTAssertEqual(back.extra, s.extra)
         XCTAssertEqual(back.extra["n"], "3")
         XCTAssertTrue(s.serialize().hasPrefix(#"{"v":1,"read_receipts":false"#))
-        XCTAssertNil(BelfrySettings.parse("nope"))
-        XCTAssertTrue(BelfrySettings.parse("{}")!.readReceipts)
+        XCTAssertNil(MySettings.parse("nope"))
+        XCTAssertTrue(MySettings.parse("{}")!.readReceipts)
     }
 }

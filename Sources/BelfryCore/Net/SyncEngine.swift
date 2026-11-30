@@ -649,7 +649,7 @@ public final class SyncEngine: @unchecked Sendable {
             ["kinds": [30078], "#d": [Derive.profileD], "since": extras, "limit": 2000],
             // my read state (SPEC 19.27): always the exact d
             ["kinds": [ReadState.kind], "authors": [me], "#d": [ReadState.readD], "limit": 5],
-            ["kinds": [BelfrySettings.kind], "authors": [me], "#d": [BelfrySettings.d], "limit": 5],
+            ["kinds": [MySettings.kind], "authors": [me], "#d": [MySettings.d], "limit": 5],
             ["kinds": [1059], "#p": [me], "since": wraps, "limit": 1000],
         ] + sealedFilters + [
             ["kinds": [4], "#p": [me], "since": old, "limit": 500],

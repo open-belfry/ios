@@ -175,7 +175,7 @@ extension AppModel {
     /// The stored copy at once (offline first); guests, guest mode and the demo keep it here only.
     func loadSettings() {
         let s: String? = engine?.db.get(AppModel.settingsKey)
-        receiptSettings = s.flatMap(BelfrySettings.parse) ?? BelfrySettings()
+        receiptSettings = s.flatMap(MySettings.parse) ?? MySettings()
     }
 
     private var settingsShared: Bool { !isDemo && !guestReading && !(engine?.guestMode.reading ?? false) && !derive.amGuest }
@@ -184,13 +184,13 @@ extension AppModel {
     func settingsCheck() {
         guard let engine, settingsShared else { return }
         let me = self.me
-        guard let e = engine.snapshot().filter({ $0.kind == BelfrySettings.kind && $0.pubkey == me && $0.tag("d") == BelfrySettings.d })
+        guard let e = engine.snapshot().filter({ $0.kind == MySettings.kind && $0.pubkey == me && $0.tag("d") == MySettings.d })
             .max(by: { $0.createdAt != $1.createdAt ? $0.createdAt < $1.createdAt : $0.id > $1.id }) else { return }
         let seen: String? = engine.db.get(AppModel.settingsSeenKey)
         guard seen != e.id else { return }
         Task { @MainActor [weak self] in
             guard let self, let plain = try? await engine.signer.nip44Decrypt(peer: me, payload: e.content),
-                  let v = BelfrySettings.parse(plain) else { return }
+                  let v = MySettings.parse(plain) else { return }
             engine.db.set(AppModel.settingsSeenKey, e.id)
             if v != self.receiptSettings {
                 self.receiptSettings = v
@@ -213,10 +213,10 @@ extension AppModel {
         Task { @MainActor in
             guard let content = try? await engine.signer.nip44Encrypt(peer: me, plaintext: v.serialize()) else { return }
             // a newer setting replaces one still waiting in the outbox
-            for item in engine.outboxItems() where item.kind == BelfrySettings.kind && item.tags.contains(["d", BelfrySettings.d]) && item.signed == nil {
+            for item in engine.outboxItems() where item.kind == MySettings.kind && item.tags.contains(["d", MySettings.d]) && item.signed == nil {
                 engine.cancel(item.localId)
             }
-            engine.enqueue(Draft(.main, kind: BelfrySettings.kind, content: content, tags: [["d", BelfrySettings.d]]))
+            engine.enqueue(Draft(.main, kind: MySettings.kind, content: content, tags: [["d", MySettings.d]]))
         }
     }
 }

@@ -197,7 +197,7 @@ final class AppModel: ObservableObject {
     var receiptWrites = [String: Date]()
     var openChannelId: String?
     /// My settings across devices (§5): read receipts on by default.
-    @Published var receiptSettings = BelfrySettings() { didSet { dms?.receiptsOff = !receiptSettings.readReceipts } }
+    @Published var receiptSettings = MySettings() { didSet { dms?.receiptsOff = !receiptSettings.readReceipts } }
 
     /// Unread top-level messages of a channel (the drawer's count).
     func unread(_ groupId: String) -> Int { readSync == nil ? 0 : derive.unreadIn(groupId, readState, now: Int.now) }
