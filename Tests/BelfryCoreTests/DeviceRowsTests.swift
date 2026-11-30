@@ -56,9 +56,10 @@ final class DeviceRowsTests: XCTestCase {
         XCTAssertEqual(who.map(\.line)[2], "No longer signed in")
         XCTAssertEqual(who[1], devices[1], "the same row in both lists")
         XCTAssertFalse(who[2].removable, "no session to end yet (the trash waits for a way to remove a listed device)")
-        let agents = DeviceRows.forList(devices: [db], thisDevice: db, thisName: "iPhone 15 Pro", sessions: [], mySession: b, agents: [(key: gone, name: "Minutes helper")], now: now)
+        let agents = DeviceRows.forList(devices: [db], thisDevice: db, thisName: "iPhone 15 Pro", sessions: [], mySession: b, agents: [(key: gone, name: "Minutes helper", since: nil)], now: now)
         XCTAssertEqual(agents.map(\.name), ["iPhone 15 Pro", "Minutes helper"])
         XCTAssertTrue(agents[1].agent && agents[1].removable)
+        XCTAssertEqual(agents[1].line, "Your agent", "never Active …")
     }
 
     func testModelName() {

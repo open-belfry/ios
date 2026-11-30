@@ -20,8 +20,8 @@ struct DeviceRowView: View {
             VStack(alignment: .leading, spacing: 2) {
                 HStack(spacing: 8) {
                     Text(row.name).font(.body).lineLimit(1)
-                    if row.this || row.agent {
-                        Text(row.this ? "This device" : "Your agent").font(.caption).foregroundStyle(.secondary)
+                    if row.this {
+                        Text("This device").font(.caption).foregroundStyle(.secondary)
                             .padding(.horizontal, 7).padding(.vertical, 2)
                             .background(Color.secondary.opacity(0.15), in: Capsule())
                     }
@@ -119,13 +119,14 @@ extension AppModel {
     }
 
     /// My agents that read my encrypted messages (format 3 readers), by name.
-    var readerAgents: [(key: String, name: String)] {
+    var readerAgents: [(key: String, name: String, since: Int?)] {
         guard sealed.format3, let enc = encEngine else { return isDemo && sealed.format3 ? demoReaders : [] }
-        return (enc.devicesOf(me)?.readers ?? []).map { (key: $0, name: name($0)) }
+        let mine = enc.devicesOf(me)
+        return (mine?.readers ?? []).map { (key: $0, name: name($0), since: mine?.since[$0]) }
     }
-    private var demoReaders: [(key: String, name: String)] {
+    private var demoReaders: [(key: String, name: String, since: Int?)] {
         guard launch.screen == "e3whoagent" || launch.screen == "devicesagent" else { return [] }
-        return [(key: Demo.signer("helper").pubkey, name: name(Demo.signer("helper").pubkey))]
+        return [(key: Demo.signer("helper").pubkey, name: name(Demo.signer("helper").pubkey), since: Int.now - 59 * 86400)]
     }
 
     /// Me › Devices: every session of mine.
