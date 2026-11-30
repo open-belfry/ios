@@ -68,21 +68,21 @@ struct WhoIsOnItCard: View {
             .accessibilityElement(children: .combine)
             HStack(spacing: 10) {
                 if state.who == nil {
-                    BusyButton(action: assignMe) { Label("Assign to me", systemImage: "checkmark").frame(maxWidth: .infinity) }
+                    BusyButton(action: assignMe) { Label("Assign to me", systemImage: "checkmark").lineLimit(1).minimumScaleFactor(0.8).frame(maxWidth: .infinity) }
                         .buttonStyle(.brand).accessibilityIdentifier("assign-me")
-                    Button(action: pick) { Label("Assign to…", systemImage: "person.2").frame(maxWidth: .infinity) }
+                    Button(action: pick) { Label("Assign to…", systemImage: "person.2").lineLimit(1).minimumScaleFactor(0.8).frame(maxWidth: .infinity) }
                         .buttonStyle(.bordered).accessibilityIdentifier("assign-to")
                 } else if state.who == model.me {
                     if let markDone {
-                        BusyButton(action: markDone) { Label("Mark done", systemImage: "checkmark.circle").frame(maxWidth: .infinity) }
+                        BusyButton(action: markDone) { Label("Mark done", systemImage: "checkmark.circle").lineLimit(1).minimumScaleFactor(0.8).frame(maxWidth: .infinity) }
                             .buttonStyle(.brand).accessibilityIdentifier("assign-done")
                     }
-                    Button(action: pick) { Label("Reassign…", systemImage: "person.2").frame(maxWidth: .infinity) }
+                    Button(action: pick) { Label("Reassign…", systemImage: "person.2").lineLimit(1).minimumScaleFactor(0.8).frame(maxWidth: .infinity) }
                         .buttonStyle(.bordered).accessibilityIdentifier("assign-to")
                 } else {
-                    BusyButton(action: assignMe) { Label("Take it over", systemImage: "person.badge.plus").frame(maxWidth: .infinity) }
+                    BusyButton(action: assignMe) { Label("Take it over", systemImage: "person.badge.plus").lineLimit(1).minimumScaleFactor(0.8).frame(maxWidth: .infinity) }
                         .buttonStyle(.brand).accessibilityIdentifier("assign-me")
-                    Button(action: pick) { Label("Reassign…", systemImage: "person.2").frame(maxWidth: .infinity) }
+                    Button(action: pick) { Label("Reassign…", systemImage: "person.2").lineLimit(1).minimumScaleFactor(0.8).frame(maxWidth: .infinity) }
                         .buttonStyle(.bordered).accessibilityIdentifier("assign-to")
                 }
             }
