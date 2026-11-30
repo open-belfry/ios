@@ -1,0 +1,297 @@
+import BelfryCore
+import SwiftUI
+
+// The ticks (Messages canvas v23: messages/ticks-dm, ticks-group, ticks-channel-a, ticks-email and
+// the sheets ticks-sheet-*; open-belfry/server docs/receipts.md; MSG-80…86). The time and ONE mark
+// under my own message, no words; only the mark opens the details (never the bubble). The sheet:
+// the title, "Message to Lina · Today", the steps Sent · Arrived at the belfry · Delivered · Read
+// (an e-mail: Sent · The belfry got it · Delivered to Lou's mail · Opened by Lou), each with its
+// time or its reason; Tries · Try again · Discard · Copy details only after an error or retries.
+// This build knows what the app knew already (clock, ✓, an e-mail's grey ✓✓, !); the receipts
+// (delivered / read) come in the next one.
+
+struct SendMarkGlyph: View {
+    let mark: SendMark
+
+    var body: some View {
+        SwiftUI.Group {
+            switch mark {
+            case .clock: Image(systemName: "clock").foregroundStyle(.secondary)
+            case .one: Image(systemName: "checkmark").foregroundStyle(.secondary)
+            case .two: ticks(.secondary, .secondary)
+            case .someRead: ticks(.blue, .secondary)
+            case .read: ticks(.blue, .blue)
+            case .failed: Image(systemName: "exclamationmark.circle.fill").foregroundStyle(.red)
+            }
+        }
+        .font(.caption2.weight(.semibold))
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(mark.spoken)
+    }
+
+    private func ticks(_ first: Color, _ second: Color) -> some View {
+        HStack(spacing: -5) {
+            Image(systemName: "checkmark").foregroundStyle(first)
+            Image(systemName: "checkmark").foregroundStyle(second)
+        }
+    }
+}
+
+/// The mark as a button: it opens the details sheet.
+struct SendMarkButton: View {
+    @EnvironmentObject var model: AppModel
+    let mark: SendMark
+    /// The send: a direct message's rumor id, else the outbox item's local id.
+    let id: String
+    var tries = 0
+    /// The channel of a message already out (no outbox item names it any more).
+    var group: String? = nil
+    /// Try again; nil: the send's own (model.retrySend).
+    var retry: (() async -> Void)? = nil
+    var discard: (() -> Void)? = nil
+    /// Opens by itself (the screenshot screens).
+    var openAtStart = false
+    @State private var open = false
+
+    var body: some View {
+        Button { hideKeyboard(); open = true } label: {
+            SendMarkGlyph(mark: mark)
+                .frame(minWidth: 22, minHeight: 22)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityHint("Shows the details")
+        .accessibilityIdentifier(mark == .failed ? "send-why" : "send-mark")
+        .sheet(isPresented: $open) {
+            let again: () async -> Void = retry ?? { await model.retrySend(id) }
+            SendDetailsSheet(details: model.sendDetails(id, tries: tries, mark: mark, group: group), retry: again, discard: discard)
+        }
+        .task {
+            guard openAtStart else { return }
+            try? await Task.sleep(nanoseconds: 1_500_000_000)
+            open = true
+        }
+    }
+}
+
+/// One step of a send in the sheet.
+struct SendStep: Hashable {
+    enum State: Hashable { case done, waiting, failed, unknown }
+    var title: String
+    var time: Int?
+    /// Its reason or what it waits on, in plain words, under the step.
+    var detail: String?
+    var state: State
+}
+
+struct SendDetails {
+    /// "Read", "Delivered", "At the belfry", "Not sent yet", "Not sent", "Opened".
+    var title: String
+    /// "Message to Lina Moreau · Today"
+    var subtitle: String
+    var steps: [SendStep]
+    /// Tries, Try again, Discard, Copy details: only after an error or retries.
+    var actions: Bool
+    var tries: String
+    var connection: String
+    var warning: String?
+    var why: SendWhy
+}
+
+struct SendDetailsSheet: View {
+    @Environment(\.dismiss) private var dismiss
+    let details: SendDetails
+    var retry: (() async -> Void)? = nil
+    var discard: (() -> Void)? = nil
+
+    var body: some View {
+        NavigationStack {
+            List {
+                Section {
+                    ForEach(details.steps, id: \.self) { s in StepRow(step: s) }
+                } header: {
+                    Text(details.subtitle).textCase(nil)
+                }
+                if details.actions {
+                    Section {
+                        LabeledContent("Tries", value: details.tries).accessibilityIdentifier("send-tries")
+                        LabeledContent("Connection", value: details.connection)
+                    }
+                    Section {
+                        HStack(spacing: 10) {
+                            if let retry {
+                                BusyButton { await retry(); dismiss() } label: { Text("Try again").frame(maxWidth: .infinity) }
+                                    .buttonStyle(.brand).accessibilityIdentifier("why-retry")
+                            }
+                            if let discard {
+                                Button(role: .destructive) { discard(); dismiss() } label: { Text("Discard").frame(maxWidth: .infinity) }
+                                    .buttonStyle(.bordered).tint(.red).accessibilityIdentifier("why-discard")
+                            }
+                        }
+                        .controlSize(.large)
+                        .listRowBackground(Color.clear).listRowInsets(EdgeInsets(top: 0, leading: 0, bottom: 0, trailing: 0))
+                        if let warning = details.warning { Text(warning).font(.footnote).foregroundStyle(.red).listRowBackground(Color.clear) }
+                    }
+                    Section {
+                        CopyRow(text: details.why.details(app: "Belfry for iPhone \(AboutScreen.version) (\(AboutScreen.build))"), title: "Copy details")
+                    } footer: {
+                        Text("For a bug report: the steps, times and answers. Never your message or any key.").frame(maxWidth: .infinity)
+                    }
+                }
+            }
+            .listStyle(.insetGrouped)
+            .navigationTitle(details.title)
+            .navigationBarTitleDisplayMode(.inline)
+        }
+        .presentationDetents(details.actions ? [.medium, .large] : [.medium])
+        .presentationDragIndicator(.visible)
+        .accessibilityIdentifier("why-sheet")
+    }
+}
+
+private struct StepRow: View {
+    let step: SendStep
+
+    var body: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 12) {
+            icon.frame(width: 20)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(step.title).foregroundStyle(step.state == .unknown ? .secondary : .primary)
+                if let d = step.detail {
+                    Text(d).font(.footnote).foregroundStyle(step.state == .failed ? Color.red : Color.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            Spacer(minLength: 8)
+            if let t = step.time {
+                Text(Date(timeIntervalSince1970: TimeInterval(t)).formatted(date: .omitted, time: .shortened))
+                    .font(.subheadline).foregroundStyle(.secondary).monospacedDigit()
+            } else if step.state == .waiting {
+                Text("waiting").font(.subheadline).foregroundStyle(.secondary)
+            }
+        }
+        .accessibilityElement(children: .combine)
+    }
+
+    @ViewBuilder private var icon: some View {
+        switch step.state {
+        case .done: Image(systemName: "checkmark.circle.fill").foregroundStyle(.secondary)
+        case .waiting: Image(systemName: "clock").foregroundStyle(.secondary)
+        case .failed: Image(systemName: "exclamationmark.circle.fill").foregroundStyle(.red)
+        case .unknown: Image(systemName: "circle").foregroundStyle(.tertiary)
+        }
+    }
+}
+
+/// The screenshot screen `tickssheet`: the first ✓ drawn opens its sheet (once).
+enum TicksScreen {
+    nonisolated(unsafe) private static var taken = false
+    static func take(_ screen: String?) -> Bool {
+        guard screen == "tickssheet", !taken else { return false }
+        taken = true
+        return true
+    }
+}
+
+/// Try again taps on outbox sends (a direct message counts its own, Dm.tries): "1 by you".
+enum ManualTries {
+    nonisolated(unsafe) static var counts = [String: Int]()
+}
+
+extension AppModel {
+    /// The details of the send ID (a direct message's rumor id, or an outbox item's local id).
+    func sendDetails(_ id: String, tries: Int, mark: SendMark, group inGroup: String? = nil) -> SendDetails {
+        let d = dms?.item(id)
+        let item = engine?.outboxItems().first { $0.localId == id || $0.dm == id }
+        let pending = mark == .clock
+        let why = d.map { dmWhy($0, pending: pending) } ?? sendWhy(id, tries: tries, pending: pending)
+        let online = engine?.online ?? true
+        let report = d?.emailId.flatMap { dms?.report($0) }
+        let mail = d?.kind == 1301
+        let at = d?.at ?? item?.createdAt ?? why.at ?? Int.now
+
+        // who it is for
+        var to = "", what = "Message to "
+        var group: BelfryCore.Group?
+        var note = false
+        if let d {
+            note = d.conv == "n:" + me
+            to = note ? "yourself" : convName(self, d.conv)
+            if mail { what = "E-mail to " }
+        } else if let h = item?.tags.first(where: { $0.first == "h" && $0.count > 1 })?[1] ?? inGroup, !h.isEmpty {
+            group = self.group(h)
+            to = derive.label(h)
+            what = group?.type == .channel ? "Message in #" : "Message in "
+        }
+        if mail, let a = d.map({ MailThreads.address($0.conv) }), !a.isEmpty, a != to { to += " (\(a))" }
+        let first = mail ? convName(self, d!.conv) : (note ? "you" : to.components(separatedBy: " ").first ?? to)
+
+        // the steps
+        var steps = [SendStep(title: "Sent", time: at, detail: nil, state: .done)]
+        let arrived = mail ? "The belfry got it" : "Arrived at the belfry"
+        let timedOut = pending && sendLine(id, tries: tries).retry
+        if mark == .failed && report?.status != "failed" {
+            steps.append(SendStep(title: failedTitle(why), time: nil, detail: why.said ?? why.note, state: .failed))
+        } else if pending {
+            let wait = online ? "Waiting for " + lowerFirst(SendWhy.waitWords(engine?.trace.progress(id)?.step)) : "No connection"
+            steps.append(SendStep(title: arrived, time: nil, detail: wait, state: .waiting))
+        } else {
+            steps.append(SendStep(title: arrived, time: d?.sentAt ?? report?.sentAt, detail: nil, state: .done))
+        }
+        if mail {
+            let name = convName(self, d!.conv)
+            switch report?.status {
+            case "delivered": steps.append(SendStep(title: "Delivered to \(name)'s mail", time: report?.reportAt, detail: nil, state: .done))
+            case "failed": steps.append(SendStep(title: "Refused by \(name)'s mail", time: report?.reportAt, detail: report?.details, state: .failed))
+            case "delayed": steps.append(SendStep(title: "Delivered to \(name)'s mail", time: nil, detail: report?.details, state: .waiting))
+            case "unconfirmed": steps.append(SendStep(title: "Delivered to \(name)'s mail", time: nil, detail: "The belfry didn't say that it sent the e-mail", state: .failed))
+            default: steps.append(SendStep(title: "Delivered to \(name)'s mail", time: nil, detail: nil, state: mark == .one ? .waiting : .unknown))
+            }
+            steps.append(SendStep(title: "Opened by \(name)", time: nil, detail: "Mail programs may fetch or block pictures on their own, so this can be wrong", state: .unknown))
+        } else if !note {
+            let big = (group.map { $0.members.union($0.admins).count } ?? 0) > SendMark.receiptsLimit
+            let one = d.map { MailThreads.peers($0.conv).filter { $0 != me }.count == 1 } ?? false
+            steps.append(SendStep(title: one ? "Delivered to \(first)" : "Delivered", time: nil,
+                                  detail: big ? "No receipts in a channel of more than \(SendMark.receiptsLimit) people" : nil, state: .unknown))
+            if !big { steps.append(SendStep(title: one ? "Read by \(first)" : "Read", time: nil, detail: nil, state: .unknown)) }
+        }
+
+        // the title
+        let title: String
+        switch mark {
+        case .failed: title = "Not sent"
+        case .clock: title = timedOut ? "Not sent yet" : "Sending"
+        case .two: title = "Delivered"
+        case .someRead, .read: title = mail ? "Opened" : "Read"
+        case .one: title = report?.status == "unconfirmed" ? "The belfry did not confirm" : "At the belfry"
+        }
+
+        // tries: the first send and every Try again
+        let byYou = d.map { max(0, ($0.tries ?? 0) - 1) } ?? (ManualTries.counts[id] ?? 0)
+        let total = max(why.tries, byYou + 1)
+        let unconfirmed = report?.status == "unconfirmed"
+        let actions = mark == .failed || timedOut || unconfirmed || total > 1
+        let warning = unconfirmed ? "It may already have gone out to \(first). Discard only removes it here." : nil
+        return SendDetails(title: title, subtitle: what + to + " · " + dayWord(at), steps: steps, actions: actions,
+                           tries: SendMark.triesLine(total: total, byYou: byYou), connection: online ? "Online" : "None",
+                           warning: warning, why: why)
+    }
+
+    private func failedTitle(_ w: SendWhy) -> String {
+        switch w.step {
+        case SendWhy.refused, SendWhy.belfryRefused: return "Refused by the belfry"
+        case SendWhy.noConnection: return "No connection"
+        default: return w.step
+        }
+    }
+
+    private func lowerFirst(_ s: String) -> String { s.prefix(1).lowercased() + s.dropFirst() }
+
+    /// "Today", "Yesterday", "28 Nov"
+    func dayWord(_ at: Int) -> String {
+        let d = Date(timeIntervalSince1970: TimeInterval(at))
+        if Calendar.current.isDateInToday(d) { return "Today" }
+        if Calendar.current.isDateInYesterday(d) { return "Yesterday" }
+        return d.formatted(.dateTime.day().month(.abbreviated))
+    }
+}

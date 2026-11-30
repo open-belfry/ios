@@ -96,3 +96,30 @@ final class Msg82Tests: XCTestCase {
         XCTAssertGreaterThan(c.last ?? 0, DirectMessages.reportTimeout)
     }
 }
+
+/// The marks from what the app already knows (Messages canvas v23 ticks-*).
+final class SendMarkTests: XCTestCase {
+    func testMessageMarks() {
+        XCTAssertEqual(SendMark.message(pending: true, failed: false), .clock)
+        XCTAssertEqual(SendMark.message(pending: false, failed: false), .one)
+        XCTAssertEqual(SendMark.message(pending: true, failed: true), .failed)
+    }
+
+    func testEmailMarks() {
+        func r(_ s: String) -> DeliveryReport { DeliveryReport(status: s, details: "") }
+        XCTAssertEqual(SendMark.email(pending: true, failed: false, report: r("queued")), .clock)
+        XCTAssertEqual(SendMark.email(pending: false, failed: false, report: r("queued")), .one)
+        XCTAssertEqual(SendMark.email(pending: false, failed: false, report: r("unconfirmed")), .one)
+        XCTAssertEqual(SendMark.email(pending: false, failed: false, report: r("delayed")), .one)
+        XCTAssertEqual(SendMark.email(pending: false, failed: false, report: r("delivered")), .two)
+        XCTAssertEqual(SendMark.email(pending: false, failed: false, report: r("failed")), .failed)
+        XCTAssertEqual(SendMark.email(pending: false, failed: true, report: nil), .failed)
+    }
+
+    func testTriesLine() {
+        XCTAssertEqual(SendMark.triesLine(total: 0, byYou: 0), "1")
+        XCTAssertEqual(SendMark.triesLine(total: 3, byYou: 1), "3 · 2 by itself, 1 by you")
+        XCTAssertEqual(SendMark.triesLine(total: 2, byYou: 0), "2")
+        XCTAssertEqual(SendMark.triesLine(total: 1, byYou: 2), "2 · 0 by itself, 2 by you")
+    }
+}
