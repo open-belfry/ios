@@ -56,6 +56,13 @@ enum ChannelHeaderItems {
 /// E-mails (pushed from an inbox channel's pull-down): its threads like to-dos, Open / Mine /
 /// Answered / Closed; each row has the subject, sender, time and who has it; Claim takes one tap.
 enum MailAssign {
+    /// CH-92 (shared ruling): anyone who can write in the channel assigns an inbound e-mail, to
+    /// anyone in the channel, as for to-dos (not only the inbox team).
+    @MainActor static func mayAssign(_ model: AppModel, _ group: String) -> Bool {
+        guard let g = model.derive.group(group) else { return false }
+        return !model.locked(group) && !model.guestReading && !model.derive.readOnlyClosed(g) && !model.derive.needsJoinBar(g)
+    }
+
     /// "Has 2 e-mails here" (open threads in GROUP), nil for none.
     static func hasWords(_ d: Derive, _ group: String, _ pk: String) -> String? {
         let n = d.mailThreads(group).list.filter { $0.state.status == .open && $0.state.assignee == pk }.count
@@ -143,7 +150,7 @@ struct EmailsScreen: View {
             Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(.tertiary).accessibilityHidden(true)
         }
         // CH-92: no Claim button; right swipe: Me, further: Someone else… (as a to-do)
-        .assignSwipe(t.root != nil && t.state.status != .closed && !model.locked(id) && !model.guestReading && model.derive.canAdmin(id),
+        .assignSwipe(t.root != nil && t.state.status != .closed && MailAssign.mayAssign(model, id),
                      me: { if let root = t.root { model.assignCard(root, in: id, to: model.me) } },
                      someoneElse: { assigning = t })
     }

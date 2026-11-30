@@ -317,7 +317,7 @@ struct MailThreadView: View {
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 12) {
                     // CH-92: who has it, under the header (as a to-do's Who is on it)
-                    if act, let root = t.root, t.state.status != .closed {
+                    if MailAssign.mayAssign(model, group), let root = t.root, t.state.status != .closed {
                         WhoIsOnItCard(title: "Who has it", state: MailAssign.state(d, group, t), nobody: "Nobody has it yet", sinceWord: "Has it since",
                                       assignMe: { model.assignCard(root, in: group, to: model.me) },
                                       pick: { hideKeyboard(); assigning = true })
@@ -365,7 +365,7 @@ struct MailThreadView: View {
                 .accessibilityIdentifier("mail-header")
             }
             // CH-92: Unassign in ⋯
-            if d.canAdmin(group) && !model.locked(group), let root = t.root, t.state.assignee != nil {
+            if MailAssign.mayAssign(model, group), let root = t.root, t.state.assignee != nil {
                 ToolbarItem(placement: .topBarTrailing) {
                     Menu {
                         Button { model.assignCard(root, in: group, to: "") } label: { Label("Unassign", systemImage: "person.crop.circle.badge.minus") }
