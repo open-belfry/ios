@@ -127,7 +127,7 @@ struct MailThreadRow: View {
                     }
                     HStack(spacing: 6) {
                         Chip(text: t.state.status.label, tint: t.state.status.tint)
-                        if let a = t.state.assignee { Text(a == model.me ? "You have it" : "\(model.name(a)) has it").font(.caption2).foregroundStyle(.secondary) }
+                        Text(t.state.assignee.map { $0 == model.me ? "You have it" : "\(model.name($0)) has it" } ?? "Nobody has it yet").font(.caption2).foregroundStyle(.secondary)
                         Text(counts).font(.caption2).foregroundStyle(.secondary)
                         Spacer(minLength: 0)
                     }
@@ -261,6 +261,7 @@ struct MailThreadView: View {
     @State private var sentId: String?
     @State private var error: String?
     @State private var actionsFor: Message?
+    @State private var assigning = false
 
     enum Entry: Identifiable {
         case mail(MailItem)
@@ -315,6 +316,13 @@ struct MailThreadView: View {
         return ScrollViewReader { proxy in
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 12) {
+                    // CH-92: who has it, under the header (as a to-do's Who is on it)
+                    if act, let root = t.root, t.state.status != .closed {
+                        WhoIsOnItCard(title: "Who has it", state: MailAssign.state(d, group, t), nobody: "Nobody has it yet", sinceWord: "Has it since",
+                                      assignMe: { model.assignCard(root, in: group, to: model.me) },
+                                      pick: { hideKeyboard(); assigning = true })
+                            .padding(.horizontal)
+                    }
                     if isPulled { pulledPart(t, d, may: may, act: act) }
                     ForEach(entries(t, d)) { e in row(e, t, may: may).id(e.id) }
                     Color.clear.frame(height: 1).id("bottom")
@@ -356,8 +364,23 @@ struct MailThreadView: View {
                 }
                 .accessibilityIdentifier("mail-header")
             }
+            // CH-92: Unassign in ⋯
+            if d.canAdmin(group) && !model.locked(group), let root = t.root, t.state.assignee != nil {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Menu {
+                        Button { model.assignCard(root, in: group, to: "") } label: { Label("Unassign", systemImage: "person.crop.circle.badge.minus") }
+                    } label: { Image(systemName: "ellipsis.circle") }
+                    .accessibilityLabel("More")
+                    .accessibilityIdentifier("mail-more")
+                }
+            }
         }
         .sheet(item: $actionsFor) { m in MessageActions(m: m, group: group, onReply: {}, onOpenThread: {}, onEdit: {}) }
+        .sheet(isPresented: $assigning) {
+            AssignPickerSheet(subtitle: t.subject.isEmpty ? "(no subject)" : t.subject, group: group, current: t.state.assignee,
+                              secondary: { pk in MailAssign.hasWords(d, group, pk) },
+                              assign: { pk in if let root = t.root, t.state.assignee != pk { model.assignCard(root, in: group, to: pk) } })
+        }
         .sheet(item: $composing) { c in
             ReplyAllSheet(group: group, threadId: c.thread, draft: c.draft) { out in
                 composing = nil
@@ -383,6 +406,9 @@ struct MailThreadView: View {
             let n = model.name(a)
             items.append(HeaderItem(key: "owner", icon: "person", text: a == model.me ? "You" : (n.components(separatedBy: " ").first ?? n),
                                     label: a == model.me ? "You have it" : "\(n) has it"))
+        } else {
+            // CH-92: the header says nobody has it yet
+            items.append(HeaderItem(key: "owner", icon: "person", text: "Nobody yet", label: "Nobody has it yet"))
         }
         var people = Set(t.who)
         people.insert(t.address)
@@ -472,13 +498,7 @@ struct MailThreadView: View {
     private func actions(_ t: InboxThread, _ root: Message) -> some View {
         let s = t.state
         return VStack(alignment: .leading, spacing: 8) {
-            if s.assignee == nil {
-                BusyButton { model.assignCard(root, in: group, to: model.me) } label: { Label("Claim", systemImage: "hand.raised") }
-                    .buttonStyle(.brand).accessibilityIdentifier("mail-claim")
-            } else if s.assignee != model.me {
-                BusyButton { model.assignCard(root, in: group, to: model.me) } label: { Label("Take it", systemImage: "hand.raised") }
-                    .buttonStyle(.bordered).accessibilityIdentifier("mail-take")
-            }
+            // CH-92: assigning is the Who has it card above (no Claim / Take it here)
             HStack(spacing: 8) {
                 if s.status != .waiting {
                     BusyButton { model.markAnswered(t, in: group) } label: { Label("Mark answered", systemImage: "checkmark.circle") }
@@ -522,7 +542,7 @@ struct MailThreadView: View {
         switch a.value {
         case "assigned":
             guard let p = a.assignee else { return "\(by) let it go" }
-            return p == a.by ? "\(by) took it" : "\(by) gave it to \(model.realNameOrKey(p))"
+            return p == a.by ? "\(by) took it" : "\(by) assigned it to \(model.realNameOrKey(p))"
         case "answered": return "Marked answered"
         case "closed": return "\(by) closed it"
         case "open": return "\(by) reopened it"

@@ -55,11 +55,27 @@ enum ChannelHeaderItems {
 
 /// E-mails (pushed from an inbox channel's pull-down): its threads like to-dos, Open / Mine /
 /// Answered / Closed; each row has the subject, sender, time and who has it; Claim takes one tap.
+enum MailAssign {
+    /// "Has 2 e-mails here" (open threads in GROUP), nil for none.
+    static func hasWords(_ d: Derive, _ group: String, _ pk: String) -> String? {
+        let n = d.mailThreads(group).list.filter { $0.state.status == .open && $0.state.assignee == pk }.count
+        return n == 0 ? nil : n == 1 ? "Has 1 e-mail here" : "Has \(n) e-mails here"
+    }
+
+    /// Who has a thread, since when, by whom: the newest "assigned" label that put it on them.
+    static func state(_ d: Derive, _ group: String, _ t: InboxThread) -> AssignState {
+        guard let who = t.state.assignee else { return AssignState() }
+        let last = d.mailActivity(group, t).filter { $0.value == "assigned" && $0.assignee == who }.max { $0.at < $1.at }
+        return AssignState(who: who, since: last?.at, by: last.flatMap { $0.by == who ? nil : $0.by })
+    }
+}
+
 struct EmailsScreen: View {
     @EnvironmentObject var model: AppModel
     let id: String
     let open: (String) -> Void
     @State private var tab: Tab = .open
+    @State private var assigning: InboxThread?
 
     enum Tab: String, CaseIterable, Identifiable {
         case open = "Open", mine = "Mine", answered = "Answered", closed = "Closed"
@@ -91,6 +107,11 @@ struct EmailsScreen: View {
         }
         .navigationTitle("E-mails")
         .navigationBarTitleDisplayMode(.inline)
+        .sheet(item: $assigning) { t in
+            AssignPickerSheet(subtitle: t.subject.isEmpty ? "(no subject)" : t.subject, group: id, current: t.state.assignee,
+                              secondary: { pk in MailAssign.hasWords(model.derive, id, pk) },
+                              assign: { pk in if let root = t.root, t.state.assignee != pk { model.assignCard(root, in: id, to: pk) } })
+        }
     }
 
     private func pick(_ t: InboxThread, _ tab: Tab) -> Bool {
@@ -109,18 +130,22 @@ struct EmailsScreen: View {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(t.subject.isEmpty ? "(no subject)" : t.subject).font(.body.weight(.semibold)).lineLimit(1)
                     Text(from + " · " + Format.short(t.last)).font(.footnote).foregroundStyle(.secondary).lineLimit(1)
-                    Text(owner(t)).font(.footnote).foregroundStyle(t.state.assignee == nil ? .secondary : .primary).lineLimit(1)
+                    HStack(spacing: 6) {
+                        if let a = t.state.assignee { Avatar(pubkey: a, size: 16) }
+                        Text(owner(t)).font(.footnote).foregroundStyle(t.state.assignee == nil ? .secondary : .primary).lineLimit(1)
+                    }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            if t.state.assignee == nil, t.state.status == .open, let root = t.root, !model.locked(id) {
-                BusyButton { model.assignCard(root, in: id, to: model.me) } label: { Text("Claim").font(.footnote.weight(.semibold)) }
-                    .buttonStyle(.bordered)
-                    .accessibilityIdentifier("email-claim")
-            }
+            .accessibilityIdentifier("email-open")
+            Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(.tertiary).accessibilityHidden(true)
         }
+        // CH-92: no Claim button; right swipe: Me, further: Someone else… (as a to-do)
+        .assignSwipe(t.root != nil && t.state.status != .closed && !model.locked(id) && !model.guestReading && model.derive.canAdmin(id),
+                     me: { if let root = t.root { model.assignCard(root, in: id, to: model.me) } },
+                     someoneElse: { assigning = t })
     }
 
     private func owner(_ t: InboxThread) -> String {
