@@ -151,9 +151,10 @@ struct EncryptionScreen: View {
                 // only "You" unfolds, to my own devices
                 Section("You") {
                     DisclosureGroup(isExpanded: $mineOpen) {
-                        ForEach(mine) { d in MyDeviceRow(icon: d.kind.icon, name: d.name, line: SealedWords.added(d.added, from: d.from), this: d.this) }
+                        // one row for every list of my devices (UI-67): the same as Me › Devices
+                        MyDeviceRows(rows: model.whoRows, canRemove: !model.sealed.notAllowed)
                         // this device, not allowed yet (board messages/encryption-devices-waiting, canvas v182)
-                        if model.sealed.notAllowed { MyDeviceRow(icon: UIDevice.current.userInterfaceIdiom == .pad ? "ipad" : "iphone", name: UIDevice.current.model, line: waitingLine, this: true) }
+                        if model.sealed.notAllowed { DeviceRowView(row: DeviceRow(id: "waiting", name: AppModel.deviceModel, kind: UIDevice.current.userInterfaceIdiom == .pad ? .tablet : .phone, this: true, agent: false, line: waitingLine, session: nil, device: nil)) }
                     } label: {
                         HStack(spacing: 12) {
                             Avatar(pubkey: model.me, size: 32)
@@ -166,9 +167,9 @@ struct EncryptionScreen: View {
                 }
             } else {
                 Section {
-                    ForEach(mine) { d in MyDeviceRow(icon: d.kind.icon, name: d.name, line: SealedWords.added(d.added, from: d.from), this: d.this) }
+                    MyDeviceRows(rows: model.whoRows, canRemove: !model.sealed.notAllowed)
                         // this device, not allowed yet (board messages/encryption-devices-waiting, canvas v182)
-                        if model.sealed.notAllowed { MyDeviceRow(icon: UIDevice.current.userInterfaceIdiom == .pad ? "ipad" : "iphone", name: UIDevice.current.model, line: waitingLine, this: true) }
+                        if model.sealed.notAllowed { DeviceRowView(row: DeviceRow(id: "waiting", name: AppModel.deviceModel, kind: UIDevice.current.userInterfaceIdiom == .pad ? .tablet : .phone, this: true, agent: false, line: waitingLine, session: nil, device: nil)) }
                 } header: {
                     HStack(spacing: 8) {
                         Avatar(pubkey: model.me, size: 22)
@@ -207,6 +208,7 @@ struct EncryptionScreen: View {
         }
         .listStyle(.insetGrouped)
         .navigationTitle(f3 ? "Who can read this" : "Encryption")
+        .task { await model.loadSessions() }
         .navigationBarTitleDisplayMode(.inline)
         .navigationDestination(isPresented: $how) { UnlockHowScreen() }
         .accessibilityIdentifier("encryption-screen")

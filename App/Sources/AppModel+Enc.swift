@@ -42,7 +42,7 @@ extension AppModel {
         Task { @MainActor in
             if case .success(let list) = await sessions() {
                 enc.chatSessions = list.filter(\.chat).count
-                for s in list { if let pk = s.clientPubkey, let n = s.device ?? (s.applicationName.isEmpty ? nil : s.applicationName) { freshDeviceNames[pk] = String(n.prefix(60)) } }
+                for s in list { if let pk = s.clientPubkey { freshDeviceNames[pk] = String(s.displayName.prefix(60)) } }
                 refreshSealed()
             }
             await checkEncRemoved()
@@ -147,7 +147,7 @@ extension AppModel {
         let pad = UIDevice.current.userInterfaceIdiom == .pad
         st.myDevices = (mine?.devices ?? []).map { d in
             let this = d == enc.devicePub
-            let n = this ? (name(d) ?? (pad ? "iPad" : "iPhone")) : (name(d) ?? "A device")
+            let n = this ? (name(d) ?? AppModel.deviceModel) : (name(d) ?? DeviceRows.signedOut)
             return MyDevice(id: d, name: n, kind: this ? (pad ? .tablet : .phone) : kind(name(d)), added: mine?.since[d] ?? 0, this: this)
         }
         st.otherDevices = st.myDevices.filter { !$0.this }.map(\.name)
@@ -159,8 +159,7 @@ extension AppModel {
                 enc.chatSessions = list.filter(\.chat).count
                 for s in list {
                     guard let pk = s.clientPubkey else { continue }
-                    let n = s.device ?? (s.applicationName.isEmpty ? nil : s.applicationName)
-                    if let n, !n.isEmpty { freshDeviceNames[pk] = String(n.prefix(60)) }
+                    freshDeviceNames[pk] = String(s.displayName.prefix(60))
                 }
                 refreshSealed()
             }

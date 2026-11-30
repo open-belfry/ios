@@ -293,13 +293,24 @@ extension AppModel {
         if engine?.localOnly != false {
             let iso = ISO8601DateFormatter()
             func at(_ days: Int) -> String { iso.string(from: Date().addingTimeInterval(TimeInterval(-days * 86400))) }
-            let all = [SessionInfo(applicationName: "Belfry for iPhone", device: "iPhone", redirectOrigin: "sh.belfry.app://connect",
-                                   bunkerPubkey: AppModel.demoSessionKey, createdAt: at(100), lastActivity: at(0)),
-                       SessionInfo(applicationName: "Belfry", device: "Safari on Mac", redirectOrigin: "https://chat.demo.belfry.sh",
-                                   bunkerPubkey: String(repeating: "1", count: 64), createdAt: at(49), lastActivity: at(3))]
-            return .success(all.filter { !sealed.removed.contains($0.bunkerPubkey) })
+            let iso2 = ISO8601DateFormatter()
+            func ago(_ s: Int) -> String { iso2.string(from: Date().addingTimeInterval(TimeInterval(-s))) }
+            // the demo's devices: this iPhone, Safari on the Mac (Who can read this lists them as "this" and "mac")
+            let all = [SessionInfo(applicationName: "Belfry for iPhone", device: "iPhone 15 Pro", redirectOrigin: "sh.belfry.app://connect",
+                                   bunkerPubkey: AppModel.demoSessionKey, createdAt: at(100), lastActivity: at(0), clientPubkey: "this", chat: true),
+                       SessionInfo(applicationName: "Chat", device: "Safari on Mac", redirectOrigin: "https://chat.demo.belfry.sh",
+                                   bunkerPubkey: String(repeating: "1", count: 64), createdAt: at(49), lastActivity: ago(3 * 86400 + 5000), clientPubkey: "mac", chat: true),
+                       SessionInfo(applicationName: "Belfry for Android", device: nil, redirectOrigin: "sh.belfry.app://connect",
+                                   bunkerPubkey: String(repeating: "2", count: 64), createdAt: at(20), lastActivity: ago(2 * 3600 + 300), chat: true)]
+            let l = all.filter { !sealed.removed.contains($0.bunkerPubkey) }
+            await MainActor.run { setMySessions(l) }
+            return .success(l)
         }
-        do { return .success(try await api.sessions()) }
+        do {
+            let l = try await api.sessions()
+            await MainActor.run { setMySessions(l) }
+            return .success(l)
+        }
         catch let e as ApiError { return .failure(e) }
         catch { return .failure(ApiError("network", 0, BelfryAPI.network)) }
     }

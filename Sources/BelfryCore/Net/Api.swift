@@ -135,7 +135,7 @@ public struct Follows: Hashable, Sendable {
     public static let frequencies: Set<String> = ["asap", "weekly", "monthly"]
 }
 
-public struct SessionInfo: Hashable, Sendable, Identifiable {
+public struct SessionInfo: Hashable, Sendable, Identifiable, Codable {
     public let applicationName: String
     public let device: String?
     public let redirectOrigin: String
@@ -510,6 +510,18 @@ public struct BelfryAPI: Sendable {
                                lastActivity: o["last_activity"] as? String,
                                clientPubkey: (o["client_pubkey"] as? String).flatMap { isHex64($0) ? $0 : nil }, chat: o["chat"] as? Bool ?? false)
         }
+    }
+
+    /// ENC-17 (docs/encrypted.md §29): names this device's own session after the fact with the
+    /// phone's model, signed by the session's own client key; `pubkey` = the account, always.
+    /// Any failure is silent for the person (false).
+    public func nameSession(device: String, account: String, clientSecretHex: String) async -> Bool {
+        let url = base + "/sessions/device"
+        guard let body = try? JSONSerialization.data(withJSONObject: ["device": device, "pubkey": account]),
+              let signer = try? LocalSigner(secretHex: clientSecretHex),
+              let auth = try? await BelfryAPI.header(signer, url: url, method: "POST", body: body),
+              let a = try? await send(url, method: "POST", body: body, authorization: auth) else { return false }
+        return a.ok
     }
 
     public func revokeSession(_ bunkerPubkey: String) async throws {

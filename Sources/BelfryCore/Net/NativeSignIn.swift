@@ -142,7 +142,9 @@ public struct NativeSignIn: Sendable {
 
     public func verify(_ code: String, sessionSecretHex: String) async throws -> SessionOpened {
         guard NativeSignIn.isCode(code) else { throw SessionError(.wrongCode) }
-        let (status, obj) = try await post(endpoint + "/verify", "{\"code\":\(JSON.string(code))}", sessionSecretHex)
+        // ENC-17: the session is named by the phone's model as it opens (never the device's own name)
+        let device = NativeSignIn.deviceModel.map { ",\"device\":" + JSON.string($0) } ?? ""
+        let (status, obj) = try await post(endpoint + "/verify", "{\"code\":\(JSON.string(code))\(device)}", sessionSecretHex)
         if status == 200, obj?["state"] as? String == "open", let bunker = obj?["bunker_url"] as? String, BunkerURL(bunker) != nil,
            let pubkey = (obj?["pubkey"] as? String)?.lowercased(), isHex64(pubkey) {
             return SessionOpened(bunkerURL: bunker, pubkey: pubkey)
@@ -170,6 +172,9 @@ public struct NativeSignIn: Sendable {
     }
 
     // ---- the checks -------------------------------------------------------------------------------
+
+    /// The phone's model ("iPhone 15 Pro"), set by the app at launch (ENC-17); nil: not sent.
+    nonisolated(unsafe) public static var deviceModel: String?
 
     private static let stampLock = NSLock()
     nonisolated(unsafe) private static var lastStamp = 0

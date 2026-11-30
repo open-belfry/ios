@@ -413,7 +413,7 @@ public final class SealedEngine: @unchecked Sendable {
             var names = [String]()
             for s in sessions where s.clientPubkey != self.devicePub {
                 if await self.revoke?(s.bunkerPubkey) == true {
-                    let n = (s.device ?? "").isEmpty ? (s.applicationName.isEmpty ? "A device" : s.applicationName) : s.device!
+                    let n = s.displayName
                     if !names.contains(n) { names.append(n) }
                 } else { ok = false }
             }
@@ -1296,7 +1296,7 @@ public final class SealedEngine: @unchecked Sendable {
     public func asks(now: Int = .now) async -> [Ask] {
         guard let c = chain(me), c.devices.contains(devicePub), let sessions = await sessions?() else { return [] }
         return requests(c, sessions).filter { !autoAddable($0, c, now: now) }.map { r in
-            let n = r.session.device.flatMap { $0.isEmpty ? nil : $0 } ?? (r.session.applicationName.isEmpty ? "A new device" : r.session.applicationName)
+            let n = r.session.displayName
             return Ask(id: r.event.pubkey, device: r.event.pubkey, name: n, at: r.event.createdAt)
         }
     }

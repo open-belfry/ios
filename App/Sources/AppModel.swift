@@ -282,6 +282,9 @@ final class AppModel: ObservableObject {
     var sealedSaveToldOnce = false
     /// The names of devices that started my account fresh elsewhere, from the session list.
     var freshDeviceNames = [String: String]()
+    /// My sessions as the belfry last listed them: the one source of every list of my devices
+    /// (UI-67). Kept for the next launch (kv `my-sessions`), read again when a list opens.
+    @Published var mySessions: [SessionInfo]?
     var freshNameAsked = Set<String>()
     /// The session names of my head's devices, while this device waits to be allowed.
     var unlockerNames = [String]()
@@ -324,6 +327,8 @@ final class AppModel: ObservableObject {
     private var watchChanges: Any?
 
     init() {
+        // ENC-17: a session made here is named by the phone's model
+        NativeSignIn.deviceModel = AppModel.deviceModel
         if LoopWatch.on { watchChanges = objectWillChange.sink { _ in LoopWatch.tick("model.objectWillChange") } }
         // screenshots and tests start clean: a card left from another launch never shows
         if launch.card == nil, launch.demo || launch.guest != nil || launch.signin != nil || ProcessInfo.processInfo.arguments.contains("-join") { pendingCard = nil }
@@ -573,6 +578,7 @@ final class AppModel: ObservableObject {
                 self.version += 1
                 await self.askWhois()
                 await d.loadBridge()
+                await self.nameThisSession()
                 self.updateAddress()
                 self.describeAccount()
                 await d.process()
