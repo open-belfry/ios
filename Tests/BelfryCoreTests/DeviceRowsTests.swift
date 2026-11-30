@@ -1,0 +1,69 @@
+import XCTest
+@testable import BelfryCore
+
+// UI-67: one device row for every list of my devices, one name rule, one last-seen line.
+
+final class DeviceRowsTests: XCTestCase {
+    func testNames() {
+        XCTAssertEqual(DeviceNames.of(device: "iPhone 15 Pro", app: "Belfry for iPhone"), "iPhone 15 Pro")
+        XCTAssertEqual(DeviceNames.of(device: "", app: "Belfry for Android"), "Belfry for Android")
+        XCTAssertEqual(DeviceNames.of(device: "  ", app: "Belfry for iPhone"), "Belfry for iPhone")
+        XCTAssertEqual(DeviceNames.of(device: nil, app: "Chat"), "Chat in a browser")
+        XCTAssertEqual(DeviceNames.of(device: nil, app: "chat.belfry.sh · Safari on iPhone"), "Chat in Safari on iPhone")
+        XCTAssertEqual(DeviceNames.of(device: nil, app: "chat.belfry.sh · Safari on Mac"), "Chat in Safari on Mac")
+        XCTAssertEqual(DeviceNames.of(device: nil, app: "apps.belfry.sh/chat · Chrome on iPhone"), "Chat in Chrome on iPhone")
+        XCTAssertEqual(DeviceNames.of(device: nil, app: "chat.belfry.sh"), "Chat in a browser")
+        XCTAssertEqual(DeviceNames.of(device: nil, app: "Setup page (first session)"), "Setup page (first session)")
+        XCTAssertEqual(DeviceNames.of(device: nil, app: ""), DeviceNames.unknown)
+        XCTAssertNotEqual(DeviceNames.of(device: nil, app: ""), "A device")
+    }
+
+    func testLastSeen() {
+        var cal = Calendar(identifier: .gregorian)
+        cal.timeZone = TimeZone(identifier: "UTC")!
+        let now = Int(cal.date(from: DateComponents(year: 2026, month: 11, day: 30, hour: 14, minute: 0))!.timeIntervalSince1970)
+        func l(_ ago: Int) -> String { DeviceRows.line(lastActivity: now - ago, this: false, now: now, calendar: cal) }
+        XCTAssertEqual(DeviceRows.line(lastActivity: nil, this: false, now: now, calendar: cal), "Never used")
+        XCTAssertEqual(DeviceRows.line(lastActivity: nil, this: true, now: now, calendar: cal), "Active now")
+        XCTAssertEqual(l(299), "Active now")
+        XCTAssertEqual(l(720), "Active 12 minutes ago")
+        XCTAssertEqual(l(3600), "Active 1 hour ago")
+        XCTAssertEqual(l(7300), "Active 2 hours ago")
+        XCTAssertEqual(l(14 * 3600 + 3600 * 4 + 55 * 60), "Active yesterday at 19:05")
+        XCTAssertEqual(l(14 * 3600 + 3600 * 14 + 55 * 60), "Active yesterday at 9:05")
+        XCTAssertEqual(l(3 * 86400 + 14 * 3600 - (23 * 3600 + 35 * 60) + 86400), "Active 26 Nov at 23:35")
+    }
+
+    func testOneSourceForBothLists() {
+        let iso = ISO8601DateFormatter()
+        let now = Int(Date().timeIntervalSince1970)
+        func at(_ s: Int) -> String { iso.string(from: Date(timeIntervalSince1970: TimeInterval(now - s))) }
+        let a = String(repeating: "a", count: 64), b = String(repeating: "b", count: 64), c = String(repeating: "c", count: 64)
+        let da = String(repeating: "1", count: 64), db = String(repeating: "2", count: 64), gone = String(repeating: "9", count: 64)
+        let sessions = [
+            SessionInfo(applicationName: "Belfry for Android", device: "", redirectOrigin: "", bunkerPubkey: a, createdAt: at(900_000), lastActivity: at(3 * 86400), clientPubkey: da, chat: true),
+            SessionInfo(applicationName: "Belfry for iPhone", device: nil, redirectOrigin: "", bunkerPubkey: b, createdAt: at(100), lastActivity: at(10), clientPubkey: db, chat: true),
+            SessionInfo(applicationName: "Setup page (first session)", device: nil, redirectOrigin: "", bunkerPubkey: c, createdAt: at(999_000), lastActivity: nil),
+        ]
+        let devices = DeviceRows.forSessions(sessions, mySession: b, now: now)
+        XCTAssertEqual(devices.map(\.name), ["Belfry for iPhone", "Belfry for Android", "Setup page (first session)"], "this device first")
+        XCTAssertEqual(devices.map(\.line)[0], "Active now")
+        XCTAssertTrue(devices.map(\.line)[1].hasPrefix("Active "))
+        XCTAssertEqual(devices.map(\.line)[2], "Never used")
+        XCTAssertEqual(devices.map(\.removable), [false, true, true], "a trash on every device but this one")
+        let who = DeviceRows.forList(devices: [da, db, gone], thisDevice: db, thisName: "iPhone 15 Pro", sessions: sessions, mySession: b, now: now)
+        XCTAssertEqual(who.map(\.name), ["Belfry for iPhone", "Belfry for Android", "A signed-out device"], "the same names; no setup page")
+        XCTAssertEqual(who.map(\.line)[2], "No longer signed in")
+        XCTAssertEqual(who[1], devices[1], "the same row in both lists")
+        XCTAssertFalse(who[2].removable, "no session to end yet (the trash waits for a way to remove a listed device)")
+        let agents = DeviceRows.forList(devices: [db], thisDevice: db, thisName: "iPhone 15 Pro", sessions: [], mySession: b, agents: [(key: gone, name: "Minutes helper")], now: now)
+        XCTAssertEqual(agents.map(\.name), ["iPhone 15 Pro", "Minutes helper"])
+        XCTAssertTrue(agents[1].agent && agents[1].removable)
+    }
+
+    func testModelName() {
+        XCTAssertEqual(DeviceModel.name(identifier: "iPhone16,1"), "iPhone 15 Pro")
+        XCTAssertEqual(DeviceModel.name(identifier: "iPhone99,9"), "iPhone")
+        XCTAssertEqual(DeviceModel.name(identifier: "iPad14,1"), "iPad")
+    }
+}

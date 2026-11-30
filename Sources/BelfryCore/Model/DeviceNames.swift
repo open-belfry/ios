@@ -5,8 +5,8 @@ import Foundation
 // what device it is."). One rule for every list of my sessions; never "A device".
 
 public enum DeviceNames {
-    /// A device in my encryption list that no session of mine names (signed out, or not read yet).
-    public static let unknown = "Unknown device"
+    /// A session with no name at all (the lead, Encrypted v44).
+    public static let unknown = "An unnamed app"
 
     /// A session's name: what the device said it is (`device`), else its app's name, where the
     /// web chat's names read "Chat in a browser" ("Chat", and the older "chat.<domain>" /
@@ -32,37 +32,102 @@ public extension SessionInfo {
     var displayName: String { DeviceNames.of(device: device, app: applicationName) }
 }
 
-public extension SealedWords {
-    /// "24 Nov, 14:32"; "24 Nov 2025, 14:32" in another year than NOW's.
-    static func dateTime(_ at: Int, now: Int, calendar: Calendar = .current) -> String {
+/// One row of a list of my devices (UI-67, open-belfry/server f2865df): Me › Devices and Who can
+/// read this build their rows here, from the same sessions list, so the two never differ.
+public struct DeviceRow: Hashable, Sendable, Identifiable {
+    public enum Kind: String, Hashable, Sendable { case phone, tablet, computer, agent }
+    /// The session's bunker key, else the device key (a signed-out device, an agent).
+    public let id: String
+    public let name: String
+    public let kind: Kind
+    public let this: Bool
+    public let agent: Bool
+    /// The one second line: last seen.
+    public let line: String
+    /// The session to end with the trash (nil: a signed-out device, an agent).
+    public let session: String?
+    /// The device key in my encryption list, when known.
+    public let device: String?
+
+    public init(id: String, name: String, kind: Kind, this: Bool, agent: Bool, line: String, session: String?, device: String?) {
+        self.id = id; self.name = name; self.kind = kind; self.this = this; self.agent = agent; self.line = line; self.session = session; self.device = device
+    }
+
+    /// The red trash: every device but this one, when there is something to remove it with.
+    public var removable: Bool { !this && (session != nil || agent) }
+}
+
+public enum DeviceRows {
+    public static let signedOut = "A signed-out device"
+    public static let noLonger = "No longer signed in"
+    public static let neverUsed = "Never used"
+
+    /// Word for word (the lead, Encrypted v44, n-enc-ui67, all three platforms): "Active now"
+    /// (5 minutes), "Active 12 minutes ago" / "Active 2 hours ago" (today), "Active yesterday at
+    /// 9:05", "Active 26 Nov at 23:35" (older), "Never used".
+    public static func line(lastActivity at: Int?, this: Bool, now: Int, calendar: Calendar = .current) -> String {
+        if this { return "Active now" }
+        guard let at else { return neverUsed }
+        let s = max(0, now - at)
+        if s < 300 { return "Active now" }
+        let d = Date(timeIntervalSince1970: TimeInterval(at)), n = Date(timeIntervalSince1970: TimeInterval(now))
+        if calendar.isDate(d, inSameDayAs: n) {
+            if s < 3600 { return "Active \(s / 60) minutes ago" }
+            let h = s / 3600
+            return h == 1 ? "Active 1 hour ago" : "Active \(h) hours ago"
+        }
+        if let y = calendar.date(byAdding: .day, value: -1, to: n), calendar.isDate(d, inSameDayAs: y) { return "Active yesterday at " + clock(at, calendar) }
+        return "Active " + SealedWords.date(at, calendar: calendar) + " at " + clock(at, calendar)
+    }
+
+    /// "9:05", "23:35"
+    static func clock(_ at: Int, _ calendar: Calendar) -> String {
         let f = DateFormatter()
         f.locale = Locale(identifier: "en_US_POSIX")
         f.calendar = calendar
         f.timeZone = calendar.timeZone
-        let d = Date(timeIntervalSince1970: TimeInterval(at))
-        let sameYear = calendar.component(.year, from: d) == calendar.component(.year, from: Date(timeIntervalSince1970: TimeInterval(now)))
-        f.dateFormat = sameYear ? "d MMM, HH:mm" : "d MMM yyyy, HH:mm"
-        return f.string(from: d)
+        f.dateFormat = "H:mm"
+        return f.string(from: Date(timeIntervalSince1970: TimeInterval(at)))
     }
 
-    /// "Active now", "Active 5 min ago", "Active 3 h ago", "Active 2 days ago", "Active on 2 Nov".
-    static func active(_ at: Int, now: Int, calendar: Calendar = .current) -> String {
-        let s = max(0, now - at)
-        if s < 120 { return "Active now" }
-        if s < 3600 { return "Active \(s / 60) min ago" }
-        if s < 86400 { return "Active \(s / 3600) h ago" }
-        if s < 30 * 86400 { return s < 2 * 86400 ? "Active yesterday" : "Active \(s / 86400) days ago" }
-        return "Active on " + date(at, calendar: calendar)
+    static func kind(_ name: String) -> DeviceRow.Kind {
+        let n = name.lowercased()
+        if n.contains("ipad") || n.contains("tablet") { return .tablet }
+        if n.contains("iphone") || n.contains("pixel") || n.contains("phone") || n.contains("android") || n.contains("galaxy") { return .phone }
+        return .computer
     }
 
-    /// One of my devices: "Signed in 24 Nov, 14:32 · Active 5 min ago" from its session (this
-    /// device: "Active now"); without a session, "Added 24 Nov, 14:32" from the encryption list.
-    static func deviceLine(signedIn: Int?, active at: Int?, added: Int, this: Bool, now: Int, calendar: Calendar = .current) -> String {
-        var bits = [String]()
-        if let s = signedIn { bits.append("Signed in " + dateTime(s, now: now, calendar: calendar)) }
-        else if added > 0 { bits.append("Added " + dateTime(added, now: now, calendar: calendar)) }
-        if this { bits.append("Active now") } else if let a = at { bits.append(active(a, now: now, calendar: calendar)) }
-        return bits.joined(separator: " · ")
+    static func row(_ s: SessionInfo, mySession: String?, now: Int) -> DeviceRow {
+        let this = s.bunkerPubkey == mySession
+        let name = s.displayName
+        return DeviceRow(id: s.bunkerPubkey, name: name, kind: kind(name), this: this, agent: false,
+                         line: line(lastActivity: SessionInfo.time(s.lastActivity), this: this, now: now), session: s.bunkerPubkey, device: s.clientPubkey)
+    }
+
+    static func agentRow(_ a: (key: String, name: String)) -> DeviceRow {
+        DeviceRow(id: a.key, name: a.name, kind: .agent, this: false, agent: true, line: "Reads your messages for you", session: nil, device: a.key)
+    }
+
+    /// Me › Devices: every session of mine (this one first), then my agents.
+    public static func forSessions(_ sessions: [SessionInfo], mySession: String?, agents: [(key: String, name: String)] = [], now: Int) -> [DeviceRow] {
+        let rows = sessions.map { row($0, mySession: mySession, now: now) }
+        return rows.filter(\.this) + rows.filter { !$0.this } + agents.map(agentRow)
+    }
+
+    /// Who can read this: the devices of my encryption list, each by its session (matched by its
+    /// device key); one with no session is "A signed-out device". Sessions that aren't chat
+    /// devices (the setup page) never show here: only listed devices do. This device first.
+    public static func forList(devices: [String], thisDevice: String, thisName: String, sessions: [SessionInfo], mySession: String?,
+                               agents: [(key: String, name: String)] = [], now: Int) -> [DeviceRow] {
+        let rows: [DeviceRow] = devices.map { d in
+            if let s = sessions.first(where: { $0.clientPubkey == d }) {
+                let r = row(s, mySession: mySession, now: now)
+                return d == thisDevice && !r.this ? DeviceRow(id: r.id, name: r.name, kind: r.kind, this: true, agent: false, line: "Active now", session: r.session, device: d) : r
+            }
+            if d == thisDevice { return DeviceRow(id: d, name: thisName, kind: kind(thisName), this: true, agent: false, line: "Active now", session: mySession, device: d) }
+            return DeviceRow(id: d, name: signedOut, kind: .computer, this: false, agent: false, line: noLonger, session: nil, device: d)
+        }
+        return rows.filter(\.this) + rows.filter { !$0.this } + agents.map(agentRow)
     }
 }
 

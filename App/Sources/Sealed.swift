@@ -289,7 +289,7 @@ extension AppModel {
             // not allowed yet: who can let this device in, by name (the session list knows them)
             if se.mine == .waiting, let head = se.chain(me)?.devices, case .success(let list) = await sessions() {
                 unlockerNames = list.filter { s in s.clientPubkey.map(head.contains) ?? false }
-                    .map { s in (s.device ?? "").isEmpty ? (s.applicationName.isEmpty ? "A device" : s.applicationName) : s.device! }
+                    .map(\.displayName)
             }
             let ask = await se.asks().first { !sealed.dismissed.contains($0.device) }
             let now = ask.map { AllowAsk(id: $0.device, device: $0.name, kind: DeviceKind.of($0.name), at: $0.at) }
@@ -318,7 +318,7 @@ extension AppModel {
         st.myDevices = (mine?.devices ?? []).map { d in
             let j = mine?.joined(d)
             let this = d == se.devicePub
-            return MyDevice(id: d, name: names[d]?.name ?? (this ? UIDevice.current.model : "A device"), kind: kind(d) ?? .computer,
+            return MyDevice(id: d, name: names[d]?.name ?? (this ? AppModel.deviceModel : DeviceRows.signedOut), kind: kind(d) ?? .computer,
                             added: j?.at ?? 0, from: j?.from.flatMap { names[$0]?.name }, this: this)
         }
         st.added = se.addedNotices().map { n in
@@ -329,7 +329,7 @@ extension AppModel {
             freshNameAsked.insert(n.id)
             Task { @MainActor in
                 if case .success(let list) = await sessions(),
-                   let s = list.first(where: { $0.clientPubkey == n.id }), let name = s.device ?? (s.applicationName.isEmpty ? nil : s.applicationName), !name.isEmpty {
+                   let s = list.first(where: { $0.clientPubkey == n.id }), case let name = s.displayName, name != DeviceNames.unknown {
                     freshDeviceNames[n.id] = name
                     refreshSealed()
                 }
@@ -353,7 +353,7 @@ extension AppModel {
                 freshNameAsked.insert(f.device)
                 Task { @MainActor in
                     if case .success(let list) = await sessions(),
-                       let s = list.first(where: { $0.clientPubkey == f.device }), let n = s.device ?? (s.applicationName.isEmpty ? nil : s.applicationName), !n.isEmpty {
+                       let s = list.first(where: { $0.clientPubkey == f.device }), case let n = s.displayName, n != DeviceNames.unknown {
                         freshDeviceNames[f.device] = n
                         refreshSealed()
                     }

@@ -135,7 +135,7 @@ public struct Follows: Hashable, Sendable {
     public static let frequencies: Set<String> = ["asap", "weekly", "monthly"]
 }
 
-public struct SessionInfo: Hashable, Sendable, Identifiable {
+public struct SessionInfo: Hashable, Sendable, Identifiable, Codable {
     public let applicationName: String
     public let device: String?
     public let redirectOrigin: String

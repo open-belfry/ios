@@ -753,15 +753,10 @@ struct AccountSheet: View {
 /// Remove asks first; this device is marked and leaves by Sign out.
 struct DevicesView: View {
     @EnvironmentObject var model: AppModel
-    @State private var list: [SessionInfo]?
-    @State private var error: String?
-    @State private var asking: SessionInfo?
-    @State private var removing: String?
     @State private var how = false
 
     var body: some View {
         List {
-            if let error { Label(error, systemImage: "exclamationmark.circle").foregroundStyle(.red) }
             ForEach(model.sealed.added) { n in
                 DeviceAddedCard(notice: n).listRowInsets(EdgeInsets(top: 4, leading: 4, bottom: 4, trailing: 4)).listRowBackground(Color.clear)
             }
@@ -783,82 +778,20 @@ struct DevicesView: View {
                     .listRowBackground(Color.orange.opacity(0.14))
                 }
             }
-            if let list {
-                Section {
-                    ForEach(list) { s in
-                        let this = s.bunkerPubkey == model.mySessionKey
-                        HStack {
-                            MyDeviceRow(icon: DeviceKind.of(name(s)).icon, name: name(s), line: line(s, this: this), this: this)
-                            Spacer(minLength: 4)
-                            if removing == s.id {
-                                ProgressView()
-                            } else if !this, !model.sealed.notAllowed {
-                                // a device that is itself locked removes nobody
-                                Button("Remove", role: .destructive) { asking = s }
-                                    .buttonStyle(.borderless)
-                                    .disabled(removing != nil)
-                                    .accessibilityIdentifier("device-remove")
-                            }
-                        }
-                    }
-                } header: {
-                    Text("Signed in as \(model.myName)").textCase(nil)
-                } footer: {
-                    Text("To remove this device, sign out on it.")
-                }
-            } else {
-                ProgressView()
+            Section {
+                // one row for every list of my devices (UI-67): the same as Who can read this
+                MyDeviceRows(rows: model.deviceRows, canRemove: !model.sealed.notAllowed)
+                if model.mySessions == nil { ProgressView() }
+            } header: {
+                Text("Signed in as \(model.myName)").textCase(nil)
+            } footer: {
+                Text("To remove this device, sign out on it.")
             }
         }
         .navigationTitle("Devices")
         .navigationBarTitleDisplayMode(.inline)
         .navigationDestination(isPresented: $how) { UnlockHowScreen() }
-        .alert("Remove \(asking.map(name) ?? "this device")?", isPresented: Binding(get: { asking != nil }, set: { if !$0 { asking = nil } }), presenting: asking) { s in
-            Button("Remove", role: .destructive) { remove(s) }
-            Button("Cancel", role: .cancel) {}
-        } message: { _ in
-            Text("It will be signed out and stop reading new messages, in all your conversations. What it already shows stays on it.")
-        }
-        .task {
-            await load()
-            // screenshots: the question about the other device
-            if model.launch.screen == "encremove" {
-                try? await Task.sleep(nanoseconds: 1_200_000_000) // after the push: an alert asked during it is dropped
-                asking = list?.first { $0.bunkerPubkey != model.mySessionKey }
-            }
-        }
-    }
-
-    /// The device's own name ("iPhone", "Safari on Mac"); an older session has only its app's.
-    private func name(_ s: SessionInfo) -> String {
-        if let d = s.device, !d.isEmpty { return d }
-        return s.applicationName.isEmpty ? "A device" : s.applicationName
-    }
-
-    private func line(_ s: SessionInfo, this: Bool) -> String {
-        var bits = [String]()
-        if let at = DevicesView.time(s.createdAt) { bits.append(SealedWords.added(at)) }
-        if this { bits.append("active now") } else if let at = s.lastActivity.flatMap(DevicesView.time) { bits.append("active " + Format.ago(at)) }
-        return bits.joined(separator: " · ")
-    }
-
-    static func time(_ text: String) -> Int? { SessionInfo.time(text) }
-
-    /// Remove locks while it works: the row shows progress and no other row can be removed.
-    private func remove(_ s: SessionInfo) {
-        guard removing == nil else { return }
-        removing = s.id
-        Task {
-            if let e = await model.endSession(s.bunkerPubkey) { error = e } else { error = nil; await load() }
-            removing = nil
-        }
-    }
-
-    func load() async {
-        switch await model.sessions() {
-        case .success(let l): list = l
-        case .failure(let e): error = e.message; list = []
-        }
+        .task { await model.loadSessions() }
     }
 }
 

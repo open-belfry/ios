@@ -280,6 +280,9 @@ final class AppModel: ObservableObject {
     var sealedSaveToldOnce = false
     /// The names of devices that started my account fresh elsewhere, from the session list.
     var freshDeviceNames = [String: String]()
+    /// My sessions as the belfry last listed them: the one source of every list of my devices
+    /// (UI-67). Kept for the next launch (kv `my-sessions`), read again when a list opens.
+    @Published var mySessions: [SessionInfo]?
     var freshNameAsked = Set<String>()
     /// The session names of my head's devices, while this device waits to be allowed.
     var unlockerNames = [String]()
