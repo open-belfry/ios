@@ -370,29 +370,6 @@ final class MenuShots: XCTestCase {
         row.tap()
         let more = app.buttons["todo-more"].firstMatch
         XCTAssertTrue(more.waitForExistence(timeout: 5), "the to-do's screen did not open")
-        // any element type: the bordered button can come through as another type (run 46528570904)
-        let assignTo = app.descendants(matching: .any).matching(identifier: "assign-to").firstMatch
-        if !assignTo.waitForExistence(timeout: 4) {
-            // the drag went all the way and took it ("Me"): let it go to start from nobody
-            more.tap()
-            let letGo = app.buttons["Let it go"].firstMatch
-            if letGo.waitForExistence(timeout: 4) { letGo.tap() }
-        }
-        XCTAssertTrue(assignTo.waitForExistence(timeout: 8), "no Who is on it with Assign to…")
-        shot("58-todo")
-        assignTo.tap()
-        let person = app.buttons.matching(identifier: "assign-person").element(boundBy: 1)
-        XCTAssertTrue(person.waitForExistence(timeout: 5), "no one to assign")
-        shot("58-todo-assign")
-        person.tap()
-        XCTAssertTrue(app.buttons["Reassign…"].firstMatch.waitForExistence(timeout: 8), "assigning did not offer Reassign…")
-        sleep(1)
-        shot("58b-todo-assigned")
-        more.tap()
-        let unassign = app.buttons["Unassign"].firstMatch
-        XCTAssertTrue(unassign.waitForExistence(timeout: 5), "assigning did not offer Unassign")
-        unassign.tap()
-        XCTAssertTrue(app.buttons["Assign to me"].firstMatch.waitForExistence(timeout: 8), "unassigning did not bring back Assign to me")
         // Xavier 2026-11-30: the ⋯ menu has Copy link; a held comment reacts and copies its link
         more.tap()
         XCTAssertTrue(app.buttons["Copy link"].firstMatch.waitForExistence(timeout: 5), "the ⋯ menu has no Copy link")
@@ -412,6 +389,37 @@ final class MenuShots: XCTestCase {
         XCTAssertTrue(app.buttons["More reactions"].firstMatch.exists, "a held comment has no reactions")
         sleep(1)
         shot("58d-todo-comment-held")
+        // close the menu: a tap at the top of the screen
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.08)).tap()
+        sleep(1)
+        // Who is on it (IOS-31); by identifier or by its words
+        func assignToButton() -> XCUIElement {
+            let byId = app.buttons["assign-to"].firstMatch
+            return byId.exists ? byId : app.buttons["Assign to…"].firstMatch
+        }
+        if !app.buttons["assign-to"].firstMatch.waitForExistence(timeout: 4) && !app.buttons["Assign to…"].firstMatch.exists {
+            // the drag went all the way and took it ("Me"): let it go to start from nobody
+            more.tap()
+            let letGo = app.buttons["Let it go"].firstMatch
+            if letGo.waitForExistence(timeout: 4) { letGo.tap() }
+            _ = app.buttons["Assign to…"].firstMatch.waitForExistence(timeout: 8)
+        }
+        let assignTo = assignToButton()
+        XCTAssertTrue(assignTo.waitForExistence(timeout: 4), "no Who is on it with Assign to…")
+        shot("58-todo")
+        assignTo.tap()
+        let person = app.buttons.matching(identifier: "assign-person").element(boundBy: 1)
+        XCTAssertTrue(person.waitForExistence(timeout: 5), "no one to assign")
+        shot("58-todo-assign")
+        person.tap()
+        XCTAssertTrue(app.buttons["Reassign…"].firstMatch.waitForExistence(timeout: 8), "assigning did not offer Reassign…")
+        sleep(1)
+        shot("58b-todo-assigned")
+        more.tap()
+        let unassign = app.buttons["Unassign"].firstMatch
+        XCTAssertTrue(unassign.waitForExistence(timeout: 5), "assigning did not offer Unassign")
+        unassign.tap()
+        XCTAssertTrue(app.buttons["Assign to me"].firstMatch.waitForExistence(timeout: 8), "unassigning did not bring back Assign to me")
     }
 
     /// Round 7: a member link shows "You're invited…" (no channel); Sign up → name, e-mail, the
