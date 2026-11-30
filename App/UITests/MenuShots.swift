@@ -377,6 +377,25 @@ final class MenuShots: XCTestCase {
         XCTAssertTrue(unassign.waitForExistence(timeout: 5), "assigning did not offer Unassign")
         unassign.tap()
         XCTAssertTrue(app.buttons["Assign to me"].firstMatch.waitForExistence(timeout: 8), "unassigning did not bring back Assign to me")
+        // Xavier 2026-11-30: the ⋯ menu has Copy link; a held comment reacts and copies its link
+        more.tap()
+        XCTAssertTrue(app.buttons["Copy link"].firstMatch.waitForExistence(timeout: 5), "the ⋯ menu has no Copy link")
+        sleep(1)
+        shot("58c-todo-more-link")
+        app.buttons["Copy link"].firstMatch.tap()
+        let field = app.textFields["todo-comment"].firstMatch
+        XCTAssertTrue(field.waitForExistence(timeout: 5), "no Comment field")
+        field.tap()
+        field.typeText("Held comment")
+        app.buttons["Send the comment"].firstMatch.tap()
+        let said = app.staticTexts["Held comment"].firstMatch
+        XCTAssertTrue(said.waitForExistence(timeout: 8), "the comment did not show")
+        sleep(2) // the outbox sends it (demo): a pending comment has no reactions
+        said.press(forDuration: 1.0)
+        XCTAssertTrue(app.buttons["Copy link"].firstMatch.waitForExistence(timeout: 5), "a held comment has no Copy link")
+        XCTAssertTrue(app.buttons["More reactions"].firstMatch.exists, "a held comment has no reactions")
+        sleep(1)
+        shot("58d-todo-comment-held")
     }
 
     /// Round 7: a member link shows "You're invited…" (no channel); Sign up → name, e-mail, the

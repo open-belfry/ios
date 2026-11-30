@@ -79,6 +79,11 @@ public extension Derive {
     /// The to-do's own 2100 event.
     func todoEvent(_ taskId: String) -> NostrEvent? { ofKind(2100).first { $0.id == taskId } }
 
+    /// A comment of the to-do as a message (what a held comment reacts to): its 2103, not deleted.
+    func todoComment(_ id: String) -> Message? {
+        ofKind(2103).first { $0.id == id && !isDeleted($0.id) }.map(Derive.parseMedia)
+    }
+
     /// The to-do's conversation, oldest first: the quiet lines and its comments.
     func todoLines(_ groupId: String, _ taskId: String) -> [TodoEntry] {
         guard let t = tasks(groupId).first(where: { $0.id == taskId }) else { return [] }
