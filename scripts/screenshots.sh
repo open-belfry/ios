@@ -127,6 +127,9 @@ shot 060d-send-not-yet sendnotyet light
 shot 060e-send-not-yet-dark sendnotyet dark
 shot 060f-send-why sendwhy light
 shot 060g-ticks-sheet tickssheet light
+shot 060h-receipts-some receiptssome light
+shot 060i-receipts-all receiptsall light
+shot 060j-receipts-off receiptsoff light
 shot 061-bell-sheet bellsheet light
 shot 061b-bell-everything belleverything light
 shot 060f-diagnostics diagnostics light

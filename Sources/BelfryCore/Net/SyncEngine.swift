@@ -52,6 +52,8 @@ public final class SyncEngine: @unchecked Sendable {
     /// An outbox item went out (with its event) or failed for good.
     public var onSent: ((OutboxItem, NostrEvent?) -> Void)?
     public var onFailed: ((OutboxItem) -> Void)?
+    /// The channels' receipts (38576, docs/receipts.md §2), fed by every event that arrives.
+    public let receipts: ReceiptBook
     /// New events arrived (after storing).
     public var onNewEvents: (([NostrEvent]) -> Void)?
     /// A relay answered the live subscription (EOSE).
@@ -62,6 +64,7 @@ public final class SyncEngine: @unchecked Sendable {
     public init(config: BelfryConfig, db: Database, signer: Signer, localOnly: Bool, attachmentsDir: URL) {
         self.config = config
         self.db = db
+        self.receipts = ReceiptBook(db: db)
         self.signer = signer
         self.localOnly = localOnly
         self.attachmentsDir = attachmentsDir
@@ -130,6 +133,7 @@ public final class SyncEngine: @unchecked Sendable {
         lock.unlock()
         guard !unseen.isEmpty else { return [] }
         db.add(unseen)
+        receipts.take(unseen)
         changed()
         onNewEvents?(unseen)
         if askHistory { historyOf(learned) }
@@ -645,6 +649,7 @@ public final class SyncEngine: @unchecked Sendable {
             ["kinds": [30078], "#d": [Derive.profileD], "since": extras, "limit": 2000],
             // my read state (SPEC 19.27): always the exact d
             ["kinds": [ReadState.kind], "authors": [me], "#d": [ReadState.readD], "limit": 5],
+            ["kinds": [BelfrySettings.kind], "authors": [me], "#d": [BelfrySettings.d], "limit": 5],
             ["kinds": [1059], "#p": [me], "since": wraps, "limit": 1000],
         ] + sealedFilters + [
             ["kinds": [4], "#p": [me], "since": old, "limit": 500],
@@ -798,8 +803,31 @@ public final class SyncEngine: @unchecked Sendable {
         r.subscribe("live-" + t.rawValue, filters: filters(t) + (encFilters?(t) ?? []))
         // typing in my direct conversations: ephemeral wraps to me, from a few seconds ago on
         if t == .main { r.subscribe("typing-dm", filters: [["kinds": [Typing.wrapKind], "#p": [me], "since": Int.now - 5]]) }
-        lock.lock(); let g = typingGroup; lock.unlock()
+        lock.lock(); let g = typingGroup; let rg = receiptGroups; lock.unlock()
         if t == .groups, let g { r.subscribe("typing", filters: [["kinds": [Typing.kind], "#h": [g], "since": Int.now - 5]]) }
+        if t == .groups, !rg.isEmpty { r.subscribe("receipts", filters: SyncEngine.receiptFilters(rg)) }
+    }
+
+    // ---- receipts (docs/receipts.md §2) ---------------------------------------------------------
+
+    private var receiptGroups = Set<String>()
+
+    /// One subscription for the set of groups whose receipts matter now (the channel on screen,
+    /// groups with a message of mine of the last 7 days not yet blue); asked again only when the
+    /// set changes.
+    public func watchReceipts(groups: Set<String>) {
+        if localOnly { return }
+        lock.lock()
+        let same = receiptGroups == groups
+        receiptGroups = groups
+        let r = relays[.groups]
+        lock.unlock()
+        guard !same, let r, r.isUp else { return }
+        if groups.isEmpty { r.unsubscribe("receipts") } else { r.subscribe("receipts", filters: SyncEngine.receiptFilters(groups)) }
+    }
+
+    public static func receiptFilters(_ groups: Set<String>) -> [[String: Any]] {
+        [["kinds": [Receipts.groupKind], "#h": groups.sorted(), "limit": 2000]]
     }
 
     // ---- typing indicators (SPEC 19.66) ------------------------------------------------------------

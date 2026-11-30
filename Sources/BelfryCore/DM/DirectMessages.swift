@@ -134,7 +134,7 @@ public final class DirectMessages: @unchecked Sendable {
         guard !from.isEmpty, !to.isEmpty else { return nil }
         let emailId = d.emailId ?? UUID().uuidString.lowercased()
         let subj = d.subject ?? (m.subject.isEmpty ? "(no subject)" : m.subject)
-        let rumor = GiftWrap.rumor(kind: 1301, pubkey: me, tags: [["email-id", emailId], ["mail-from", from], ["rcpt-to", to], ["subject", subj]] + mailPeople(b),
+        let rumor = GiftWrap.rumor(kind: 1301, pubkey: me, tags: [["email-id", emailId], ["mail-from", from], ["rcpt-to", to], ["subject", subj]] + mailPeople(b) + receiptsTags,
                                    content: raw, createdAt: d.at)
         var n = d
         n.rid = rumor.id
@@ -410,6 +410,10 @@ public final class DirectMessages: @unchecked Sendable {
     /// The shared read state's mark for a conversation (SPEC 19.27); the higher of it and this
     /// phone's own mark counts.
     public var readFloor: ((String) -> Int)?
+    /// My read receipts are off (docs/receipts.md §5): my e-mails carry ["receipts","off"], so the
+    /// belfry adds no picture and they stop at two grey ticks.
+    public var receiptsOff = false
+    var receiptsTags: [Tag] { receiptsOff ? [["receipts", "off"]] : [] }
     /// This phone's own marks (seeded once into the shared read state).
     public var readMarks: [String: Int] { lock.lock(); defer { lock.unlock() }; return read }
 
@@ -841,7 +845,7 @@ public final class DirectMessages: @unchecked Sendable {
                                           inReplyTo: before?.messageId, references: before?.references, domain: engine.config.domain)
         let target = fresh ? MailThreads.thread(address: to, subject: subj) : conv
         let emailId = UUID().uuidString.lowercased()
-        let rumor = GiftWrap.rumor(kind: 1301, pubkey: me, tags: [["email-id", emailId], ["mail-from", from], ["rcpt-to", to], ["subject", subj]] + mailPeople(b), content: raw)
+        let rumor = GiftWrap.rumor(kind: 1301, pubkey: me, tags: [["email-id", emailId], ["mail-from", from], ["rcpt-to", to], ["subject", subj]] + mailPeople(b) + receiptsTags, content: raw)
         var d = Dm(rid: rumor.id, conv: target, from: me, mine: true, at: rumor.createdAt, kind: 1301, text: text)
         d.rumor = Sealed.json(rumor)
         d.subject = subj
@@ -895,7 +899,7 @@ public final class DirectMessages: @unchecked Sendable {
         var tags: [Tag] = [["email-id", emailId], ["mail-from", from]] + ([to] + cc).map { ["rcpt-to", $0] }
         tags += [["subject", subject], ["e", cardId]]
         if let draft, !draft.isEmpty { tags.append(["draft", draft]) }
-        tags += mailPeople(b)
+        tags += mailPeople(b) + receiptsTags
         let rumor = GiftWrap.rumor(kind: 1301, pubkey: me, tags: tags, content: raw)
         if engine.localOnly {
             lock.lock(); reports[emailId] = DeliveryReport.next(reports[emailId], "failed", "Demo mode sends no e-mail."); lock.unlock()
@@ -1166,7 +1170,7 @@ public final class DirectMessages: @unchecked Sendable {
         let mine = Set(open)
         open += Set(channelMail.values).filter { !mine.contains($0) && reports[$0]?.sentAt != nil && ["queued", "unconfirmed"].contains(reports[$0]?.status) }
         lock.unlock()
-        guard !open.isEmpty else { return }
+        guard !open.isEmpty else { await checkOpened(); return }
         let found = await engine.query(.main, [["kinds": [7679], "authors": [b], "#r": Array(open.suffix(50))]])
         for e in found {
             // a report sealed to my letterbox opens here; an old-style one through the signer
@@ -1195,6 +1199,48 @@ public final class DirectMessages: @unchecked Sendable {
             if first, let rep { engine.trace.note("e-mail · report \(status): " + DeliveryReport.times(rep)) }
         }
         save()
+        await checkOpened()
+    }
+
+    /// The addresses an e-mail of mine went to (its rcpt-to tags), lower case, never my own.
+    public func mailRecipients(_ rid: String) -> [String] {
+        lock.lock(); let d = items[rid]; lock.unlock()
+        guard let tags = d?.rumor.flatMap({ NostrEvent.from(json: $0) })?.tags else { return [] }
+        let from = tags.first { $0.first == "mail-from" && $0.count > 1 }?[1].lowercased()
+        return Array(Set(tags.filter { $0.first == "rcpt-to" && $0.count > 1 }.map { $0[1].lowercased() }.filter { $0 != from })).sorted()
+    }
+
+    /// The belfry's opened reports (kind 8577, docs/receipts.md §4) for my delivered e-mails of the
+    /// last 30 days not yet opened by all: read like the 7679, one per recipient, first opening only.
+    func checkOpened() async {
+        guard let b = bridge, !engine.localOnly, !receiptsOff else { return }
+        let since = Int.now - 30 * 86400
+        lock.lock()
+        let ids = items.values.filter { d in
+            guard d.mine, d.kind == 1301, d.at > since, let e = d.emailId, let r = reports[e], r.status == "delivered" else { return false }
+            let n = d.rumor.flatMap { NostrEvent.from(json: $0) }?.tags.filter { $0.first == "rcpt-to" }.count ?? 1
+            return (r.opened?.count ?? 0) < max(1, n)
+        }.compactMap(\.emailId)
+        lock.unlock()
+        guard !ids.isEmpty else { return }
+        let found = await engine.query(.main, [["kinds": [Receipts.openedKind], "authors": [b], "#r": Array(ids.suffix(50))]])
+        var changed = false
+        for e in found {
+            let opened: String?
+            if e.tag("lb") != nil { opened = sealed?.openReport(e) }
+            else if let eph = e.tag("ephemeral-pubkey") { opened = try? await engine.signer.nip44Decrypt(peer: eph, payload: e.content) }
+            else { opened = nil }
+            guard let r = e.tag("r"), let text = opened, let obj = JSON.parse(text) as? [String: Any],
+                  obj["status"] as? String == "opened", let who = (obj["recipient"] as? String)?.lowercased(), !who.isEmpty else { continue }
+            let at = (obj["opened_at"] as? NSNumber)?.intValue ?? e.createdAt
+            lock.lock()
+            if reports[r] != nil, reports[r]?.opened?[who] == nil {
+                reports[r]?.opened = (reports[r]?.opened ?? [:]).merging([who: at]) { a, _ in a }
+                changed = true
+            }
+            lock.unlock()
+        }
+        if changed { save() }
     }
 
     /// Where a new conversation goes: a member (name, nip05, hex key) or an e-mail address.

@@ -79,3 +79,57 @@ final class ReceiptsVectorTests: XCTestCase {
         XCTAssertTrue(off.contains(["read", "off"]))
     }
 }
+
+final class ReceiptBookTests: XCTestCase {
+    let g = String(repeating: "9", count: 64)
+    let a = String(repeating: "a", count: 64)
+    let me = String(repeating: "m", count: 64)
+
+    func ev(_ pk: String, _ at: Int, _ tags: [Tag]) -> NostrEvent {
+        NostrEvent(id: Crypto.sha256("\(pk)\(at)\(tags)").hex, pubkey: pk, createdAt: at, kind: 38576, tags: tags, content: "")
+    }
+
+    /// The highest values ever seen per author; a copy without h (or another h) is ignored.
+    func testTakeKeepsTheHighest() {
+        let b = ReceiptBook(db: nil)
+        XCTAssertEqual(b.take([ev(a, 10, Receipts.groupTags(g, Receipt(delivered: 2000, read: .at(1900))))]), [g])
+        // a racing device's newer but lower copy is no step back
+        b.take([ev(a, 20, Receipts.groupTags(g, Receipt(delivered: 1500, read: .at(1200))))])
+        XCTAssertEqual(b.receipts(g)[a], Receipt(delivered: 2000, read: .at(1900)))
+        // no h, other h: nothing
+        XCTAssertEqual(b.take([ev(a, 30, [["d", g], ["delivered", "9999"]]), ev(a, 31, [["d", g], ["h", "x"], ["delivered", "9999"]])]), [])
+        XCTAssertEqual(b.receipts(g)[a]?.delivered, 2000)
+        // off from the newer copy
+        b.take([ev(a, 40, Receipts.groupTags(g, Receipt(delivered: 2100, read: .off)))])
+        XCTAssertEqual(b.receipts(g)[a]?.read, .off)
+        XCTAssertTrue(b.hasWritten(a))
+        XCTAssertFalse(b.hasWritten(me))
+    }
+
+    /// Never an equal receipt again; another device of mine ahead is taken first.
+    func testDueNeverResendsEqual() {
+        let b = ReceiptBook(db: nil)
+        let mine = Receipts.mine(newest: 1000, read: 900, threads: [:], off: false)
+        let r1 = try! XCTUnwrap(b.due(g, me: me, local: mine))
+        b.didSend(g, r1)
+        XCTAssertNil(b.due(g, me: me, local: mine))
+        // my other device wrote higher values: the next write carries them
+        b.take([ev(me, 50, Receipts.groupTags(g, Receipt(delivered: 1500, read: .at(1400))))])
+        XCTAssertEqual(b.due(g, me: me, local: mine), Receipt(delivered: 1500, read: .at(1400)))
+        // off: read off, no threads
+        XCTAssertEqual(Receipts.mine(newest: 5, read: 4, threads: [a: 3], off: true), Receipt(delivered: 5, read: .off))
+    }
+
+    func testSettingsKeepUnknownKeys() throws {
+        var s = try XCTUnwrap(BelfrySettings.parse(#"{"v":1,"read_receipts":true,"theme":{"x":[1,"y"]},"n":3}"#))
+        XCTAssertTrue(s.readReceipts)
+        s.readReceipts = false
+        let back = try XCTUnwrap(BelfrySettings.parse(s.serialize()))
+        XCTAssertFalse(back.readReceipts)
+        XCTAssertEqual(back.extra, s.extra)
+        XCTAssertEqual(back.extra["n"], "3")
+        XCTAssertTrue(s.serialize().hasPrefix(#"{"v":1,"read_receipts":false"#))
+        XCTAssertNil(BelfrySettings.parse("nope"))
+        XCTAssertTrue(BelfrySettings.parse("{}")!.readReceipts)
+    }
+}

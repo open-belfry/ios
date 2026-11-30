@@ -68,6 +68,9 @@ enum Demo {
 
     static func signer(_ name: String) -> LocalSigner { try! LocalSigner(secret: secret(name)) }
 
+    /// Sam's message the receipts screens open (receiptssome / receiptsall / receiptsoff).
+    static let receiptsText = "Can someone bring the long ladder on Saturday?"
+
     static func seed(engine: SyncEngine, dms: DirectMessages) async {
         // Sam is the demo's member; on the guest-mode demo this phone is a reader, not Sam
         let me = try! LocalSigner(secret: meSecret).pubkey
@@ -458,6 +461,21 @@ enum Demo {
             evs.append(ev(ps["ana"]!, 2101, now - 3 * day, Actions.taskAction("garden-3f2a", taskId: stand.id, action: "done").tags))
         }
         // ---- end of the to-do block ----
+        // receipts (docs/receipts.md §2; canvas messages/ticks-sheet-group): Sam's question in the
+        // repair café, and the others' 38576 for screens receiptssome / receiptsall / receiptsoff
+        let args = ProcessInfo.processInfo.arguments
+        if let i = args.firstIndex(of: "-screen"), i + 1 < args.count, args[i + 1].hasPrefix("receipts") {
+            let g = "repair-cafe-91bc"
+            let asked = ev(you, 9, now - 900, [["h", g]], Demo.receiptsText)
+            evs.append(asked)
+            let all = args[i + 1] != "receiptssome"
+            func receipt(_ k: String, _ delivered: Int, _ read: Int) {
+                evs.append(ev(ps[k]!, Receipts.groupKind, now - 300, Receipts.groupTags(g, Receipt(delivered: delivered, read: .at(read)))))
+            }
+            receipt("ana", now - 890, now - 600)
+            receipt("ben", now - 890, all ? now - 500 : now - 2000)
+            if all { receipt("dev", now - 880, now - 400) }
+        }
         engine.add(evs, verify: false)
         engine.add([ev(you, 30078, now - 3 * day, [["d", "seen:general"], ["h", "general"]])], verify: false)
 

@@ -729,7 +729,7 @@ struct Bubble: View {
                 } else if dm.mine, let r = report {
                     // an e-mail out: ✓ the belfry got it, grey ✓✓ delivered, ! not sent (ticks-email); not
                     // confirmed (UI-69): ✓, its sheet has Try again (the same event again) and Discard
-                    SendMarkButton(mark: SendMark.email(pending: false, failed: false, report: r), id: dm.rid, tries: model.dmTries(dm.rid),
+                    SendMarkButton(mark: SendMark.email(pending: false, failed: false, report: r, recipients: model.dms?.mailRecipients(dm.rid) ?? [], off: model.readReceiptsOff), id: dm.rid, tries: model.dmTries(dm.rid),
                                    retry: { model.dms?.retry(dm) },
                                    // a mail the provider refused: Discard and Copy details only (ruling 1)
                                    canRetry: r.status != "failed",

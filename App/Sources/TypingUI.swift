@@ -186,9 +186,18 @@ struct TypingDots: View {
 
 /// Me → Privacy: "Show others when I'm typing", per device.
 struct PrivacyScreen: View {
+    @EnvironmentObject var model: AppModel
     @State private var share = TypingCenter.share
     var body: some View {
         Form {
+            // canvas messages/ticks-setting: on by default, off works both ways (docs/receipts.md §5)
+            Section {
+                Toggle("Read receipts", isOn: Binding(get: { model.receiptSettings.readReceipts }, set: { model.setReadReceipts($0) }))
+                    .tint(Theme.toggle)
+                    .accessibilityIdentifier("receipts-toggle")
+            } footer: {
+                Text("People see when you read their messages, and you see when they read yours (blue ticks).")
+            }
             Section {
                 Toggle("Show others when I'm typing", isOn: $share)
                     .tint(Theme.toggle)

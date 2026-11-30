@@ -106,6 +106,15 @@ struct SendDetails {
     var connection: String
     var warning: String?
     var why: SendWhy
+    /// A channel or group: a row per person with their state (canvas messages/ticks-sheet-group).
+    var people: [ReceiptPerson] = []
+}
+
+struct ReceiptPerson: Hashable {
+    let pubkey: String
+    let name: String
+    /// "Read", "Delivered", "Waiting"
+    let state: String
 }
 
 struct SendDetailsSheet: View {
@@ -138,6 +147,19 @@ struct SendDetailsSheet: View {
             List {
                 Section {
                     ForEach(details.steps, id: \.self) { s in StepRow(step: s) }
+                }
+                if !details.people.isEmpty {
+                    Section("People") {
+                        ForEach(details.people, id: \.self) { p in
+                            HStack(spacing: 12) {
+                                Avatar(pubkey: p.pubkey, size: 32)
+                                Text(p.name).lineLimit(1)
+                                Spacer()
+                                Text(p.state).font(.subheadline).foregroundStyle(.secondary)
+                            }
+                            .accessibilityElement(children: .combine)
+                        }
+                    }
                 }
                 if details.actions {
                     Section {
@@ -218,6 +240,17 @@ private struct StepRow: View {
     }
 }
 
+/// The screenshot screens receiptssome / receiptsall / receiptsoff: the demo message's mark opens
+/// its sheet (once).
+enum ReceiptsScreen {
+    nonisolated(unsafe) private static var taken = false
+    static func take(_ screen: String?, _ m: Message) -> Bool {
+        guard let screen, screen.hasPrefix("receipts"), m.text == Demo.receiptsText, !taken else { return false }
+        taken = true
+        return true
+    }
+}
+
 /// The screenshot screen `tickssheet`: the first ✓ drawn opens its sheet (once).
 enum TicksScreen {
     nonisolated(unsafe) private static var taken = false
@@ -243,7 +276,9 @@ extension AppModel {
         let online = engine?.online ?? true
         let report = d?.emailId.flatMap { dms?.report($0) }
         let mail = d?.kind == 1301
-        let at = d?.at ?? item?.createdAt ?? why.at ?? Int.now
+        // a channel message already out: its event, and its receipts (docs/receipts.md §2)
+        let sentMsg: Message? = d == nil && item == nil ? inGroup.flatMap { g in derive.message(g, id) ?? derive.threadReply(g, id) } : nil
+        let at = d?.at ?? item?.createdAt ?? sentMsg?.ev.createdAt ?? why.at ?? Int.now
 
         // who it is for
         var to = "", what = "Message to "
@@ -262,6 +297,7 @@ extension AppModel {
         let first = mail ? convName(self, d!.conv) : (note ? "you" : to.components(separatedBy: " ").first ?? to)
 
         // the steps
+        var people = [ReceiptPerson]()
         var steps = [SendStep(title: "Sent", time: at, detail: nil, state: .done)]
         let arrived = mail ? "The belfry got it" : "Arrived at the belfry"
         let timedOut = pending && sendLine(id, tries: tries).retry
@@ -283,7 +319,20 @@ extension AppModel {
             case "unconfirmed": steps.append(SendStep(title: "Delivered to \(name)'s mail", time: nil, detail: "The belfry has not confirmed yet", state: .waiting, role: .delivered))
             default: steps.append(SendStep(title: "Delivered to \(name)'s mail", time: nil, detail: nil, state: mark == .one ? .waiting : .unknown, role: .delivered))
             }
-            steps.append(SendStep(title: "Opened by \(name)", time: nil, detail: "Mail programs may fetch or block pictures on their own, so this can be wrong", state: .unknown, role: .read))
+            let opened = report?.opened ?? [:]
+            if readReceiptsOff {
+                steps.append(SendStep(title: "Opened", time: nil, detail: "Read receipts are off", state: .unknown, role: .read))
+            } else if let first = opened.values.min() {
+                let n = d.map { dms?.mailRecipients($0.rid).count ?? 1 } ?? 1
+                let title = n > 1 && opened.count < n ? "Opened by \(opened.count) of \(n)" : "Opened by \(name)"
+                steps.append(SendStep(title: title, time: first, detail: "Mail programs may fetch or block pictures on their own, so this can be wrong", state: opened.count >= n ? .done : .waiting, role: .read))
+            } else {
+                steps.append(SendStep(title: "Opened by \(name)", time: nil, detail: "Mail programs may fetch or block pictures on their own, so this can be wrong", state: .unknown, role: .read))
+            }
+        } else if let sentMsg, let g = inGroup, !pending, mark != .failed {
+            let r = channelReceipts(g, sentMsg)
+            steps += channelSteps(r)
+            people = receiptRows(r)
         } else if !note {
             let big = (group.map { $0.members.union($0.admins).count } ?? 0) > SendMark.receiptsLimit
             let one = d.map { MailThreads.peers($0.conv).filter { $0 != me }.count == 1 } ?? false
@@ -310,7 +359,7 @@ extension AppModel {
         let warning = unconfirmed ? "It may already have gone out to \(first). Discard only removes it here." : nil
         return SendDetails(title: title, mark: mark, subtitle: what + to + " · " + dayWord(at), steps: steps, actions: actions,
                            tries: SendMark.triesLine(total: total, byYou: byYou), connection: online ? "Online" : "None",
-                           warning: warning, why: why)
+                           warning: warning, why: why, people: people)
     }
 
     private func failedTitle(_ w: SendWhy) -> String {
