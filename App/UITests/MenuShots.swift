@@ -28,6 +28,20 @@ final class MenuShots: XCTestCase {
         return nil
     }
 
+    /// Waits until E stops moving (the same frame twice, half a second apart; at most TIMEOUT): a
+    /// conversation scrolls itself to its end after it opens, and a hold made while it still moves
+    /// is taken as a scroll and opens no menu (main runs 46360967687 and 46355657063: no menu at all).
+    private func waitStill(_ e: XCUIElement, timeout: TimeInterval = 10) {
+        let end = Date().addingTimeInterval(timeout)
+        var last = e.frame
+        repeat {
+            usleep(500_000)
+            let now = e.frame
+            if now == last && e.isHittable { return }
+            last = now
+        } while Date() < end
+    }
+
     private func shot(_ name: String) {
         let env = ProcessInfo.processInfo.environment
         guard let dir = env["SHOTS_DIR"], !dir.isEmpty else { return }
@@ -62,6 +76,7 @@ final class MenuShots: XCTestCase {
         guard let msg else { return }
         // hold the message's text, not the row's centre: the face and the name above it open the
         // profile on a tap (run 44411728520: the hold ended on the profile, no menu)
+        waitStill(msg)
         msg.coordinate(withNormalizedOffset: CGVector(dx: 0.6, dy: 0.8)).press(forDuration: 1.5)
         XCTAssertTrue(app.buttons["Reply"].waitForExistence(timeout: 6), "the message's menu did not open")
         sleep(1)
@@ -239,8 +254,12 @@ final class MenuShots: XCTestCase {
         let msg = hittable(msgs, timeout: 20)
         XCTAssertNotNil(msg, "the message is not on screen")
         guard let msg else { return }
+        waitStill(msg)
         msg.press(forDuration: 1.5)
-        XCTAssertTrue(app.buttons["Reply"].waitForExistence(timeout: 6), "the message's menu has no Reply")
+        // no menu at all is not "a menu without Reply": say which it is
+        let menuOpened = app.buttons["Copy text"].waitForExistence(timeout: 6)
+        XCTAssertTrue(menuOpened, "holding the message opened no menu")
+        XCTAssertTrue(app.buttons["Reply"].exists, "the message's menu has no Reply")
         XCTAssertFalse(app.buttons["Make a to-do"].exists, "a DM's menu offers a to-do")
         XCTAssertFalse(app.buttons["Pin"].exists, "a DM's menu offers Pin")
         sleep(1)
