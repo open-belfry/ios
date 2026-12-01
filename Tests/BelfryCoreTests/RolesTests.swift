@@ -209,4 +209,16 @@ final class DirectoryTests: XCTestCase {
         XCTAssertEqual(d[0].role, "host")
         XCTAssertEqual(d[0].agents.map(\.name), ["Scout"])
     }
+
+    /// Kept on the device (kv `directory`) and drawn from there first: the same list comes back.
+    func testCacheRoundTrip() throws {
+        let a = String(repeating: "a", count: 64), b = String(repeating: "b", count: 64)
+        let l = [DirMember(pubkey: a, name: "Ana", role: "host", agents: [(pubkey: b, name: "Scout")])]
+        let db = try Database(path: NSTemporaryDirectory() + "belfry-test-\(UUID().uuidString).sqlite")
+        db.set("directory", BelfryAPI.cacheRows(l))
+        let back = BelfryAPI.fromCache(try XCTUnwrap(db.get("directory", as: [BelfryAPI.DirCacheRow].self)))
+        XCTAssertEqual(back, l)
+        XCTAssertEqual(back[0].agents.map(\.name), ["Scout"])
+        XCTAssertTrue(BelfryAPI.fromCache([.init(p: "bad", n: "x", r: nil, a: [])]).isEmpty)
+    }
 }

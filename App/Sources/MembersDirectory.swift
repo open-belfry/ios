@@ -10,7 +10,6 @@ struct MembersDirectory: View {
     @EnvironmentObject var model: AppModel
     @State private var query = ""
     @State private var list: [DirMember]?
-    @State private var failed = false
     @State private var demo = false
     @State private var error: String?
     @State private var inviting = false
@@ -25,10 +24,7 @@ struct MembersDirectory: View {
                 // what waits for me, only when something does (web 98c33fc)
                 RequestSections(error: $error)
             }
-            if list == nil {
-                HStack { if failed { Text("The list could not be loaded.") } else { ProgressView(); Text("Loading…") } }.foregroundStyle(.secondary)
-            }
-            if list != nil, !shown.isEmpty {
+            if !shown.isEmpty {
                 Text(shown.count == 1 ? "1 person" : "\(shown.count) people").font(.footnote.weight(.semibold)).foregroundStyle(.secondary)
                     .listRowSeparator(.hidden)
             }
@@ -140,13 +136,17 @@ struct MembersDirectory: View {
 
     private func filtered() -> [DirMember] {
         let q = query.jsTrim().lowercased()
-        return (demo ? demoList() : (list ?? [])).filter { m in
+        return (demo ? localList() : (list ?? stored ?? localList())).filter { m in
             q.isEmpty || name(m.pubkey, m.name).lowercased().contains(q) || m.agents.contains { name($0.pubkey, $0.name).lowercased().contains(q) }
         }.sorted { name($0.pubkey, $0.name).localizedStandardCompare(name($1.pubkey, $1.name)) == .orderedAscending }
     }
 
-    /// The demo: who is in its channels (worked out live: the demo's events arrive after launch).
-    private func demoList() -> [DirMember] {
+    /// The directory kept on the device from the last answer (nil: never answered on this device).
+    private var stored: [DirMember]? { demo ? nil : model.storedDirectory }
+
+    /// Before the first answer, and in the demo: who is in the channels I have, from the local log
+    /// (never a spinner or an error: Xavier, 2026-12-01).
+    private func localList() -> [DirMember] {
         let d = model.derive
         let keys = Set(model.groups.flatMap(\.members)).filter { !d.isGuest($0) && d.agentOwner($0) == nil }
         // their agents as the app knows them (belfry.json `agents`, whois, the join lines)
@@ -167,14 +167,18 @@ struct MembersDirectory: View {
     }
 
     private func load() async {
-        await model.loadRequests(force: true)
-        await model.loadRoles()
         if model.engine?.localOnly == true {
             demo = true
             list = []
         } else {
-            do { list = try await model.api.directory(); model.setDirectoryCount(list?.count ?? 0) } catch { failed = true }
+            // the shown list stays (stored or local) when the belfry can't be asked; the answer replaces it
+            if let l = try? await model.api.directory() {
+                list = l
+                model.keepDirectory(l)
+            }
         }
+        await model.loadRequests(force: true)
+        await model.loadRoles()
     }
 }
 

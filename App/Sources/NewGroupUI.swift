@@ -168,6 +168,14 @@ struct NewGroupPickScreen: View {
             if model.launch.screen == "groupnewpick" { picked = Set(keys.filter { $0 != model.me }.sorted().prefix(2)) }
             return
         }
-        do { people = try await model.api.directory() } catch { failed = true; people = [] }
+        // the kept list at once (offline first); the answer replaces it; a failure only matters
+        // when nothing was ever kept on this device
+        if people == nil, let kept = model.storedDirectory { people = kept }
+        if let l = try? await model.api.directory() {
+            people = l
+            model.keepDirectory(l)
+        } else if people == nil {
+            failed = true; people = []
+        }
     }
 }

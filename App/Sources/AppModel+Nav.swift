@@ -111,7 +111,7 @@ extension AppModel {
         guard !derive.amGuest, !guestReading, force || Date().timeIntervalSince(directoryCountAt) > 600 else { return }
         directoryCountAt = Date()
         guard let list = try? await api.directory() else { return }
-        setDirectoryCount(list.count)
+        keepDirectory(list)
     }
 
     // ---- a channel's address (docs/mail.md "A channel's address") --------------------------------
@@ -141,6 +141,23 @@ extension AppModel {
         let domain = "@" + config.domain
         // only an address at this belfry's own domain can be a From here
         return address.lowercased().hasSuffix(domain.lowercased()) ? String(address.dropLast(domain.count)) : derive.mailLocal(id)
+    }
+
+    /// The directory kept from the last answer on this account (nil: never answered here).
+    var storedDirectory: [DirMember]? {
+        guard let e = engine, !isDemo else { return nil }
+        let id = ObjectIdentifier(e)
+        if let k = directoryKept, k.engine == id { return k.list }
+        let l = e.db.get("directory", as: [BelfryAPI.DirCacheRow].self).map(BelfryAPI.fromCache)
+        directoryKept = (id, l)
+        return l
+    }
+
+    func keepDirectory(_ l: [DirMember]) {
+        guard let e = engine, !isDemo else { return }
+        directoryKept = (ObjectIdentifier(e), l)
+        e.db.set("directory", BelfryAPI.cacheRows(l))
+        setDirectoryCount(l.count)
     }
 
     func setDirectoryCount(_ n: Int) {

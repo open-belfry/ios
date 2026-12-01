@@ -398,6 +398,22 @@ public extension BelfryAPI {
         }
     }
 
+    /// The directory as stored on the device (kv `directory`): drawn at once when Members opens,
+    /// replaced by each answer (Xavier, 2026-12-01: "it should always load from local storage").
+    struct DirCacheRow: Codable, Equatable { let p: String; let n: String; let r: String?; let a: [[String]] }
+
+    static func cacheRows(_ l: [DirMember]) -> [DirCacheRow] {
+        l.map { DirCacheRow(p: $0.pubkey, n: $0.name, r: $0.role, a: $0.agents.map { [$0.pubkey, $0.name] }) }
+    }
+
+    static func fromCache(_ rows: [DirCacheRow]) -> [DirMember] {
+        rows.compactMap { r in
+            guard isHex64(r.p) else { return nil }
+            return DirMember(pubkey: r.p, name: r.n.sliceUnits(100), role: r.r,
+                             agents: r.a.compactMap { $0.count == 2 && isHex64($0[0]) ? (pubkey: $0[0], name: $0[1].sliceUnits(100)) : nil })
+        }
+    }
+
     /// Every member of the belfry, their own agents under them (members only).
     func directory() async throws -> [DirMember] {
         let a = try await signed(base + "/whois", method: "POST", json: ["directory": true])

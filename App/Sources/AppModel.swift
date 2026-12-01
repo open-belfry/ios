@@ -125,6 +125,8 @@ final class AppModel: ObservableObject {
     /// kept per account. Never the Townsquare's own list (members read it without being in it).
     @Published var directoryCount: Int?
     var directoryCountAt = Date.distantPast
+    /// Members' list as kept on this account's device (kv `directory`), read once per engine.
+    var directoryKept: (engine: ObjectIdentifier, list: [DirMember]?)?
     /// Pinned for me (kind 30078 d=belfry:pins, NIP-44 to myself; AppModel+Nav).
     @Published var myPins: [String] = []
     var pinsState: MyPinsState?
