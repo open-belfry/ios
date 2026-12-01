@@ -470,7 +470,9 @@ enum Demo {
             evs.append(asked)
             let all = rargs[i + 1] != "receiptssome"
             func receipt(_ k: String, _ delivered: Int, _ read: Int) {
-                evs.append(ev(ps[k]!, Receipts.groupKind, now - 300, Receipts.groupTags(g, Receipt(delivered: delivered, read: .at(read)))))
+                // two copies: delivered first, then read (the sheet's times come from them)
+                evs.append(ev(ps[k]!, Receipts.groupKind, delivered + 5, Receipts.groupTags(g, Receipt(delivered: delivered, read: .at(now - 3000)))))
+                if read > delivered { evs.append(ev(ps[k]!, Receipts.groupKind, read + 5, Receipts.groupTags(g, Receipt(delivered: delivered, read: .at(read))))) }
             }
             receipt("ana", now - 890, now - 600)
             receipt("ben", now - 890, all ? now - 500 : now - 2000)

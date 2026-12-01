@@ -298,6 +298,7 @@ extension AppModel {
 
         // the steps
         var people = [ReceiptPerson]()
+        var channelPart: ChannelReceipts?
         var steps = [SendStep(title: "Sent", time: at, detail: nil, state: .done)]
         let arrived = mail ? "The belfry got it" : "Arrived at the belfry"
         let timedOut = pending && sendLine(id, tries: tries).retry
@@ -331,6 +332,7 @@ extension AppModel {
             }
         } else if let sentMsg, let g = inGroup, !pending, mark != .failed {
             let r = channelReceipts(g, sentMsg)
+            channelPart = r
             steps += channelSteps(r)
             people = receiptRows(r)
         } else if !note {
@@ -342,13 +344,17 @@ extension AppModel {
         }
 
         // the title
-        let title: String
+        var title: String
         switch mark {
         case .failed: title = "Not sent"
         case .clock: title = timedOut ? "Not sent yet" : "Sending"
         case .two: title = "Delivered"
         case .someRead, .read: title = mail ? "Opened" : "Read"
         case .one: title = "At the belfry"
+        }
+        // partly read in a channel: "Read by 1 of 4" (canvas ticks-sheet-channel-a)
+        if mark == .someRead, !mail, let r = channelPart, !r.everyone.isEmpty {
+            title = "Read by \(r.read.count) of \(r.everyone.count)"
         }
 
         // tries: the first send and every Try again

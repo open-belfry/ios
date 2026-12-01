@@ -19,6 +19,9 @@ struct ChannelReceipts {
     var myOff = false
     /// "Not picked up yet": nobody has it two minutes on, and someone waiting has sent receipts before.
     var notPickedUp = false
+    /// When each person's receipt first covered the message (unknown: absent).
+    var deliveredAt: [String: Int] = [:]
+    var readAt: [String: Int] = [:]
 }
 
 extension AppModel {
@@ -49,6 +52,10 @@ extension AppModel {
             let upTo = input.threadRoot.map { r.threads[$0] ?? 0 } ?? v
             return upTo >= m.ev.createdAt
         }
+        if let rb = engine?.receipts {
+            for p in out.delivered { if let t = rb.reached(group, p, m.ev.createdAt, read: false) { out.deliveredAt[p] = t } }
+            if input.threadRoot == nil { for p in out.read { if let t = rb.reached(group, p, m.ev.createdAt, read: true) { out.readAt[p] = t } } }
+        }
         if out.delivered.isEmpty, now - m.ev.createdAt >= 120, let rb = engine?.receipts {
             out.notPickedUp = people.contains { rb.hasWritten($0) }
         }
@@ -68,9 +75,10 @@ extension AppModel {
                                   detail: r.notPickedUp ? "Not picked up yet: the phone may be off or offline" : "Waiting",
                                   state: .waiting, role: .delivered))
         } else if r.delivered.count == n {
-            steps.append(SendStep(title: n == 1 ? "Delivered to \(name(r.delivered[0]))" : "Delivered to everyone", time: nil, detail: nil, state: .done, role: .delivered))
+            steps.append(SendStep(title: n == 1 ? "Delivered to \(name(r.delivered[0]))" : "Delivered to everyone", time: r.deliveredAt.values.max(), detail: nil, state: .done, role: .delivered))
         } else {
-            steps.append(SendStep(title: "Delivered to \(r.delivered.count) of \(n)", time: nil, detail: nil, state: .waiting, role: .delivered))
+            // some have it: the step's mark and the latest delivery (canvas ticks-sheet-channel-a)
+            steps.append(SendStep(title: "Delivered to \(r.delivered.count) of \(n)", time: r.deliveredAt.values.max(), detail: nil, state: .done, role: .delivered))
         }
         if r.myOff {
             steps.append(SendStep(title: "Read", time: nil, detail: "Read receipts are off", state: .unknown, role: .read))
@@ -79,11 +87,18 @@ extension AppModel {
         } else if r.read.isEmpty {
             steps.append(SendStep(title: "Read", time: nil, detail: nil, state: r.delivered.isEmpty ? .unknown : .waiting, role: .read))
         } else if r.read.count == r.everyone.count {
-            steps.append(SendStep(title: r.everyone.count == 1 ? "Read by \(name(r.read[0]))" : "Read by everyone", time: nil, detail: nil, state: .done, role: .read))
+            steps.append(SendStep(title: r.everyone.count == 1 ? "Read by \(name(r.read[0]))" : "Read by everyone", time: r.readAt.values.max(), detail: nil, state: .done, role: .read))
         } else {
-            steps.append(SendStep(title: "Read by \(r.read.count) of \(r.everyone.count)", time: nil, detail: nil, state: .waiting, role: .read))
+            steps.append(SendStep(title: "Read by \(r.read.count) of \(r.everyone.count)", time: r.readAt.values.max(), detail: nil, state: .done, role: .read))
         }
         return steps
+    }
+
+    /// "Read 11:58", "Delivered 11:57", "Waiting" (the time when known).
+    private func personState(_ p: String, read: Bool, got: Bool, _ r: ChannelReceipts) -> String {
+        if read { return r.readAt[p].map { "Read " + Format.time($0) } ?? "Read" }
+        if got { return r.deliveredAt[p].map { "Delivered " + Format.time($0) } ?? "Delivered" }
+        return "Waiting"
     }
 
     /// A row per person, read first, then delivered, then waiting; none for one person or a big channel.
@@ -92,7 +107,7 @@ extension AppModel {
         let read = Set(r.myOff ? [] : r.read), got = Set(r.delivered)
         func rank(_ p: String) -> Int { read.contains(p) ? 0 : got.contains(p) ? 1 : 2 }
         return r.people.sorted { rank($0) != rank($1) ? rank($0) < rank($1) : name($0) < name($1) }.map { p in
-            ReceiptPerson(pubkey: p, name: name(p), state: read.contains(p) ? "Read" : got.contains(p) ? "Delivered" : "Waiting")
+            ReceiptPerson(pubkey: p, name: name(p), state: personState(p, read: read.contains(p), got: got.contains(p), r))
         }
     }
 

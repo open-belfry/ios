@@ -120,6 +120,19 @@ final class ReceiptBookTests: XCTestCase {
         XCTAssertEqual(Receipts.mine(newest: 5, read: 4, threads: [a: 3], off: true), Receipt(delivered: 5, read: .off))
     }
 
+    /// The sheet's times: when a person's receipt first covered a message.
+    func testReachedTimes() {
+        let b = ReceiptBook(db: nil)
+        b.take([ev(a, 1000, Receipts.groupTags(g, Receipt(delivered: 900, read: .at(800))))])
+        b.take([ev(a, 1100, Receipts.groupTags(g, Receipt(delivered: 1050, read: .at(1050))))])
+        b.take([ev(a, 1200, Receipts.groupTags(g, Receipt(delivered: 1050, read: .at(1050))))]) // nothing new
+        XCTAssertEqual(b.reached(g, a, 850, read: false), 1000)
+        XCTAssertEqual(b.reached(g, a, 950, read: false), 1100)
+        XCTAssertEqual(b.reached(g, a, 850, read: true), 1100)
+        XCTAssertNil(b.reached(g, a, 2000, read: false))
+        XCTAssertNil(b.reached(g, me, 1, read: false))
+    }
+
     func testSettingsKeepUnknownKeys() throws {
         var s = try XCTUnwrap(MySettings.parse(#"{"v":1,"read_receipts":true,"theme":{"x":[1,"y"]},"n":3}"#))
         XCTAssertTrue(s.readReceipts)

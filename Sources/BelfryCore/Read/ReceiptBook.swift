@@ -15,7 +15,14 @@ public final class ReceiptBook: @unchecked Sendable {
     /// Only groups with messages of someone else in the last 7 days get a receipt (§2).
     public static let recent = 7 * 86400
 
-    struct Entry: Codable, Equatable { var r: Receipt; var at: Int }
+    /// R: the highest values; AT: the newest copy's date; DS / RS: [value, date of the copy that
+    /// first carried it] for delivered and read (the times the sheet shows: when a value covering a
+    /// message first came, the newest 40 steps).
+    struct Entry: Codable, Equatable {
+        var r: Receipt; var at: Int
+        var ds: [[Int]]? = nil
+        var rs: [[Int]]? = nil
+    }
 
     private let db: Database?
     private let lock = NSLock()
@@ -41,7 +48,9 @@ public final class ReceiptBook: @unchecked Sendable {
             let had = book[g]?[e.pubkey]
             let newer = had.map { e.createdAt >= $0.at } ?? true
             let merged = Receipts.merge(had?.r, r, nextIsNewer: newer)
-            let next = Entry(r: merged, at: max(had?.at ?? 0, e.createdAt))
+            var next = Entry(r: merged, at: max(had?.at ?? 0, e.createdAt), ds: had?.ds, rs: had?.rs)
+            if merged.delivered > (had?.r.delivered ?? 0) { next.ds = Array(((had?.ds ?? []) + [[merged.delivered, e.createdAt]]).suffix(40)) }
+            if case .at(let v) = merged.read, v > (had?.r.read.value ?? 0) { next.rs = Array(((had?.rs ?? []) + [[v, e.createdAt]]).suffix(40)) }
             if next != had { book[g, default: [:]][e.pubkey] = next; changed.insert(g) }
         }
         let snapshot = changed.isEmpty ? nil : book
@@ -58,6 +67,14 @@ public final class ReceiptBook: @unchecked Sendable {
     }
 
     /// AUTHOR has written a receipt somewhere: their app sends them ("Not picked up yet" only then).
+    /// When AUTHOR's receipt in GROUP first reached AT (delivered, or read): the date of the copy
+    /// that carried the first value at or past it; nil when unknown.
+    public func reached(_ group: String, _ author: String, _ at: Int, read: Bool) -> Int? {
+        lock.lock(); defer { lock.unlock() }
+        guard let e = book[group]?[author] else { return nil }
+        return (read ? e.rs : e.ds)?.first { $0.count == 2 && $0[0] >= at }?[1]
+    }
+
     public func hasWritten(_ author: String) -> Bool {
         lock.lock(); defer { lock.unlock() }
         return book.values.contains { $0[author] != nil }
