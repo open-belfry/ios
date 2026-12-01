@@ -192,6 +192,24 @@ public final class SyncEngine: @unchecked Sendable {
         return item.localId
     }
 
+    /// A call to the belfry's API made at once, NOT through the outbox (an answer the person
+    /// waits for, e.g. deleting an e-mail thread): returns the status and body. On a 2xx, DISPLAY
+    /// is shown (in memory) until the relay's own copy arrives. Throws when there is no answer.
+    public func callNow(_ call: HttpCall, display: Draft) async throws -> (status: Int, body: Data) {
+        try guestMode.check()
+        let (data, status) = localOnly && transport == nil ? (Data("{}".utf8), 200) : try await signedRequest(call.url, method: call.method, json: call.json)
+        if (200..<300).contains(status) {
+            let id = "call-" + UUID().uuidString
+            let at = nextCreatedAt()
+            lock.lock()
+            events[id] = NostrEvent(id: id, pubkey: me, createdAt: at, kind: display.kind, tags: display.tags, content: display.content)
+            outboxVersion += 1
+            lock.unlock()
+            changed()
+        }
+        return (status, data)
+    }
+
     /// Signs D and publishes it at once, NOT through the outbox (a button's press, SPEC 19.36):
     /// throws when it can't be sent; stored and shown once the relay took it.
     @discardableResult

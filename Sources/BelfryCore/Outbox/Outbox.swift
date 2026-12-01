@@ -51,6 +51,16 @@ public struct HttpCall: Codable, Hashable, Sendable {
         return "error: http \(status)" + (code.isEmpty ? "" : " " + code)
     }
 
+    /// What a call made at once means for the person (moderation.md): 2xx, also
+    /// {"already": true}, is done; 403 = not allowed (nothing changed, say so); anything else,
+    /// 503 relay or no answer, = nothing changed, Try again.
+    public enum NowResult: Equatable, Sendable { case done, notAllowed, tryAgain }
+    public static func now(status: Int) -> NowResult {
+        if (200..<300).contains(status) { return .done }
+        if status == 403 { return .notAllowed }
+        return .tryAgain
+    }
+
     /// The `error` code of a failed call's message ("error: http 403 not_allowed" → not_allowed).
     public static func code(of message: String?) -> String? {
         guard let m = message, let x = Rx("^error: http \\d+ ([a-z_]+)").first(m) else { return nil }

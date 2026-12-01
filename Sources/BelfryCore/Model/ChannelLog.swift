@@ -97,7 +97,11 @@ public extension Derive {
     func channelLog(_ groupId: String, limit: Int = 1000) -> [LogItem] {
         let titles = Dictionary(tasks(groupId).map { ($0.id, $0.title) }, uniquingKeysWith: { a, _ in a })
         var out = [LogItem]()
+        // an inbox label (Closed / assigned) whose card was deleted with its thread, or never
+        // came, stays on the relay (moderation.md): it draws no line
+        lazy var cards = Set(messages(groupId).map(\.id))
         for e in sortedEvents.reversed() where e.tag("h") == groupId {
+            if Derive.isInboxLabel(e), !cards.contains(e.tag("e") ?? "") { continue }
             if let it = ChannelLog.item(e, titles: titles, name: { displayName($0) }) { out.append(it) }
             if out.count >= limit { break }
         }

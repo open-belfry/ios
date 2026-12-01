@@ -9,11 +9,6 @@ import UIKit
 // groups key's 9005), always asked first. The feed is a scroll view, not a List, so the swipe is
 // a horizontal drag of its own: it starts only when the finger moves sideways, so scrolling stays.
 
-/// Delete waits for the lead's live check of /message-delete on belfry.sh (2026-12-01): off in builds until then.
-enum MailSwipeGate {
-    static var deleteOn: Bool { ProcessInfo.processInfo.arguments.contains("-mail-delete") }
-}
-
 struct SwipeAction {
     let title: String
     let icon: String
@@ -106,9 +101,20 @@ struct SwipeRow<Content: View>: View {
 extension AppModel {
     /// Delete an e-mail thread for everyone (stewards, belfry admins): the belfry's 9005 for the
     /// card, its comments and the answers sent from it (docs/moderation.md, thread: true).
-    func deleteMailThread(_ root: Message, in group: String) {
-        engine?.enqueueCall(HttpCall(url: config.apiBase + "/message-delete", json: ["channel": group, "id": root.id, "thread": true]),
-                            display: Draft(kind: 9005, tags: [["h", group], ["e", root.id], ["thread", "1"]]))
+    /// Made at once, not through the outbox: the row goes only once the belfry said done
+    /// (200, also {"already": true}); 403 not_allowed or no answer leaves it where it is.
+    /// (The lead's live check on belfry.sh passed 2026-12-01, server abc33d4.)
+    func deleteMailThread(_ root: Message, in group: String) async -> HttpCall.NowResult {
+        guard let engine else { return .tryAgain }
+        do {
+            let a = try await engine.callNow(HttpCall(url: config.apiBase + "/message-delete", json: ["channel": group, "id": root.id, "thread": true]),
+                                             display: Draft(kind: 9005, tags: [["h", group], ["e", root.id], ["thread", "1"]]))
+            let r = HttpCall.now(status: a.status)
+            if r == .done { UINotificationFeedbackGenerator().notificationOccurred(.success) }
+            return r
+        } catch {
+            return .tryAgain
+        }
     }
 }
 
@@ -120,6 +126,8 @@ struct MailFeedRow: View {
     let open: () -> Void
     @State private var assigning = false
     @State private var askDelete = false
+    @State private var deleting = false
+    @State private var deleteFailed: HttpCall.NowResult?
     @State private var clock = SwipeClock()
 
     var body: some View {
@@ -133,8 +141,33 @@ struct MailFeedRow: View {
                               assign: { pk in if let root = t.root, t.state.assignee != pk { model.assignCard(root, in: group, to: pk) } })
         }
         .confirmationDialog("Delete this e-mail thread for everyone?", isPresented: $askDelete, titleVisibility: .visible) {
-            Button("Delete", role: .destructive) { if let root = t.root { model.deleteMailThread(root, in: group) } }
+            Button("Delete", role: .destructive) { delete() }
         } message: { Text("This can't be undone.") }
+        .alert(deleteFailed == .notAllowed ? "You can't delete this thread" : "Couldn't delete this thread",
+               isPresented: Binding(get: { deleteFailed != nil }, set: { if !$0 { deleteFailed = nil } })) {
+            if deleteFailed == .tryAgain {
+                Button("Try again") { delete() }
+                Button("Cancel", role: .cancel) {}
+            } else {
+                Button("OK", role: .cancel) {}
+            }
+        } message: {
+            Text(deleteFailed == .notAllowed ? "Only the channel's stewards and the belfry's admins can delete an e-mail thread. Nothing was deleted."
+                                             : "The belfry didn't answer. Nothing was deleted.")
+        }
+        .opacity(deleting ? 0.5 : 1)
+        .allowsHitTesting(!deleting)
+    }
+
+    /// One delete at a time; the row is dimmed and locked until the belfry answers.
+    private func delete() {
+        guard let root = t.root, !deleting else { return }
+        deleting = true
+        Task {
+            let r = await model.deleteMailThread(root, in: group)
+            deleting = false
+            if r != .done { deleteFailed = r }
+        }
     }
 
     /// Right: Me, further: Someone else… (CH-92 board, CH-94), for anyone who may write here.
@@ -161,7 +194,7 @@ struct MailFeedRow: View {
                                tint: closed ? .green : .orange, id: "mail-swipe-close") {
             model.setCard(root, in: group, closed: !closed)
         }]
-        if MailSwipeGate.deleteOn, model.derive.canAdmin(group) {
+        if model.derive.canAdmin(group) {
             out.append(SwipeAction(title: "Delete", icon: "trash", tint: .red, id: "mail-swipe-delete") { askDelete = true })
         }
         return out

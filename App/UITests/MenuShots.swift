@@ -444,6 +444,18 @@ final class MenuShots: XCTestCase {
         XCTAssertTrue(app.staticTexts["Closed"].firstMatch.waitForExistence(timeout: 8), "a left swipe did not close it")
         sleep(1)
         shot("120d-mail-swipe-closed")
+        // further left (past 190 pt): Delete, asked first (Sam is a belfry admin; the demo
+        // answers 200 without the network)
+        let before = app.buttons.matching(identifier: "mail-thread-row").count
+        drag(-0.8)
+        let ask = app.staticTexts["Delete this e-mail thread for everyone?"].firstMatch
+        XCTAssertTrue(ask.waitForExistence(timeout: 8), "a full left swipe did not ask to delete")
+        sleep(1)
+        shot("120e-mail-swipe-delete")
+        app.buttons["Delete"].firstMatch.tap()
+        let deadline = Date().addingTimeInterval(10)
+        while app.buttons.matching(identifier: "mail-thread-row").count >= before, Date() < deadline { sleep(1) }
+        XCTAssertLessThan(app.buttons.matching(identifier: "mail-thread-row").count, before, "the deleted thread is still in the feed")
     }
 
     /// Round 7: a member link shows "You're invited…" (no channel); Sign up → name, e-mail, the

@@ -1463,8 +1463,19 @@ public final class Derive {
     /// The channel's e-mail address.
     public func mailAddress(_ groupId: String) -> String { channelAddress(groupId) }
 
+    /// A belfry/inbox label (kind 1985: open / closed / answered / assigned).
+    public static func isInboxLabel(_ e: NostrEvent) -> Bool {
+        e.kind == 1985 && e.tags.contains { $0.count >= 2 && $0[0] == "L" && $0[1] == inboxNS }
+    }
+
     /// Per e-mail card id: open / answered / closed, who has it, how many answers went out.
+    /// Only cards this device has: a label of a deleted card counts for nothing.
     public func inboxStates(_ groupId: String) -> [String: CardState] {
+        let cards = Set(messages(groupId).map(\.id))
+        return inboxStatesAll(groupId).filter { cards.contains($0.key) }
+    }
+
+    private func inboxStatesAll(_ groupId: String) -> [String: CardState] {
         var out = [String: CardState]()
         for e in inGroupSorted(groupId) where !deletedSet.contains(e.id) {
             guard let card = e.tag("e"), !card.isEmpty else { continue }
