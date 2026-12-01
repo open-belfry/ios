@@ -127,6 +127,9 @@ shot 060d-send-not-yet sendnotyet light
 shot 060e-send-not-yet-dark sendnotyet dark
 shot 060f-send-why sendwhy light
 shot 060g-ticks-sheet tickssheet light
+shot 060h-receipts-some receiptssome light
+shot 060i-receipts-all receiptsall light
+shot 060j-receipts-off receiptsoff light
 shot 061-bell-sheet bellsheet light
 shot 061b-bell-everything belleverything light
 shot 060f-diagnostics diagnostics light
@@ -435,6 +438,8 @@ if [ "$UITESTS" != "none" ] && [ -n "${XCTESTRUN:-}" ] && [ -f "$XCTESTRUN" ]; t
     kill $SAMPLER 2>/dev/null; pkill -f "log stream --style compact --predicate subsystem" 2>/dev/null
     set -e
     grep -E "Test Case|error:" "ui-$mode.log" | tail -30 || true
+    # the failures always, wherever they are (a long run's first ones fell out of the tail)
+    grep -E "Test Case .* failed|error:|Restarting after unexpected exit|crashed" "ui-$mode.log" | grep -v "grep -E" | head -40 || true
     if [ $code -ne 0 ]; then UI_FAILED=1; echo "UI tests ($mode) failed"; fi
     # the app's watchdog (App/Sources/LoopWatch.swift): redraw loops and main-thread stalls
     xcrun simctl spawn "$UDID" log show --last 30m --style compact --predicate 'subsystem == "sh.belfry.app.watchdog"' 2>/dev/null | grep -E 'STALL|LOOP|MARK' | tail -200 | tee "$OUT/watchdog-$mode.txt" || true

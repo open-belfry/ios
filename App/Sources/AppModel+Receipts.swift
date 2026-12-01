@@ -1,0 +1,237 @@
+import BelfryCore
+import Foundation
+
+// The channels' receipts (open-belfry/server docs/receipts.md §2; web receiptscore.ts): the marks
+// on my messages from the receipts the groups relay holds (`SyncEngine.receipts`), and my own
+// receipt written per group when a value moves forward. 8576 (private conversations) is not
+// written: the lead's gate (§3) is not lifted.
+
+/// One of my channel messages as its receipts say.
+struct ChannelReceipts {
+    var mark: SendMark
+    /// The people who count (members, not me, no agents), and of them who has it and who read it.
+    var people: [String] = []
+    var delivered: [String] = []
+    var read: [String] = []
+    /// Those who share read receipts ("everyone" of §2).
+    var everyone: [String] = []
+    var big = false
+    var myOff = false
+    /// "Not picked up yet": nobody has it two minutes on, and someone waiting has sent receipts before.
+    var notPickedUp = false
+    /// When each person's receipt first covered the message (unknown: absent).
+    var deliveredAt: [String: Int] = [:]
+    var readAt: [String: Int] = [:]
+}
+
+extension AppModel {
+    /// The people of GROUP a receipt can come from: its members and admins, not me, no agents.
+    func receiptPeople(_ group: String) -> (people: [String], count: Int) {
+        guard let g = self.group(group) else { return ([], 0) }
+        let all = g.members.union(g.admins)
+        let d = derive
+        return (all.filter { $0 != me && !d.isAgent($0) }.sorted(), all.count)
+    }
+
+    func channelReceipts(_ group: String, _ m: Message, now: Int = Int.now) -> ChannelReceipts {
+        let (people, count) = receiptPeople(group)
+        let book = engine?.receipts.receipts(group) ?? [:]
+        var input = ReceiptMarkInput(where: .channel, sent: .ok, at: m.ev.createdAt, others: people)
+        input.members = count
+        input.threadRoot = m.ev.kind == 1111 ? Derive.rootOf(m.ev) : nil
+        input.myReceiptsOff = readReceiptsOff
+        for p in people { if let r = book[p] { input.receipts[p] = r } }
+        var out = ChannelReceipts(mark: Receipts.mark(input), people: people)
+        out.big = count > Receipts.maxMembers
+        out.myOff = readReceiptsOff
+        if out.big { return out }
+        out.delivered = people.filter { (book[$0]?.delivered ?? 0) >= m.ev.createdAt }
+        out.everyone = people.filter { book[$0]?.read != .off }
+        out.read = out.everyone.filter { p in
+            guard let r = book[p], case .at(let v) = r.read else { return false }
+            let upTo = input.threadRoot.map { r.threads[$0] ?? 0 } ?? v
+            return upTo >= m.ev.createdAt
+        }
+        if let rb = engine?.receipts {
+            for p in out.delivered { if let t = rb.reached(group, p, m.ev.createdAt, read: false) { out.deliveredAt[p] = t } }
+            if input.threadRoot == nil { for p in out.read { if let t = rb.reached(group, p, m.ev.createdAt, read: true) { out.readAt[p] = t } } }
+        }
+        if out.delivered.isEmpty, now - m.ev.createdAt >= 120, let rb = engine?.receipts {
+            out.notPickedUp = people.contains { rb.hasWritten($0) }
+        }
+        return out
+    }
+
+    /// The Delivered and Read steps of a channel message (canvas Messages v30: nobody yet =
+    /// "Delivered · waiting" and "Read", never "0 of 7"; in channels as in groups).
+    func channelSteps(_ r: ChannelReceipts) -> [SendStep] {
+        if r.big {
+            return [SendStep(title: "Delivered", time: nil, detail: "No receipts in a channel of more than \(SendMark.receiptsLimit) people", state: .unknown, role: .delivered)]
+        }
+        let n = r.people.count
+        var steps = [SendStep]()
+        if r.delivered.isEmpty {
+            steps.append(SendStep(title: "Delivered", time: nil,
+                                  detail: r.notPickedUp ? "Not picked up yet: the phone may be off or offline" : "Waiting",
+                                  state: .waiting, role: .delivered))
+        } else if r.delivered.count == n {
+            steps.append(SendStep(title: n == 1 ? "Delivered to \(name(r.delivered[0]))" : "Delivered to everyone", time: r.deliveredAt.values.max(), detail: nil, state: .done, role: .delivered))
+        } else {
+            // some have it: the step's mark and the latest delivery (canvas ticks-sheet-channel-a)
+            steps.append(SendStep(title: "Delivered to \(r.delivered.count) of \(n)", time: r.deliveredAt.values.max(), detail: nil, state: .done, role: .delivered))
+        }
+        if r.myOff {
+            steps.append(SendStep(title: "Read", time: nil, detail: "Read receipts are off", state: .unknown, role: .read))
+        } else if r.everyone.isEmpty {
+            steps.append(SendStep(title: "Read", time: nil, detail: "Nobody here shares read receipts", state: .unknown, role: .read))
+        } else if r.read.isEmpty {
+            steps.append(SendStep(title: "Read", time: nil, detail: nil, state: r.delivered.isEmpty ? .unknown : .waiting, role: .read))
+        } else if r.read.count == r.everyone.count {
+            steps.append(SendStep(title: r.everyone.count == 1 ? "Read by \(name(r.read[0]))" : "Read by everyone", time: r.readAt.values.max(), detail: nil, state: .done, role: .read))
+        } else {
+            steps.append(SendStep(title: "Read by \(r.read.count) of \(r.everyone.count)", time: r.readAt.values.max(), detail: nil, state: .done, role: .read))
+        }
+        return steps
+    }
+
+    /// "Read 11:58", "Delivered 11:57", "Waiting" (the time when known).
+    private func personState(_ p: String, read: Bool, got: Bool, _ r: ChannelReceipts) -> String {
+        if read { return r.readAt[p].map { "Read " + Format.time($0) } ?? "Read" }
+        if got { return r.deliveredAt[p].map { "Delivered " + Format.time($0) } ?? "Delivered" }
+        return "Waiting"
+    }
+
+    /// A row per person, read first, then delivered, then waiting; none for one person or a big channel.
+    func receiptRows(_ r: ChannelReceipts) -> [ReceiptPerson] {
+        guard !r.big, r.people.count > 1 else { return [] }
+        let read = Set(r.myOff ? [] : r.read), got = Set(r.delivered)
+        func rank(_ p: String) -> Int { read.contains(p) ? 0 : got.contains(p) ? 1 : 2 }
+        return r.people.sorted { rank($0) != rank($1) ? rank($0) < rank($1) : name($0) < name($1) }.map { p in
+            ReceiptPerson(pubkey: p, name: name(p), state: personState(p, read: read.contains(p), got: got.contains(p), r))
+        }
+    }
+
+    // ---- writing my receipts (§2) ------------------------------------------------------------------
+
+    /// Read receipts are off (Me › Privacy, §5).
+    var readReceiptsOff: Bool { !receiptSettings.readReceipts }
+
+    /// Called after every change of the log or the read state: queues my 38576 for the groups whose
+    /// values moved, 3 s after the last change, at most one per group per 10 s and one group a second.
+    func receiptsChanged() {
+        guard let engine, !guestReading, !(engine.guestMode.reading), !isDemo else { return }
+        receiptTimer?.cancel()
+        receiptTimer = Task { @MainActor [weak self] in
+            try? await Task.sleep(nanoseconds: UInt64(ReceiptBook.debounce * 1_000_000_000))
+            if Task.isCancelled { return }
+            await self?.writeReceipts()
+        }
+    }
+
+    @MainActor private func writeReceipts() async {
+        guard let engine else { return }
+        let d = derive
+        let r = readState
+        let now = Int.now
+        for g in d.groups() where !locked(g.id) {
+            let (_, count) = receiptPeople(g.id)
+            guard count <= Receipts.maxMembers, g.members.contains(me) || g.admins.contains(me) || g.type == .channel else { continue }
+            let msgs = d.messages(g.id)
+            // only groups with a message of someone else in the last 7 days (§2)
+            let theirs = msgs.reversed().prefix { $0.ev.createdAt > now - ReceiptBook.recent }.contains { $0.ev.pubkey != me }
+            guard theirs else { continue }
+            // delivered: the newest message (9 / 1111) this device holds; never a receipt's date
+            var newest = msgs.last?.ev.createdAt ?? 0
+            var threads = [String: Int]()
+            for (root, at) in r.t where d.message(g.id, root) != nil {
+                threads[root] = at
+                if let last = d.threadReplies(g.id, root).last?.ev.createdAt { newest = max(newest, last) }
+            }
+            let mine = Receipts.mine(newest: newest, read: r.c[g.id] ?? 0, threads: threads, off: readReceiptsOff)
+            guard let due = engine.receipts.due(g.id, me: me, local: mine) else { continue }
+            if let last = receiptWrites[g.id], Date().timeIntervalSince(last) < ReceiptBook.groupGap {
+                receiptsChanged() // try again after the gap
+                continue
+            }
+            // a newer receipt replaces one of the same group still waiting in the outbox
+            for item in engine.outboxItems() where item.kind == Receipts.groupKind && item.tags.contains(["d", g.id]) && item.signed == nil {
+                engine.cancel(item.localId)
+            }
+            engine.enqueue(Draft(kind: Receipts.groupKind, tags: Receipts.groupTags(g.id, due)))
+            engine.receipts.didSend(g.id, due)
+            receiptWrites[g.id] = Date()
+            try? await Task.sleep(nanoseconds: UInt64(ReceiptBook.anyGap * 1_000_000_000))
+        }
+        watchReceipts()
+    }
+
+    /// The groups whose receipts are asked for: the channel on screen, and those with a message of
+    /// mine of the last 7 days not yet blue (§2).
+    func watchReceipts() {
+        guard let engine else { return }
+        let d = derive
+        let since = Int.now - ReceiptBook.recent
+        var set = Set<String>()
+        if let open = openChannelId { set.insert(open) }
+        for g in d.groups() where receiptPeople(g.id).count <= Receipts.maxMembers {
+            let mine = d.messages(g.id).reversed().prefix { $0.ev.createdAt > since }.filter { $0.ev.pubkey == me }
+            if mine.contains(where: { channelReceipts(g.id, $0).mark != .read }) { set.insert(g.id) }
+        }
+        engine.watchReceipts(groups: set)
+    }
+}
+
+// ---- my settings across devices (§5: 30078 d = belfry:settings, NIP-44 to myself) ---------------
+
+extension AppModel {
+    static let settingsKey = "belfry-settings"
+    static let settingsSeenKey = "belfry-settings-seen"
+
+    /// The stored copy at once (offline first); guests, guest mode and the demo keep it here only.
+    func loadSettings() {
+        let s: String? = engine?.db.get(AppModel.settingsKey)
+        receiptSettings = s.flatMap(MySettings.parse) ?? MySettings()
+    }
+
+    private var settingsShared: Bool { !isDemo && !guestReading && !(engine?.guestMode.reading ?? false) && !derive.amGuest }
+
+    /// My newest belfry:settings event, opened once through the signer; a newer one wins.
+    func settingsCheck() {
+        guard let engine, settingsShared else { return }
+        let me = self.me
+        guard let e = engine.snapshot().filter({ $0.kind == MySettings.kind && $0.pubkey == me && $0.tag("d") == MySettings.d })
+            .max(by: { $0.createdAt != $1.createdAt ? $0.createdAt < $1.createdAt : $0.id > $1.id }) else { return }
+        let seen: String? = engine.db.get(AppModel.settingsSeenKey)
+        guard seen != e.id else { return }
+        Task { @MainActor [weak self] in
+            guard let self, let plain = try? await engine.signer.nip44Decrypt(peer: me, payload: e.content),
+                  let v = MySettings.parse(plain) else { return }
+            engine.db.set(AppModel.settingsSeenKey, e.id)
+            if v != self.receiptSettings {
+                self.receiptSettings = v
+                engine.db.set(AppModel.settingsKey, v.serialize())
+                self.receiptsChanged()
+            }
+        }
+    }
+
+    /// Me › Privacy › Read receipts: kept here at once, then sent to my other devices.
+    func setReadReceipts(_ on: Bool) {
+        var v = receiptSettings
+        guard v.readReceipts != on, let engine else { return }
+        v.readReceipts = on
+        receiptSettings = v
+        engine.db.set(AppModel.settingsKey, v.serialize())
+        receiptsChanged()
+        guard settingsShared else { return }
+        let me = self.me
+        Task { @MainActor in
+            guard let content = try? await engine.signer.nip44Encrypt(peer: me, plaintext: v.serialize()) else { return }
+            // a newer setting replaces one still waiting in the outbox
+            for item in engine.outboxItems() where item.kind == MySettings.kind && item.tags.contains(["d", MySettings.d]) && item.signed == nil {
+                engine.cancel(item.localId)
+            }
+            engine.enqueue(Draft(.main, kind: MySettings.kind, content: content, tags: [["d", MySettings.d]]))
+        }
+    }
+}

@@ -29,11 +29,17 @@ public enum SendMark: String, Hashable, Sendable {
 
     /// An e-mail out: its report (kind 7679) says delivered = grey ✓✓, failed = !; waiting for the
     /// report, delayed or not confirmed = ✓ (the details say which).
-    public static func email(pending: Bool, failed: Bool, report: DeliveryReport?) -> SendMark {
+    /// RECIPIENTS (To and Cc, never my own address): opened by all = blue, by some = first tick
+    /// blue (8577, docs/receipts.md §4); my read receipts off (OFF) = two grey at most.
+    public static func email(pending: Bool, failed: Bool, report: DeliveryReport?, recipients: [String] = [], off: Bool = false) -> SendMark {
         if failed || report?.status == "failed" { return .failed }
         if pending { return .clock }
-        if report?.status == "delivered" { return .two }
-        return .one
+        guard report?.status == "delivered" else { return .one }
+        var m = ReceiptMarkInput(where: .email, sent: .ok, at: 0, others: [])
+        m.email = .init(status: "delivered", recipients: recipients, opened: Array((report?.opened ?? [:]).keys))
+        m.myReceiptsOff = off
+        let mark = Receipts.mark(m)
+        return recipients.isEmpty && mark == .read ? .two : mark
     }
 
     /// "3 · 2 by itself, 1 by you" (the board's Tries row); "1" for one.

@@ -467,13 +467,23 @@ struct ConversationView: View {
             } else if notes, model.sealed.format3 {
                 // format 3: "Encrypted for your N devices" under the name; a tap: Who can read this
                 ToolbarItem(placement: .principal) { Enc3NotesHeader { hideKeyboard(); encryption = true } }
-            } else if sealed != nil || model.sealed.notAllowed || (notes && model.notesLocked) {
-                // a group, an e-mail thread: its title with the lock (always while this device is not allowed)
+            } else if sealed != nil || model.sealed.notAllowed || (notes && model.notesLocked) || (mail && !MailThreads.isNewMail(conv)) {
+                // a group, an e-mail thread: its title with the lock (always while this device is not allowed);
+                // an e-mail thread names the address its replies go to under the subject (Xavier,
+                // 2026-12-01: replies went to the thread's Gmail address and nothing said so)
                 ToolbarItem(placement: .principal) {
-                    HStack(spacing: 0) {
-                        Text(mail && !MailThreads.isNewMail(conv) ? (model.dms?.threadName(conv) ?? "") : convName(model, conv))
-                            .font(.headline).lineLimit(1)
-                        SealedLock { hideKeyboard(); encryption = true }.frame(width: 24, height: 30)
+                    VStack(spacing: 0) {
+                        HStack(spacing: 0) {
+                            Text(mail && !MailThreads.isNewMail(conv) ? (model.dms?.threadName(conv) ?? "") : convName(model, conv))
+                                .font(.headline).lineLimit(1)
+                            if sealed != nil || model.sealed.notAllowed || (notes && model.notesLocked) {
+                                SealedLock { hideKeyboard(); encryption = true }.frame(width: 24, height: mail ? 22 : 30)
+                            }
+                        }
+                        if mail, !MailThreads.isNewMail(conv), !MailThreads.address(conv).isEmpty {
+                            Text(MailThreads.address(conv)).font(.caption).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
+                                .accessibilityIdentifier("mail-thread-address")
+                        }
                     }
                 }
             }
@@ -644,7 +654,10 @@ struct Bubble: View {
                     if dm.verified == true { Image(systemName: "checkmark.seal.fill").font(.caption2).foregroundStyle(.green).accessibilityLabel("Verified sender") }
                 }
             }
-            if dm.kind == 1301, let s = dm.subject { Text(s).font(.caption.weight(.semibold)).foregroundStyle(.secondary) }
+            // the subject only when it differs from the thread's, already in the header (Xavier, 2026-12-01)
+            if dm.kind == 1301, let s = dm.subject, MailThreads.baseSubject(s).lowercased() != MailThreads.baseSubject(model.dms?.threadName(dm.conv)).lowercased() {
+                Text(s).font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+            }
             // a direct message ends with a reference: its box under the bubble's text (not in e-mails)
             VStack(alignment: .leading, spacing: 6) {
                 if dm.kind == 1301 { MarkdownText(text: dm.text.isEmpty ? " " : dm.text) } else { MessageText(text: dm.text.isEmpty ? " " : dm.text) }
@@ -729,7 +742,7 @@ struct Bubble: View {
                 } else if dm.mine, let r = report {
                     // an e-mail out: ✓ the belfry got it, grey ✓✓ delivered, ! not sent (ticks-email); not
                     // confirmed (UI-69): ✓, its sheet has Try again (the same event again) and Discard
-                    SendMarkButton(mark: SendMark.email(pending: false, failed: false, report: r), id: dm.rid, tries: model.dmTries(dm.rid),
+                    SendMarkButton(mark: SendMark.email(pending: false, failed: false, report: r, recipients: model.dms?.mailRecipients(dm.rid) ?? [], off: model.readReceiptsOff), id: dm.rid, tries: model.dmTries(dm.rid),
                                    retry: { model.dms?.retry(dm) },
                                    // a mail the provider refused: Discard and Copy details only (ruling 1)
                                    canRetry: r.status != "failed",

@@ -111,6 +111,8 @@ public struct DeliveryReport: Codable, Hashable, Sendable {
     /// The belfry's 7679: its created_at, and when this phone first had it.
     public var reportAt: Int?
     public var seenAt: Int?
+    /// The belfry's opened reports (8577, docs/receipts.md §4): address (lower case) → opened_at.
+    public var opened: [String: Int]?
 
     public init(status: String, details: String, sentAt: Int? = nil, reportAt: Int? = nil, seenAt: Int? = nil) {
         self.status = status; self.details = details; self.sentAt = sentAt; self.reportAt = reportAt; self.seenAt = seenAt

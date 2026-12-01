@@ -192,12 +192,19 @@ final class AppModel: ObservableObject {
     /// The shared read state (SPEC 19.27), per session.
     var readSync: ReadSync?
     var readState: ReadState { readSync?.state ?? .empty }
+    /// Receipts (docs/receipts.md): the pending write, the last write per group, the channel on screen.
+    var receiptTimer: Task<Void, Never>?
+    var receiptWrites = [String: Date]()
+    var openChannelId: String?
+    /// My settings across devices (§5): read receipts on by default.
+    @Published var receiptSettings = MySettings() { didSet { dms?.receiptsOff = !receiptSettings.readReceipts } }
 
     /// Unread top-level messages of a channel (the drawer's count).
     func unread(_ groupId: String) -> Int { readSync == nil ? 0 : derive.unreadIn(groupId, readState, now: Int.now) }
 
     /// A channel on screen at its newest message: read up to it; its notifications go away.
     func markChannelRead(_ groupId: String) {
+        if openChannelId != groupId { openChannelId = groupId; watchReceipts() }
         guard let rs = readSync, let at = derive.channelMark(groupId) else { return }
         rs.mark("c", groupId, at)
     }
@@ -216,6 +223,7 @@ final class AppModel: ObservableObject {
     /// what is read now go away.
     func readChanged(_ r: ReadState) {
         version += 1
+        receiptsChanged()
         let now = Int.now
         let center = UNUserNotificationCenter.current()
         center.getDeliveredNotifications { list in
@@ -425,7 +433,7 @@ final class AppModel: ObservableObject {
 
     private func changed() {
         bump?.cancel()
-        let w = DispatchWorkItem { [weak self] in self?.version += 1; self?.refreshSealed(); self?.pinsCheck() }
+        let w = DispatchWorkItem { [weak self] in self?.version += 1; self?.refreshSealed(); self?.pinsCheck(); self?.settingsCheck(); self?.receiptsChanged() }
         bump = w
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.05, execute: w)
     }
@@ -553,6 +561,8 @@ final class AppModel: ObservableObject {
         }
         engine = e
         dms = d
+        loadSettings()
+        d.receiptsOff = !receiptSettings.readReceipts
         // offline first: the last copies at once, refreshed in the background
         roles = db.get("roles", as: RolesInfo.self) ?? RolesInfo()
         kinds = s.demo ? [:] : db.get("kinds", as: [String: String].self) ?? [:]

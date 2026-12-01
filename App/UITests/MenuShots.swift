@@ -351,18 +351,64 @@ final class MenuShots: XCTestCase {
         let cell = app.cells.containing(.button, identifier: "todo-open").firstMatch
         XCTAssertTrue(cell.waitForExistence(timeout: 12), "no to-do row in the To-dos list")
         let row = cell.buttons["todo-open"].firstMatch
-        cell.swipeRight()
+        // a slow drag from the row's left edge (a fast swipeRight() left the row in place, run 46506622424)
+        func dragRight() {
+            let from = cell.coordinate(withNormalizedOffset: CGVector(dx: 0.05, dy: 0.5))
+            from.press(forDuration: 0.1, thenDragTo: cell.coordinate(withNormalizedOffset: CGVector(dx: 0.4, dy: 0.5)),
+                       withVelocity: .default, thenHoldForDuration: 0.3)
+        }
+        dragRight()
+        if !app.buttons["Me"].firstMatch.waitForExistence(timeout: 3) { dragRight() }
         XCTAssertTrue(app.buttons["Me"].firstMatch.waitForExistence(timeout: 5), "the right swipe offers no Me")
         XCTAssertTrue(app.buttons["Someone else…"].firstMatch.exists, "the right swipe offers no Someone else…")
         sleep(1)
         shot("58a-todo-swipe")
-        cell.swipeLeft()
+        // close the actions: a tap on the row's text side closes them without opening
+        cell.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.5)).tap()
         sleep(1)
+        if !row.isHittable { cell.swipeLeft(); sleep(1) }
         row.tap()
         let more = app.buttons["todo-more"].firstMatch
         XCTAssertTrue(more.waitForExistence(timeout: 5), "the to-do's screen did not open")
-        let assignTo = app.buttons["assign-to"].firstMatch
-        XCTAssertTrue(assignTo.waitForExistence(timeout: 5), "no Who is on it with Assign to…")
+        // Xavier 2026-11-30: the ⋯ menu has Copy link; a held comment reacts and copies its link
+        more.tap()
+        XCTAssertTrue(app.buttons["Copy link"].firstMatch.waitForExistence(timeout: 5), "the ⋯ menu has no Copy link")
+        sleep(1)
+        shot("58c-todo-more-link")
+        app.buttons["Copy link"].firstMatch.tap()
+        let field = app.textFields["todo-comment"].firstMatch
+        XCTAssertTrue(field.waitForExistence(timeout: 5), "no Comment field")
+        sleep(1) // the menu finishes closing first
+        field.tap()
+        if !app.keyboards.firstMatch.waitForExistence(timeout: 3) { field.tap() }
+        XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5), "the Comment field took no focus")
+        field.typeText("Held comment")
+        app.buttons["Send the comment"].firstMatch.tap()
+        let said = app.staticTexts["Held comment"].firstMatch
+        XCTAssertTrue(said.waitForExistence(timeout: 8), "the comment did not show")
+        sleep(2) // the outbox sends it (demo): a pending comment has no reactions
+        said.press(forDuration: 1.0)
+        XCTAssertTrue(app.buttons["Copy link"].firstMatch.waitForExistence(timeout: 5), "a held comment has no Copy link")
+        XCTAssertTrue(app.buttons["More reactions"].firstMatch.exists, "a held comment has no reactions")
+        sleep(1)
+        shot("58d-todo-comment-held")
+        // close the menu: a tap at the top of the screen
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.08)).tap()
+        sleep(1)
+        // Who is on it (IOS-31); by identifier or by its words
+        func assignToButton() -> XCUIElement {
+            let byId = app.buttons["assign-to"].firstMatch
+            return byId.exists ? byId : app.buttons["Assign to…"].firstMatch
+        }
+        if !app.buttons["assign-to"].firstMatch.waitForExistence(timeout: 4) && !app.buttons["Assign to…"].firstMatch.exists {
+            // the drag went all the way and took it ("Me"): let it go to start from nobody
+            more.tap()
+            let letGo = app.buttons["Let it go"].firstMatch
+            if letGo.waitForExistence(timeout: 4) { letGo.tap() }
+            _ = app.buttons["Assign to…"].firstMatch.waitForExistence(timeout: 8)
+        }
+        let assignTo = assignToButton()
+        XCTAssertTrue(assignTo.waitForExistence(timeout: 4), "no Who is on it with Assign to…")
         shot("58-todo")
         assignTo.tap()
         let person = app.buttons.matching(identifier: "assign-person").element(boundBy: 1)

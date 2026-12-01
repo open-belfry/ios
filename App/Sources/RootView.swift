@@ -654,6 +654,9 @@ struct RootView: View {
             selection = .channel(generalId)
             DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { path.append(PlaceRoute.addChannel) }
         case "channelpreview": selection = .channel("repair-cafe-91bc")
+        case "receiptssome", "receiptsall", "receiptsoff":
+            if model.launch.screen == "receiptsoff" { model.receiptSettings.readReceipts = false }
+            selection = .channel("repair-cafe-91bc")
         case "channelpin": selection = .channel("repair-cafe-91bc")
         case "homemessages":
             // Home's Messages tile: Messages pushed on Home (‹ only, no ☰)

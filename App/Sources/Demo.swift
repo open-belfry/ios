@@ -68,6 +68,9 @@ enum Demo {
 
     static func signer(_ name: String) -> LocalSigner { try! LocalSigner(secret: secret(name)) }
 
+    /// Sam's message the receipts screens open (receiptssome / receiptsall / receiptsoff).
+    static let receiptsText = "Can someone bring the long ladder on Saturday?"
+
     static func seed(engine: SyncEngine, dms: DirectMessages) async {
         // Sam is the demo's member; on the guest-mode demo this phone is a reader, not Sam
         let me = try! LocalSigner(secret: meSecret).pubkey
@@ -458,6 +461,23 @@ enum Demo {
             evs.append(ev(ps["ana"]!, 2101, now - 3 * day, Actions.taskAction("garden-3f2a", taskId: stand.id, action: "done").tags))
         }
         // ---- end of the to-do block ----
+        // receipts (docs/receipts.md §2; canvas messages/ticks-sheet-group): Sam's question in the
+        // repair café, and the others' 38576 for screens receiptssome / receiptsall / receiptsoff
+        let rargs = ProcessInfo.processInfo.arguments
+        if let i = rargs.firstIndex(of: "-screen"), i + 1 < rargs.count, rargs[i + 1].hasPrefix("receipts") {
+            let g = "repair-cafe-91bc"
+            let asked = ev(you, 9, now - 900, [["h", g]], Demo.receiptsText)
+            evs.append(asked)
+            let all = rargs[i + 1] != "receiptssome"
+            func receipt(_ k: String, _ delivered: Int, _ read: Int) {
+                // two copies: delivered first, then read (the sheet's times come from them)
+                evs.append(ev(ps[k]!, Receipts.groupKind, delivered + 5, Receipts.groupTags(g, Receipt(delivered: delivered, read: .at(now - 3000)))))
+                if read > delivered { evs.append(ev(ps[k]!, Receipts.groupKind, read + 5, Receipts.groupTags(g, Receipt(delivered: delivered, read: .at(read))))) }
+            }
+            receipt("ana", now - 890, now - 600)
+            receipt("ben", now - 890, all ? now - 500 : now - 2000)
+            if all { receipt("dev", now - 880, now - 400); receipt("chloe", now - 870, now - 300) }
+        }
         engine.add(evs, verify: false)
         engine.add([ev(you, 30078, now - 3 * day, [["d", "seen:general"], ["h", "general"]])], verify: false)
 

@@ -79,6 +79,11 @@ public extension Derive {
     /// The to-do's own 2100 event.
     func todoEvent(_ taskId: String) -> NostrEvent? { ofKind(2100).first { $0.id == taskId } }
 
+    /// A comment of the to-do as a message (what a held comment reacts to): its 2103, not deleted.
+    func todoComment(_ id: String) -> Message? {
+        ofKind(2103).first { $0.id == id && !isDeleted($0.id) }.map(Derive.parseMedia)
+    }
+
     /// The to-do's conversation, oldest first: the quiet lines and its comments.
     func todoLines(_ groupId: String, _ taskId: String) -> [TodoEntry] {
         guard let t = tasks(groupId).first(where: { $0.id == taskId }) else { return [] }
@@ -151,5 +156,46 @@ public extension Actions {
     static func setTaskDue(_ task: NostrEvent, title: String, due: Int?, current: [Tag]? = nil) -> Draft {
         let cur = current ?? task.tags
         return editTask(task, current: cur, title: title, due: due, description: TodoDue.description(cur))
+    }
+}
+
+/// One step of a done to-do's timeline (CH-87, To-dos canvas v8 todos/done-iphone).
+public struct TodoStep: Hashable, Sendable {
+    public enum Kind: Hashable, Sendable {
+        case done, taken, assigned(to: String), unassigned, edited, made, reopened
+    }
+    public let kind: Kind
+    public let by: String
+    public let at: Int
+}
+
+public extension Derive {
+    /// A to-do's timeline, newest first by time: Done by · Reopened by · Taken by · Assigned to X by Y ·
+    /// Unassigned by X (letting go too) · Edited by · Made by, only the steps that happened (no
+    /// comments or due changes). To-dos canvas v9 note, web 50c7084.
+    func todoTimeline(_ groupId: String, _ taskId: String) -> [TodoStep] {
+        guard let t = tasks(groupId).first(where: { $0.id == taskId }) else { return [] }
+        var out = [TodoStep]()
+        for l in todoLines(groupId, taskId) {
+            switch l.what {
+            case .made: out.append(TodoStep(kind: .made, by: l.author, at: l.at))
+            case .claimed: out.append(TodoStep(kind: .taken, by: l.author, at: l.at))
+            case .assigned(let to): out.append(TodoStep(kind: to == l.author ? .taken : .assigned(to: to), by: l.author, at: l.at))
+            case .done: out.append(TodoStep(kind: .done, by: l.author, at: l.at))
+            case .reopened: out.append(TodoStep(kind: .reopened, by: l.author, at: l.at))
+            case .unassigned, .letGo: out.append(TodoStep(kind: .unassigned, by: l.author, at: l.at))
+            default: continue
+            }
+        }
+        for e in ofKind(Derive.editKind) where e.tag("e") == taskId && e.pubkey == t.author && !isDeleted(e.id) {
+            out.append(TodoStep(kind: .edited, by: e.pubkey, at: e.createdAt))
+        }
+        return out.enumerated().sorted { a, b in a.element.at != b.element.at ? a.element.at > b.element.at : a.offset > b.offset }.map(\.element)
+    }
+
+    /// Who marked it done, and when: its last "done" step (nil while open).
+    func todoDoneBy(_ groupId: String, _ t: TodoTask) -> TodoStep? {
+        guard t.done else { return nil }
+        return todoTimeline(groupId, t.id).first { $0.kind == .done }
     }
 }

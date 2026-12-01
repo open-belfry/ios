@@ -1,0 +1,164 @@
+import Foundation
+
+// The ticks' rule (open-belfry/server docs/receipts.md, MSG-80…86), pure: a port of the web's
+// src/core/receiptscore.ts (open-belfry/chat d64633e), checked by vectors/receipts.json. No I/O:
+// the app gathers the receipts and calls `Receipts.mark`.
+
+/// One person's receipt for one group or conversation: the highest values ever seen (§2 "up to").
+public struct Receipt: Hashable, Sendable, Codable {
+    public enum Read: Hashable, Sendable, Codable {
+        case at(Int)
+        case off
+        var value: Int { if case .at(let v) = self { return v }; return 0 }
+    }
+    public var delivered: Int
+    public var read: Read
+    public var threads: [String: Int]
+
+    public init(delivered: Int = 0, read: Read = .at(0), threads: [String: Int] = [:]) {
+        self.delivered = delivered; self.read = read; self.threads = threads
+    }
+}
+
+public struct ReceiptMarkInput: Sendable {
+    public enum Where: String, Sendable { case channel, people, privateGroup = "private-group", note, email }
+    public enum Sent: String, Sendable { case queued, ok, failed }
+    public struct Email: Sendable {
+        public var status: String?
+        public var recipients: [String]
+        public var opened: [String]
+        public init(status: String?, recipients: [String], opened: [String] = []) {
+            self.status = status; self.recipients = recipients; self.opened = opened
+        }
+    }
+    public var `where`: Where
+    public var sent: Sent
+    public var at: Int
+    public var threadRoot: String?
+    public var others: [String]
+    public var agents: [String] = []
+    public var reading: [String] = []
+    public var members: Int?
+    public var receipts: [String: Receipt] = [:]
+    public var myReceiptsOff = false
+    public var email: Email?
+
+    public init(where w: Where, sent: Sent, at: Int, others: [String]) {
+        self.where = w; self.sent = sent; self.at = at; self.others = others
+    }
+}
+
+public enum Receipts {
+    /// The groups relay's receipt (§2): one addressable event per person per group.
+    public static let groupKind = 38576
+    /// A private receipt's rumor (§3).
+    public static let privateKind = 8576
+    /// The belfry's e-mail opened report (§4).
+    public static let openedKind = 8577
+    public static let maxMembers = SendMark.receiptsLimit
+
+    public static func mark(_ m: ReceiptMarkInput) -> SendMark {
+        switch m.sent {
+        case .failed: return .failed
+        case .queued: return .clock
+        case .ok: break
+        }
+        if m.where == .note { return .one }
+        if m.where == .email {
+            guard let e = m.email else { return .one }
+            if e.status == "failed" { return .failed }
+            if e.status != "delivered" { return .one }
+            if m.myReceiptsOff { return .two }
+            let to = e.recipients.map { $0.lowercased() }
+            let opened = Set(e.opened.map { $0.lowercased() })
+            let n = to.filter { opened.contains($0) }.count
+            return !to.isEmpty && n == to.count ? .read : n > 0 ? .someRead : .two
+        }
+        if (m.where == .channel || m.where == .privateGroup) && (m.members ?? 0) > maxMembers { return .one }
+        let skip = Set(m.agents + m.reading)
+        let people = m.others.filter { !skip.contains($0) }
+        let delivered = people.filter { (m.receipts[$0]?.delivered ?? 0) >= m.at }
+        if delivered.isEmpty { return .one }
+        if m.myReceiptsOff { return .two }
+        // "everyone": those who share read receipts; someone never seen counts as not read (§2)
+        let everyone = people.filter { m.receipts[$0]?.read != .off }
+        if everyone.isEmpty { return .two }
+        func upTo(_ p: String) -> Int {
+            guard let r = m.receipts[p], r.read != .off else { return 0 }
+            if let root = m.threadRoot { return r.threads[root] ?? 0 }
+            return r.read.value
+        }
+        let read = everyone.filter { upTo($0) >= m.at }.count
+        return read == everyone.count ? .read : read > 0 ? .someRead : .two
+    }
+
+    /// The values a 38576 / 8576 carries (§2, §3); nil when it carries none it could use.
+    public static func receipt(of tags: [Tag]) -> Receipt? {
+        func num(_ v: String?) -> Int? {
+            guard let v, (1...12).contains(v.count), v.allSatisfy({ $0.isASCII && $0.isNumber }) else { return nil }
+            return Int(v)
+        }
+        let d = num(tags.first { $0.first == "delivered" && $0.count > 1 }?[1])
+        let rv = tags.first { $0.first == "read" && $0.count > 1 }?[1]
+        let read: Receipt.Read? = rv == "off" ? .off : num(rv).map { .at($0) }
+        var threads = [String: Int]()
+        for t in tags where t.first == "thread" && t.count > 2 && isHex64(t[1]) && threads.count < 20 {
+            if let v = num(t[2]) { threads[t[1]] = v }
+        }
+        if d == nil && read == nil && threads.isEmpty { return nil }
+        return Receipt(delivered: d ?? 0, read: read ?? .at(0), threads: threads)
+    }
+
+    /// Readers keep, per author, the highest values ever seen (§2: two devices can race; a lower
+    /// value is never a step back). `read: off` from the NEWER copy wins (a setting, not a value).
+    public static func merge(_ had: Receipt?, _ next: Receipt, nextIsNewer: Bool = true) -> Receipt {
+        guard let had else { return next }
+        var threads = had.threads
+        for (k, v) in next.threads { threads[k] = max(threads[k] ?? 0, v) }
+        let read: Receipt.Read
+        switch (had.read, next.read) {
+        case (_, .off): read = nextIsNewer ? .off : had.read
+        case (.off, .at): read = nextIsNewer ? next.read : .off
+        case (.at(let a), .at(let b)): read = .at(max(a, b))
+        }
+        return Receipt(delivered: max(had.delivered, next.delivered), read: read, threads: threads)
+    }
+
+    /// A device writes when a value moves forward, never an equal receipt again (§2, §3).
+    public static func movesForward(sent: Receipt?, now: Receipt) -> Bool {
+        guard let sent else { return now.delivered > 0 || now.read == .off || now.read.value > 0 || !now.threads.isEmpty }
+        if now.delivered > sent.delivered { return true }
+        if now.read != sent.read && (now.read == .off || sent.read == .off || now.read.value > sent.read.value) { return true }
+        return now.threads.contains { $0.value > (sent.threads[$0.key] ?? 0) }
+    }
+
+    /// Only a message from someone else moves my receipt (kind 9 or 1111 not mine) (§2).
+    public static func triggers(kind: Int, mine: Bool) -> Bool { !mine && (kind == 9 || kind == 1111) }
+
+    /// §3: a private receipt belongs to the conversation whose people are exactly its p tags plus
+    /// its author; it never creates one. That conversation's key ("a,b,c" sorted) or nil.
+    public static func conversation(p: [String], author: String, known: [[String]]) -> String? {
+        func key(_ l: [String]) -> String { Set(l).sorted().joined(separator: ",") }
+        let want = key(p + [author])
+        return known.contains { key($0) == want } ? want : nil
+    }
+
+    /// §2: a 38576 counts only with h = d (a copy without h, or with another h, is ignored).
+    public static func groupOf(_ e: NostrEvent) -> String? {
+        guard e.kind == groupKind, let d = e.tag("d"), !d.isEmpty, e.tag("h") == d else { return nil }
+        return d
+    }
+
+    /// The tags of my 38576 for GROUP (§2): d and h always, then the values.
+    public static func groupTags(_ group: String, _ r: Receipt) -> [Tag] {
+        var t: [Tag] = [["d", group], ["h", group], ["delivered", String(r.delivered)]]
+        switch r.read {
+        case .off: t.append(["read", "off"])
+        case .at(let v): t.append(["read", String(v)])
+        }
+        for (root, v) in r.threads.sorted(by: { $0.value != $1.value ? $0.value > $1.value : $0.key < $1.key }).prefix(20) {
+            t.append(["thread", root, String(v)])
+        }
+        return t
+    }
+}
