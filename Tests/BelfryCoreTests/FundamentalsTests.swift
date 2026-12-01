@@ -1,0 +1,197 @@
+import Foundation
+import XCTest
+@testable import BelfryCore
+
+/// Tests for the core local-first, WebSocket/AUTH, outbox, and multi-server push fundamentals.
+final class FundamentalsTests: XCTestCase {
+    private final class FailingSigner: Signer, @unchecked Sendable {
+        let pubkey: String
+        init(pubkey: String = String(repeating: "a", count: 64)) { self.pubkey = pubkey }
+        func sign(_ t: EventTemplate) async throws -> NostrEvent { throw BelfryError.signer("timeout: the signer did not answer") }
+        func nip44Encrypt(peer: String, plaintext: String) async throws -> String { throw BelfryError.signer("timeout: the signer did not answer") }
+        func nip44Decrypt(peer: String, payload: String) async throws -> String { throw BelfryError.signer("timeout: the signer did not answer") }
+    }
+
+    private final class Frames: @unchecked Sendable {
+        let lock = NSLock()
+        var list = [String]()
+        func add(_ s: String) { lock.lock(); list.append(s); lock.unlock() }
+        var all: [String] { lock.lock(); defer { lock.unlock() }; return list }
+    }
+
+    private func tempDB(_ tag: String = "fund") throws -> (Database, String) {
+        let path = NSTemporaryDirectory() + "belfry-\(tag)-\(UUID().uuidString).sqlite"
+        return (try Database(path: path), path)
+    }
+
+    func testRefilterKeepsEncFiltersAfterAuth() async throws {
+        let (db, _) = try tempDB("refilter")
+        let me = try LocalSigner(secret: Keys.generateSecret())
+        let e = SyncEngine(config: .defaults(domain: "example.org"), db: db, signer: me, localOnly: true,
+                           attachmentsDir: URL(fileURLWithPath: NSTemporaryDirectory()))
+        e.encFilters = { t in
+            t == .main ? [["kinds": [Enc.list, Enc.key, Enc.msg], "#p": [me.pubkey], "limit": 2000]] : []
+        }
+        let r = Relay(url: "wss://relay.example.org")
+        let frames = Frames()
+        r.testSink = { frames.add($0) }
+        e.wireAnswers(r, .main)
+        e.subscribe(.main, r)
+        r.receiveForTest(#"["AUTH","chal-enc"]"#)
+        var authId: String?
+        for _ in 0..<100 where authId == nil {
+            if let f = frames.all.first(where: { $0.hasPrefix("[\"AUTH\"") }),
+               let arr = JSON.parse(f) as? [Any], let ev = arr.last as? [String: Any] { authId = ev["id"] as? String }
+            else { try await Task.sleep(nanoseconds: 20_000_000) }
+        }
+        r.receiveForTest("[\"OK\",\"\(try XCTUnwrap(authId))\",true,\"\"]")
+        let reqs = frames.all.filter { $0.hasPrefix("[\"REQ\",\"live-main\"") }
+        XCTAssertEqual(reqs.count, 2)
+        XCTAssertTrue(reqs[1].contains("\(Enc.msg)"), "refilter after AUTH must retain encFilters")
+    }
+
+    func testFailedAuthDoesNotLeaveSocketUp() async throws {
+        let r = Relay(url: "wss://relay.example.org")
+        r.authSigner = FailingSigner()
+        r.testSink = { _ in }
+        r.receiveForTest(#"["AUTH","chal-fail"]"#)
+        for _ in 0..<50 where r.state == .auth {
+            try await Task.sleep(nanoseconds: 20_000_000)
+        }
+        XCTAssertEqual(r.state, .down)
+        XCTAssertFalse(r.isUp)
+    }
+
+    func testIncomingRelayEventsBatchAndFlushOnEOSE() throws {
+        let (db, _) = try tempDB("batch")
+        let me = try LocalSigner(secret: Keys.generateSecret())
+        let e = SyncEngine(config: .defaults(domain: "example.org"), db: db, signer: me, localOnly: true,
+                           attachmentsDir: URL(fileURLWithPath: NSTemporaryDirectory()))
+        let r = Relay(url: "wss://groups.example.org")
+        r.testSink = { _ in }
+        e.wireAnswers(r, .groups)
+        let ev1 = try me.signNow(EventTemplate(kind: 9, content: "one", tags: [["h", "general"]], createdAt: 1_800_000_001))
+        let ev2 = try me.signNow(EventTemplate(kind: 9, content: "two", tags: [["h", "general"]], createdAt: 1_800_000_002))
+        r.receiveForTest("[\"EVENT\",\"live-groups\",\(ev1.json)]")
+        r.receiveForTest("[\"EVENT\",\"live-groups\",\(ev2.json)]")
+        r.receiveForTest(#"["EOSE","live-groups"]"#)
+        let ids = Set(e.snapshot().map(\.id))
+        XCTAssertTrue(ids.contains(ev1.id))
+        XCTAssertTrue(ids.contains(ev2.id))
+    }
+
+    func testOutboxPassIncrementalCallbacks() async {
+        let a = OutboxItem(localId: "a", target: .groups, kind: 9, content: "1", tags: [["h", "general"]], createdAt: 1)
+        let b = OutboxItem(localId: "b", target: .groups, kind: 9, content: "2", tags: [["h", "garden"]], createdAt: 2)
+        var events = [String]()
+        let result = await OutboxPass.run([a, b], onSent: { item, _ in
+            events.append("sent:" + item.localId)
+        }, onUpdate: { item in
+            events.append("update:" + item.localId)
+        }) { item in
+            events.append("start:" + item.localId)
+            return item.localId == "a" ? .ok(nil) : .error("timeout: relay")
+        }
+        XCTAssertEqual(events, ["start:a", "sent:a", "start:b", "update:b"])
+        XCTAssertEqual(result.sent.map(\.item.localId), ["a"])
+        XCTAssertEqual(result.items.map(\.localId), ["b"])
+    }
+
+    func testSelfEncryptedOutboxItemSurvivesOfflineAndEncryptsAtFlushTime() async throws {
+        let (db, path) = try tempDB("selfenc")
+        let me = try LocalSigner(secret: Keys.generateSecret())
+        let down = SyncEngine(config: .defaults(domain: "example.org"), db: db, signer: FailingSigner(pubkey: me.pubkey), localOnly: true,
+                              attachmentsDir: URL(fileURLWithPath: NSTemporaryDirectory()))
+        let plain = Pins.serialize(["general", "garden"])
+        let lid = down.enqueueEncryptedToMe(Draft(.main, kind: 30078, content: plain, tags: [["d", Pins.d]]))
+        XCTAssertFalse(lid.isEmpty)
+        await down.flush()
+        // signer failed: item stays queued in SQLite and plaintext is excluded from snapshot
+        XCTAssertEqual(down.outboxItems().count, 1)
+        XCTAssertFalse(down.snapshot().contains { $0.id == lid })
+        // next launch with working signer: loads from SQLite, encrypts to me, and publishes
+        let up = SyncEngine(config: .defaults(domain: "example.org"), db: try Database(path: path), signer: me, localOnly: true,
+                            attachmentsDir: URL(fileURLWithPath: NSTemporaryDirectory()))
+        XCTAssertEqual(up.outboxItems().count, 1)
+        XCTAssertEqual(up.outboxItems().first?.encryptToMe, true)
+        await up.flush()
+        XCTAssertTrue(up.outboxItems().isEmpty)
+        let published = try XCTUnwrap(up.snapshot().first { $0.kind == 30078 && $0.hasTag("d", Pins.d) })
+        XCTAssertNotEqual(published.content, plain)
+        let decrypted = try await me.nip44Decrypt(peer: me.pubkey, payload: published.content)
+        XCTAssertEqual(decrypted, plain)
+    }
+
+    func testDmWrapSurvivesOfflineAndWrapsAtFlushTime() async throws {
+        let (db, path) = try tempDB("dmwrap")
+        let me = try LocalSigner(secret: Keys.generateSecret())
+        let ana = try LocalSigner(secret: Keys.generateSecret())
+        let down = SyncEngine(config: .defaults(domain: "example.org"), db: db, signer: FailingSigner(pubkey: me.pubkey), localOnly: true,
+                              attachmentsDir: URL(fileURLWithPath: NSTemporaryDirectory()))
+        let dmsDown = DirectMessages(engine: down)
+        try await dmsDown.send("Queued offline", in: "n:" + ana.pubkey)
+        await down.flush()
+        // bubble stays in local store and both wraps stay queued in SQLite outbox even when signer is down
+        XCTAssertEqual(dmsDown.thread("n:" + ana.pubkey).map(\.text), ["Queued offline"])
+        XCTAssertEqual(Set(down.outboxItems().compactMap(\.wrapTo)), Set([ana.pubkey, me.pubkey]))
+        // back online / after restart: wraps via signer and delivers cleanly
+        let up = SyncEngine(config: .defaults(domain: "example.org"), db: try Database(path: path), signer: me, localOnly: true,
+                            attachmentsDir: URL(fileURLWithPath: NSTemporaryDirectory()))
+        let dmsUp = DirectMessages(engine: up)
+        await up.flush()
+        XCTAssertTrue(up.outboxItems().isEmpty)
+        await dmsUp.process()
+        XCTAssertEqual(dmsUp.thread("n:" + ana.pubkey).map(\.text), ["Queued offline"])
+    }
+
+    func testDmReactionIsOptimisticOffline() async throws {
+        let (db, _) = try tempDB("dmreact")
+        let me = try LocalSigner(secret: Keys.generateSecret())
+        let ana = try LocalSigner(secret: Keys.generateSecret())
+        let up = SyncEngine(config: .defaults(domain: "example.org"), db: db, signer: me, localOnly: true,
+                            attachmentsDir: URL(fileURLWithPath: NSTemporaryDirectory()))
+        let dms = DirectMessages(engine: up)
+        try await dms.demoDM(from: ana, text: "Hello", at: Int.now - 10)
+        await dms.process()
+        let msg = try XCTUnwrap(dms.thread("n:" + ana.pubkey).first)
+        // react with a failing signer on a reopened engine: reaction still applies locally and queues in outbox
+        let down = SyncEngine(config: .defaults(domain: "example.org"), db: db, signer: FailingSigner(pubkey: me.pubkey), localOnly: true,
+                              attachmentsDir: URL(fileURLWithPath: NSTemporaryDirectory()))
+        let dmsDown = DirectMessages(engine: down)
+        try await dmsDown.react("🔥", on: msg)
+        XCTAssertEqual(dmsDown.chips(msg.rid).map(\.emoji), ["🔥"])
+        XCTAssertEqual(Set(down.outboxItems().compactMap(\.wrapTo)), Set([ana.pubkey, me.pubkey]))
+    }
+
+    func testProfileAvatarAttachmentUpdatesPictureField() async throws {
+        let (db, _) = try tempDB("avatar")
+        let me = try LocalSigner(secret: Keys.generateSecret())
+        let dir = URL(fileURLWithPath: NSTemporaryDirectory()).appendingPathComponent("belfry-att-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let attFile = "av1.jpg"
+        try Data([0xff, 0xd8, 0xff]).write(to: dir.appendingPathComponent(attFile))
+        let e = SyncEngine(config: .defaults(domain: "example.org"), db: db, signer: me, localOnly: true, attachmentsDir: dir)
+        let draft = Actions.saveProfile(current: [:], name: "Ada", about: "Hi", nip05: "ada@example.org", picture: "file:///local.jpg")
+        e.enqueue(draft, attachments: [Attachment(file: attFile, name: "avatar.jpg", mime: "image/jpeg", size: 3)])
+        await e.flush()
+        let ev = try XCTUnwrap(e.snapshot().first { $0.kind == 0 && $0.pubkey == me.pubkey })
+        let obj = try XCTUnwrap(JSON.parse(ev.content) as? [String: Any])
+        XCTAssertEqual(obj["name"] as? String, "Ada")
+        XCTAssertEqual(obj["picture"] as? String, "https://demo.belfry.sh/avatar-\(attFile).jpg")
+        XCTAssertFalse(ev.tags.contains { $0.first == "imeta" })
+    }
+
+    func testPushScopedThreadIdAndSettingsCodable() throws {
+        let c = PushContent(domain: "Belfry.SH", type: "mention", title: "#general", body: "hi", channel: "general", event: nil, from: nil, url: nil)
+        XCTAssertEqual(c.threadId, "general")
+        XCTAssertEqual(c.scopedThreadId(slot: ""), "belfry.sh|general")
+        XCTAssertEqual(c.scopedThreadId(slot: "a2"), "belfry.sh:a2|general")
+        var s = NotificationSettings()
+        s.dms = false
+        s.channels["general"] = "all"
+        let encoded = try JSONEncoder().encode(s)
+        let decoded = try JSONDecoder().decode(NotificationSettings.self, from: encoded)
+        XCTAssertEqual(decoded, s)
+    }
+}

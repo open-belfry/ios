@@ -28,13 +28,17 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
     func application(_ application: UIApplication, didFailToRegisterForRemoteNotificationsWithError error: Error) {}
 
     /// In the foreground: nothing for this phone's own DM echo, for a DM while a conversation is
-    /// open, or for the channel on screen.
+    /// open, or for the channel on screen — only when the notification belongs to the active server/account.
     func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification) async -> UNNotificationPresentationOptions {
         let info = notification.request.content.userInfo
         let type = info["type"] as? String ?? ""
         let channel = info["channel"] as? String
+        let notifSlot = info["account"] as? String
+        let notifDomain = (info["domain"] as? String)?.lowercased()
         let quiet: Bool = await MainActor.run {
             let m = AppDelegate.model
+            let sameAccount = (notifSlot == nil || notifSlot == Keychain.slot) && (notifDomain == nil || notifDomain == m?.config.domain.lowercased())
+            guard sameAccount else { return false }
             if Push.isOwnEcho(type: type, lastSent: Push.lastSent, now: .now) { return true }
             if type == "dm" && (m?.visibleConversation != nil || m?.messagesOpen == true) { return true }
             if let channel, channel == m?.visibleChannel { return true }
@@ -84,25 +88,55 @@ extension AppModel {
         objectWillChange.send()
     }
 
-    /// APNs gave a token: register it with K (a new K when this belfry has none yet).
+    /// APNs gave a token: register it with K (a new K when this belfry has none yet), and if the
+    /// token rotated, also refresh registration for any other signed-in servers on this phone.
     func didRegister(token: Data) async {
         guard phase == .ready, !isDemo, engine != nil, !guestReading else { return } // guest mode: registered after joining
         let domain = config.domain
         // each account has its own K (SPEC 19.24); the same APNs token is registered by each
         let slot = Keychain.slot
-        var key = PushKeyStore.load(group: keychainGroup, slot: slot).flatMap { $0.domain == domain ? $0.key : nil }
+        var key = PushKeyStore.load(group: keychainGroup, slot: slot).flatMap { $0.domain.lowercased() == domain.lowercased() ? $0.key : nil }
         if key == nil {
             let k = Push.newKey()
             PushKeyStore.save(domain: domain, key: k, group: keychainGroup, slot: slot)
             key = k
         }
-        UserDefaults.standard.set(token.hex, forKey: "belfry-push-token")
+        let hex = token.hex
+        UserDefaults.standard.set(hex, forKey: "belfry-push-token")
         #if DEBUG
         let sandbox = true
         #else
         let sandbox = false
         #endif
-        _ = try? await api.addPushDevice(token: token, sandbox: sandbox, key: key!, name: UIDevice.current.model)
+        let modelName = UIDevice.current.model
+        if (try? await api.addPushDevice(token: token, sandbox: sandbox, key: key!, name: modelName)) != nil {
+            UserDefaults.standard.set(hex, forKey: AccountList.defaultsKey("belfry-push-token-registered", slot: slot))
+        }
+        // refresh other signed-in accounts whose registered token is out of date (e.g. after APNs rotation)
+        let others = accounts.accounts.filter { $0.slot != slot }
+        let group = keychainGroup
+        for entry in others {
+            let regKey = AccountList.defaultsKey("belfry-push-token-registered", slot: entry.slot)
+            if UserDefaults.standard.string(forKey: regKey) == hex { continue }
+            guard let s = Keychain.load(slot: entry.slot), !s.demo, s.reading != true,
+                  let b = s.bunkerURL.flatMap(BunkerURL.init), let secret = Data(hex: s.clientSecret) else { continue }
+            let dbURL = AppModel.dbURL(s.domain, slot: entry.slot)
+            Task.detached {
+                let cfg = (try? Database(path: dbURL.path))?.get("config", as: BelfryConfig.self) ?? .defaults(domain: s.domain)
+                guard let bs = try? BunkerSigner(bunker: b, clientSecret: secret, pubkey: s.pubkey) else { return }
+                defer { bs.disconnect() }
+                var otherKey = PushKeyStore.load(group: group, slot: entry.slot).flatMap { $0.domain.lowercased() == s.domain.lowercased() ? $0.key : nil }
+                if otherKey == nil {
+                    let k = Push.newKey()
+                    PushKeyStore.save(domain: s.domain, key: k, group: group, slot: entry.slot)
+                    otherKey = k
+                }
+                let otherApi = BelfryAPI(config: cfg, signer: bs)
+                if (try? await otherApi.addPushDevice(token: token, sandbox: sandbox, key: otherKey!, name: modelName)) != nil {
+                    UserDefaults.standard.set(hex, forKey: regKey)
+                }
+            }
+        }
     }
 
     /// Sign-out: this device leaves the belfry's push list (before the session is revoked).
@@ -111,6 +145,7 @@ extension AppModel {
         let last = accounts.accounts.filter { $0.slot != slot }.isEmpty
         defer {
             PushKeyStore.clear(group: keychainGroup, slot: slot)
+            UserDefaults.standard.removeObject(forKey: AccountList.defaultsKey("belfry-push-token-registered", slot: slot))
             // the token itself goes with the last account
             if last { UserDefaults.standard.removeObject(forKey: "belfry-push-token") }
         }
@@ -118,27 +153,52 @@ extension AppModel {
         try? await api.removePushDevice(token: token)
     }
 
-    /// A tap on a notification: the channel at the message, or Messages, only for this belfry.
+    /// A tap on a notification: switches to the right server/account first, then routes to the
+    /// channel/message/thread or DM conversation. Falls back to decrypting `b` directly if the
+    /// Notification Service Extension did not run.
     func openPush(_ info: [AnyHashable: Any]) {
-        // a notification for another account on this phone: that account first, then the target
-        if let slot = info["account"] as? String, slot != Keychain.slot, accounts.entry(slot) != nil {
-            switchAccount(slot)
+        var slot = info["account"] as? String
+        var domain = info["domain"] as? String
+        var url = info["url"] as? String
+        var from = info["from"] as? String
+        if domain == nil, let b = info["b"] as? String,
+           let hit = Push.openAny(b, keys: PushKeyStore.loadAll(group: keychainGroup)) {
+            slot = hit.slot
+            domain = hit.content.domain
+            url = hit.content.url
+            from = hit.content.from
         }
-        guard phase == .ready, (info["domain"] as? String) == config.domain else { return }
-        switch Push.route(info["url"] as? String, domain: config.domain) {
+        // find the target account by slot, or by domain if slot wasn't present
+        let targetSlot = slot.flatMap { accounts.entry($0)?.slot }
+            ?? domain.flatMap { d in accounts.accounts.first { $0.domain.lowercased() == d.lowercased() }?.slot }
+        if let targetSlot, targetSlot != Keychain.slot {
+            switchAccount(targetSlot)
+        }
+        guard phase == .ready, let domain, domain.lowercased() == config.domain.lowercased() else { return }
+        switch Push.route(url, domain: config.domain) {
         case .channel(let id, let message): pushOpen = PushOpen(channel: id, message: message)
         case .thread(let id, let root): pushOpen = PushOpen(channel: id, message: nil, thread: root)
-        case .messages: pushOpen = PushOpen(channel: nil, message: nil)
+        case .messages: pushOpen = PushOpen(channel: nil, message: nil, dmFrom: from.flatMap { isHex64($0) ? $0 : nil })
         case .home: break
         }
     }
 
     // ---- settings -------------------------------------------------------------------------------
 
+    var cachedNotificationSettings: NotificationSettings? {
+        if isDemo { return demoNotifications }
+        return engine?.db.get("notification-settings", as: NotificationSettings.self)
+    }
+
     func loadNotificationSettings() async -> Result<NotificationSettings, ApiError> {
         if isDemo { return .success(demoNotifications) }
-        do { return .success(try await api.notificationSettings()) }
-        catch let e as ApiError { return .failure(e) } catch { return .failure(ApiError("network", 0, BelfryAPI.network)) }
+        let e = engine
+        do {
+            let s = try await api.notificationSettings()
+            if self.engine === e { e?.db.set("notification-settings", s) }
+            return .success(s)
+        }
+        catch let err as ApiError { return .failure(err) } catch { return .failure(ApiError("network", 0, BelfryAPI.network)) }
     }
 
     func setNotificationSettings(_ set: [String: Any]) async -> Result<NotificationSettings, ApiError> {
@@ -157,8 +217,13 @@ extension AppModel {
             demoNotifications = s
             return .success(s)
         }
-        do { return .success(try await api.notificationSettings(set: set)) }
-        catch let e as ApiError { return .failure(e) } catch { return .failure(ApiError("network", 0, BelfryAPI.network)) }
+        let e = engine
+        do {
+            let s = try await api.notificationSettings(set: set)
+            if self.engine === e { e?.db.set("notification-settings", s) }
+            return .success(s)
+        }
+        catch let err as ApiError { return .failure(err) } catch { return .failure(ApiError("network", 0, BelfryAPI.network)) }
     }
 
     func pushDevices() async -> [PushDevice] {
@@ -167,7 +232,7 @@ extension AppModel {
     }
 }
 
-struct PushOpen: Equatable { let channel: String?; let message: String?; var thread: String? = nil }
+struct PushOpen: Equatable { let channel: String?; let message: String?; var thread: String? = nil; var dmFrom: String? = nil }
 
 /// "Get notified": shown once in a channel, until answered.
 struct PushOffer: View {
@@ -237,10 +302,11 @@ struct NotificationsView: View {
         .navigationTitle("Notifications")
         .disabled(busy)
         .task {
+            if settings == nil { settings = model.cachedNotificationSettings }
             await model.checkPush()
             switch await model.loadNotificationSettings() {
             case .success(let s): settings = s
-            case .failure(let e): error = e.message
+            case .failure(let e): if settings == nil { error = e.message }
             }
             devices = await model.pushDevices()
         }
@@ -282,6 +348,7 @@ struct PushLevelPicker: View {
             if let error { Text(error).font(.caption).foregroundStyle(.red) }
         }
         .task {
+            if level == nil, let cached = model.cachedNotificationSettings { level = cached.level(id) }
             if case .success(let s) = await model.loadNotificationSettings() { level = s.level(id) }
         }
     }

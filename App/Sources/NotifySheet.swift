@@ -62,17 +62,18 @@ struct NotifySheet: View {
         .presentationDragIndicator(.visible)
         .solidSheet()
         .task {
-            if level == nil { level = NotifyMemo.levels[memoKey]?[id] }
+            if level == nil { level = NotifyMemo.levels[memoKey]?[id] ?? model.cachedNotificationSettings?.level(id) }
             if case .success(let s) = await model.loadNotificationSettings() {
                 if !busy { level = s.level(id) }
                 NotifyMemo.levels[memoKey] = s.channels.merging([id: s.level(id)]) { a, _ in a }
             }
         }
         .task {
+            if !followLoaded, let cached = model.cachedFollow(id) { follow = cached; followLoaded = true }
             follow = await model.follow(id)
             followLoaded = true
         }
-        .onAppear { if level == nil { level = NotifyMemo.levels[memoKey]?[id] } }
+        .onAppear { if level == nil { level = NotifyMemo.levels[memoKey]?[id] ?? model.cachedNotificationSettings?.level(id) } }
     }
 
     private var channelLabel: String {

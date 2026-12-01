@@ -51,31 +51,19 @@ extension AppModel {
     }
 
     /// Archive / unarchive (SPEC 19.30). My own 9002 keeping every setting when the relay lets me
-    /// (its 39001, the creator, a belfry admin); an admin by role asks the belfry. Returns a fixed
-    /// message when it did not work.
+    /// (its 39001, the creator, a belfry admin); an admin by role queues POST /group-meta through
+    /// the outbox (SPEC 19.37): shown at once, synced in order when online.
     func setArchived(_ id: String, _ on: Bool) async -> String? {
         guard let engine, let g = group(id) else { return "That did not work. Try again." }
         guard derive.mayArchive(g) else { return "Only the admins can change this." }
+        let display = Actions.archive(g, on)
         if derive.mayModerate(g) || engine.localOnly {
-            engine.enqueue(Actions.archive(g, on))
-            version += 1
-            return nil
+            engine.enqueue(display)
+        } else {
+            engine.enqueueCall(HttpCall(url: config.apiBase + "/group-meta", json: ["channel": id, "archived": on]), display: display)
         }
-        do {
-            let said = try await api.groupMeta(channel: id, archived: on)
-            await refresh()
-            if said == on { return nil }
-            // a belfry from before archiving answers ok and changes nothing: look before saying so
-            for _ in 0..<10 {
-                try? await Task.sleep(nanoseconds: 500_000_000)
-                if derive.isArchived(id) == on { return nil }
-            }
-            return "This belfry can’t archive yet: it needs an update."
-        } catch let x as ApiError {
-            return x.message
-        } catch {
-            return BelfryAPI.network
-        }
+        version += 1
+        return nil
     }
 
     /// Whether nobody posted in channel ID (SPEC 19.35): what this device holds first, then the

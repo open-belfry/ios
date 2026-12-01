@@ -22,6 +22,13 @@ public struct PushContent: Hashable, Sendable {
     /// The notification's thread: `dm` for direct messages, else the channel (push.md `collapse`).
     public var threadId: String { type == "dm" ? "dm" : (channel ?? "belfry") }
 
+    /// Scoped per server/account so iOS Notification Center groups (and clearing delivered
+    /// notifications on read) never collide between two communities that share a channel name.
+    public func scopedThreadId(slot: String) -> String {
+        let scope = slot.isEmpty ? domain.lowercased() : "\(domain.lowercased()):\(slot)"
+        return "\(scope)|\(threadId)"
+    }
+
     /// Which setting it falls under (vectors/push.json `channel`): dms, mentions (mentions and
     /// replies), announcements, pins, messages.
     public var category: String {
@@ -209,14 +216,14 @@ public extension Push {
     /// The account a payload is for: the first K that opens it and whose domain it names.
     static func openAny(_ b: String, keys: [PushKey]) -> (slot: String, content: PushContent)? {
         for k in keys {
-            if let c = open(b, key: k.key), c.domain == k.domain { return (k.slot, c) }
+            if let c = open(b, key: k.key), c.domain.lowercased() == k.domain.lowercased() { return (k.slot, c) }
         }
         return nil
     }
 }
 
 /// The person's notification settings (`POST /api/v1/notifications`, push.md §3).
-public struct NotificationSettings: Hashable, Sendable {
+public struct NotificationSettings: Codable, Hashable, Sendable {
     public var dms = true
     public var mentions = true
     public var announcements = true

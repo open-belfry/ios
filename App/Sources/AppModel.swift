@@ -1,6 +1,7 @@
 import BelfryCore
 import Foundation
 import SwiftUI
+import UIKit
 import UserNotifications
 
 // The app's state: the session (Keychain), the sync engine and direct messages, and a cached
@@ -107,6 +108,8 @@ final class AppModel: ObservableObject {
     @Published var mentionsSeenAt = UserDefaults.standard.integer(forKey: AppModel.perAccount("belfry-mentions-seen"))
     /// The accounts on this device (SPEC 19.24, AppModel+Accounts).
     @Published var accounts = AccountList()
+    /// The active account's slot: RootView is keyed on this so switching accounts resets all stacks.
+    @Published var activeSlot: String = Keychain.slot
     /// "Add an account": the sign-in over the app; the open account stays until the new one is in.
     @Published var addingAccount = false
     /// End-to-end encrypted conversations: what their screens show (Sealed.swift; demo data only
@@ -130,7 +133,7 @@ final class AppModel: ObservableObject {
     /// Pinned for me (kind 30078 d=belfry:pins, NIP-44 to myself; AppModel+Nav).
     @Published var myPins: [String] = []
     var pinsState: MyPinsState?
-    var menuCache: (version: Int, pins: [String], value: (pinned: [String], recent: [String]))?
+    var menuCache: (version: Int, outbox: Int, pins: [String], value: (pinned: [String], recent: [String]))?
     /// Channels opened in preview this session (the bar shows; "in your menu" when that changes).
     @Published var previewing = Set<String>()
     /// The Create sheet (the bar's ＋).
@@ -178,11 +181,12 @@ final class AppModel: ObservableObject {
     @Published var createFirst: CreateWhat = .message
     /// The channel open in Town (Create's "Where" starts there when Town is the place).
     var townChannel = generalId
-    private var cachedMentions: (Int, [NostrEvent])?
+    private var cachedMentions: (Int, Int, [NostrEvent])?
     var mentions: [NostrEvent] {
-        if let c = cachedMentions, c.0 == version { return c.1 }
+        let ev = engine?.outboxVersion ?? -1
+        if let c = cachedMentions, c.0 == version, c.1 == ev { return c.2 }
         let m = derive.mentionsOfMe()
-        cachedMentions = (version, m)
+        cachedMentions = (version, ev, m)
         return m
     }
     var newMentions: Int {
@@ -222,18 +226,30 @@ final class AppModel: ObservableObject {
     }
 
     /// A mark arrived (here or from another device): counts follow, delivered notifications of
-    /// what is read now go away.
+    /// what is read now go away — only for this account/server (never another community's #general).
     func readChanged(_ r: ReadState) {
         version += 1
         receiptsChanged()
         let now = Int.now
+        let mySlot = Keychain.slot
+        let myDomain = config.domain.lowercased()
         let center = UNUserNotificationCenter.current()
         center.getDeliveredNotifications { list in
             var gone = [String]()
             for n in list {
-                let tid = n.request.content.threadIdentifier
-                guard tid != "dm", tid != "belfry", !tid.isEmpty else { continue }
-                if Int(n.date.timeIntervalSince1970) <= r.readUpTo("c", tid, now: now) { gone.append(n.request.identifier) }
+                let info = n.request.content.userInfo
+                if let s = info["account"] as? String, s != mySlot { continue }
+                if let d = (info["domain"] as? String)?.lowercased(), d != myDomain { continue }
+                let ch: String
+                if let c = info["channel"] as? String, !c.isEmpty {
+                    ch = c
+                } else {
+                    let tid = n.request.content.threadIdentifier
+                    let raw = tid.split(separator: "|", maxSplits: 1).last.map(String.init) ?? tid
+                    guard raw != "dm", raw != "belfry", !raw.isEmpty else { continue }
+                    ch = raw
+                }
+                if Int(n.date.timeIntervalSince1970) <= r.readUpTo("c", ch, now: now) { gone.append(n.request.identifier) }
             }
             if !gone.isEmpty { center.removeDeliveredNotifications(withIdentifiers: gone) }
         }
@@ -304,8 +320,8 @@ final class AppModel: ObservableObject {
     /// right after my own action (a group I just made, a saved setting) sees it in the same frame
     /// (the model's own bump is debounced; incoming events only bump the model).
     private var cachedDerive: (Int, Int, Derive)?
-    private var cachedGroups: (Int, [BelfryCore.Group])?
-    private var cachedProfiles: (Int, [String: Profile])?
+    private var cachedGroups: (Int, Int, [BelfryCore.Group])?
+    private var cachedProfiles: (Int, Int, [String: Profile])?
     private var seenSentHere = [String: Int]()
     /// `_groups@<domain>`: posts e-mail cards, answers sent as the channel, guest joins.
     @Published var groupsKey: String?
@@ -411,16 +427,18 @@ final class AppModel: ObservableObject {
     }
 
     var groups: [BelfryCore.Group] {
-        if let c = cachedGroups, c.0 == version { return c.1 }
+        let ev = engine?.outboxVersion ?? -1
+        if let c = cachedGroups, c.0 == version, c.1 == ev { return c.2 }
         let g = derive.groups()
-        cachedGroups = (version, g)
+        cachedGroups = (version, ev, g)
         return g
     }
 
     var profiles: [String: Profile] {
-        if let c = cachedProfiles, c.0 == version { return c.1 }
+        let ev = engine?.outboxVersion ?? -1
+        if let c = cachedProfiles, c.0 == version, c.1 == ev { return c.2 }
         let p = derive.profiles()
-        cachedProfiles = (version, p)
+        cachedProfiles = (version, ev, p)
         return p
     }
 
@@ -471,7 +489,11 @@ final class AppModel: ObservableObject {
     func open(_ s: StoredSession, config cfg: BelfryConfig? = nil) {
         if engine != nil { closeLive() } // another account was open (added or switched to)
         session = s
+        activeSlot = s.demo ? "demo" : Keychain.slot
         mentionsSeenAt = UserDefaults.standard.integer(forKey: AppModel.perAccount("belfry-mentions-seen"))
+        channelAddresses = s.demo ? [:] : (UserDefaults.standard.dictionary(forKey: AppModel.perAccount("belfry-channel-addresses")) as? [String: String]) ?? [:]
+        hiddenPins = Set(UserDefaults.standard.stringArray(forKey: AppModel.perAccount("belfry-pins-hidden")) ?? UserDefaults.standard.stringArray(forKey: "belfry-pins-hidden") ?? [])
+        directoryCount = s.demo ? nil : (UserDefaults.standard.object(forKey: AppModel.perAccount("belfry-directory-count")) as? Int)
         // this account's stored copies (offline first)
         applyState = s.demo ? nil : AppModel.loadStored(ApplyStatus.self, "belfry-apply-status")
         publicCharter = s.demo ? [] : AppModel.loadStored([PublicAgreement].self, "belfry-public-charter") ?? []
@@ -508,44 +530,52 @@ final class AppModel: ObservableObject {
         d.readFloor = { [weak rs] conv in rs?.state.readUpTo("d", conv, now: Int.now) ?? 0 }
         readSync = rs
         let tc = typing
-        e.onNewEvents = { [weak d, weak rs] list in
-            if list.contains(where: { $0.kind == 1059 || $0.kind == 4 }) { Task { await d?.process() } }
-            // a message landing ends its author's typing there (and in the group's threads)
-            let said = list.filter { [9, 1111].contains($0.kind) }.compactMap { e in e.tag("h").map { (h: $0, author: e.pubkey, root: e.tags.first { $0.count >= 2 && $0[0] == "e" }?[1]) } }
-            if !said.isEmpty {
-                Task { @MainActor in
-                    for s in said {
-                        tc.message(place: Typing.place(group: s.h, root: nil), author: s.author)
-                        if let r = s.root { tc.message(place: Typing.place(group: s.h, root: r), author: s.author) }
-                    }
-                }
-            }
-            rs?.offer(list)
-        }
-        e.onEOSE = { [weak rs, weak self] t in
-            if t == .main { rs?.relayAnswered() }
-            // the groups relay answered: does it still have the groups this device knows?
-            if t == .groups { Task { @MainActor in self?.releaseWayInKey(); await self?.checkGroups() } }
-        }
+        let sealedDev: String?
         if !s.demo, s.reading != true, let secret = Data(hex: s.clientSecret), let dev = try? Keys.publicKeyHex(secret: secret) {
             // the relay is asked for the sealed kinds from the first connection; the engine itself
             // starts once the account's key is known (`ensureSealed`)
             e.sealedDevice = dev
             // before the engine starts: no queued wrap leaves until the sealed engine can check it
             d.sealedExpected = true
-            e.onNewEvents = { [weak d, weak rs, weak self] list in
-                if list.contains(where: { $0.kind == 1059 || $0.kind == 4 }) { Task { await d?.process() } }
-                rs?.offer(list)
+            sealedDev = dev
+        } else {
+            sealedDev = nil
+        }
+        // one unified handler so real signed-in members keep typing-clear AND sealed/enc updates
+        e.onNewEvents = { [weak d, weak rs, weak self] list in
+            if list.contains(where: { $0.kind == 1059 || $0.kind == 4 }) { Task { await d?.process() } }
+            // a message landing ends its author's typing there (and in the group's threads)
+            let said = list.filter { [9, 1111].contains($0.kind) }.compactMap { ev in ev.tag("h").map { (h: $0, author: ev.pubkey, root: ev.tags.first { $0.count >= 2 && $0[0] == "e" }?[1]) } }
+            if !said.isEmpty {
+                Task { @MainActor in
+                    for x in said {
+                        tc.message(place: Typing.place(group: x.h, root: nil), author: x.author)
+                        if let r = x.root { tc.message(place: Typing.place(group: x.h, root: r), author: x.author) }
+                    }
+                }
+            }
+            rs?.offer(list)
+            if let dev = sealedDev {
                 if list.contains(where: { SealedEngine.concerns($0) || ($0.kind == 1059 && $0.hasTag("p", dev)) }) { Task { @MainActor in self?.sealedNews(list) } }
                 // format 3: lists, keys, messages, packs, asks and answers
                 if list.contains(where: { (Enc.list...Enc.answer).contains($0.kind) }) { Task { @MainActor in self?.encNews() } }
             }
-            e.onEOSE = { [weak rs, weak self] t in
-                if t == .main { rs?.relayAnswered(); Task { @MainActor in self?.sealedNews([]) } }
-                if t == .groups { Task { @MainActor in self?.releaseWayInKey(); await self?.checkGroups(); self?.encNews() } }
+        }
+        e.onEOSE = { [weak rs, weak self] t in
+            if t == .main {
+                rs?.relayAnswered()
+                if sealedDev != nil { Task { @MainActor in self?.sealedNews([]) } }
+            }
+            // the groups relay answered: does it still have the groups this device knows?
+            if t == .groups {
+                Task { @MainActor in
+                    self?.releaseWayInKey()
+                    await self?.checkGroups()
+                    if sealedDev != nil { self?.encNews() }
+                }
             }
         }
-        e.onSent = { [weak d] item, _ in d?.outboxSent(item) }
+        e.onSent = { [weak d] item, ev in d?.outboxSent(item, event: ev) }
         typing.model = self
         e.onTyping = { ev in tc.receive(ev) }
         d.onMessage = { conv, author in Task { @MainActor in tc.message(place: Typing.place(conv: conv), author: author) } }
@@ -565,35 +595,47 @@ final class AppModel: ObservableObject {
         dms = d
         loadSettings()
         d.receiptsOff = !receiptSettings.readReceipts
-        // offline first: the last copies at once, refreshed in the background
+        // offline first: the last copies at once (including groupsKey and pins), refreshed in the background
+        groupsKey = s.demo ? nil : (config.groupsKeyHex ?? db.get("groups-key", as: String.self))
         roles = db.get("roles", as: RolesInfo.self) ?? RolesInfo()
         kinds = s.demo ? [:] : db.get("kinds", as: [String: String].self) ?? [:]
         guestTags = s.demo ? [:] : db.get("guest-tags", as: [String: [String]].self) ?? [:]
         groupsAbsent = db.get("groups-absent", as: [String: Int].self) ?? [:]
         presenceAt = nil
         membership = db.get("membership", as: MembershipSettings.self) ?? MembershipSettings()
+        pinsCheck()
         phase = .ready
         if !s.demo {
             Task {
-                if let bs = signer as? BunkerSigner, s.pubkey == nil, let pk = try? await bs.ensurePubkey() { db.set("pubkey", pk) }
+                if let bs = signer as? BunkerSigner, s.pubkey == nil, let pk = try? await bs.ensurePubkey() {
+                    guard self.engine === e else { return }
+                    db.set("pubkey", pk)
+                }
+                guard self.engine === e else { return }
                 if let pk = s.pubkey ?? db.get("pubkey", as: String.self) { self.accountKnown(pk) }
                 await self.revalidateConfig(force: true)
-                if let k = db.get("groups-key", as: String.self) { self.groupsKey = k }
+                guard self.engine === e else { return }
                 // belfry.json `groups_key` first; `_groups@domain` for a belfry not yet updated
                 if let k = self.config.groupsKeyHex {
                     db.set("groups-key", k)
                     self.groupsKey = k
                 } else if let k = await Discovery.nip05(name: "_groups", domain: s.domain) {
+                    guard self.engine === e else { return }
                     db.set("groups-key", k)
                     self.groupsKey = k
                 }
+                guard self.engine === e else { return }
                 self.version += 1
                 await self.askWhois()
+                guard self.engine === e else { return }
                 await d.loadBridge()
+                guard self.engine === e else { return }
                 await self.nameThisSession()
+                guard self.engine === e else { return }
                 self.updateAddress()
                 self.describeAccount()
                 await d.process()
+                guard self.engine === e else { return }
                 // files of direct messages that were not out when the app last stopped
                 d.resumeFiles()
             }
@@ -615,12 +657,13 @@ final class AppModel: ObservableObject {
         let current = config
         do {
             if let fresh = try await Discovery.revalidate(domain: current.domain, etag: current.etag) {
+                guard self.engine === engine else { return }
                 engine.db.set("config", fresh)
                 config = fresh
                 version += 1
                 encEngine?.setConfigFormat(fresh.encryptedFormat)
             }
-            configReadAt = Date()
+            if self.engine === engine { configReadAt = Date() }
         } catch {}
     }
 
@@ -631,7 +674,11 @@ final class AppModel: ObservableObject {
         let list = (keys ?? derive.guestJoinKeys).filter { keys != nil || !whoisAsked.contains($0) }
         guard !list.isEmpty else { return }
         whoisAsked.formUnion(list)
-        guard let full = try? await api.whoisFull(list) else { whoisAsked.subtract(list); return }
+        guard let full = try? await api.whoisFull(list) else {
+            if self.engine === engine { whoisAsked.subtract(list) }
+            return
+        }
+        guard self.engine === engine else { return }
         do {
             whoisAnswered = whoisAnswered.union(list)
             let got = full.kinds
@@ -712,6 +759,7 @@ final class AppModel: ObservableObject {
         // the last one: the files waiting in the outbox went with it
         try? FileManager.default.removeItem(at: AppModel.attachmentsDir)
         Keychain.slot = ""
+        activeSlot = ""
         phase = .signedOut
         version += 1
     }
@@ -724,8 +772,11 @@ final class AppModel: ObservableObject {
         if !s.demo { Keychain.save(s) }
     }
 
-    /// Forgets what the open session held in memory (its engine, caches, guest state).
+    /// Forgets what the open session held in memory (its engine, caches, guest state, per-account UI state).
     func resetLive() {
+        receiptTimer?.cancel()
+        receiptTimer = nil
+        receiptWrites = [:]
         readSync?.flush()
         readSync = nil
         engine = nil
@@ -743,10 +794,59 @@ final class AppModel: ObservableObject {
         cachedDerive = nil
         groupsKey = nil
         kinds = [:]
+        guestTags = [:]
         whoisAsked = []
         cachedGroups = nil
         cachedProfiles = nil
         cachedMentions = nil
+        roles = RolesInfo()
+        rolesAt = nil
+        membership = MembershipSettings()
+        belfryRequests = []
+        agentRequests = []
+        demoRequestsSeeded = false
+        requestsAt = nil
+        groupsAbsent = [:]
+        presenceAsked = [:]
+        presenceAt = nil
+        channelAddresses = [:]
+        directoryCount = nil
+        directoryCountAt = .distantPast
+        directoryKept = nil
+        myPins = []
+        pinsState = nil
+        menuCache = nil
+        previewing = []
+        eventViewers = [:]
+        attendeeLists = [:]
+        remoteEvents = [:]
+        composerPrefill = [:]
+        seenSentHere = [:]
+        configCheckedAt = .distantPast
+        configReadAt = .distantPast
+        encRemovedCheckedAt = .distantPast
+        agentNames = [:]
+        freshDeviceNames = [:]
+        mySessions = nil
+        freshNameAsked = []
+        unlockerNames = []
+        drawerQuery = ""
+        outgoingPreview = nil
+        openChannelId = nil
+        visibleChannel = nil
+        visibleConversation = nil
+        messagesOpen = false
+        openProfile = nil
+        openEvent = nil
+        openEventTicket = nil
+        openGroup = nil
+        openTodo = nil
+        openThread = nil
+        fullMail = nil
+        messageAuthor = nil
+        showEvents = nil
+        missingMessage = nil
+        todoDraft = nil
         guestReading = false
         joinAsked = false
         version += 1
@@ -951,26 +1051,20 @@ final class AppModel: ObservableObject {
     func admit(_ id: String, _ pk: String) { engine?.enqueue(Actions.admit(id, pubkey: pk)) }
     func declineApplicant(_ id: String, _ pk: String) { engine?.enqueue(Actions.decline(id, pubkey: pk)) }
 
-    /// Accept or decline a request to a closed channel or group through the belfry, so an admin
-    /// by role has the same buttons (docs/membership.md). An older belfry: the relay's own way,
-    /// for those it takes it from. Nil = done.
+    /// Accept or decline a request to a closed channel or group: my own 9000/9001 when the relay
+    /// lets me, else POST /group-requests/decide queued through the outbox with an optimistic
+    /// 9000/9001 display so the decision is immediate and offline-first. Nil = queued.
     func decideGroupRequest(_ g: Channel, _ pk: String, approve: Bool) async -> String? {
-        let own = { [self] in if approve { admit(g.id, pk) } else { declineApplicant(g.id, pk) } }
-        if engine?.localOnly != false { own(); return nil }
-        do {
-            _ = try await api.decideGroupRequest(channel: g.id, pubkey: pk, approve: approve)
-            await refresh()
+        guard let engine else { return "That did not work. Try again." }
+        let display = approve ? Actions.admit(g.id, pubkey: pk) : Actions.decline(g.id, pubkey: pk)
+        if engine.localOnly || derive.mayModerate(g) {
+            engine.enqueue(display)
             return nil
-        } catch let e as ApiError {
-            if e.code == "unsupported" {
-                guard derive.mayModerate(g) else { return "Its creator or a belfry admin lets people in." }
-                own()
-                return nil
-            }
-            // answered meanwhile: nothing to say, the list catches up
-            if e.code == "no_request" { await refresh(); return nil }
-            return e.message
-        } catch { return BelfryAPI.network }
+        }
+        engine.enqueueCall(HttpCall(url: config.apiBase + "/group-requests/decide",
+                                    json: ["channel": g.id, "pubkey": pk, "action": approve ? "approve" : "decline"]),
+                           display: display)
+        return nil
     }
 
     func pinTopic(_ topic: String, in group: String, _ on: Bool) {
@@ -1109,14 +1203,15 @@ final class AppModel: ObservableObject {
 
     // ---- pins I hid on this phone ("Got it, hide"; at most 200; SPEC 19.10) ---------------------
 
-    @Published private(set) var hiddenPins: Set<String> = Set(UserDefaults.standard.stringArray(forKey: "belfry-pins-hidden") ?? [])
+    @Published private(set) var hiddenPins: Set<String> = Set(UserDefaults.standard.stringArray(forKey: AppModel.perAccount("belfry-pins-hidden")) ?? UserDefaults.standard.stringArray(forKey: "belfry-pins-hidden") ?? [])
 
     func hidePin(_ id: String) {
-        var list = UserDefaults.standard.stringArray(forKey: "belfry-pins-hidden") ?? []
+        let key = AppModel.perAccount("belfry-pins-hidden")
+        var list = UserDefaults.standard.stringArray(forKey: key) ?? []
         list.removeAll { $0 == id }
         list.append(id)
         list = Array(list.suffix(200))
-        UserDefaults.standard.set(list, forKey: "belfry-pins-hidden")
+        UserDefaults.standard.set(list, forKey: key)
         hiddenPins = Set(list)
     }
 
@@ -1197,7 +1292,38 @@ final class AppModel: ObservableObject {
         await dms?.process()
     }
 
-    func wake() { engine?.wake() }
+    func wake() {
+        engine?.wake()
+        if engine?.online == true {
+            dms?.retryHeld()
+            dms?.resumeFiles()
+        }
+    }
+
+    private var bgTask: UIBackgroundTaskIdentifier = .invalid
+
+    private func endBgTask() {
+        guard bgTask != .invalid else { return }
+        let id = bgTask
+        bgTask = .invalid
+        UIApplication.shared.endBackgroundTask(id)
+    }
+
+    /// Entering background: queue pending read state synchronously and ask iOS for brief
+    /// background execution time so outbox items finish sending before suspension.
+    func backgroundFlush() {
+        readSync?.flush()
+        guard let engine, !engine.localOnly, engine.outboxItems().contains(where: { $0.status == .queued }) else { return }
+        endBgTask()
+        bgTask = UIApplication.shared.beginBackgroundTask(withName: "belfry-outbox-flush") { [weak self] in
+            Task { @MainActor in self?.endBgTask() }
+        }
+        guard bgTask != .invalid else { return }
+        Task { [weak self] in
+            await engine.flush()
+            await MainActor.run { self?.endBgTask() }
+        }
+    }
 
     /// A guest link for a channel (SPEC 13). Errors are fixed messages chosen by the server's code.
     func guestLink(_ channel: String) async -> Result<String, GuestLinkError> {

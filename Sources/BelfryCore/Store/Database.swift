@@ -17,7 +17,9 @@ public final class Database: @unchecked Sendable {
         guard sqlite3_open_v2(path, &db, SQLITE_OPEN_READWRITE | SQLITE_OPEN_CREATE | SQLITE_OPEN_FULLMUTEX, nil) == SQLITE_OK else {
             throw BelfryError.invalid("cannot open the local database")
         }
+        try exec("PRAGMA busy_timeout=5000")
         try exec("PRAGMA journal_mode=WAL")
+        try exec("PRAGMA synchronous=NORMAL")
         try exec("CREATE TABLE IF NOT EXISTS events (id TEXT PRIMARY KEY, kind INTEGER, created_at INTEGER, json TEXT NOT NULL)")
         try exec("CREATE INDEX IF NOT EXISTS events_kind ON events(kind, created_at)")
         try exec("CREATE TABLE IF NOT EXISTS outbox (local_id TEXT PRIMARY KEY, created_at INTEGER, json TEXT NOT NULL)")

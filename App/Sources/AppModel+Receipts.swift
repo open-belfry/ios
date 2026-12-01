@@ -204,8 +204,8 @@ extension AppModel {
         let seen: String? = engine.db.get(AppModel.settingsSeenKey)
         guard seen != e.id else { return }
         Task { @MainActor [weak self] in
-            guard let self, let plain = try? await engine.signer.nip44Decrypt(peer: me, payload: e.content),
-                  let v = MySettings.parse(plain) else { return }
+            guard let self, self.engine === engine, let plain = try? await engine.signer.nip44Decrypt(peer: me, payload: e.content),
+                  self.engine === engine, let v = MySettings.parse(plain) else { return }
             engine.db.set(AppModel.settingsSeenKey, e.id)
             if v != self.receiptSettings {
                 self.receiptSettings = v
@@ -215,7 +215,8 @@ extension AppModel {
         }
     }
 
-    /// Me › Privacy › Read receipts: kept here at once, then sent to my other devices.
+    /// Me › Privacy › Read receipts: kept here at once, then queued in the outbox (encrypted to
+    /// myself at send time so offline changes sync automatically when back online).
     func setReadReceipts(_ on: Bool) {
         var v = receiptSettings
         guard v.readReceipts != on, let engine else { return }
@@ -224,14 +225,10 @@ extension AppModel {
         engine.db.set(AppModel.settingsKey, v.serialize())
         receiptsChanged()
         guard settingsShared else { return }
-        let me = self.me
-        Task { @MainActor in
-            guard let content = try? await engine.signer.nip44Encrypt(peer: me, plaintext: v.serialize()) else { return }
-            // a newer setting replaces one still waiting in the outbox
-            for item in engine.outboxItems() where item.kind == MySettings.kind && item.tags.contains(["d", MySettings.d]) && item.signed == nil {
-                engine.cancel(item.localId)
-            }
-            engine.enqueue(Draft(.main, kind: MySettings.kind, content: content, tags: [["d", MySettings.d]]))
+        // a newer setting replaces one still waiting in the outbox
+        for item in engine.outboxItems() where item.kind == MySettings.kind && item.tags.contains(["d", MySettings.d]) && item.signed == nil {
+            engine.cancel(item.localId)
         }
+        engine.enqueueEncryptedToMe(Draft(.main, kind: MySettings.kind, content: v.serialize(), tags: [["d", MySettings.d]]))
     }
 }

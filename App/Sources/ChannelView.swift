@@ -38,6 +38,7 @@ struct ChannelView: View {
     @State private var editing: Message?
     @State private var flash: String?
     @State private var scrollTarget: String?
+    @State private var pendingFocus: String?
     @State private var thread: ThreadRoute?
     @State private var podAsk = false
     @State private var proposeSite: Message?
@@ -147,14 +148,26 @@ struct ChannelView: View {
                 model.visibleChannel = id
                 if g == nil { model.lookFor(id) }
                 takeThread()
-                if let focus { jump(to: focus, proxy) } else { toEnd(proxy) }
+                if let focus {
+                    pendingFocus = focus
+                    tryJump(rows: rows, proxy)
+                } else {
+                    toEnd(proxy)
+                }
                 applyLaunch()
                 if pendingThreadLaunch { openBusiestThread(proxy) }
             }
+            .onChange(of: focus) { _, next in
+                guard let next else { return }
+                pendingFocus = next
+                tryJump(rows: rows, proxy)
+            }
             .onChange(of: rows.count) { old, new in
                 if UIApplication.shared.applicationState == .active { model.markChannelRead(id) }
-                // a new message: glide to it; the first load (or many at once): jump and settle
-                if focus == nil && scrollTarget == nil {
+                if pendingFocus != nil {
+                    tryJump(rows: rows, proxy)
+                } else if focus == nil && scrollTarget == nil {
+                    // a new message: glide to it; the first load (or many at once): jump and settle
                     if old > 0 && new - old <= 3 { feedPos.toEnd(animated: true) } else { toEnd(proxy) }
                 }
                 if pendingThreadLaunch { openBusiestThread(proxy) }
@@ -172,7 +185,10 @@ struct ChannelView: View {
                 try? await Task.sleep(nanoseconds: 700_000_000)
                 if model.cardWelcome == id { withAnimation(.snappy(duration: 0.3)) { pull = .short } }
             }
-            .onChange(of: model.version) { _, _ in model.previewCheck(id) }
+            .onChange(of: model.version) { _, _ in
+                model.previewCheck(id)
+                if pendingFocus != nil { tryJump(rows: rows, proxy) }
+            }
             .onChange(of: model.myPins) { _, _ in model.previewCheck(id) }
             .onDisappear { if model.visibleChannel == id { model.visibleChannel = nil }; if model.missingMessage == id { model.missingMessage = nil } }
             .onUserScroll { if model.missingMessage == id { withAnimation { model.missingMessage = nil } } }
@@ -424,6 +440,28 @@ struct ChannelView: View {
         // lazy rows are estimated first: scroll again once they are measured
         for t in [0.2, 0.5, 1.0] {
             DispatchQueue.main.asyncAfter(deadline: .now() + t) { if scrollTarget == nil && focus == nil { feedPos.toEnd() } }
+        }
+    }
+
+    func tryJump(rows: [FeedRow], _ proxy: ScrollViewProxy) {
+        guard let mid = pendingFocus else { return }
+        if case .reply(let root) = model.derive.messagePlace(id, mid) {
+            pendingFocus = nil
+            thread = ThreadRoute(group: id, root: root, focus: mid)
+            return
+        }
+        for row in rows {
+            switch row.item {
+            case .message(let m) where m.id == mid:
+                pendingFocus = nil
+                jump(to: m.id, proxy)
+                return
+            case .mailThread(let t) where t.id == mid || t.root?.id == mid:
+                pendingFocus = nil
+                jump(to: "mail:" + t.id, proxy)
+                return
+            default: break
+            }
         }
     }
 

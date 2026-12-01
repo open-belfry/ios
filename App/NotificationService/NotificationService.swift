@@ -20,13 +20,15 @@ final class NotificationService: UNNotificationServiceExtension {
             let c = hit.content
             mutable.title = c.title
             mutable.body = c.body
-            mutable.threadIdentifier = c.threadId
+            mutable.threadIdentifier = c.scopedThreadId(slot: hit.slot)
             var info = mutable.userInfo
             info["b"] = nil
             info["domain"] = c.domain
             info["account"] = hit.slot
             info["type"] = c.type
             if let ch = c.channel { info["channel"] = ch }
+            if let from = c.from { info["from"] = from }
+            if let ev = c.event { info["event"] = ev }
             // a NIP-17 self-copy of a DM this phone just sent: no sound, no banner (dropping it
             // entirely needs Apple's notification-filtering entitlement)
             if Push.isOwnEcho(type: c.type, lastSent: Push.lastSent, now: Int(Date().timeIntervalSince1970)) {

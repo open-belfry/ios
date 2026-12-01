@@ -27,7 +27,7 @@ struct ProposalScreen: View {
     var body: some View {
         let _ = model.version
         if let p = model.derive.proposalFor(id) {
-            ProposalScreenBody(id: id, p: p, pushed: pushed)
+            ProposalScreenBody(id: id, p: p, focus: focus, pushed: pushed)
         } else {
             // the text hasn't arrived yet: the plain chat
             ChannelView(id: id, focus: focus, pushed: pushed)
@@ -40,6 +40,7 @@ struct ProposalScreenBody: View {
     @Environment(\.openChannel) private var openChannel
     let id: String
     let p: Proposal
+    var focus: String? = nil
     let pushed: Bool
     @State private var level: EventLevel = .half
     @State private var drag: CGFloat = 0
@@ -92,7 +93,7 @@ struct ProposalScreenBody: View {
                     }
                     ZStack {
                         // the chat stays in the tree (its place, its draft); the lists only while shown
-                        ChannelView(id: id, embedded: true)
+                        ChannelView(id: id, focus: focus, embedded: true)
                             .opacity(shown == .chat ? 1 : 0)
                             .allowsHitTesting(shown == .chat)
                             .accessibilityHidden(shown != .chat)

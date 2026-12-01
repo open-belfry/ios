@@ -81,11 +81,17 @@ public final class Relay: NSObject, @unchecked Sendable, URLSessionWebSocketDele
             close()
             throw error
         }
-        set(.up)
+        // AUTH can arrive as soon as the socket opens, before this continuation resumes: don't clobber `.auth`
+        lock.lock()
+        let shouldSetUp = state == .connecting
+        if shouldSetUp { state = .up }
+        lock.unlock()
+        if shouldSetUp { onState?(.up) }
     }
 
     public func urlSession(_ session: URLSession, webSocketTask: URLSessionWebSocketTask, didOpenWithProtocol protocol: String?) {
         lock.lock()
+        guard task === webSocketTask else { lock.unlock(); return }
         opened = true
         let w = openWaiters.values
         openWaiters = [:]
@@ -94,15 +100,18 @@ public final class Relay: NSObject, @unchecked Sendable, URLSessionWebSocketDele
     }
 
     public func urlSession(_ session: URLSession, webSocketTask: URLSessionWebSocketTask, didCloseWith closeCode: URLSessionWebSocketTask.CloseCode, reason: Data?) {
-        dropped()
+        dropped(for: webSocketTask)
     }
 
     public func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
-        dropped()
+        dropped(for: task as? URLSessionWebSocketTask)
     }
 
-    private func dropped() {
+    /// Drops the current socket. When T is given, ignores callbacks belonging to a replaced/closed
+    /// task so an old cancelled task can never kill a freshly opened socket (e.g. BunkerSigner retry).
+    private func dropped(for t: URLSessionWebSocketTask? = nil) {
         lock.lock()
+        if let t, task !== t { lock.unlock(); return }
         let wasActive = task != nil
         task = nil
         session?.invalidateAndCancel()
@@ -112,9 +121,12 @@ public final class Relay: NSObject, @unchecked Sendable, URLSessionWebSocketDele
         let w = Array(openWaiters.values) + Array(authWaiters.values)
         openWaiters = [:]
         authWaiters = [:]
+        let qs = Array(queries.values)
+        queries = [:]
         lock.unlock()
         oks.values.forEach { $0.resume(throwing: BelfryError.relay("connection closed")) }
         w.forEach { $0.resume(throwing: BelfryError.relay("connection closed")) }
+        qs.forEach { $0.finish() }
         set(.down)
         if wasActive { onDisconnect?() }
     }
@@ -125,9 +137,19 @@ public final class Relay: NSObject, @unchecked Sendable, URLSessionWebSocketDele
         let s = session
         task = nil
         session = nil
+        let oks = pendingOK
+        pendingOK = [:]
+        let w = Array(openWaiters.values) + Array(authWaiters.values)
+        openWaiters = [:]
+        authWaiters = [:]
+        let qs = Array(queries.values)
+        queries = [:]
         lock.unlock()
         t?.cancel(with: .goingAway, reason: nil)
         s?.invalidateAndCancel()
+        oks.values.forEach { $0.resume(throwing: BelfryError.relay("connection closed")) }
+        w.forEach { $0.resume(throwing: BelfryError.relay("connection closed")) }
+        qs.forEach { $0.finish() }
         set(.down)
     }
 
@@ -216,7 +238,7 @@ public final class Relay: NSObject, @unchecked Sendable, URLSessionWebSocketDele
         lock.unlock()
         guard same else { return }
         cur?.cancel(with: .goingAway, reason: nil)
-        dropped()
+        dropped(for: cur)
     }
 
     /// Publishes EVENT and waits for OK (15 s). Throws the relay's reason ("restricted: …"). No
@@ -275,7 +297,7 @@ public final class Relay: NSObject, @unchecked Sendable, URLSessionWebSocketDele
             guard let self else { return }
             switch result {
             case .failure:
-                self.dropped()
+                self.dropped(for: t)
             case .success(let msg):
                 self.heard()
                 switch msg {
@@ -333,17 +355,21 @@ public final class Relay: NSObject, @unchecked Sendable, URLSessionWebSocketDele
             }
         case "AUTH":
             guard arr.count >= 2, let challenge = arr[1] as? String, let signer = authSigner else { return }
-            lock.lock(); challengedFlag = true; lock.unlock()
+            lock.lock(); challengedFlag = true; let cur = task; lock.unlock()
             set(.auth)
             Task {
                 do {
                     let ev = try await signer.sign(Actions.relayAuth(relay: self.url, challenge: challenge))
-                    self.lock.lock(); self.authEventId = ev.id; self.lock.unlock()
-                    self.sendRaw("[\"AUTH\",\(ev.json)]")
+                    self.lock.lock()
+                    let alive = self.task === cur || self.testSink != nil
+                    if alive { self.authEventId = ev.id }
+                    self.lock.unlock()
+                    if alive { self.sendRaw("[\"AUTH\",\(ev.json)]") }
                 } catch {
-                    self.lock.lock(); let w = Array(self.authWaiters.values); self.authWaiters = [:]; self.lock.unlock()
+                    self.lock.lock(); let w = Array(self.authWaiters.values); self.authWaiters = [:]; lock.unlock()
                     w.forEach { $0.resume(throwing: error) }
-                    self.set(.up)
+                    // never leave a challenged, unauthenticated socket sitting `.up` forever
+                    if let cur { self.dropSocket(cur) } else { self.set(.down) }
                 }
             }
         case "NOTICE":

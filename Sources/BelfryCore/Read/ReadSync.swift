@@ -120,30 +120,29 @@ public final class ReadSync: @unchecked Sendable {
         timer = Task { [weak self] in
             try? await Task.sleep(nanoseconds: UInt64(wait * 1_000_000_000))
             if Task.isCancelled { return }
-            await self?.publishNow()
+            self?.publishNow()
         }
         lock.unlock()
     }
 
-    /// The app goes to the background: publish now what waits.
+    /// The app goes to the background (or account switches): queue synchronously in SQLite outbox.
     public func flush() {
         guard shared(), needed() else { return }
         lock.lock(); timer?.cancel(); timer = nil; lock.unlock()
-        Task { await publishNow() }
+        publishNow()
     }
 
-    private func publishNow() async {
+    private func publishNow() {
         guard shared(), needed() else { return }
         lock.lock()
         let out = ReadState.merge(local, remote).prune(now: clock())
         let at = max(remoteAt + 1, clock())
         lock.unlock()
-        guard let content = try? await engine.signer.nip44Encrypt(peer: engine.me, plaintext: out.serialize()) else { schedule(); return }
-        // a newer read state replaces one still waiting in the outbox
+        // a newer read state replaces one still waiting in the outbox; encrypted to myself at send time
         for item in engine.outboxItems() where item.kind == ReadState.kind && item.tags.contains(["d", ReadState.readD]) && item.signed == nil {
             engine.cancel(item.localId)
         }
-        engine.enqueue(Draft(.main, kind: ReadState.kind, content: content, tags: [["d", ReadState.readD]]))
+        engine.enqueueEncryptedToMe(Draft(.main, kind: ReadState.kind, content: out.serialize(), tags: [["d", ReadState.readD]]))
         lock.lock()
         lastPublish = Date()
         remote = out

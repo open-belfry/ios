@@ -96,6 +96,8 @@ extension AppModel {
 
     /// Stops the open session without forgetting it (switching, adding an account).
     func closeLive() {
+        // flush read state into SQLite outbox BEFORE stopping the engine/signer
+        readSync?.flush()
         engine?.stop()
         if let b = engine?.signer as? BunkerSigner { b.disconnect() }
         resetLive()

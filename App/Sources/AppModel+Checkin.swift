@@ -148,17 +148,17 @@ extension AppModel {
         } catch let x as ApiError { return x.message } catch { return BelfryAPI.network }
     }
 
-    /// Take PK out of GROUP (`role: removed` through the belfry; an older belfry or the demo: 9001).
+    /// Take PK out of GROUP: my own 9001 when the relay lets me, else POST /group-roles queued
+    /// through the outbox with an optimistic 9001 display so the removal is immediate and offline-first.
     func removeFromGroup(_ groupId: String, _ pk: String) async -> String? {
-        if isDemo || engine?.localOnly == true { declineApplicant(groupId, pk); return nil }
-        do {
-            try await api.removeFromGroup(channel: groupId, pubkey: pk)
-            await refresh()
+        guard let engine else { return "That did not work. Try again." }
+        let display = Actions.decline(groupId, pubkey: pk)
+        if isDemo || engine.localOnly || derive.mayModerate(group(groupId)) {
+            engine.enqueue(display)
             return nil
-        } catch let x as ApiError where x.code == "update_needed" {
-            declineApplicant(groupId, pk)
-            return nil
-        } catch let x as ApiError { return x.message } catch { return BelfryAPI.network }
+        }
+        engine.enqueueCall(HttpCall(url: config.apiBase + "/group-roles", json: ["channel": groupId, "pubkey": pk, "role": "removed"]), display: display)
+        return nil
     }
 
     private func demoGroupRole(_ groupId: String, _ pk: String, _ role: GroupRole) {

@@ -31,7 +31,9 @@ public final class SyncEngine: @unchecked Sendable {
     private var lastCreatedAt = 0
     private var flushing = false
     private var flushAgain = false
+    private var enqueuedDuringFlush = false
     private var started = false
+    private var stopped = false
     private var firstChannelTried = false
     private var watchdog: Timer?
     private let monitor = NWPathMonitor()
@@ -39,13 +41,22 @@ public final class SyncEngine: @unchecked Sendable {
     private var opening = [Target: Task<Relay, Error>]()
     private var retryStep = 0
     private var retryPending = false
+    /// Batch incoming live relay events into SQLite transactions instead of committing per frame.
+    private var incoming = [NostrEvent]()
+    private var incomingScheduled = false
     /// Each send's steps and timing (SPEC 19.50): the line under a message, About → Diagnostics.
     public let trace = SendTrace()
-    public private(set) var online = true
-    public private(set) var access: AccessState = .unknown
+    private var _online = true
+    public var online: Bool { lock.lock(); defer { lock.unlock() }; return _online }
+    private var _access: AccessState = .unknown
+    public var access: AccessState { lock.lock(); defer { lock.unlock() }; return _access }
     public private(set) var relayStates = [String: Relay.State]()
     private var cache: (version: Int, list: [NostrEvent])?
     public private(set) var version = 0
+
+    /// An unsigned DM rumor queued for old-style wrapping: lets DirectMessages upgrade to sealed
+    /// or hold if encryption state changed while waiting offline.
+    public var wrapDm: ((OutboxItem, NostrEvent, String) async throws -> NostrEvent?)?
 
     /// Something changed (events, outbox, status): views read again. Called on any thread.
     public var onChange: (() -> Void)?
@@ -88,12 +99,12 @@ public final class SyncEngine: @unchecked Sendable {
 
     // ---- the log ----------------------------------------------------------------------------------
 
-    /// All events, with queued outbox items shown as if published (gift wraps excluded).
+    /// All events, with queued outbox items shown as if published (gift wraps and self-encrypted items excluded).
     public func snapshot() -> [NostrEvent] {
         lock.lock(); defer { lock.unlock() }
         if let c = cache, c.version == version { return c.list }
         var list = Array(events.values)
-        for o in outbox.values where o.signed == nil { list.append(o.asEvent(me: me)) }
+        for o in outbox.values where o.signed == nil && o.encryptToMe != true && o.wrapTo == nil { list.append(o.asEvent(me: me)) }
         cache = (version, list)
         return list
     }
@@ -172,7 +183,7 @@ public final class SyncEngine: @unchecked Sendable {
         if GroupLock.refuses(d, locked: locked) { return "" }
         let item = OutboxItem(target: d.target, kind: d.kind, content: d.content, tags: d.tags + [SyncEngine.clientTag],
                               createdAt: nextCreatedAt(), attachments: attachments)
-        put(item)
+        put(item, fresh: true)
         flushSoon()
         return item.localId
     }
@@ -187,7 +198,7 @@ public final class SyncEngine: @unchecked Sendable {
         if GroupLock.refuses(display, locked: locked) { return "" }
         let item = OutboxItem(target: .api, kind: display.kind, content: display.content, tags: display.tags,
                               createdAt: nextCreatedAt(), http: call)
-        put(item)
+        put(item, fresh: true)
         flushSoon()
         return item.localId
     }
@@ -252,11 +263,35 @@ public final class SyncEngine: @unchecked Sendable {
         try await publish(t, ev)
     }
 
+    /// A self-encrypted Nostr event (pins, settings, read state): queued synchronously offline with
+    /// plaintext `content`, encrypted via NIP-44 to myself at send time so offline changes never drop.
+    @discardableResult
+    public func enqueueEncryptedToMe(_ d: Draft) -> String {
+        if guestMode.refuse() { return "" }
+        let item = OutboxItem(target: d.target, kind: d.kind, content: d.content, tags: d.tags + [SyncEngine.clientTag],
+                              createdAt: nextCreatedAt(), encryptToMe: true)
+        put(item, fresh: true)
+        flushSoon()
+        return item.localId
+    }
+
+    /// An unsigned DM rumor queued to be NIP-59 wrapped to RECIPIENT at send time (after encryption
+    /// gates allowed old-style NIP-17): survives offline and retries without dropping the bubble.
+    @discardableResult
+    public func enqueueDmWrap(_ rumor: NostrEvent, to recipient: String) -> String {
+        if guestMode.refuse() { return "" }
+        let item = OutboxItem(target: .main, kind: 1059, content: rumor.json, tags: [["p", recipient]],
+                              createdAt: nextCreatedAt(), dm: rumor.id, wrapTo: recipient)
+        put(item, fresh: true)
+        flushSoon()
+        return item.localId
+    }
+
     @discardableResult
     public func enqueueSigned(_ ev: NostrEvent, target: Target, dm: String?) -> String {
         if guestMode.refuse() { return "" }
         let item = OutboxItem(target: target, kind: ev.kind, content: ev.content, tags: ev.tags, createdAt: ev.createdAt, signed: ev, dm: dm)
-        put(item)
+        put(item, fresh: true)
         flushSoon()
         return item.localId
     }
@@ -267,8 +302,12 @@ public final class SyncEngine: @unchecked Sendable {
     /// Bumped by every change of the outbox (my own actions): the app's snapshot follows it at once.
     public private(set) var outboxVersion = 0
 
-    func put(_ item: OutboxItem) {
-        lock.lock(); outbox[item.localId] = item; outboxVersion += 1; lock.unlock()
+    func put(_ item: OutboxItem, fresh: Bool = false) {
+        lock.lock()
+        outbox[item.localId] = item
+        outboxVersion += 1
+        if fresh && flushing { enqueuedDuringFlush = true }
+        lock.unlock()
         db.putOutbox(item)
         changed()
     }
@@ -290,7 +329,7 @@ public final class SyncEngine: @unchecked Sendable {
         lock.unlock()
         item.status = .queued
         item.error = nil
-        put(item)
+        put(item, fresh: true)
         flushSoon()
     }
 
@@ -317,26 +356,43 @@ public final class SyncEngine: @unchecked Sendable {
     /// A pass left items to try again: the next one after 1, 2, 4… s (not the 15 s watchdog).
     private func retrySoon() {
         lock.lock()
-        if retryPending { lock.unlock(); return }
+        if retryPending || stopped { lock.unlock(); return }
         retryPending = true
         let delay = SyncEngine.outboxStep(retryStep)
         retryStep += 1
         lock.unlock()
         DispatchQueue.global().asyncAfter(deadline: .now() + delay) { [weak self] in
             guard let self else { return }
-            self.lock.lock(); self.retryPending = false; self.lock.unlock()
-            self.flushSoon()
+            self.lock.lock()
+            self.retryPending = false
+            let gone = self.stopped
+            self.lock.unlock()
+            if !gone { self.flushSoon() }
         }
     }
 
     public func flush() async {
         lock.lock()
+        if stopped { lock.unlock(); return }
         if flushing { flushAgain = true; lock.unlock(); return }
         flushing = true
         flushAgain = false
+        enqueuedDuringFlush = false
         lock.unlock()
         let items = outboxItems()
-        let result = await OutboxPass.run(items) { item in
+        let result = await OutboxPass.run(items, onSent: { item, ev in
+            // persist and drop each sent item incrementally so a crash/kill mid-pass never replays it
+            if let ev, item.signed == nil, item.wrapTo == nil {
+                self.lock.lock(); self.events[ev.id] = ev; self.lock.unlock()
+                self.db.add([ev])
+            }
+            self.drop(item.localId)
+            self.onSent?(item, ev)
+        }, onUpdate: { updated in
+            self.lock.lock(); let cur = self.outbox[updated.localId]; self.lock.unlock()
+            if cur != nil, cur != updated { self.put(updated) }
+            if updated.status == .failed { self.onFailed?(updated) }
+        }) { item in
             if !self.localOnly && !self.online { return .error("timeout: offline") }
             let id = item.dm ?? item.localId
             let label = SendTrace.label(item)
@@ -348,26 +404,16 @@ public final class SyncEngine: @unchecked Sendable {
             if !self.localOnly { self.traceEnd(item, id, outcome) }
             return outcome
         }
-        for (item, ev) in result.sent {
-            if let ev, item.signed == nil {
-                lock.lock(); events[ev.id] = ev; lock.unlock()
-                db.add([ev])
-            }
-            drop(item.localId)
-            onSent?(item, ev)
-        }
-        for item in result.items {
-            lock.lock(); let cur = outbox[item.localId]; lock.unlock()
-            if cur != nil, cur != item { put(item) }
-        }
-        for f in result.failed { onFailed?(f) }
         lock.lock()
         if !result.sent.isEmpty { retryStep = 0 }
+        let isStopped = stopped
         lock.unlock()
-        if !result.stalled.isEmpty && !localOnly { retrySoon() }
+        if !result.stalled.isEmpty && !localOnly && !isStopped { retrySoon() }
         lock.lock()
         flushing = false
-        let again = flushAgain && result.items.allSatisfy { $0.status == .failed || $0.tries == 0 }
+        // a newly enqueued item in another lane runs at once, never waiting behind a stalled item's backoff
+        let again = !stopped && (enqueuedDuringFlush || (flushAgain && result.items.allSatisfy { $0.status == .failed || $0.tries == 0 }))
+        enqueuedDuringFlush = false
         lock.unlock()
         if again { await flush() }
     }
@@ -416,6 +462,25 @@ public final class SyncEngine: @unchecked Sendable {
             onPublished?(signed)
             return signed
         }
+        if let recipient = item.wrapTo {
+            guard let rumor = NostrEvent.from(json: item.content) else { throw BelfryError.relay("invalid: malformed dm rumor") }
+            // if the conversation became sealed while offline, let DirectMessages seal/hold it instead
+            let wrapped: NostrEvent
+            if let sealedWrap = try await wrapDm?(item, rumor, recipient) {
+                wrapped = sealedWrap
+            } else {
+                step(SendState.prepare)
+                wrapped = try await GiftWrap.wrap(rumor, to: recipient, signer: signer)
+            }
+            if localOnly {
+                if let why = localRefuse?(wrapped) { throw BelfryError.relay(why) }
+                if recipient == me { add([wrapped], verify: false) }
+                return wrapped
+            }
+            try await publish(item.target, wrapped, step: step)
+            onPublished?(wrapped)
+            return wrapped
+        }
         var content = item.content
         var tags = item.tags
         // format 3: a write in a private group is encrypted, or waits; decided BEFORE any upload
@@ -426,7 +491,7 @@ public final class SyncEngine: @unchecked Sendable {
             let url: String
             var x: String?
             if localOnly {
-                url = file.absoluteString
+                url = item.kind == 0 ? "https://demo.belfry.sh/avatar-\(a.file).jpg" : file.absoluteString
             } else {
                 guard let data = try? Data(contentsOf: file) else { continue }
                 // §23: a private group's file is encrypted on the device before upload
@@ -447,12 +512,23 @@ public final class SyncEngine: @unchecked Sendable {
                 step(SendState.uploading(0, Int64(data.count)))
                 url = try await upload(data, name: a.name, mime: a.mime, sha: x!) { sent, total in step(SendState.uploading(sent, total)) }
             }
+            if item.kind == 0 {
+                // profile avatar upload: replace `picture` in the kind-0 JSON object
+                var obj = (JSON.parse(content) as? [String: Any]) ?? [:]
+                obj["picture"] = url
+                content = JSON.encode(obj)
+                continue
+            }
             var imeta: Tag = ["imeta", "url \(url)", "m \(a.mime)", "size \(a.size)"]
             if let x { imeta.append("x \(x)") }
             if let w = a.width, let h = a.height { imeta.append("dim \(w)x\(h)") }
             imeta.append("alt \(a.name)")
             tags.append(imeta)
             content = content.isEmpty ? url : content + "\n" + url
+        }
+        if item.encryptToMe == true {
+            step(SendState.prepare)
+            content = try await signer.nip44Encrypt(peer: me, plaintext: content)
         }
         step(SendState.sign)
         let template = EventTemplate(kind: item.kind, content: content, tags: tags, createdAt: item.createdAt)
@@ -559,7 +635,15 @@ public final class SyncEngine: @unchecked Sendable {
             if same { self.retryLater(t) }
         }
         try await r.connect()
-        lock.lock(); relays[t] = r; attempts[t] = 0; connNumber[t, default: 0] += 1; lock.unlock()
+        lock.lock()
+        if stopped {
+            lock.unlock()
+            r.onDisconnect = nil
+            r.close()
+            throw BelfryError.relay("connection closed")
+        }
+        relays[t] = r; attempts[t] = 0; connNumber[t, default: 0] += 1
+        lock.unlock()
         subscribe(t, r)
         return r
     }
@@ -572,6 +656,8 @@ public final class SyncEngine: @unchecked Sendable {
     }
 
     func retryLater(_ t: Target) {
+        lock.lock(); let isStopped = stopped; lock.unlock()
+        if isStopped { return }
         let delay = backoff(t)
         DispatchQueue.global().asyncAfter(deadline: .now() + delay) { [weak self] in
             Task { await self?.connect(t) }
@@ -890,6 +976,31 @@ public final class SyncEngine: @unchecked Sendable {
         return try? await withTimeout(Typing.signerWait, "timeout: typing") { try await s.sign(t) }
     }
 
+    private func bufferIncoming(_ ev: NostrEvent) {
+        lock.lock()
+        incoming.append(ev)
+        let full = incoming.count >= 100
+        let schedule = !full && !incomingScheduled
+        if schedule { incomingScheduled = true }
+        lock.unlock()
+        if full {
+            flushIncoming()
+        } else if schedule {
+            DispatchQueue.global().asyncAfter(deadline: .now() + 0.05) { [weak self] in
+                self?.flushIncoming()
+            }
+        }
+    }
+
+    func flushIncoming() {
+        lock.lock()
+        let batch = incoming
+        incoming = []
+        incomingScheduled = false
+        lock.unlock()
+        if !batch.isEmpty { add(batch) }
+    }
+
     /// A relay's events, its ends of stored events and its subscriptions after AUTH (every
     /// connection: a reconnect or the next launch asks again from 0 once AUTH succeeds).
     func wireAnswers(_ r: Relay, _ t: Target) {
@@ -901,10 +1012,11 @@ public final class SyncEngine: @unchecked Sendable {
                 if ev.isValid { self.onTyping?(ev) }
                 return
             }
-            self.add([ev])
+            self.bufferIncoming(ev)
         }
         r.onEOSE = { [weak self, weak r] sub in
             guard let self, let r else { return }
+            self.flushIncoming()
             self.eose(t, sub, relay: r)
         }
         r.refilter = { [weak self] id in
@@ -913,7 +1025,7 @@ public final class SyncEngine: @unchecked Sendable {
             // `since`, which that answer made safe (replaying 2000 events at every reconnect kept
             // the phone busy and live events late)
             self.lock.lock(); let had = self.authedAnswer.contains(t); self.lock.unlock()
-            return self.filters(t, fromStart: !had)
+            return self.filters(t, fromStart: !had) + (self.encFilters?(t) ?? [])
         }
     }
 
@@ -1010,7 +1122,11 @@ public final class SyncEngine: @unchecked Sendable {
             onEOSE?(t)
         }
         guard t == .groups else { return }
-        if access != .ok { access = .ok; changed() }
+        lock.lock()
+        let changedAccess = _access != .ok
+        if changedAccess { _access = .ok }
+        lock.unlock()
+        if changedAccess { changed() }
         firstChannel()
     }
 
@@ -1021,7 +1137,7 @@ public final class SyncEngine: @unchecked Sendable {
 
     func noteRefusal(_ reason: String) {
         if Rx("^(restricted|blocked)|pass|member", [.caseInsensitive]).test(reason) {
-            access = .denied
+            lock.lock(); _access = .denied; lock.unlock()
             changed()
         }
     }
@@ -1040,7 +1156,7 @@ public final class SyncEngine: @unchecked Sendable {
     public func connect(_ t: Target) async {
         if localOnly { return }
         lock.lock()
-        if relays[t]?.isUp == true || connecting.contains(t) || !online { lock.unlock(); return }
+        if stopped || relays[t]?.isUp == true || connecting.contains(t) || !_online { lock.unlock(); return }
         connecting.insert(t)
         lock.unlock()
         defer { lock.lock(); connecting.remove(t); lock.unlock() }
@@ -1056,17 +1172,22 @@ public final class SyncEngine: @unchecked Sendable {
 
     public func start() {
         lock.lock()
-        if started { lock.unlock(); return }
+        if started || stopped { lock.unlock(); return }
         started = true
         lock.unlock()
         monitor.pathUpdateHandler = { [weak self] path in
             guard let self else { return }
             let up = path.status == .satisfied
-            let was = self.online
             // a new network while online (Wi-Fi to mobile) counts as a change too: every socket asked
             let key = path.availableInterfaces.map { "\($0.type)" }.joined(separator: ",") + (path.isExpensive ? "+e" : "")
-            self.lock.lock(); let moved = !self.pathKey.isEmpty && self.pathKey != key; self.pathKey = key; self.lock.unlock()
-            self.online = up
+            self.lock.lock()
+            let isStopped = self.stopped
+            let was = self._online
+            let moved = !self.pathKey.isEmpty && self.pathKey != key
+            self.pathKey = key
+            self._online = up
+            self.lock.unlock()
+            guard !isStopped else { return }
             if up != was {
                 self.changed()
                 if up { self.trace.restart(); self.wake() } else { self.dropSockets() }
@@ -1075,7 +1196,8 @@ public final class SyncEngine: @unchecked Sendable {
             }
         }
         monitor.start(queue: DispatchQueue.global())
-        DispatchQueue.main.async {
+        DispatchQueue.main.async { [weak self] in
+            guard let self, !self.lock.withLock({ self.stopped }) else { return }
             self.watchdog = Timer.scheduledTimer(withTimeInterval: 15, repeats: true) { [weak self] _ in self?.tick() }
         }
         if !localOnly { wake() } // local-only (demo) data is seeded by the app
@@ -1085,7 +1207,10 @@ public final class SyncEngine: @unchecked Sendable {
     /// Network back, app in the foreground, pull to refresh: reconnect, catch up, send.
     public func wake() {
         if localOnly { return }
-        lock.lock(); attempts = [:]; lock.unlock()
+        lock.lock()
+        if stopped { lock.unlock(); return }
+        attempts = [:]
+        lock.unlock()
         // a socket that looks up may have died while the app slept: ask each one now (5 s)
         checkSockets(idle: 0)
         Task {
@@ -1111,7 +1236,13 @@ public final class SyncEngine: @unchecked Sendable {
 
     private func tick() {
         if localOnly { return }
-        if online { for t in [Target.groups, .main] where relays[t]?.isUp != true { Task { await connect(t) } } }
+        lock.lock()
+        let isStopped = stopped
+        let isOnline = _online
+        let down = [Target.groups, .main].filter { relays[$0]?.isUp != true }
+        lock.unlock()
+        guard !isStopped else { return }
+        if isOnline { for t in down { Task { await connect(t) } } }
         checkSockets()
         if outboxItems().contains(where: { $0.status != .failed }) { flushSoon() }
     }
@@ -1120,13 +1251,19 @@ public final class SyncEngine: @unchecked Sendable {
         lock.lock()
         let rs = relays
         relays = [:]
+        let ops = opening
+        opening = [:]
         lock.unlock()
+        for o in ops.values { o.cancel() }
         for r in rs.values { r.onDisconnect = nil; r.close() }
+        bunker?.disconnect()
     }
 
     public func stop() {
+        lock.lock(); stopped = true; lock.unlock()
+        flushIncoming()
         monitor.cancel()
-        DispatchQueue.main.async { self.watchdog?.invalidate() }
+        DispatchQueue.main.async { self.watchdog?.invalidate(); self.watchdog = nil }
         dropSockets()
     }
 

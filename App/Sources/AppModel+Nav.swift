@@ -33,6 +33,7 @@ extension AppModel {
         let signer = engine.signer, me = self.me
         Task { @MainActor in
             guard let plain = try? await signer.nip44Decrypt(peer: me, payload: e.content) else { return }
+            guard self.engine === engine else { return }
             let ids = Pins.parse(plain)
             self.pinsState = MyPinsState(at: e.createdAt, id: e.id, ids: ids)
             engine.db.set(AppModel.kPins, self.pinsState!)
@@ -40,8 +41,8 @@ extension AppModel {
         }
     }
 
-    /// Pin for me / unpin: shown at once, kept on the device, sent (encrypted to myself) for my
-    /// other devices. A newer copy replaces one still waiting in the outbox.
+    /// Pin for me / unpin: shown at once, kept on the device, queued in the outbox (encrypted to
+    /// myself at send time so offline changes never drop). A newer copy replaces one still waiting.
     func togglePinMine(_ id: String) async {
         guard let engine else { return }
         let ids = Pins.toggle(myPins, id)
@@ -49,11 +50,11 @@ extension AppModel {
         let at = max(Int.now, (pinsState?.at ?? 0) + 1)
         pinsState = MyPinsState(at: at, id: "", ids: ids)
         engine.db.set(AppModel.kPins, pinsState!)
-        guard pinsShared, let content = try? await engine.signer.nip44Encrypt(peer: me, plaintext: Pins.serialize(ids)) else { return }
+        guard pinsShared else { return }
         for item in engine.outboxItems() where item.kind == 30078 && item.tags.contains(["d", Pins.d]) && item.signed == nil {
             engine.cancel(item.localId)
         }
-        engine.enqueue(Actions.myPins(encrypted: content))
+        engine.enqueueEncryptedToMe(Draft(.main, kind: 30078, content: Pins.serialize(ids), tags: [["d", Pins.d]]))
     }
 
     /// Pin for everyone (the belfry's admins).
@@ -63,11 +64,12 @@ extension AppModel {
 
     var pinnedForEveryone: [String] { derive.pinnedForEveryone() }
 
-    /// The menu's channels, cached per snapshot and pins.
+    /// The menu's channels, cached per snapshot (including optimistic outbox writes) and pins.
     var menu: (pinned: [String], recent: [String]) {
-        if let c = menuCache, c.version == version, c.pins == myPins { return c.value }
+        let ev = engine?.outboxVersion ?? -1
+        if let c = menuCache, c.version == version, c.outbox == ev, c.pins == myPins { return c.value }
         let v = derive.menuChannels(now: Int.now, pinsMine: myPins)
-        menuCache = (version, myPins, v)
+        menuCache = (version, ev, myPins, v)
         return v
     }
 
@@ -131,11 +133,10 @@ extension AppModel {
         keepChannelAddress(id, a.address)
     }
 
-    /// The part before the @ an answer as the channel goes out from: asked from the belfry just
-    /// before sending (an admin may have changed it: an answer from the old address would
-    /// confuse the outside person), else the kept one, else the one worked out here.
+    /// The part before the @ an answer as the channel goes out from: uses the locally kept /
+    /// derived address immediately (offline first) and refreshes the alias in the background.
     func answerLocal(_ id: String) async -> String {
-        await refreshChannelAddress(id)
+        Task { await refreshChannelAddress(id) }
         let address = channelAddress(id)
         let domain = "@" + config.domain
         // only an address at this belfry's own domain can be a From here

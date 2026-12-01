@@ -36,7 +36,7 @@ struct BelfryApp: App {
                             SignInView(domainHint: model.signInDomainHint ?? model.pendingInvite?.domain)
                         }
                     case .ready:
-                        if model.guestReading, model.sessionMemberLink != nil { MemberInviteScreen() } else { RootView() }
+                        if model.guestReading, model.sessionMemberLink != nil { MemberInviteScreen() } else { RootView().id(model.activeSlot) }
                     }
                 }
             }
@@ -64,7 +64,7 @@ struct BelfryApp: App {
             }
             .onContinueUserActivity(NSUserActivityTypeBrowsingWeb) { act in if let u = act.webpageURL { model.handle(url: u) } }
             .onChange(of: scenePhase) { _, phase in
-                if phase == .background { model.readSync?.flush() }
+                if phase == .background { model.backgroundFlush() }
                 if phase == .active {
                     model.wake()
                     if model.phase == .ready { Task { await model.checkPush() } }

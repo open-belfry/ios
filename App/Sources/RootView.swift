@@ -284,24 +284,43 @@ struct RootView: View {
         }
     }
 
+    private func applyPush(_ p: PushOpen) {
+        closeDrawer()
+        if let id = p.channel {
+            if phone { model.tab = .town }
+            focus = p.message.map { SearchTarget(channel: id, message: $0) }
+            if let root = p.thread { model.openThread = ThreadRoute(group: id, root: root) }
+            if selection == .channel(id) { path = NavigationPath() } else { selection = .channel(id) }
+        } else if let from = p.dmFrom {
+            let conv = MailThreads.nostrConv(author: from, pTags: [], me: model.me)
+            if phone {
+                var np = NavigationPath()
+                np.append(ConvRoute(conv: conv))
+                messagesPath = np
+                model.tab = .messages
+            } else {
+                selection = .messages
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
+                    var np = NavigationPath()
+                    np.append(ConvRoute(conv: conv))
+                    path = np
+                }
+            }
+        } else if phone {
+            // Navigation v2: Messages is a place of the bar
+            model.tab = .messages
+            messagesPath = NavigationPath()
+        } else {
+            selection = .messages
+        }
+    }
+
     private var withPush: some View {
         routed
         .onChange(of: model.pushOpen) { _, p in
             guard let p else { return }
             model.pushOpen = nil
-            closeDrawer()
-            if let id = p.channel {
-                if phone { model.tab = .town }
-                focus = p.message.map { SearchTarget(channel: id, message: $0) }
-                if let root = p.thread { model.openThread = ThreadRoute(group: id, root: root) }
-                if selection == .channel(id) { path = NavigationPath() } else { selection = .channel(id) }
-            } else if phone {
-                // Navigation v2: Messages is a place of the bar
-                model.tab = .messages
-                messagesPath = NavigationPath()
-            } else {
-                selection = .messages
-            }
+            applyPush(p)
         }
         .onChange(of: model.joinedChannel) { _, id in
             guard let id else { return }
@@ -339,6 +358,11 @@ struct RootView: View {
                 // from a printed card: straight to its topic or group (anyone else starts on Home)
                 if phone, model.guestCardTopic == id || model.cardWelcome == id { model.tab = .town }
                 selection = .channel(id)
+            }
+            // a notification tap that arrived on cold launch or right after switching accounts
+            if let p = model.pushOpen {
+                model.pushOpen = nil
+                applyPush(p)
             }
         }
         .onChange(of: model.version) { _, _ in if selection == nil { selection = firstChannel() } }

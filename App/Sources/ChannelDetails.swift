@@ -75,6 +75,7 @@ struct FollowBell: View {
             if model.pushState == .on { PushLevelPicker(id: id) }
         }
         .task {
+            if !loaded, let cached = model.cachedFollow(id) { state = cached; loaded = true }
             state = await model.follow(id)
             loaded = true
         }

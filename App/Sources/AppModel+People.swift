@@ -189,21 +189,24 @@ extension AppModel {
     // ---- profiles -------------------------------------------------------------------------------
 
     /// Name and about in my kind 0 (its other fields kept), and a new picture when given.
+    /// Offline-first: the avatar file is saved locally and uploaded inside the outbox when online.
     func saveProfile(name: String, about: String, picture: Data?) async -> String? {
+        guard let engine else { return "Not signed in." }
         var url: String?
+        var attachments = [Attachment]()
         if let picture {
-            guard let engine else { return "Not signed in." }
             if engine.localOnly {
-                // the demo: an address of its own for the picture, held in the image cache
                 url = "https://demo.belfry.sh/avatar-\(Crypto.sha256(picture).hex.prefix(16)).jpg"
+            } else if let att = saveAttachment(picture, name: "avatar.jpg", mime: "image/jpeg", width: nil, height: nil) {
+                attachments = [att]
+                url = AppModel.attachmentsDir.appendingPathComponent(att.file).absoluteString
             } else {
-                do { url = try await engine.upload(picture, name: "avatar.jpg", mime: "image/jpeg", sha: Crypto.sha256(picture).hex) }
-                catch { return "The picture could not be uploaded. Try again." }
+                return "The picture could not be saved. Try again."
             }
             // the new picture is on this phone already: every face shows it at once, no download
             if let url, let img = UIImage(data: picture) { ImageCache.shared.put(url, img) }
         }
-        engine?.enqueue(Actions.saveProfile(current: derive.myProfileJSON, name: name, about: about, nip05: derive.profiles()[me]?.nip05, picture: url))
+        engine.enqueue(Actions.saveProfile(current: derive.myProfileJSON, name: name, about: about, nip05: derive.profiles()[me]?.nip05, picture: url), attachments: attachments)
         return nil
     }
 
@@ -365,9 +368,19 @@ extension AppModel {
 
     // ---- follows (e-mails of a channel's announcements) -----------------------------------------
 
+    func cachedFollow(_ channel: String) -> String? {
+        if engine?.localOnly != false { return demoFollows[channel] }
+        return engine?.db.get("follows", as: [String: String].self)?[channel]
+    }
+
     func follow(_ channel: String) async -> String? {
         if engine?.localOnly != false { return demoFollows[channel] }
-        return (try? await api.follows())?.byChannel[channel]
+        let e = engine
+        if let got = try? await api.follows() {
+            if self.engine === e { e?.db.set("follows", got.byChannel) }
+            return got.byChannel[channel]
+        }
+        return cachedFollow(channel)
     }
 
     /// CHOICE: asap | weekly | monthly | stop. Returns the frequency now in force (nil: not following) or an error.
@@ -376,7 +389,16 @@ extension AppModel {
             demoFollows[channel] = choice == "stop" ? nil : choice
             return .success(demoFollows[channel])
         }
-        do { return .success(try await api.setFollow(channel: channel, choice: choice)) }
+        let e = engine
+        do {
+            let f = try await api.setFollow(channel: channel, choice: choice)
+            if self.engine === e, let db = e?.db {
+                var map = db.get("follows", as: [String: String].self) ?? [:]
+                map[channel] = f
+                db.set("follows", map)
+            }
+            return .success(f)
+        }
         catch let e as ApiError { return .failure(e) }
         catch { return .failure(ApiError("network", 0, BelfryAPI.network)) }
     }

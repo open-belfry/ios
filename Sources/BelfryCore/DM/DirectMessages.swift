@@ -173,6 +173,7 @@ public final class DirectMessages: @unchecked Sendable {
         adoptOrphans()
         // from the first moment: every queued wrap is looked at before it leaves
         engine.reseal = { [weak self] item in try await self?.reseal(item) }
+        engine.wrapDm = { [weak self] item, rumor, to in try await self?.wrapQueued(item, rumor: rumor, to: to) }
     }
 
     var me: String { engine.me }
@@ -564,20 +565,9 @@ public final class DirectMessages: @unchecked Sendable {
         var targets = [String]()
         for p in to + (selfCopy ? [me] : []) where !targets.contains(p) { targets.append(p) }
         if sealed != nil, conv != nil { hold(rumor) }
-        defer { unhold(rumor.id) } // nothing queued in the end (the signer refused): nothing kept
-        // the seals are signed and encrypted by the signer first (SPEC 19.50: "encrypting")
-        if !engine.localOnly { engine.trace.step(rumor.id, label: "DM", SendState.prepare) }
-        var wraps = [NostrEvent]()
-        do {
-            for p in targets { wraps.append(try await GiftWrap.wrap(rumor, to: p, signer: engine.signer)) }
-        } catch {
-            if !engine.localOnly { engine.trace.end(rumor.id, "not prepared", left: false) }
-            throw error
-        }
-        for (p, w) in zip(targets, wraps) {
-            if engine.localOnly, p == me { engine.add([w], verify: false) }
-            engine.enqueueSigned(w, target: .main, dm: rumor.id)
-        }
+        // queue the unsigned rumor for each recipient in the persistent outbox: NIP-59 wrapping
+        // runs at send time so offline DMs and reactions stay queued and sync automatically
+        for p in targets { engine.enqueueDmWrap(rumor, to: p) }
     }
 
     /// Kept with the device's other messages until its wraps have left (a restart finds it again).
@@ -642,6 +632,23 @@ public final class DirectMessages: @unchecked Sendable {
         }
     }
 
+    /// A queued old-style DM rumor about to be NIP-59 wrapped: if the conversation became sealed
+    /// while offline, seal it instead (or hold until the lock is ready); nil = wrap the old way.
+    func wrapQueued(_ item: OutboxItem, rumor: NostrEvent, to account: String) async throws -> NostrEvent? {
+        guard let s = sealed else {
+            if sealedExpected { throw BelfryError.relay("hold: the lock is not ready yet") }
+            return nil
+        }
+        guard [14, DmFiles.kind, 7, 5].contains(rumor.kind) else { return nil }
+        let conv = MailThreads.nostrConv(author: rumor.pubkey, pTags: rumor.tagValues("p"), me: me)
+        guard s.isSealed(conv) else { return nil }
+        guard await s.refresh([account]) else { throw BelfryError.relay("hold: the lock could not be checked") }
+        do { return try s.wrapOne(rumor, to: account) } catch {
+            if (error as? BelfryError)?.relayMessage == Sealed.tooLong { throw BelfryError.relay("invalid: " + Sealed.tooLong) }
+            throw BelfryError.relay("hold: it can't be locked yet")
+        }
+    }
+
     /// The chips under a direct message, for me.
     public func chips(_ rid: String) -> [DmChip] {
         lock.lock(); defer { lock.unlock() }
@@ -665,10 +672,19 @@ public final class DirectMessages: @unchecked Sendable {
         } else {
             rumor = GiftWrap.rumor(kind: 7, pubkey: me, tags: DmReactions.addTags(message: d.rid, author: d.from, participants: others + [me], me: me, kind: d.kind), content: emoji)
         }
-        // shown once it is on its way: a send that is refused leaves nothing behind
-        try await deliver(rumor, to: others, conv: d.conv)
-        lock.lock(); reactions.apply(rumor); lock.unlock()
+        // immediate optimistic UI: apply locally first, roll back only if security/format gates refuse
+        lock.lock()
+        let prev = reactions
+        reactions.apply(rumor)
+        lock.unlock()
         save()
+        do {
+            try await deliver(rumor, to: others, conv: d.conv)
+        } catch {
+            lock.lock(); reactions = prev; lock.unlock()
+            save()
+            throw error
+        }
     }
 
     /// A message of AUTHOR landed in CONV (typing indicators).
@@ -924,12 +940,12 @@ public final class DirectMessages: @unchecked Sendable {
     }
 
     /// Outbox news: a DM is out once no wrap for someone else waits any more.
-    public func outboxSent(_ item: OutboxItem) {
+    public func outboxSent(_ item: OutboxItem, event: NostrEvent? = nil) {
         guard let rid = item.dm else { return }
         // an e-mail's events as they went out: Try again on one the belfry didn't confirm
         // publishes the SAME events again (UI-69: same ids, never a second e-mail)
         lock.lock()
-        if items[rid]?.kind == 1301, let ev = item.signed, !(mailSent[rid] ?? []).contains(where: { $0.id == ev.id }) {
+        if items[rid]?.kind == 1301, let ev = event ?? item.signed, !(mailSent[rid] ?? []).contains(where: { $0.id == ev.id }) {
             mailSent[rid, default: []].append(ev)
             let all = mailSent.mapValues { $0.map(Sealed.json) }
             lock.unlock()

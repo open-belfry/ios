@@ -88,12 +88,18 @@ public struct OutboxItem: Codable, Hashable, Sendable, Identifiable {
     /// Target `api`: the call to make. KIND / TAGS then describe the change it makes (a 9002 for
     /// a channel's settings), shown in the log until it is out, as a queued event is.
     public var http: HttpCall?
+    /// Plaintext in `content` that is NIP-44 encrypted to myself at send time (pins, settings,
+    /// read state): queued offline without waiting for the remote signer.
+    public var encryptToMe: Bool?
+    /// An unsigned DM rumor JSON in `content` to NIP-59 gift-wrap to this recipient pubkey at send
+    /// time (only after encryption gates allowed old-style NIP-17): survives offline and retries.
+    public var wrapTo: String?
 
     public var id: String { localId }
 
     public init(localId: String = "local-" + Crypto.random(8).hex, target: Target, kind: Int, content: String, tags: [Tag], createdAt: Int,
                 attachments: [Attachment] = [], status: Status = .queued, tries: Int = 0, error: String? = nil, signed: NostrEvent? = nil, dm: String? = nil,
-                http: HttpCall? = nil) {
+                http: HttpCall? = nil, encryptToMe: Bool? = nil, wrapTo: String? = nil) {
         self.localId = localId
         self.target = target
         self.kind = kind
@@ -107,6 +113,8 @@ public struct OutboxItem: Codable, Hashable, Sendable, Identifiable {
         self.signed = signed
         self.dm = dm
         self.http = http
+        self.encryptToMe = encryptToMe
+        self.wrapTo = wrapTo
     }
 
     /// How it shows in the feed until it is out (pubkey = me).
@@ -169,7 +177,7 @@ public enum OutboxPass {
     /// kind (and `d`). A retrying item holds back only its own lane, so a message never waits
     /// behind a read marker or a settings call.
     public static func lane(_ item: OutboxItem) -> String {
-        if let dm = item.dm { return "dm:" + (item.signed?.tag("p") ?? dm) }
+        if let dm = item.dm { return "dm:" + (item.signed?.tag("p") ?? item.wrapTo ?? dm) }
         if let h = item.tags.first(where: { $0.count >= 2 && $0[0] == "h" })?[1] { return "h:" + h }
         let d = item.tags.first(where: { $0.count >= 2 && $0[0] == "d" })?[1]
         return "k:\(item.kind)" + (d.map { ":" + $0 } ?? "")
@@ -190,7 +198,10 @@ public enum OutboxPass {
     /// - a signer that did not answer holds back every item that still needs signing;
     /// - a relay that did not answer holds back its other items, unless the item failed
     ///   `stallsRelayUntil` times already, and never a direct message for another item's sake.
-    public static func run(_ items: [OutboxItem], send: (OutboxItem) async -> SendOutcome) async -> PassResult {
+    public static func run(_ items: [OutboxItem],
+                           onSent: ((OutboxItem, NostrEvent?) -> Void)? = nil,
+                           onUpdate: ((OutboxItem) -> Void)? = nil,
+                           send: (OutboxItem) async -> SendOutcome) async -> PassResult {
         var box = items
         var r = PassResult()
         var lanes = Set<String>()
@@ -210,6 +221,7 @@ public enum OutboxPass {
             case .ok(let ev):
                 box.removeAll { $0.localId == item.localId }
                 r.sent.append((item, ev))
+                onSent?(item, ev)
             case .error(let msg) where msg.hasPrefix("hold:"):
                 // this item waits for something of its own (a sealed wrap whose head could not be
                 // checked): tried again next time, and the items after it still go
@@ -217,11 +229,13 @@ public enum OutboxPass {
                 next.tries += 1
                 next.error = msg
                 box = box.map { $0.localId == item.localId ? next : $0 }
+                onUpdate?(next)
             case .error(let msg):
                 switch Outbox.classify(msg) {
                 case .duplicate:
                     box.removeAll { $0.localId == item.localId }
                     r.sent.append((item, item.signed))
+                    onSent?(item, item.signed)
                 case .failed:
                     var next = item
                     next.tries += 1
@@ -229,11 +243,13 @@ public enum OutboxPass {
                     next.error = msg
                     replace(next)
                     r.failed.append(next)
+                    onUpdate?(next)
                 case .retry:
                     var next = item
                     next.tries += 1
                     next.error = msg
                     replace(next)
+                    onUpdate?(next)
                     r.stalled.insert(item.target)
                     lanes.insert(lane)
                     if signerDown(msg) { signerOut = true }
