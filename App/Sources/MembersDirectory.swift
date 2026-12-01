@@ -172,10 +172,7 @@ struct MembersDirectory: View {
             list = []
         } else {
             // the shown list stays (stored or local) when the belfry can't be asked; the answer replaces it
-            if let l = try? await model.api.directory() {
-                list = l
-                model.keepDirectory(l)
-            }
+            if let l = await model.fetchDirectory("Members") { list = l }
         }
         await model.loadRequests(force: true)
         await model.loadRoles()

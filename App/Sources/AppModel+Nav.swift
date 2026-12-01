@@ -110,8 +110,7 @@ extension AppModel {
         if directoryCount == nil, let kept = UserDefaults.standard.object(forKey: key) as? Int { directoryCount = kept }
         guard !derive.amGuest, !guestReading, force || Date().timeIntervalSince(directoryCountAt) > 600 else { return }
         directoryCountAt = Date()
-        guard let list = try? await api.directory() else { return }
-        keepDirectory(list)
+        _ = await fetchDirectory("count")
     }
 
     // ---- a channel's address (docs/mail.md "A channel's address") --------------------------------
@@ -151,6 +150,23 @@ extension AppModel {
         let l = e.db.get("directory", as: [BelfryAPI.DirCacheRow].self).map(BelfryAPI.fromCache)
         directoryKept = (id, l)
         return l
+    }
+
+    /// Asks the belfry for the directory; a failure keeps what is shown and leaves a line in
+    /// About → Diagnostics (the lead, 2026-12-01: the only signal of a failing refresh): which
+    /// step failed (signer / network / an HTTP code / decode) and how long it took.
+    func fetchDirectory(_ from: String) async -> [DirMember]? {
+        let t0 = Date()
+        do {
+            let l = try await api.directory()
+            keepDirectory(l)
+            return l
+        } catch {
+            let secs = String(format: "%.1f", Date().timeIntervalSince(t0))
+            let why = (error as? ApiError).map { $0.code + ($0.status > 0 ? " \($0.status)" : "") } ?? "error"
+            engine?.trace.note("members list (\(from)) not refreshed: \(why) after \(secs) s")
+            return nil
+        }
     }
 
     func keepDirectory(_ l: [DirMember]) {

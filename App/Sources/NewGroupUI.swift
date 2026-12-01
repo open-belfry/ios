@@ -171,9 +171,8 @@ struct NewGroupPickScreen: View {
         // the kept list at once (offline first); the answer replaces it; a failure only matters
         // when nothing was ever kept on this device
         if people == nil, let kept = model.storedDirectory { people = kept }
-        if let l = try? await model.api.directory() {
+        if let l = await model.fetchDirectory("new group") {
             people = l
-            model.keepDirectory(l)
         } else if people == nil {
             failed = true; people = []
         }
