@@ -418,7 +418,7 @@ public extension BelfryAPI {
     func directory() async throws -> [DirMember] {
         let a = try await signed(base + "/whois", method: "POST", json: ["directory": true])
         // a 200 whose body is not a JSON object is its own case (Diagnostics tells it apart)
-        if a.ok, a.body == nil { throw ApiError("decode", a.status, "The list could not be loaded.") }
+        if a.ok, a.body == nil { throw ApiError("decode", a.status, "The list could not be loaded.") } // its line: "not JSON"
         guard a.ok, let b = a.body else { throw BelfryAPI.fail(a, BelfryAPI.whoisErrors, "The list could not be loaded.") }
         return BelfryAPI.parseDirectory(b)
     }

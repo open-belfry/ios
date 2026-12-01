@@ -156,15 +156,13 @@ extension AppModel {
     /// About → Diagnostics (the lead, 2026-12-01: the only signal of a failing refresh): which
     /// step failed (signer / network / an HTTP code / decode) and how long it took.
     func fetchDirectory(_ from: String) async -> [DirMember]? {
-        let t0 = Date()
+        // the call itself leaves the cause line (BelfryAPI.onFail); this says which screen it was
         do {
             let l = try await api.directory()
             keepDirectory(l)
             return l
         } catch {
-            let secs = String(format: "%.1f", Date().timeIntervalSince(t0))
-            let why = (error as? ApiError).map { $0.code + ($0.status > 0 ? " \($0.status)" : "") } ?? "error"
-            engine?.trace.note("members list (\(from)) not refreshed: \(why) after \(secs) s")
+            engine?.trace.note("members list (\(from)) kept as it was")
             return nil
         }
     }

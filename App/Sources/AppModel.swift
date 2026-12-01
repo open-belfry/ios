@@ -655,7 +655,10 @@ final class AppModel: ObservableObject {
     }
 
     /// The belfry's HTTP API, signed as me.
-    var api: BelfryAPI { BelfryAPI(config: config, signer: engine?.signer, guestMode: engine?.guestMode) }
+    var api: BelfryAPI {
+        let trace = engine?.trace
+        return BelfryAPI(config: config, signer: engine?.signer, guestMode: engine?.guestMode, onFail: { trace?.note($0) })
+    }
 
     func updateAddress() {
         guard let dms else { return }

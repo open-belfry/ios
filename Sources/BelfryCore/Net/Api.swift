@@ -217,11 +217,29 @@ public struct BelfryAPI: Sendable {
     /// Guest mode: signed calls that write are refused on the device (SPEC 19.26).
     public let guestMode: GuestModeGate?
 
-    public init(config: BelfryConfig, signer: Signer?, session: URLSession = .shared, guestMode: GuestModeGate? = nil) {
+    /// A failed signed call's cause, one line for About → Diagnostics (the lead, 2026-12-01: a
+    /// screen that keeps what it shows must still leave a signal).
+    public let onFail: (@Sendable (String) -> Void)?
+
+    public init(config: BelfryConfig, signer: Signer?, session: URLSession = .shared, guestMode: GuestModeGate? = nil,
+                onFail: (@Sendable (String) -> Void)? = nil) {
         self.config = config
         self.signer = signer
         self.session = session
         self.guestMode = guestMode
+        self.onFail = onFail
+    }
+
+    /// "POST /whois: signer after 20.3 s (signer socket up, last heard 4 s ago)": never the
+    /// host, the body or a key.
+    static func failLine(url: String, method: String, cause: String, secs: Double, signer: Signer?) -> String {
+        let path = URL(string: url).map { $0.path } ?? ""
+        let short = path.range(of: "/api/v1").map { String(path[$0.upperBound...]) } ?? path
+        var out = "\(method) \(short): \(cause) after " + String(format: "%.1f", secs) + " s"
+        if cause == "signer", let b = signer as? BunkerSigner {
+            out += " (signer socket \(b.relay.state.rawValue), last heard \(Int(b.relay.quietFor)) s ago)"
+        }
+        return out
     }
 
     var base: String { config.apiBase }
@@ -259,11 +277,24 @@ public struct BelfryAPI: Sendable {
             do { try guestMode.check(url: url, method: method) } catch { throw ApiError("guest_mode", 0, GuestModeRefused.message) }
         }
         let body = try json.map { try JSONSerialization.data(withJSONObject: $0) }
+        let t0 = Date()
+        let note = { (cause: String) in
+            onFail?(BelfryAPI.failLine(url: url, method: method, cause: cause, secs: Date().timeIntervalSince(t0), signer: signer))
+        }
         let auth: String
         do { auth = try await BelfryAPI.header(signer, url: url, method: method, body: body) } catch {
+            note("signer")
             throw ApiError("signer", 0, "Your signer did not answer. Check your connection and try again.")
         }
-        return try await send(url, method: method, body: body, authorization: auth)
+        do {
+            let a = try await send(url, method: method, body: body, authorization: auth)
+            if !a.ok { note("http \(a.status)" + (a.error.isEmpty ? "" : " " + String(a.error.prefix(40)))) }
+            else if a.body == nil { note("http \(a.status), not JSON") }
+            return a
+        } catch {
+            note((error as? ApiError)?.code ?? "network")
+            throw error
+        }
     }
 
     func plain(_ url: String) async throws -> Answer { try await send(url, method: "GET", body: nil, authorization: nil) }

@@ -210,6 +210,15 @@ final class DirectoryTests: XCTestCase {
         XCTAssertEqual(d[0].agents.map(\.name), ["Scout"])
     }
 
+    /// A failed signed call's Diagnostics line: the path only, never the host or a key.
+    func testFailLine() throws {
+        let me = try LocalSigner(secret: Keys.generateSecret())
+        XCTAssertEqual(BelfryAPI.failLine(url: "https://belfry.example.org/api/v1/whois", method: "POST", cause: "network", secs: 20.04, signer: me),
+                       "POST /whois: network after 20.0 s")
+        XCTAssertEqual(BelfryAPI.failLine(url: "https://belfry.example.org/api/v1/me/follows", method: "GET", cause: "http 429 rate_limited", secs: 0.3, signer: nil),
+                       "GET /me/follows: http 429 rate_limited after 0.3 s")
+    }
+
     /// Kept on the device (kv `directory`) and drawn from there first: the same list comes back.
     func testCacheRoundTrip() throws {
         let a = String(repeating: "a", count: 64), b = String(repeating: "b", count: 64)
