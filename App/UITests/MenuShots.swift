@@ -342,37 +342,87 @@ final class MenuShots: XCTestCase {
     private func endRow(_ app: XCUIApplication, _ text: String) -> XCUIElement {
         app.buttons.matching(identifier: "channel-end").matching(NSPredicate(format: "label CONTAINS %@", text)).firstMatch
     }
-    /// Round 7, in one shape (2026-11-22): a to-do row opens its own screen (not the tick); ••• →
-    /// Assign to… puts it on someone (the header's row names them), ••• → Unassign takes it off
-    /// again ("Unassigned"), and ••• then offers Claim it.
+    /// IOS-31: a to-do row swiped right offers Me and Someone else…; its screen says who is on
+    /// it at the top: Assign to… opens the people list (a sheet), a person puts it on them (Take it
+    /// over · Reassign… then), ••• → Unassign takes it off again (Assign to me back).
     func testTodoAssign() {
         let app = launch("todos")
-        let row = app.buttons["todo-open"].firstMatch
-        XCTAssertTrue(row.waitForExistence(timeout: 10), "no to-do row")
+        // the To-dos screen's own list cell (the feed under it keeps its own to-do buttons in the tree)
+        let cell = app.cells.containing(.button, identifier: "todo-open").firstMatch
+        XCTAssertTrue(cell.waitForExistence(timeout: 12), "no to-do row in the To-dos list")
+        let row = cell.buttons["todo-open"].firstMatch
+        // a slow drag from the row's left edge (a fast swipeRight() left the row in place, run 46506622424)
+        func dragRight() {
+            let from = cell.coordinate(withNormalizedOffset: CGVector(dx: 0.05, dy: 0.5))
+            from.press(forDuration: 0.1, thenDragTo: cell.coordinate(withNormalizedOffset: CGVector(dx: 0.4, dy: 0.5)),
+                       withVelocity: .default, thenHoldForDuration: 0.3)
+        }
+        dragRight()
+        if !app.buttons["Me"].firstMatch.waitForExistence(timeout: 3) { dragRight() }
+        XCTAssertTrue(app.buttons["Me"].firstMatch.waitForExistence(timeout: 5), "the right swipe offers no Me")
+        XCTAssertTrue(app.buttons["Someone else…"].firstMatch.exists, "the right swipe offers no Someone else…")
+        sleep(1)
+        shot("58a-todo-swipe")
+        // close the actions: a tap on the row's text side closes them without opening
+        cell.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.5)).tap()
+        sleep(1)
+        if !row.isHittable { cell.swipeLeft(); sleep(1) }
         row.tap()
         let more = app.buttons["todo-more"].firstMatch
         XCTAssertTrue(more.waitForExistence(timeout: 5), "the to-do's screen did not open")
-        shot("58-todo")
+        // Xavier 2026-11-30: the ⋯ menu has Copy link; a held comment reacts and copies its link
         more.tap()
-        let assign = app.buttons["Assign to…"].firstMatch
-        XCTAssertTrue(assign.waitForExistence(timeout: 5), "no Assign to… in •••")
-        assign.tap()
+        XCTAssertTrue(app.buttons["Copy link"].firstMatch.waitForExistence(timeout: 5), "the ⋯ menu has no Copy link")
+        sleep(1)
+        shot("58c-todo-more-link")
+        app.buttons["Copy link"].firstMatch.tap()
+        let field = app.textFields["todo-comment"].firstMatch
+        XCTAssertTrue(field.waitForExistence(timeout: 5), "no Comment field")
+        sleep(1) // the menu finishes closing first
+        field.tap()
+        if !app.keyboards.firstMatch.waitForExistence(timeout: 3) { field.tap() }
+        XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5), "the Comment field took no focus")
+        field.typeText("Held comment")
+        app.buttons["Send the comment"].firstMatch.tap()
+        let said = app.staticTexts["Held comment"].firstMatch
+        XCTAssertTrue(said.waitForExistence(timeout: 8), "the comment did not show")
+        sleep(2) // the outbox sends it (demo): a pending comment has no reactions
+        said.press(forDuration: 1.0)
+        XCTAssertTrue(app.buttons["Copy link"].firstMatch.waitForExistence(timeout: 5), "a held comment has no Copy link")
+        XCTAssertTrue(app.buttons["More reactions"].firstMatch.exists, "a held comment has no reactions")
+        sleep(1)
+        shot("58d-todo-comment-held")
+        // close the menu: a tap at the top of the screen
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.08)).tap()
+        sleep(1)
+        // Who is on it (IOS-31); by identifier or by its words
+        func assignToButton() -> XCUIElement {
+            let byId = app.buttons["assign-to"].firstMatch
+            return byId.exists ? byId : app.buttons["Assign to…"].firstMatch
+        }
+        if !app.buttons["assign-to"].firstMatch.waitForExistence(timeout: 4) && !app.buttons["Assign to…"].firstMatch.exists {
+            // the drag went all the way and took it ("Me"): let it go to start from nobody
+            more.tap()
+            let letGo = app.buttons["Let it go"].firstMatch
+            if letGo.waitForExistence(timeout: 4) { letGo.tap() }
+            _ = app.buttons["Assign to…"].firstMatch.waitForExistence(timeout: 8)
+        }
+        let assignTo = assignToButton()
+        XCTAssertTrue(assignTo.waitForExistence(timeout: 4), "no Who is on it with Assign to…")
+        shot("58-todo")
+        assignTo.tap()
         let person = app.buttons.matching(identifier: "assign-person").element(boundBy: 1)
         XCTAssertTrue(person.waitForExistence(timeout: 5), "no one to assign")
         shot("58-todo-assign")
         person.tap()
-        let header = app.buttons["todo-header"].firstMatch
-        XCTAssertTrue(header.waitForExistence(timeout: 5), "no header after assigning")
-        expectation(for: NSPredicate(format: "NOT (label CONTAINS 'Unassigned')"), evaluatedWith: header)
-        waitForExpectations(timeout: 8)
+        XCTAssertTrue(app.buttons["Reassign…"].firstMatch.waitForExistence(timeout: 8), "assigning did not offer Reassign…")
+        sleep(1)
+        shot("58b-todo-assigned")
         more.tap()
         let unassign = app.buttons["Unassign"].firstMatch
         XCTAssertTrue(unassign.waitForExistence(timeout: 5), "assigning did not offer Unassign")
         unassign.tap()
-        expectation(for: NSPredicate(format: "label CONTAINS 'Unassigned'"), evaluatedWith: header)
-        waitForExpectations(timeout: 8)
-        more.tap()
-        XCTAssertTrue(app.buttons["Claim it"].firstMatch.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["Assign to me"].firstMatch.waitForExistence(timeout: 8), "unassigning did not bring back Assign to me")
     }
 
     /// Round 7: a member link shows "You're invited…" (no channel); Sign up → name, e-mail, the

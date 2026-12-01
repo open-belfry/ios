@@ -69,6 +69,9 @@ extension Derive {
     /// The link to one message or thread reply: …/#/c/<channel>/m/<event id> ("Copy link").
     public func messageURL(_ group: String, _ messageId: String) -> String { channelURL(group) + "/m/" + messageId }
 
+    /// The link to a to-do: …/#/c/<channel>/todo/<task id> (SPEC 19.61, vectors/references.json).
+    public func todoURL(_ group: String, _ taskId: String) -> String { channelURL(group) + "/todo/" + taskId }
+
     /// Where a message link leads in a channel this key reads.
     public enum MessagePlace: Equatable, Sendable {
         /// A message of the channel's feed: the channel, scrolled to it.

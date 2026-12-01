@@ -130,8 +130,25 @@ struct TodoScreen: View {
         let about = d.todoDescription(key.group, t)
         ScrollViewReader { proxy in
             List {
-                if lv == .pulled || (lv == .mid && (t.due != nil || about != nil)) {
-                    TodoTop(t: t, group: key.group, about: about, pulled: lv == .pulled, mayEdit: t.author == model.me && !locked, go: go,
+                // IOS-31: who is on it, at the top; nobody: Assign to me · Assign to…
+                if !t.done && !locked {
+                    WhoIsOnItCard(title: "Who is on it", state: d.todoAssignState(key.group, t), nobody: "Nobody on it yet", sinceWord: "On it since",
+                                  assignMe: { model.assignTodo(t, in: key.group, to: model.me) },
+                                  pick: { hideKeyboard(); picking = true },
+                                  markDone: { model.todo(t, in: key.group, "done") })
+                        .listRowSeparator(.hidden)
+                        .listRowBackground(Color.clear)
+                        .listRowInsets(EdgeInsets(top: 8, leading: 16, bottom: 8, trailing: 16))
+                }
+                // CH-87 (todos/done-iphone): done = who did it and the day, no assign rows; the due date hidden
+                if t.done {
+                    DoneBox(step: d.todoDoneBy(key.group, t), doneAt: t.doneAt)
+                        .listRowSeparator(.hidden)
+                        .listRowBackground(Color.clear)
+                        .listRowInsets(EdgeInsets(top: 8, leading: 16, bottom: 8, trailing: 16))
+                }
+                if t.done ? about != nil || t.source != nil : lv == .pulled || (lv == .mid && (t.due != nil || about != nil)) {
+                    TodoTop(t: t.done ? t.withoutDue : t, group: key.group, about: about, pulled: lv == .pulled, mayEdit: t.author == model.me && !locked, go: go,
                             more: { withAnimation(.snappy) { level = .pulled } }, due: { hideKeyboard(); dueOpen = true },
                             edit: { hideKeyboard(); editOpen = true })
                         .listRowSeparator(.hidden)
@@ -140,12 +157,17 @@ struct TodoScreen: View {
                 if t.pending {
                     Label("Not sent yet", systemImage: "clock").font(.footnote).foregroundStyle(.secondary).listRowSeparator(.hidden)
                 }
-                ForEach(Array(TodoDay.group(lines).enumerated()), id: \.offset) { _, day in
+                if t.done {
+                    TodoTimelineSection(steps: d.todoTimeline(key.group, t.id))
+                    Text("Discussion").font(.footnote.weight(.semibold)).foregroundStyle(.secondary).textCase(.uppercase)
+                        .listRowSeparator(.hidden).listRowInsets(EdgeInsets(top: 16, leading: 16, bottom: 4, trailing: 16))
+                }
+                ForEach(Array(TodoDay.group(t.done ? lines.filter(\.isComment) : lines).enumerated()), id: \.offset) { _, day in
                     Text(day.title).font(.footnote.weight(.semibold)).foregroundStyle(.secondary)
                         .frame(maxWidth: .infinity).listRowSeparator(.hidden)
                         .listRowInsets(EdgeInsets(top: 12, leading: 16, bottom: 4, trailing: 16))
                     ForEach(day.lines) { l in
-                        TodoLineRow(line: l, group: key.group).listRowSeparator(.hidden).id(l.id)
+                        TodoLineRow(line: l, group: key.group, task: t.id, locked: locked).listRowSeparator(.hidden).id(l.id)
                             .listRowInsets(EdgeInsets(top: 6, leading: 16, bottom: 6, trailing: 16))
                     }
                 }
@@ -175,7 +197,11 @@ struct TodoScreen: View {
                 dismiss()
             }
         } message: { Text("It goes for everyone in \(channelName).") }
-        .navigationDestination(isPresented: $picking) { AssignPicker(key: key).overRoot() }
+        .sheet(isPresented: $picking) {
+            AssignPickerSheet(subtitle: t.title, group: key.group, current: t.assignee,
+                              secondary: { pk in TodoAssign.onWords(d, key.group, pk) },
+                              assign: { pk in if t.assignee != pk { model.assignTodo(t, in: key.group, to: pk) } })
+        }
         .navigationDestination(isPresented: $dueOpen) { TodoDueScreen(key: key).overRoot() }
         .navigationDestination(isPresented: $editOpen) { TodoEditScreen(key: key).overRoot() }
         .onAppear {
@@ -192,26 +218,33 @@ struct TodoScreen: View {
     private func moreMenu(_ t: TodoTask) -> some View {
         let mine = t.assignee == model.me
         return Menu {
+            // IOS-31: Assign to me / Take it over / Reassign… are on the screen; Unassign and Delete here
             if !t.done {
-                if !mine {
-                    Button { model.assignTodo(t, in: key.group, to: model.me) } label: {
-                        Label(t.assignee == nil ? "Claim it" : "Take it over", systemImage: "hand.raised")
-                    }
-                }
-                Button { hideKeyboard(); picking = true } label: { Label("Assign to…", systemImage: "person.badge.plus") }
                 if t.assignee != nil {
                     Button { model.assignTodo(t, in: key.group, to: nil) } label: {
                         Label(mine ? "Let it go" : "Unassign", systemImage: "person.crop.circle.badge.minus")
                     }
                 }
             }
+            if t.done {
+                // CH-87: back to the open screen with its assign rows; the timeline adds "Reopened by"
+                Button { model.todo(t, in: key.group, "undone") } label: { Label("Reopen", systemImage: "arrow.uturn.backward.circle") }
+            }
             if t.author == model.me {
-                Button { hideKeyboard(); dueOpen = true } label: {
-                    Label(t.due == nil ? "Add a due date" : "Change the due date", systemImage: "calendar")
+                if !t.done {
+                    Button { hideKeyboard(); dueOpen = true } label: {
+                        Label(t.due == nil ? "Add a due date" : "Change the due date", systemImage: "calendar")
+                    }
                 }
                 Divider()
                 Button(role: .destructive) { askDelete = true } label: { Label("Delete the to-do", systemImage: "trash") }
             }
+            // Xavier: "the ... menu top right should also allow me to get the link to the todo"
+            Divider()
+            Button {
+                UIPasteboard.general.string = model.derive.todoURL(key.group, t.id)
+                UINotificationFeedbackGenerator().notificationOccurred(.success)
+            } label: { Label("Copy link", systemImage: "link") }
         } label: { Image(systemName: "ellipsis.circle") }
         .accessibilityLabel("More")
         .accessibilityIdentifier("todo-more")
@@ -240,6 +273,99 @@ struct TodoScreen: View {
 
     private var channelName: String {
         model.derive.label(key.group)
+    }
+}
+
+/// A done to-do's box: the green tick, "Done", who did it and the day (CH-87).
+struct DoneBox: View {
+    @EnvironmentObject var model: AppModel
+    let step: TodoStep?
+    let doneAt: Int?
+
+    var body: some View {
+        HStack(spacing: 12) {
+            Image(systemName: "checkmark.circle.fill").font(.title).foregroundStyle(.green).accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 2) {
+                Text("Done").font(.headline)
+                Text(line).font(.subheadline).foregroundStyle(.secondary)
+            }
+            Spacer(minLength: 0)
+        }
+        .padding(16)
+        .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier("todo-done-box")
+    }
+
+    private var line: String {
+        let at = step?.at ?? doneAt
+        let who = step.map { $0.by == model.me ? "you" : model.name($0.by) }
+        return [who.map { "By " + $0 }, at.map { TodoFormat.day($0) }].compactMap { $0 }.joined(separator: " · ")
+    }
+}
+
+/// The timeline, newest first, each with its date and time (CH-87).
+struct TodoTimelineSection: View {
+    @EnvironmentObject var model: AppModel
+    let steps: [TodoStep]
+
+    var body: some View {
+        Text("Timeline").font(.footnote.weight(.semibold)).foregroundStyle(.secondary).textCase(.uppercase)
+            .listRowSeparator(.hidden).listRowInsets(EdgeInsets(top: 16, leading: 16, bottom: 4, trailing: 16))
+        ForEach(Array(steps.enumerated()), id: \.offset) { _, s in
+            HStack(alignment: .firstTextBaseline, spacing: 10) {
+                Image(systemName: icon(s.kind)).foregroundStyle(s.kind == .done ? Color.green : Color.secondary).frame(width: 20)
+                    .accessibilityHidden(true)
+                Text(words(s)).font(.subheadline)
+                Spacer(minLength: 8)
+                Text(TodoFormat.day(s.at) + ", " + TodoFormat.time(s.at)).font(.footnote).foregroundStyle(.secondary).monospacedDigit()
+            }
+            .accessibilityElement(children: .combine)
+            .listRowSeparator(.hidden)
+            .listRowInsets(EdgeInsets(top: 6, leading: 16, bottom: 6, trailing: 16))
+        }
+    }
+
+    private func name(_ pk: String) -> String { pk == model.me ? "you" : model.name(pk) }
+
+    private func words(_ s: TodoStep) -> String {
+        switch s.kind {
+        case .done: return "Done by " + name(s.by)
+        case .reopened: return "Reopened by " + name(s.by)
+        case .taken: return "Taken by " + name(s.by)
+        case .assigned(let to): return "Assigned to \(name(to)) by \(name(s.by))"
+        case .unassigned: return "Unassigned by " + name(s.by)
+        case .edited: return "Edited by " + name(s.by)
+        case .made: return "Made by " + name(s.by)
+        }
+    }
+
+    private func icon(_ k: TodoStep.Kind) -> String {
+        switch k {
+        case .done: return "checkmark.circle.fill"
+        case .reopened: return "arrow.uturn.backward.circle"
+        case .taken, .assigned: return "person.crop.circle"
+        case .unassigned: return "person.crop.circle.badge.minus"
+        case .edited: return "pencil"
+        case .made: return "plus.circle"
+        }
+    }
+}
+
+extension TodoTask {
+    /// Due is hidden once it's done (CH-87).
+    var withoutDue: TodoTask { var c = self; c.due = nil; return c }
+}
+
+extension TodoEntry {
+    var isComment: Bool { if case .comment = what { return true } else { return false } }
+}
+
+enum TodoAssign {
+    /// "On 2 to-dos here" (open ones in GROUP), nil for none.
+    static func onWords(_ d: Derive, _ group: String, _ pk: String) -> String? {
+        let n = d.tasks(group).filter { !$0.done && $0.assignee == pk }.count
+        return n == 0 ? nil : n == 1 ? "On 1 to-do here" : "On \(n) to-dos here"
     }
 }
 
@@ -415,14 +541,66 @@ struct TodoTop: View {
     }
 }
 
-/// A comment (face, name, time, text) or a quiet line (icon, bold name, what happened, time).
+/// A comment (face, name, time, text, reactions) or a quiet line (icon, bold name, what happened, time).
+/// Held, a comment opens the message menu's short form (Xavier, 2026-11-30: "I should be able to long
+/// press on any message even comments on a todo to react or to get the link to it").
 struct TodoLineRow: View {
     @EnvironmentObject var model: AppModel
     let line: TodoEntry
     let group: String
+    var task: String = ""
+    var locked = false
+    @State private var moreEmoji = false
 
     var body: some View {
         if case .comment(let text) = line.what {
+            let m = model.derive.todoComment(line.id)
+            let reactions = model.derive.reactions(group)[line.id] ?? []
+            commentBody(text, reactions: reactions, m: m)
+                .padding(.horizontal, 8).padding(.vertical, 4)
+                .background(Color(.systemBackground))
+                .contentShape(.contextMenuPreview, RoundedRectangle(cornerRadius: 14, style: .continuous))
+                .contextMenu { if let m { commentMenu(m, text: text) } }
+                .padding(.horizontal, -8).padding(.vertical, -4)
+                .sheet(isPresented: $moreEmoji) {
+                    EmojiPicker { e in
+                        if let m { model.toggleReaction(e, on: m, in: group) }
+                        moreEmoji = false
+                    }
+                }
+        } else {
+            quietLine
+        }
+    }
+
+    @ViewBuilder private func commentMenu(_ m: Message, text: String) -> some View {
+        let pending = model.pending(m.id) != nil
+        if !pending && !locked && !model.derive.amGuest {
+            ControlGroup {
+                ForEach(EmojiUsage.top(4), id: \.self) { e in
+                    Button { model.toggleReaction(e, on: m, in: group) } label: { Text(e) }
+                        .accessibilityLabel("React with \(e)")
+                }
+                Button { moreEmoji = true } label: { Label("More reactions", systemImage: "face.smiling") }
+            }
+            .controlGroupStyle(.compactMenu)
+        }
+        Section {
+            if !text.isEmpty {
+                Button {
+                    UIPasteboard.general.string = model.derive.plainRefs(text, npub: "@…", links: false)
+                    UINotificationFeedbackGenerator().notificationOccurred(.success)
+                } label: { Label("Copy text", systemImage: "doc.on.doc") }
+            }
+            // a comment has no address of its own on the web or Android yet: its to-do's link
+            Button {
+                UIPasteboard.general.string = model.derive.todoURL(group, task)
+                UINotificationFeedbackGenerator().notificationOccurred(.success)
+            } label: { Label("Copy link", systemImage: "link") }
+        }
+    }
+
+    private func commentBody(_ text: String, reactions: [Reaction], m: Message?) -> some View {
             HStack(alignment: .top, spacing: 10) {
                 Avatar(pubkey: line.author, size: 32)
                 VStack(alignment: .leading, spacing: 2) {
@@ -437,10 +615,20 @@ struct TodoLineRow: View {
                         Text(MarkdownText.plainLinks(text)).font(.body)
                     }
                     MediaBlock(media: line.media)
+                    if !reactions.isEmpty {
+                        ReactionBar(reactions: reactions) { e in
+                            if locked { return }
+                            if let m { model.toggleReaction(e, on: m, in: group) }
+                        }
+                        .padding(.top, 2)
+                    }
                 }
+                Spacer(minLength: 0)
             }
             .accessibilityElement(children: .contain)
-        } else {
+    }
+
+    private var quietLine: some View {
             HStack(alignment: .firstTextBaseline, spacing: 8) {
                 Image(systemName: icon).font(.footnote).foregroundStyle(tint).frame(width: 20)
                 (Text(who(line.author)).fontWeight(.semibold) + Text(" " + words) + Text("  " + TodoFormat.time(line.at)).foregroundColor(.secondary))
@@ -448,7 +636,6 @@ struct TodoLineRow: View {
             }
             .foregroundStyle(.secondary)
             .accessibilityElement(children: .combine)
-        }
     }
 
     private func who(_ pk: String) -> String { pk == model.me ? "You" : model.name(pk) }

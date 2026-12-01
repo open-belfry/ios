@@ -46,6 +46,44 @@ final class TodoShapeTests: XCTestCase {
         XCTAssertEqual(d.todoLines("g", task.id).map(\.what), [.made(from: nil), .claimed, .comment("Thanks"), .done])
         XCTAssertEqual(d.tasks("g").first?.doneAt, 130)
     }
+
+    /// CH-87: a done to-do's timeline, newest first, only the steps that happened.
+    func testDoneTimeline() throws {
+        let task = ev(A, 2100, 100, Actions.taskTags("g"), "Fix the gate")
+        let assign = ev(A, 2101, 105, [["e", task.id], ["action", "assign"], ["p", B]] + Actions.taskTags("g"))
+        let edit = ev(A, 1010, 108, Actions.setTaskDue(task, title: "Fix the gate", due: nil).tags, "Fix the gate")
+        let unassign = ev(A, 2101, 106, [["e", task.id], ["action", "unassign"], ["p", B]] + Actions.taskTags("g"))
+        let claim = ev(B, 2101, 110, [["e", task.id], ["action", "claim"]] + Actions.taskTags("g"))
+        let comment = ev(A, 2103, 120, [["e", task.id]] + Actions.taskTags("g"), "Thanks")
+        let letGo = ev(B, 2101, 122, [["e", task.id], ["action", "unclaim"]] + Actions.taskTags("g"))
+        let claim2 = ev(B, 2101, 125, [["e", task.id], ["action", "claim"]] + Actions.taskTags("g"))
+        let done = ev(B, 2101, 130, [["e", task.id], ["action", "done"]] + Actions.taskTags("g"))
+        let d = Derive(events: [task, assign, unassign, edit, claim, comment, letGo, claim2, done], me: A)
+        let steps = d.todoTimeline("g", task.id)
+        XCTAssertEqual(steps.map(\.kind), [.done, .taken, .unassigned, .taken, .edited, .unassigned, .assigned(to: B), .made])
+        XCTAssertEqual(steps.map(\.at), [130, 125, 122, 110, 108, 106, 105, 100])
+        XCTAssertEqual(d.todoDoneBy("g", try XCTUnwrap(d.tasks("g").first))?.by, B)
+        // reopened: on top, and no longer done
+        let undone = ev(A, 2101, 140, [["e", task.id], ["action", "undone"]] + Actions.taskTags("g"))
+        let d2 = Derive(events: [task, assign, unassign, edit, claim, comment, letGo, claim2, done, undone], me: A)
+        XCTAssertEqual(d2.todoTimeline("g", task.id).first?.kind, .reopened)
+        XCTAssertNil(d2.todoDoneBy("g", try XCTUnwrap(d2.tasks("g").first)))
+    }
+
+    /// A held comment reacts like a message; the ⋯ menu's link opens the to-do (SPEC 19.61).
+    func testCommentReactionAndTodoLink() throws {
+        let task = ev(A, 2100, 100, Actions.taskTags("g"), "Fix the gate")
+        let comment = ev(A, 2103, 120, [["e", task.id]] + Actions.taskTags("g"), "Thanks")
+        let m = try XCTUnwrap(Derive(events: [task, comment], me: B).todoComment(comment.id))
+        XCTAssertEqual(m.text, "Thanks")
+        let r = Actions.react("g", messageId: m.ev.id, author: m.ev.pubkey, emoji: "👍", kind: m.ev.kind)
+        let d = Derive(events: [task, comment, ev(B, 7, 130, r.tags, r.content)], me: B)
+        XCTAssertEqual(d.reactions("g")[comment.id]?.first?.emoji, "👍")
+        XCTAssertNotNil(d.reactions("g")[comment.id]?.first?.mine)
+        XCTAssertEqual(d.todoLines("g", task.id).count, 2) // the reaction is no line of the to-do
+        XCTAssertNil(d.todoComment(task.id))
+        XCTAssertTrue(d.todoURL("g", task.id).hasSuffix("/#/c/g/todo/" + task.id))
+    }
 }
 
 /// The to-do's description (the lead's ruling, docs/one-shape.md): ["description", Markdown ≤ 2000]
