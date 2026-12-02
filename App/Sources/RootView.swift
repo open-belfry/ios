@@ -641,7 +641,7 @@ struct RootView: View {
         case "rolepicker":
             selection = .members
             DispatchQueue.main.asyncAfter(deadline: .now() + 2) { model.openProfile = Demo.signer("dev").pubkey }
-        case "myagent", "agentrename":
+        case "myagent", "agentrename", "agenttodos":
             // UI-65: my agent's profile (Rename, Remove), and its Rename sheet
             selection = .members
             DispatchQueue.main.asyncAfter(deadline: .now() + 2) { model.openProfile = Demo.signer("helper").pubkey }
