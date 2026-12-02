@@ -460,6 +460,23 @@ enum Demo {
             evs.append(ev(ps["ana"]!, 2101, now - 5 * day, Actions.taskAction("garden-3f2a", taskId: stand.id, action: "claim").tags))
             evs.append(ev(ps["ana"]!, 2101, now - 3 * day, Actions.taskAction("garden-3f2a", taskId: stand.id, action: "done").tags))
         }
+        // the Paris talk (belfry-marketing, Xavier's go, 2026-12-02): the Minutes helper's profile
+        // with its to-dos in #website: one it works on now, two it has (one given by Ana), one done
+        if ProcessInfo.processInfo.arguments.contains("agenttodos") {
+            let bot = signer("helper")
+            let home = ev(ps["ana"]!, 2100, now - 2 * day, Actions.addTask("website", title: "Put the open day on the homepage").tags, "Put the open day on the homepage")
+            let hours = ev(ps["ana"]!, 2100, now - 2 * day + 60, Actions.addTask("website", title: "Add the winter opening hours").tags, "Add the winter opening hours")
+            let guide = ev(ps["emma"]!, 2100, now - day, Actions.addTask("website", title: "Turn the repair guide into a web page").tags, "Turn the repair guide into a web page")
+            let vols = ev(ps["ben"]!, 2100, now - 6 * day, Actions.addTask("website", title: "Publish the volunteers page").tags, "Publish the volunteers page")
+            evs += [home, hours, guide, vols]
+            evs.append(ev(bot, 2101, now - 3 * 3600, Actions.taskAction("website", taskId: home.id, action: "claim").tags))
+            evs.append(ev(bot, 2101, now - 9 * 60, Actions.taskAction("website", taskId: home.id, action: "working").tags))
+            evs.append(ev(bot, 2101, now - 60, Actions.taskAction("website", taskId: home.id, action: "working").tags))
+            evs.append(ev(bot, 2101, now - 2 * day + 300, Actions.taskAction("website", taskId: hours.id, action: "claim").tags))
+            evs.append(ev(ps["emma"]!, 2101, now - day + 120, [["e", guide.id], ["action", "assign"], ["p", bot.pubkey]] + Actions.taskAction("website", taskId: guide.id, action: "x").tags.filter { $0.first != "e" && $0.first != "action" }))
+            evs.append(ev(bot, 2101, now - 5 * day, Actions.taskAction("website", taskId: vols.id, action: "claim").tags))
+            evs.append(ev(bot, 2101, now - 3 * day, Actions.taskAction("website", taskId: vols.id, action: "done").tags))
+        }
         // ---- end of the to-do block ----
         // receipts (docs/receipts.md §2; canvas messages/ticks-sheet-group): Sam's question in the
         // repair café, and the others' 38576 for screens receiptssome / receiptsall / receiptsoff

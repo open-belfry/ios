@@ -204,6 +204,7 @@ shot 109-my-profile-agent myprofile light
 shot 109f-profile-qr profileqr light
 shot 109g-profile-qr-email profileqremail light
 shot 109d-my-agent myagent light
+shot 109h-agent-todos agenttodos light
 shot 109e-agent-rename agentrename light
 shot 109b-add-agent addagent light
 shot 109c-add-agent-dark addagent dark
