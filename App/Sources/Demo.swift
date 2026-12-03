@@ -131,7 +131,7 @@ enum Demo {
         // `-screen longfeed`: a long channel of rows of very different heights (one line, joins,
         // paragraphs), as a real Townsquare is: a lazy feed's estimates are wrong there, which is
         // what left a channel blank at its end on a phone (2026-12-03). Its last line is "The end".
-        if ProcessInfo.processInfo.arguments.contains("longfeed") {
+        if ProcessInfo.processInfo.arguments.contains(where: { $0.hasPrefix("longfeed") }) {
             let people = ["ana", "ben", "chloe", "dev", "emma"]
             let para = "The beds by the shed need turning before the frost, and the compost wants sieving. "
             for i in 0..<400 {

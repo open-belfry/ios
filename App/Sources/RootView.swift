@@ -564,7 +564,7 @@ struct RootView: View {
         case nil: break
         }
         switch model.launch.screen {
-        case "home", "homecalm", "todaysheet", "todaypopover", "todaymenu2": model.tab = .home
+        case "home", "homecalm", "todaysheet", "todaypopover", "todaymenu2", "longfeedhome": model.tab = .home
         case "calendar": model.tab = .calendar
         case "groups": model.tab = .groups
         // boards groups/new, groups/new-pick (canvas v183)
@@ -669,7 +669,7 @@ struct RootView: View {
         case "chsettingsend": selection = .channel("garden-3f2a")
         case "website", "websitethread", "notify", "chvisibility", "chpublic": selection = .channel("website")
         case "reqclose", "reqcloseconfirm": selection = .channel("requests")
-        case "ogpreview", "ogcomposer", "longfeed": selection = .channel("tools-2b8e")
+        case "ogpreview", "ogcomposer", "longfeed", "longfeedhome": selection = .channel("tools-2b8e")
         case "closedask", "closedpending", "closedrequests": selection = .channel("board-5d1e")
         case "settingsfailed", "settingsfailedalert": selection = .channel("garden-3f2a")
         // Navigation v2 (2026-11-22)

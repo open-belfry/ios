@@ -236,6 +236,22 @@ final class MenuShots: XCTestCase {
         shot("56e-today-menu2")
     }
 
+    /// Town, tapped from Today, opens its channel on the latest messages at once (Xavier,
+    /// 2026-12-03: a blank page until a finger moved it). A long channel of uneven rows; the
+    /// picture is taken right after the tap, then the last message must be on screen.
+    func testTownOpensAtEnd() {
+        let app = launch("longfeedhome")
+        let town = app.buttons["tab-town"].firstMatch
+        XCTAssertTrue(town.waitForExistence(timeout: 10), "no Town tab")
+        town.tap()
+        usleep(600_000)
+        shot("212-town-open")
+        let end = app.descendants(matching: .any).matching(NSPredicate(format: "identifier == 'message-row' AND label CONTAINS %@", "The end"))
+        XCTAssertNotNil(hittable(end, timeout: 3), "Town opened without its last message on screen")
+        sleep(2)
+        shot("212b-town-open-later")
+    }
+
     /// MSG-23: a long press on a reaction chip opens its own menu (who reacted, All reactions), never
     /// the message's; All reactions opens the sheet.
     func testReactorsLongPress() {
