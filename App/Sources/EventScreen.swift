@@ -452,10 +452,11 @@ struct EventScreenBody: View {
                 if let u = URL(string: d.eventURL(e)), e.isNew {
                     ShareLink(item: u, subject: Text(e.title)) { Label("Share the event", systemImage: "square.and.arrow.up") }
                 }
-                if model.mayCheckIn(e) {
+                // a meeting has no ticket to show and no door to scan at (Xavier, 2026-11-22), not here either
+                if model.mayCheckIn(e), !e.meeting {
                     Button { checkingIn = true } label: { Label("Check people in", systemImage: "qrcode.viewfinder") }
                 }
-                if model.viewer(e)?.ticketCode != nil {
+                if model.viewer(e)?.ticketCode != nil, !e.meeting {
                     Button { showTicket = true } label: { Label("Show my ticket", systemImage: "ticket") }
                 }
                 if d.isHost(e) && e.isNew && !e.remote {
