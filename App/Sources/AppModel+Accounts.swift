@@ -50,7 +50,9 @@ extension AppModel {
     /// opened with "You're already signed in as …", and the answer is false (don't open S).
     @discardableResult func store(_ s: StoredSession, names: Set<String> = []) -> Bool {
         if let pk = s.pubkey, let e = accounts.have(pubkey: pk, domain: s.domain, names: names), e.domain != s.domain, Keychain.load(slot: e.slot) != nil {
+            straySession = s.bunkerURL.flatMap { BunkerURL($0)?.remotePubkey }
             alreadyHere(e)
+            Task { await revokeStraySession() }
             return false
         }
         let got = accounts.adopt(domain: s.domain, pubkey: s.pubkey, names: names)
@@ -82,21 +84,43 @@ extension AppModel {
     }
 
     /// Accounts added twice before the names of a belfry were read (xavier@belfry.sh and
-    /// xavier@openbelfry.org, 2026-12-03): one stays, the open one, once its session has shown it
-    /// works (a signed call answered). The other's session is ended on the belfry (POST
-    /// /me/sessions/revoke) and then its copy here is forgotten; while the belfry can't be told,
-    /// it stays and this is tried again at the next start.
+    /// xavier@openbelfry.org, 2026-12-03) become one (SPEC 19.71; the web and Android do the same):
+    /// - the OLDEST stays (the first in the list: the most history, its format-3 keys), provided
+    ///   its session works = the belfry still lists it (GET /me/sessions, answered to the open
+    ///   account, which proves the open one); else the next oldest that does;
+    /// - when the open account is not the one that stays, the one that stays is opened with
+    ///   "You're already signed in as …" and the merge goes on from there;
+    /// - an account whose outbox still holds something is never merged away: it stays, can be
+    ///   switched to, and is merged at a later start once everything left (drafts may go);
+    /// - the other's session is ended on the belfry (POST /me/sessions/revoke; the belfry takes
+    ///   that device off the encrypted list itself), then its copy here is forgotten; while the
+    ///   belfry can't be told it stays, and this is tried again at the next start.
     func mergeDuplicateAccounts() async {
         guard !isDemo, session?.reading != true, let engine else { return }
+        await revokeStraySession()
         let slot = Keychain.slot
         let dups = accounts.duplicates(of: slot)
         guard !dups.isEmpty else { return }
-        // the proof that the open session works, and what the belfry still holds
         guard let live = try? await api.sessions(), self.engine === engine, Keychain.slot == slot else { return }
-        let mine = session?.bunkerURL.flatMap { BunkerURL($0)?.remotePubkey }
+        func bunker(_ slot: String) -> String? { Keychain.load(slot: slot)?.bunkerURL.flatMap { BunkerURL($0)?.remotePubkey } }
+        func works(_ e: AccountEntry) -> Bool { e.slot == slot || bunker(e.slot).map { pk in live.contains { $0.bunkerPubkey == pk } } ?? false }
+        // oldest first: the list's own order
+        let group = accounts.accounts.filter { e in e.slot == slot || dups.contains { $0.slot == e.slot } }
+        guard let keep = group.first(where: works) else { return }
+        if keep.slot != slot {
+            // this one is merged away, from the one that stays; never with something unsent
+            guard engine.outboxItems().isEmpty else { return }
+            alreadyHere(keep)
+            return
+        }
+        let mine = bunker(slot)
         for d in dups {
             guard let other = Keychain.load(slot: d.slot) else { forgetAccount(d, domain: d.domain); continue }
-            if let pk = other.bunkerURL.flatMap({ BunkerURL($0)?.remotePubkey }), pk != mine, live.contains(where: { $0.bunkerPubkey == pk }) {
+            let file = AppModel.dbURL(other.domain, slot: d.slot).path
+            if FileManager.default.fileExists(atPath: file) {
+                guard let db = try? Database(path: file), db.outbox().isEmpty else { continue }
+            }
+            if let pk = bunker(d.slot), pk != mine, live.contains(where: { $0.bunkerPubkey == pk }) {
                 guard (try? await api.revokeSession(pk)) != nil, self.engine === engine, Keychain.slot == slot else { continue }
             }
             forgetAccount(d, domain: other.domain)
@@ -106,6 +130,14 @@ extension AppModel {
             UserDefaults.standard.removeObject(forKey: AccountList.defaultsKey("belfry-push-token-registered", slot: slot))
             await didRegister(token: token)
         }
+    }
+
+    /// A sign-in that turned out to be an account already here left a fresh session on the
+    /// belfry: it is ended through the account that is here (best effort; no stray session).
+    func revokeStraySession() async {
+        guard let pk = straySession, !isDemo, phase == .ready, engine != nil else { return }
+        guard pk != session?.bunkerURL.flatMap({ BunkerURL($0)?.remotePubkey }) else { straySession = nil; return }
+        if (try? await api.revokeSession(pk)) != nil, straySession == pk { straySession = nil }
     }
 
     /// Forgets an account that is NOT the open one: its session, its store, its settings, its keys.

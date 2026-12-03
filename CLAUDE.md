@@ -437,3 +437,14 @@ show the sign-in's code screen / the older-belfry state with made-up values (not
   Notes' subline, Who can read this, the card (Share / Remove), Earlier messages · Ask, held
   messages with Try again · Delete, the not-before line. Demo screens `e3notes`, `e3noteswho`,
   `e3who`, `e3card`, `e3cardremove`, `e3earlier`, `e3earlierthread`, `e3asked`.
+
+- 2026-12-03 one belfry under several names (SPEC 19.71, belfry.sh → openbelfry.org):
+  `BelfryConfig.primary / also / redirects` (`primaryDomain`, `ownDomains`, `isOwn`,
+  `shownAddress`), `AppModel.myAddress` is what is shown and what mail goes out From;
+  `config.domain` stays the name the session signed in under (endpoints, the SQLite file's name).
+  `AccountEntry.names`, `AccountList.have(address:) / have(pubkey:…) / duplicates(of:) / drop`;
+  `store(_:names:)` answers false when the account was here (`alreadyHere`, the toast);
+  `mergeDuplicateAccounts` at start (oldest working stays, never with an outbox, revoke before
+  forgetting). `ReadState.deviceSince` (kv `read-since`, set by `ReadSync.state`): nothing before
+  this device's first open is unread. Not done: links, references and the other `isOwn` call
+  sites for the old name (the list is in the agent's STATUS.md), `applinks:chat.openbelfry.org`.

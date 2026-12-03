@@ -112,6 +112,9 @@ final class AppModel: ObservableObject {
     @Published var activeSlot: String = Keychain.slot
     /// "Add an account": the sign-in over the app; the open account stays until the new one is in.
     @Published var addingAccount = false
+    /// The bunker key of a session a sign-in made for an account that was already here: to be
+    /// ended through that account (`revokeStraySession`). Kept across the switch to it.
+    var straySession: String?
     /// End-to-end encrypted conversations: what their screens show (Sealed.swift; demo data only
     /// until the lead's contract).
     @Published var sealed = SealedState()
