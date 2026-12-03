@@ -245,6 +245,10 @@ show the sign-in's code screen / the older-belfry state with made-up values (not
 - The feed's end is a 1 pt anchor with NO padding: the composer is the scroll view's safe-area
   inset, and scrollTo / defaultScrollAnchor(.bottom) stop above it (a pad of the composer's
   height showed as an empty band, fixed 2026-11-15).
+- A channel's feed stays on its end while rows change height under it (`stickToEnd`, Theme.swift:
+  lazy rows measured after their estimates, previews and pictures arriving) and never rests past
+  its last row; never while the finger moves it or a message is being jumped to. (2026-12-03:
+  channels opened on a blank page, the end below the last row, until scrolled up by hand.)
 - Names (SPEC 19.31): `WorldContext.placeNames` (true in the app) shows general as "Townsquare"
   while its own name is the default (`vectors/placenames.json`); since 2026-11-17 nothing else is
   renamed (Square / Fairground / Assembly / Scriptorium are gone). A belfry may have only #general:

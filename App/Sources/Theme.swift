@@ -94,6 +94,8 @@ extension View {
 /// A feed's position as layout callbacks see it: a plain reference, so writing it never redraws.
 @MainActor final class FeedPosition {
     var atBottom = true
+    /// The person's finger (or its fling) is moving the feed: never scroll it for them then.
+    var userScrolling = false
     private var pending: Task<Void, Never>?
     /// Scrolls the feed to its end (set by `feedScroll`): iOS 18's ScrollPosition by edge, which
     /// never has to find a row; ScrollViewProxy.scrollTo("bottom") before iOS 18.
@@ -218,9 +220,50 @@ extension View {
         }
     }
 
+    /// The feed stays on its end while its content changes height under it (lazy rows measured
+    /// after their estimates, link previews and pictures arriving), and never rests past its end.
+    /// A channel opened on a blank page that had to be scrolled up by hand (Xavier, 2026-12-03):
+    /// the scrolls at open landed on the estimated end, then the last rows (tall previews) came
+    /// in shorter or later and nothing scrolled again; only the container's height was watched.
+    /// ALLOWED: false while the feed is jumping to a message. iOS 17: the timed scrolls only.
+    @ViewBuilder func stickToEnd(_ pos: FeedPosition, allowed: @escaping () -> Bool) -> some View {
+        if #available(iOS 18, *) {
+            self.onScrollPhaseChange { _, phase in
+                pos.userScrolling = phase == .interacting || phase == .decelerating
+            }
+            .onScrollGeometryChange(for: FeedGeometry.self) { g in
+                FeedGeometry(content: g.contentSize.height, offset: g.contentOffset.y,
+                             container: g.containerSize.height, top: g.contentInsets.top, bottom: g.contentInsets.bottom)
+            } action: { old, new in
+                guard !pos.userScrolling, allowed() else { return }
+                LoopWatch.tick("stickToEnd")
+                if new.pastEnd {
+                    // resting below the last row: a blank page
+                    pos.settle { if !pos.userScrolling && allowed() { pos.toEnd() } }
+                } else if abs(new.content - old.content) > 0.5, old.atEnd {
+                    pos.settle { if !pos.userScrolling && allowed() { pos.toEnd() } }
+                }
+            }
+        } else {
+            self
+        }
+    }
+
     /// A feed opens at its end. iOS 18+: for the first frame only (the plain modifier also anchors
     /// size changes, which looped with lazy rows and the keyboard).
     @ViewBuilder func initialScrollAnchorBottom() -> some View {
         if #available(iOS 18, *) { self.defaultScrollAnchor(.bottom, for: .initialOffset) } else { self.defaultScrollAnchor(.bottom) }
     }
+}
+
+/// What `stickToEnd` compares between two frames.
+struct FeedGeometry: Equatable {
+    var content: CGFloat, offset: CGFloat, container: CGFloat, top: CGFloat, bottom: CGFloat
+    /// The bottom edge of what shows, in content coordinates (the offset is -top at the start and
+    /// content + bottom - container at the end, so this is the content's height at the end).
+    private var shownEnd: CGFloat { offset + container - bottom }
+    var atEnd: Bool { shownEnd >= content - 80 }
+    /// More than a few points of nothing under the last row (a feed shorter than the screen
+    /// starts at its top and is never past its end).
+    var pastEnd: Bool { content + top + bottom > container && shownEnd > content + 24 }
 }

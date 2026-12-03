@@ -128,6 +128,7 @@ struct ChannelView: View {
             .initialScrollAnchorBottom()
             .feedScroll(feedPos, proxy)
             .trackAtBottom(feedPos)
+            .stickToEnd(feedPos) { focus == nil && scrollTarget == nil && pendingFocus == nil }
             // back to the end once a height change has settled (keyboard, the event's header), if
             // the feed showed its end; nothing here writes view state
             .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { _ in
@@ -438,7 +439,7 @@ struct ChannelView: View {
     func toEnd(_ proxy: ScrollViewProxy) {
         DispatchQueue.main.async { feedPos.toEnd() }
         // lazy rows are estimated first: scroll again once they are measured
-        for t in [0.2, 0.5, 1.0] {
+        for t in [0.2, 0.5, 1.0, 2.0] {
             DispatchQueue.main.asyncAfter(deadline: .now() + t) { if scrollTarget == nil && focus == nil { feedPos.toEnd() } }
         }
     }
