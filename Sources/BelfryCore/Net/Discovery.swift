@@ -40,7 +40,34 @@ public struct BelfryConfig: Codable, Hashable, Sendable {
     /// belfry.json `encrypted.format` (docs/encrypted.md §12): 3 = write format 3; 1 (or absent) = today's.
     public var encryptedFormat: Int?
 
+    /// belfry.json `domains` (a belfry that moved or answers under several names): the name it
+    /// goes by now, the other names it still answers under, and the names that only redirect.
+    /// Nil = not said: `domain` is its one name.
+    public var primary: String?
+    public var also: [String]?
+    public var redirects: [String]?
+    /// Which reading of belfry.json made this copy: a stored copy of an earlier reading is read
+    /// again in full (no If-None-Match), so a key this version learnt to read is not missed.
+    public var reading: Int?
+    public static let reading = 2
+
     public var agents: [String: String] { agentsMap ?? [:] }
+
+    /// The name this belfry goes by: what an address is shown and written with. `domain` stays the
+    /// name this device signed in under (its endpoints, its store).
+    public var primaryDomain: String { primary ?? domain }
+    /// Every name of this one belfry (lowercased): `domain`, primary, also, redirects.
+    public var ownDomains: Set<String> { Set(([domain, primary].compactMap { $0 } + (also ?? []) + (redirects ?? [])).map { $0.lowercased() }) }
+    /// DOMAIN is a name of this belfry.
+    public func isOwn(_ d: String) -> Bool { ownDomains.contains(d.lowercased()) }
+    /// An address of this belfry under the name it goes by (`name@old` → `name@primary`); an
+    /// address elsewhere, or not an address, is returned as it is (lowercased).
+    public func shownAddress(_ address: String) -> String {
+        let a = address.lowercased()
+        guard let at = a.lastIndex(of: "@") else { return a }
+        let host = String(a[a.index(after: at)...])
+        return isOwn(host) ? String(a[..<at]) + "@" + primaryDomain.lowercased() : a
+    }
 
     public static func defaults(domain raw: String) -> BelfryConfig {
         let d = raw.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
@@ -92,6 +119,15 @@ public struct BelfryConfig: Codable, Hashable, Sendable {
         if let k = (doc["nostr"] as? [String: Any])?["pubkey"] as? String, isHex64(k) { c.belfryKey = k }
         if let k = (doc["groups_key"] as? [String: Any])?["pubkey"] as? String, isHex64(k) { c.groupsKeyHex = k }
         if let f = ((doc["encrypted"] as? [String: Any])?["format"] as? NSNumber)?.intValue, f == 1 || f == 3 { c.encryptedFormat = f }
+        c.reading = BelfryConfig.reading
+        if let d = doc["domains"] as? [String: Any] {
+            func names(_ v: Any?) -> [String]? {
+                let l = (v as? [String] ?? []).map { $0.lowercased() }.filter { Discovery.isDomain($0) }
+                return l.isEmpty ? nil : l
+            }
+            if let p = (d["primary"] as? String)?.lowercased(), Discovery.isDomain(p) { c.primary = p }
+            c.also = names(d["also"]); c.redirects = names(d["redirects"])
+        }
         if let b = doc["branding"] as? [String: Any] {
             let clean = Branding.clean(b)
             c.branding = clean.isEmpty ? nil : clean

@@ -17,12 +17,20 @@ public struct AccountEntry: Codable, Hashable, Sendable, Identifiable {
     public var guest: Bool = false
     /// Their role's name there ("Steward", "Member", "Gardener"), as last seen; nil before that.
     public var role: String?
+    /// Every name of its belfry (belfry.json `domains`: primary, also, redirects, and `domain`), as
+    /// last read; nil before that. One belfry under two names is one belfry.
+    public var names: [String]?
 
     public init(slot: String, domain: String, pubkey: String?) {
         self.slot = slot; self.domain = domain; self.pubkey = pubkey
     }
 
     public var id: String { (pubkey ?? "?") + "@" + domain }
+    /// DOMAIN (or one of NAMES, another reading of the same belfry.json) is a name of its belfry.
+    public func isIn(_ d: String, names other: Set<String> = []) -> Bool {
+        let mine = Set(([domain] + (names ?? [])).map { $0.lowercased() })
+        return mine.contains(d.lowercased()) || !mine.isDisjoint(with: other)
+    }
     /// What the switcher writes under the name: name@domain, "Guest · community", or the community.
     public var line: String {
         let place = community.isEmpty ? domain : community
@@ -64,8 +72,10 @@ public struct AccountList: Codable, Hashable, Sendable {
 
     /// The slot for an identity signing in: its own when it is on the device already (same
     /// domain and key), else "" when free, else a new numbered one. It becomes the open account.
-    public mutating func adopt(domain: String, pubkey: String?) -> (slot: String, isNew: Bool) {
-        if let pubkey, let e = accounts.first(where: { $0.domain == domain && $0.pubkey == pubkey }) {
+    /// NAMES: every name of that belfry (its belfry.json `domains`): an account is one key in one
+    /// belfry, whatever name was typed (xavier@belfry.sh and xavier@openbelfry.org are one).
+    public mutating func adopt(domain: String, pubkey: String?, names: Set<String> = []) -> (slot: String, isNew: Bool) {
+        if let pubkey, let e = accounts.first(where: { $0.pubkey == pubkey && $0.domain == domain }) ?? have(pubkey: pubkey, domain: domain, names: names) {
             current = e.slot
             return (e.slot, false)
         }
@@ -79,6 +89,45 @@ public struct AccountList: Codable, Hashable, Sendable {
         accounts.append(AccountEntry(slot: slot, domain: domain, pubkey: pubkey))
         current = slot
         return (slot, true)
+    }
+
+    /// The account of PUBKEY in the belfry DOMAIN names (NAMES: its other names), if it is here.
+    public func have(pubkey: String, domain: String, names: Set<String> = []) -> AccountEntry? {
+        accounts.first { $0.pubkey == pubkey && $0.isIn(domain, names: names) }
+    }
+
+    /// The member account a typed `name@domain` is, if it is here: the same name in the same
+    /// belfry under any of its names. Known without asking anyone, so before any sign-in starts.
+    public func have(address: String) -> AccountEntry? {
+        let a = address.lowercased()
+        guard let at = a.lastIndex(of: "@") else { return nil }
+        let name = String(a[..<at]), host = String(a[a.index(after: at)...])
+        guard !name.isEmpty else { return nil }
+        return accounts.first { e in
+            guard !e.guest, e.isIn(host), let eat = e.address.lastIndex(of: "@") else { return false }
+            return e.address[..<eat].lowercased() == name
+        }
+    }
+
+    /// The other accounts on this device that are SLOT's own: the same key in the same belfry,
+    /// signed in under another of its names (before this was checked).
+    public func duplicates(of slot: String) -> [AccountEntry] {
+        guard let e = entry(slot), let pk = e.pubkey else { return [] }
+        let names = Set(([e.domain] + (e.names ?? [])).map { $0.lowercased() })
+        return accounts.filter { $0.slot != slot && $0.pubkey == pk && $0.isIn(e.domain, names: names) }
+    }
+
+    /// The names of SLOT's belfry, as just read.
+    public mutating func setNames(_ slot: String, _ names: Set<String>) {
+        guard let i = accounts.firstIndex(where: { $0.slot == slot }) else { return }
+        let l = names.map { $0.lowercased() }.sorted()
+        if accounts[i].names != l { accounts[i].names = l }
+    }
+
+    /// Takes SLOT off the list without changing which account is open (a duplicate merged away).
+    public mutating func drop(_ slot: String) {
+        guard slot != current else { return }
+        accounts.removeAll { $0.slot == slot }
     }
 
     /// An account learnt its key (a session stored before the signer said it).

@@ -14,6 +14,10 @@ public struct ReadState: Equatable, Sendable {
     public var d: [String: Int] = [:]
     /// Fields a newer client wrote, kept as they are (their JSON text).
     public var extra: [String: String] = [:]
+    /// When this device signed in to this account (0 = not said). Local to the device: never
+    /// written, never merged; `ReadSync.state` sets it. Nothing dated before it is unread here,
+    /// conversations included (earlier messages another device shares arrive read).
+    public var deviceSince: Int = 0
 
     public init(s: Int = 0, m: Int = 0, c: [String: Int] = [:], t: [String: Int] = [:], d: [String: Int] = [:], extra: [String: String] = [:]) {
         self.s = s; self.m = m; self.c = c; self.t = t; self.d = d; self.extra = extra
@@ -71,7 +75,7 @@ public struct ReadState: Equatable, Sendable {
     /// Below this everything counts as read: 90 days ago, and for c / t / m also `s`.
     public func floor(_ sec: Character, now: Int) -> Int {
         let old = now - ReadState.keepDays * ReadState.day
-        return sec == "d" ? old : max(old, s)
+        return max(sec == "d" ? old : max(old, s), deviceSince)
     }
 
     public func readUpTo(_ sec: Character, _ key: String, now: Int) -> Int {

@@ -279,8 +279,7 @@ struct CardStartForm: View {
 
     /// My address here (name@domain), when the profile says it.
     private var myAddress: String? {
-        guard let n = model.profiles[model.me]?.nip05?.lowercased(), n.contains("@") else { return nil }
-        return n
+        model.myAddress
     }
 
     @ViewBuilder private var tagLine: some View {

@@ -71,7 +71,7 @@ struct TodayBelfryHeader: View {
     }
 
     private var label: some View {
-        let address = model.isDemo ? "sam@demo.belfry.sh" : (model.derive.myAddress ?? "")
+        let address = model.isDemo ? "sam@demo.belfry.sh" : (model.myAddress ?? "")
         return VStack(spacing: 1) {
             HStack(spacing: 6) {
                 BelfryCrest(logo: model.config.branding?.logo ?? "").frame(width: 20, height: 22)

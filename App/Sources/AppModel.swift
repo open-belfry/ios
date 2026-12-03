@@ -112,6 +112,9 @@ final class AppModel: ObservableObject {
     @Published var activeSlot: String = Keychain.slot
     /// "Add an account": the sign-in over the app; the open account stays until the new one is in.
     @Published var addingAccount = false
+    /// The bunker key of a session a sign-in made for an account that was already here: to be
+    /// ended through that account (`revokeStraySession`). Kept across the switch to it.
+    var straySession: String?
     /// End-to-end encrypted conversations: what their screens show (Sealed.swift; demo data only
     /// until the lead's contract).
     @Published var sealed = SealedState()
@@ -474,7 +477,7 @@ final class AppModel: ObservableObject {
             let token = try await flow.exchange(code: code)
             guard BunkerURL(token.bunkerURL) != nil else { throw SignIn.Failure.refused }
             let s = StoredSession(domain: domain, bunkerURL: token.bunkerURL, clientSecret: Keys.generateSecret().hex, pubkey: token.pubkey)
-            store(s)
+            guard store(s, names: cfg.ownDomains) else { return }
             config = cfg
             open(s, config: cfg)
         } catch let f as SignIn.Failure {
@@ -634,6 +637,8 @@ final class AppModel: ObservableObject {
                 guard self.engine === e else { return }
                 self.updateAddress()
                 self.describeAccount()
+                await self.mergeDuplicateAccounts()
+                guard self.engine === e else { return }
                 await d.process()
                 guard self.engine === e else { return }
                 // files of direct messages that were not out when the app last stopped
@@ -656,11 +661,13 @@ final class AppModel: ObservableObject {
         configCheckedAt = Date()
         let current = config
         do {
-            if let fresh = try await Discovery.revalidate(domain: current.domain, etag: current.etag) {
+            if let fresh = try await Discovery.revalidate(domain: current.domain, etag: current.reading == BelfryConfig.reading ? current.etag : nil) {
                 guard self.engine === engine else { return }
                 engine.db.set("config", fresh)
                 config = fresh
                 version += 1
+                updateAddress()
+                describeAccount()
                 encEngine?.setConfigFormat(fresh.encryptedFormat)
             }
             if self.engine === engine { configReadAt = Date() }
@@ -707,9 +714,14 @@ final class AppModel: ObservableObject {
         return BelfryAPI(config: config, signer: engine?.signer, guestMode: engine?.guestMode, onFail: { trace?.note($0) })
     }
 
+    /// My address here as it is shown and written: my name + "@" + the name this belfry goes by
+    /// (belfry.json `domains.primary`), whatever name my profile's nip05 or this session still
+    /// carries (Xavier, 2026-12-03: xavier@belfry.sh shown after the move to openbelfry.org).
+    var myAddress: String? { derive.myAddress.map { config.shownAddress($0) } }
+
     func updateAddress() {
         guard let dms else { return }
-        if let n5 = profiles[me]?.nip05, n5.contains("@") { dms.myAddress = n5.lowercased() }
+        if let a = myAddress { dms.myAddress = a }
         else if isDemo { dms.myAddress = "you@\(config.domain)" }
     }
 

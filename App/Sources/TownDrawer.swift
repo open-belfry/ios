@@ -267,7 +267,7 @@ struct TownDrawer: View {
     /// You: face, name, address (or "Guest · 7 days left"); tap for Me; ⇅ for accounts.
     private func youRow(guest: Bool) -> some View {
         let name = model.realName(model.me).isEmpty ? "You" : model.realName(model.me)
-        let line = guest ? (["Guest", model.guestDaysLeft].compactMap { $0 }.joined(separator: " · ")) : (model.derive.myAddress ?? model.config.domain)
+        let line = guest ? (["Guest", model.guestDaysLeft].compactMap { $0 }.joined(separator: " · ")) : (model.myAddress ?? model.config.primaryDomain)
         return HStack(spacing: 10) {
             Button(action: me) {
                 HStack(spacing: 10) {

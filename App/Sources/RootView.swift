@@ -917,7 +917,7 @@ struct ChannelDrawer: View {
         let s = d.channelSections()
         let next = d.eventsIn(.upcoming, now: .now, channel: nil).first
         let nextLine: String = next.map { d.lineDay($0.start, now: .now) + " · " + $0.title } ?? "Upcoming, yours, the ones you host"
-        let dmLine: String = "And e-mail" + (d.myAddress.map { " · " + $0 } ?? "")
+        let dmLine: String = "And e-mail" + (model.myAddress.map { " · " + $0 } ?? "")
         VStack(spacing: 0) {
             header
             if let cover = model.config.branding?.cover, !cover.isEmpty, let u = URL(string: cover) {
@@ -1070,7 +1070,7 @@ struct ChannelDrawer: View {
                 Avatar(pubkey: model.me, size: 36)
                 VStack(alignment: .leading, spacing: 1) {
                     Text(model.realName(model.me).isEmpty ? "You" : model.realName(model.me)).font(.body.weight(.semibold)).lineLimit(1)
-                    Text(model.derive.myAddress ?? model.config.domain).font(.footnote).foregroundStyle(.secondary).lineLimit(1)
+                    Text(model.myAddress ?? model.config.primaryDomain).font(.footnote).foregroundStyle(.secondary).lineLimit(1)
                 }
                 Spacer(minLength: 4)
                 ConnectionDot()

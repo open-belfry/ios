@@ -2914,3 +2914,39 @@ lanes `OutboxPass.lane`; `SendState` / `SendTrace` in `Outbox/SendTrace.swift`; 
   picture in the clear). Thread replies in a conversation send no preview yet. Private groups: a
   plain link (no format 3 on iOS yet).
 - **Not an attachment.** The preview's `imeta` is never drawn as one of the message's pictures.
+
+### 19.71 One belfry under several names (iOS, 2026-12-03; Xavier via the lead, after belfry.sh → openbelfry.org; the web and Android follow the same three rules)
+
+belfry.json `domains` = `{ "primary": "<name>", "also": ["<name>", …], "redirects": ["<name>", …] }`:
+the name the belfry goes by, the other names it still answers under, the names that only
+redirect. Absent = its one name. Two domains are **the same belfry** when the belfry.json of one
+lists the other in primary / also / redirects.
+
+- **The address shown and written.** A member's address is `<username>@<domains.primary>`,
+  re-read from belfry.json: the local part of their nip05 when its host is one of the belfry's
+  names, whatever name the kind 0 or the device's session still carries. Mail goes out From that
+  address (the primary is the name verified at the mail provider). The domain a device signed in
+  under stays what its session uses for endpoints and its local store. A stored copy of
+  belfry.json made by a version that did not read `domains` is fetched again without
+  If-None-Match once.
+- **One account.** An account is a public key in a belfry, not the `name@domain` that was typed.
+  Asking to add an account that is on the device (the same username under any of the belfry's
+  names; or, when that could not be known before, a finished sign-in whose key is here in the same
+  belfry): no new session is kept; the existing account opens with the line "You're already
+  signed in as ‹name›". A session such a sign-in made is ended through the existing account
+  (`POST /me/sessions/revoke`, best effort).
+- **Duplicates from before.** At start, once a signed `GET /me/sessions` has answered on the open
+  account: of the accounts with the same key in the same belfry, the oldest whose session the
+  belfry still lists stays (the open one counts as working). If that is not the open one, it is
+  opened with the same line and merges from there. Each other one: skipped while its outbox holds
+  anything (it stays usable and merges at a later start); else its session is revoked, and only
+  then its local copy (session, store, push key, settings; drafts too) is deleted. The client does
+  not edit the encrypted device list: the belfry removes a device when its session is revoked.
+- **Earlier messages are not unread.** Each device keeps, per account, the moment it first opened
+  that account (`read-since`; local, never in `belfry:read`, never merged). Nothing dated before
+  it is unread or notifies on that device: channels, threads, mentions and conversations alike
+  (so messages another device shares later arrive read). `belfry:read` (19.27) applies on top. A
+  device that predates this takes its current `s` as that moment.
+
+Tests: `AccountsTests` (`testOneAccountUnderTwoNames`, `testDuplicatesOfBeforeTheCheck`,
+`testShownAddressIsThePrimaryName`, `testNothingBeforeThisDeviceSignedInIsUnread`).
