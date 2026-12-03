@@ -105,6 +105,24 @@ extension View {
         LoopWatch.mark("toEnd begin animated=\(animated)")
         scrollToEnd(animated)
         LoopWatch.mark("toEnd end")
+        if !animated { DispatchQueue.main.async { [weak self] in self?.settleAtEnd() } }
+    }
+
+    /// The feed's own scroll view (found by `ScrollViewFinder`).
+    weak var scrollView: UIScrollView?
+
+    /// Puts the scroll view itself on its end when SwiftUI's scroll did not: a ScrollPosition that
+    /// already says "bottom" does nothing when asked for the bottom again, so a feed left BELOW
+    /// its last row (the offset kept from a taller estimate of the lazy rows; nothing drawn until
+    /// a finger made the scroll view correct itself: Xavier's recording, 2026-12-03) stayed
+    /// blank through every `toEnd`. Never while a finger moves it.
+    func settleAtEnd() {
+        guard let sv = scrollView, !userScrolling, !sv.isDragging, !sv.isDecelerating, sv.bounds.height > 0 else { return }
+        let top = -sv.adjustedContentInset.top
+        let end = max(top, sv.contentSize.height - sv.bounds.height + sv.adjustedContentInset.bottom)
+        guard abs(sv.contentOffset.y - end) > 1 else { return }
+        LoopWatch.mark("settleAtEnd \(Int(sv.contentOffset.y)) -> \(Int(end))")
+        sv.setContentOffset(CGPoint(x: sv.contentOffset.x, y: end), animated: false)
     }
 
     /// Runs ACTION once the calls stop for 250 ms (one scroll after a height change settles).
@@ -271,4 +289,32 @@ struct FeedGeometry: Equatable {
     /// More than a few points of nothing under the last row (a feed shorter than the screen
     /// starts at its top and is never past its end).
     var pastEnd: Bool { content + top + bottom > container && shownEnd > content + 24 }
+}
+
+/// Hands over the UIScrollView a SwiftUI ScrollView is made of: put it in the background of the
+/// scroll view's CONTENT. It reads nothing and writes no view state.
+struct ScrollViewFinder: UIViewRepresentable {
+    let found: (UIScrollView) -> Void
+
+    func makeUIView(context: Context) -> Probe { Probe(found: found) }
+    func updateUIView(_ v: Probe, context: Context) { v.found = found; v.look() }
+
+    final class Probe: UIView {
+        var found: (UIScrollView) -> Void
+        init(found: @escaping (UIScrollView) -> Void) {
+            self.found = found
+            super.init(frame: .zero)
+            isUserInteractionEnabled = false
+            isAccessibilityElement = false
+        }
+        required init?(coder: NSCoder) { fatalError() }
+        override func didMoveToWindow() { super.didMoveToWindow(); look() }
+        func look() {
+            var v = superview
+            while let s = v {
+                if let sv = s as? UIScrollView { found(sv); return }
+                v = s.superview
+            }
+        }
+    }
 }

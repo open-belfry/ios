@@ -249,9 +249,11 @@ show the sign-in's code screen / the older-belfry state with made-up values (not
   lazy rows measured after their estimates, previews and pictures arriving) and never rests past
   its last row; never while the finger moves it or a message is being jumped to. (2026-12-03:
   channels opened on a blank page, the end below the last row, until scrolled up by hand.)
-  That was not enough on a phone (a long real channel stayed blank until touched): the feed's
-  newest `ChannelView.plainRows` rows are a PLAIN stack under the lazy one, so the end is laid
-  out at real heights and a scroll to the end never lands on an estimate. Keep it that way.
+  That was not enough on a phone (a long real channel stayed blank until touched; never
+  reproduced in the simulator, `testTownOpensAtEnd` passes on the old code too). Tried and
+  REJECTED: the newest rows as a plain stack under the lazy one (the scroll to the end then
+  stopped at the end of the lazy part: run 47213118495). Now `FeedPosition.settleAtEnd` sets the
+  UIScrollView's own offset (`ScrollViewFinder`) after every unanimated `toEnd`.
 - About Belfry (version, build, TestFlight, Diagnostics) is reachable from Me, Belfry settings
   and Accounts. The app has no way to know a newer build exists (no source for it yet).
 - Names (SPEC 19.31): `WorldContext.placeNames` (true in the app) shows general as "Townsquare"

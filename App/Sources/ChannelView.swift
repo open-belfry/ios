@@ -56,9 +56,6 @@ struct ChannelView: View {
         let g = model.group(id)
         // activity lines (d): collapsed only in 0.8.0 (the lead): a tap opens the item
         let rows = d.feedRows(id, topic: topic, openThreads: openThreads, actions: true)
-        // an event's chat (embedded) is all plain; elsewhere the last rows (more than a screen of them)
-        let plain = embedded ? rows.count : min(rows.count, ChannelView.plainRows)
-        let older = Array(rows.dropLast(plain)), newest = Array(rows.suffix(plain))
         let threads = d.threadsOf(id)
         let reactions = d.reactions(id)
         let todos = d.todosBySource(id)
@@ -71,11 +68,7 @@ struct ChannelView: View {
                 // estimated rows kept the main thread re-laying out the feed when the keyboard and
                 // the event's header moved (samples of the freeze, 2026-11-16). (The meeting hang
                 // seen with a plain stack came from view state written in layout callbacks, gone.)
-                // The newest rows are a plain stack under the lazy one (Xavier, 2026-12-03: a channel
-                // opened on a blank page until a finger moved it). A lazy stack at its end sat on
-                // ESTIMATED heights: the scroll landed where the estimate ended and no row was laid
-                // out there. Rows in a plain stack have their real heights, so the end is the end.
-                FeedStack(lazy: false) {
+                FeedStack(lazy: !embedded) {
                     if rows.isEmpty {
                         if (model.guestReading || locked) && topic == nil {
                             Text("No messages here yet.").foregroundStyle(.secondary).padding(32).frame(maxWidth: .infinity)
@@ -86,9 +79,7 @@ struct ChannelView: View {
                             EmptyChannel(name: g?.named == true ? g!.name : BelfryCore.Group.neutral(id, capital: true), filtered: topic != nil) { invite = true }
                         }
                     }
-                    ForEach(0..<2, id: \.self) { part in
-                    FeedStack(lazy: part == 0) {
-                    ForEach(part == 0 ? older : newest) { row in
+                    ForEach(rows) { row in
                         if row.newDay { DaySeparator(at: row.item.at) }
                         switch row.item {
                         case .message(let m):
@@ -126,13 +117,13 @@ struct ChannelView: View {
                             }
                         }
                     }
-                    }
-                    }
                     // the end of the feed: the composer is a safe-area inset of this scroll view, so
                     // scrolling here with .bottom stops right above it (no padding: it showed as a gap)
                     Color.clear.frame(height: 1).id("bottom")
                 }
                 .padding(.vertical, 8)
+                // the scroll view itself, for `FeedPosition.settleAtEnd`
+                .background(ScrollViewFinder { feedPos.scrollView = $0 })
             }
             // the end at the first frame only: the size-change anchor fought the lazy rows'
             // estimates while the keyboard and the event's header moved (a feedback loop)
@@ -554,12 +545,6 @@ struct ChannelView: View {
 }
 
 /// The feed's stack: lazy for a channel, plain for an event's chat.
-extension ChannelView {
-    /// How many of a feed's newest rows are a plain stack (see the feed): enough to fill the screen
-    /// with one-line rows.
-    static let plainRows = 40
-}
-
 struct FeedStack<Content: View>: View {
     let lazy: Bool
     @ViewBuilder let content: () -> Content
