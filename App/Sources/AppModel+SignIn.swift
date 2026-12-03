@@ -9,6 +9,11 @@ extension AppModel {
     /// Screen 1 → the belfry mails a code → screen 2 (`pendingCode`).
     func requestCode(_ address: String) async -> SessionError? {
         signInError = nil
+        // the same person in the same belfry, under any of its names: the account that is here
+        if let have = accounts.have(address: address.trimmingCharacters(in: .whitespaces)), Keychain.load(slot: have.slot) != nil {
+            alreadyHere(have)
+            return nil
+        }
         do {
             pendingCode = try await nativeFlow.requestCode(address)
             return nil
@@ -37,7 +42,7 @@ extension AppModel {
         do {
             let opened = try await nativeFlow.verifyCode(code)
             let s = StoredSession(domain: opened.config.domain, bunkerURL: opened.bunkerURL, clientSecret: opened.clientSecretHex, pubkey: opened.pubkey)
-            store(s)
+            guard store(s, names: opened.config.ownDomains) else { return nil }
             pendingCode = nil
             loginLink = nil
             signInError = nil
@@ -74,7 +79,7 @@ extension AppModel {
     /// and the code screen says whose code to confirm.
     func logIn(with a: MemberAddress) async {
         let address = a.description
-        if let have = accounts.accounts.first(where: { !$0.guest && $0.domain == a.domain && $0.address.lowercased() == address }) {
+        if let have = accounts.have(address: address) {
             if phase == .ready, !isDemo, have.slot == Keychain.slot { showToast("You’re logged in as \(address)"); return }
             switchAccount(have.slot)
             return

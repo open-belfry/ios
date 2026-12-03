@@ -708,7 +708,7 @@ struct AccountSheet: View {
                             Avatar(pubkey: model.me, size: 56)
                             VStack(alignment: .leading) {
                                 Text(model.realName(model.me).isEmpty ? "You" : model.realName(model.me)).font(.headline)
-                                Text(model.derive.myAddress ?? model.config.domain).font(.subheadline).foregroundStyle(.secondary)
+                                Text(model.myAddress ?? model.config.primaryDomain).font(.subheadline).foregroundStyle(.secondary)
                             }
                             Spacer()
                             if pushed { Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(.tertiary) } else { Text("Edit").font(.subheadline).foregroundStyle(Color.brand) }

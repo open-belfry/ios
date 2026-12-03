@@ -94,4 +94,71 @@ final class AccountsTests: XCTestCase {
         XCTAssertEqual(PushKeyStore.parse("belfry.sh " + k1.base64EncodedString())?.key, k1)
         XCTAssertNil(PushKeyStore.parse("belfry.sh short"))
     }
+
+    /// One belfry under two names is one belfry: the same key there is one account (2026-12-03,
+    /// belfry.sh → openbelfry.org).
+    func testOneAccountUnderTwoNames() {
+        let a = String(repeating: "a", count: 64), b = String(repeating: "b", count: 64)
+        let names: Set<String> = ["openbelfry.org", "belfry.sh", "openbelfry.com"]
+        var l = AccountList()
+        XCTAssertEqual(l.adopt(domain: "belfry.sh", pubkey: a).slot, "")
+        // signing in under the new name: the account that is here, nothing new
+        let again = l.adopt(domain: "openbelfry.org", pubkey: a, names: names)
+        XCTAssertEqual(again.slot, ""); XCTAssertFalse(again.isNew)
+        XCTAssertEqual(l.accounts.count, 1)
+        XCTAssertEqual(l.accounts[0].domain, "belfry.sh")
+        // another key there is another account; the same key elsewhere too
+        XCTAssertTrue(l.adopt(domain: "openbelfry.org", pubkey: b, names: names).isNew)
+        XCTAssertTrue(l.adopt(domain: "enspiral.eu", pubkey: a, names: ["enspiral.eu"]).isNew)
+        // a typed address, once the names and the address are known
+        l.setNames("", names)
+        l.describe("", name: "Xavier", address: "xavier@openbelfry.org", community: "Belfry", picture: "", guest: false)
+        XCTAssertEqual(l.have(address: "Xavier@belfry.sh")?.slot, "")
+        XCTAssertEqual(l.have(address: "xavier@openbelfry.com")?.slot, "")
+        XCTAssertNil(l.have(address: "ana@belfry.sh"))
+        XCTAssertNotEqual(l.have(address: "xavier@enspiral.eu")?.slot, "")
+    }
+
+    func testDuplicatesOfBeforeTheCheck() {
+        let a = String(repeating: "a", count: 64)
+        var l = AccountList()
+        _ = l.adopt(domain: "belfry.sh", pubkey: a)
+        _ = l.adopt(domain: "openbelfry.org", pubkey: a)   // added twice, before names were read
+        _ = l.adopt(domain: "enspiral.eu", pubkey: a)
+        XCTAssertEqual(l.accounts.count, 3)
+        XCTAssertEqual(l.duplicates(of: "a2"), [])          // names not read yet: nothing is assumed
+        l.setNames("a2", ["openbelfry.org", "belfry.sh"])
+        XCTAssertEqual(l.duplicates(of: "a2").map(\.slot), [""])
+        l.current = "a2"
+        l.drop("")
+        XCTAssertEqual(l.accounts.map(\.slot), ["a2", "a3"])
+        XCTAssertEqual(l.current, "a2")
+        l.drop("a2")                                         // never the open one
+        XCTAssertEqual(l.accounts.count, 2)
+    }
+
+    func testShownAddressIsThePrimaryName() {
+        let c = BelfryConfig.from(domain: "belfry.sh", document: ["domains": ["primary": "openbelfry.org", "also": ["belfry.sh"], "redirects": ["openbelfry.com"]]])
+        XCTAssertEqual(c.domain, "belfry.sh")
+        XCTAssertEqual(c.primaryDomain, "openbelfry.org")
+        XCTAssertEqual(c.shownAddress("Xavier@belfry.sh"), "xavier@openbelfry.org")
+        XCTAssertEqual(c.shownAddress("xavier@openbelfry.com"), "xavier@openbelfry.org")
+        XCTAssertEqual(c.shownAddress("xavier@elsewhere.org"), "xavier@elsewhere.org")
+        XCTAssertTrue(c.isOwn("OpenBelfry.org")); XCTAssertFalse(c.isOwn("enspiral.eu"))
+        let plain = BelfryConfig.from(domain: "enspiral.eu", document: [:])
+        XCTAssertEqual(plain.shownAddress("ana@enspiral.eu"), "ana@enspiral.eu")
+        XCTAssertEqual(plain.primaryDomain, "enspiral.eu")
+    }
+
+    /// Nothing dated before this device signed in is unread here, conversations included.
+    func testNothingBeforeThisDeviceSignedInIsUnread() {
+        let now = 2_000_000_000
+        var r = ReadState(s: now - 500)
+        XCTAssertEqual(r.readUpTo("d", "conv", now: now), now - ReadState.keepDays * ReadState.day)
+        r.deviceSince = now - 100
+        XCTAssertEqual(r.readUpTo("d", "conv", now: now), now - 100)
+        XCTAssertEqual(r.readUpTo("c", "general", now: now), now - 100)
+        XCTAssertEqual(r.mark("d", "conv", now - 50).readUpTo("d", "conv", now: now), now - 50)
+        XCTAssertFalse(r.serialize().contains("deviceSince"))
+    }
 }

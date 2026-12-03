@@ -35,7 +35,11 @@ public final class ReadSync: @unchecked Sendable {
         self.engine = engine
         if let kept: String = engine.db.get(ReadSync.kState) {
             local = ReadState.parse(kept)
+            // a device signed in before this was kept: `s` began as its first run here
+            if let at: Int = engine.db.get(ReadSync.kSince) { since = at } else { since = local.s; engine.db.set(ReadSync.kSince, since) }
         } else {
+            since = Int.now
+            engine.db.set(ReadSync.kSince, since)
             var r = ReadState(s: Int.now)
             for (conv, at) in seedD() { r = r.mark("d", conv, at) }
             local = r
@@ -47,7 +51,11 @@ public final class ReadSync: @unchecked Sendable {
         }
     }
 
-    public var state: ReadState { lock.lock(); defer { lock.unlock() }; return local }
+    /// The state as this device reads it: with `deviceSince` (see ReadState).
+    public var state: ReadState { lock.lock(); defer { lock.unlock() }; var r = local; r.deviceSince = since; return r }
+    /// When this device first opened this account (kept with the store, so a sign-out forgets it).
+    public let since: Int
+    static let kSince = "read-since"
 
     /// Read SEC/KEY up to AT (never backwards).
     public func mark(_ sec: Character, _ key: String, _ at: Int) {

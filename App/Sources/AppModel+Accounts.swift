@@ -45,17 +45,81 @@ extension AppModel {
 
     /// A session that just signed in: its slot (its own when that identity is on the device, else
     /// a new one with an emptied store), saved there; it becomes the open account.
-    func store(_ s: StoredSession) {
-        let got = accounts.adopt(domain: s.domain, pubkey: s.pubkey)
+    /// NAMES: every name of its belfry (belfry.json `domains`). The same key in the same belfry
+    /// under another name is the account that is here already: nothing is stored, that account is
+    /// opened with "You're already signed in as …", and the answer is false (don't open S).
+    @discardableResult func store(_ s: StoredSession, names: Set<String> = []) -> Bool {
+        if let pk = s.pubkey, let e = accounts.have(pubkey: pk, domain: s.domain, names: names), e.domain != s.domain, Keychain.load(slot: e.slot) != nil {
+            alreadyHere(e)
+            return false
+        }
+        let got = accounts.adopt(domain: s.domain, pubkey: s.pubkey, names: names)
         if got.isNew {
             // with its write-ahead files (they hold what the main file does)
             let stale = AppModel.dbURL(s.domain, slot: got.slot)
             for suffix in ["", "-wal", "-shm"] { try? FileManager.default.removeItem(atPath: stale.path + suffix) }
         }
+        if !names.isEmpty { accounts.setNames(got.slot, names) }
         Keychain.slot = got.slot
         Keychain.save(s, slot: got.slot)
         saveAccounts()
         addingAccount = false
+        return true
+    }
+
+    /// An account asked for again (the same person in the same belfry, under any of its names):
+    /// no new session; the one that is here, with a line saying so.
+    func alreadyHere(_ e: AccountEntry) {
+        nativeFlow.cancel()
+        pendingCode = nil
+        loginLink = nil
+        signInError = nil
+        signInNote = nil
+        addingAccount = false
+        if e.slot != Keychain.slot || session == nil { switchAccount(e.slot) }
+        let who = e.name.isEmpty ? e.address : e.name
+        showToast(who.isEmpty ? "You’re already signed in" : "You’re already signed in as \(who)")
+    }
+
+    /// Accounts added twice before the names of a belfry were read (xavier@belfry.sh and
+    /// xavier@openbelfry.org, 2026-12-03): one stays, the open one, once its session has shown it
+    /// works (a signed call answered). The other's session is ended on the belfry (POST
+    /// /me/sessions/revoke) and then its copy here is forgotten; while the belfry can't be told,
+    /// it stays and this is tried again at the next start.
+    func mergeDuplicateAccounts() async {
+        guard !isDemo, session?.reading != true, let engine else { return }
+        let slot = Keychain.slot
+        let dups = accounts.duplicates(of: slot)
+        guard !dups.isEmpty else { return }
+        // the proof that the open session works, and what the belfry still holds
+        guard let live = try? await api.sessions(), self.engine === engine, Keychain.slot == slot else { return }
+        let mine = session?.bunkerURL.flatMap { BunkerURL($0)?.remotePubkey }
+        for d in dups {
+            guard let other = Keychain.load(slot: d.slot) else { forgetAccount(d, domain: d.domain); continue }
+            if let pk = other.bunkerURL.flatMap({ BunkerURL($0)?.remotePubkey }), pk != mine, live.contains(where: { $0.bunkerPubkey == pk }) {
+                guard (try? await api.revokeSession(pk)) != nil, self.engine === engine, Keychain.slot == slot else { continue }
+            }
+            forgetAccount(d, domain: other.domain)
+        }
+        // the belfry keeps one push row per identity: the one left registers its own key again
+        if accounts.duplicates(of: slot).count < dups.count, let hex = UserDefaults.standard.string(forKey: "belfry-push-token"), let token = Data(hex: hex) {
+            UserDefaults.standard.removeObject(forKey: AccountList.defaultsKey("belfry-push-token-registered", slot: slot))
+            await didRegister(token: token)
+        }
+    }
+
+    /// Forgets an account that is NOT the open one: its session, its store, its settings, its keys.
+    private func forgetAccount(_ e: AccountEntry, domain: String) {
+        guard e.slot != Keychain.slot else { return }
+        let dbFile = AppModel.dbURL(domain, slot: e.slot)
+        for suffix in ["", "-wal", "-shm"] { try? FileManager.default.removeItem(atPath: dbFile.path + suffix) }
+        UserDefaults.standard.removeObject(forKey: AccountList.defaultsKey("belfry-mentions-seen", slot: e.slot))
+        Keychain.clear(slot: e.slot)
+        KeychainSecret(slot: e.slot).delete()
+        PushKeyStore.clear(group: keychainGroup, slot: e.slot)
+        UserDefaults.standard.removeObject(forKey: AccountList.defaultsKey("belfry-push-token-registered", slot: e.slot))
+        accounts.drop(e.slot)
+        saveAccounts()
     }
 
     /// The open account learnt its key (sessions stored before the signer said it).
@@ -77,8 +141,9 @@ extension AppModel {
     func describeAccount() {
         guard !isDemo, accounts.open != nil else { return }
         let before = accounts
-        accounts.describe(Keychain.slot, name: realName(me), address: derive.myAddress ?? "", community: config.name,
+        accounts.describe(Keychain.slot, name: realName(me), address: myAddress ?? "", community: config.name,
                           picture: profiles[me]?.picture ?? "", guest: derive.amGuest || guestReading, role: myRoleName)
+        accounts.setNames(Keychain.slot, config.ownDomains)
         if accounts != before { saveAccounts() }
     }
 
