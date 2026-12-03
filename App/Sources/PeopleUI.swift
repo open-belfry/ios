@@ -745,6 +745,14 @@ struct AccountSheet: View {
                                   detail: queued.contains { $0.status == .failed } ? "Some could not be sent: Retry or Discard them where they are" : nil)
                     }
                 }
+                // the version and where updates arrive (Xavier, 2026-12-03: it had moved out of reach,
+                // under Today's header → Accounts only)
+                Section {
+                    NavigationLink { AboutScreen(close: { if !pushed { dismiss() } }) } label: {
+                        ActionRow(icon: "info.circle", title: "About Belfry", detail: "Version \(AboutScreen.version)")
+                    }
+                    .accessibilityIdentifier("me-about")
+                }
                 Section {
                     Button(model.isDemo ? "Leave the demo" : "Sign out", role: .destructive) {
                         // the only device for sealed conversations: asked first (board messages/encryption-only-device)

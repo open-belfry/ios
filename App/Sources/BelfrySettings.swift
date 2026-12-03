@@ -41,6 +41,10 @@ struct BelfrySettings: View {
                         .buttonStyle(.plain)
                     }
                 } header: { Text("In the console") } footer: { Text("These open belfry.\(model.config.domain) in the browser.") }
+                Section {
+                    NavigationLink { AboutScreen(close: { if !screen { dismiss() } }) } label: { row("info.circle", "About Belfry", "Version \(AboutScreen.version)") }
+                        .accessibilityIdentifier("settings-about")
+                }
             }
             .task { await model.loadRoles(); await model.loadMembership() }
             .navigationTitle("Belfry settings")
