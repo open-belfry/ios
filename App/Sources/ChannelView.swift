@@ -507,6 +507,9 @@ struct ChannelView: View {
         case "pinned": DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { place = .pinned }
         case "notify": DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { notify = true }
         case "pullempty": DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { openPull() }
+        // the Paris talk (belfry-marketing, 2026-12-03): Garden crew's header half pulled down / its To-dos
+        case "crewpull": DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { withAnimation(.snappy(duration: 0.3)) { pull = .short } }
+        case "crewtodos": DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { place = .todos }
         case "invite", "invitesearch", "inviteexternal": invite = true
         case "pulldown", "proposal": DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { openPull() }
         case "inboxpull": DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { openPull() }

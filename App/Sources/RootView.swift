@@ -622,6 +622,7 @@ struct RootView: View {
             selection = .channel(generalId)
             DispatchQueue.main.asyncAfter(deadline: .now() + 2) { newChannel = true }
         case "pod": selection = .channel("pod-seed-swap-5e1d")
+        case "crewpull", "crewtodos": selection = .channel("pod-garden-crew-8a1c")
         case "linkboxes": selection = .channel("garden-3f2a")
         case "pullempty", "pullemptyclosed": selection = .channel("kitchen-7d10")
         case "group":

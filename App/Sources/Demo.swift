@@ -460,6 +460,22 @@ enum Demo {
             evs.append(ev(ps["ana"]!, 2101, now - 5 * day, Actions.taskAction("garden-3f2a", taskId: stand.id, action: "claim").tags))
             evs.append(ev(ps["ana"]!, 2101, now - 3 * day, Actions.taskAction("garden-3f2a", taskId: stand.id, action: "done").tags))
         }
+        // the Paris talk (belfry-marketing, 2026-12-03): Garden crew's to-dos, for its header half
+        // pulled down and its To-dos screen: one Ben works on, one given to me, one open, one done
+        let crewArgs = ProcessInfo.processInfo.arguments
+        if crewArgs.contains("crewpull") || crewArgs.contains("crewtodos") {
+            let crew = "pod-garden-crew-8a1c"
+            let sieve = ev(ps["ben"]!, 2100, now - 2 * day, Actions.addTask(crew, title: "Bring the compost sieve on Saturday").tags, "Bring the compost sieve on Saturday")
+            let sunday = ev(ps["chloe"]!, 2100, now - 3 * 3600 + 30, Actions.addTask(crew, title: "Water the beds on Sunday").tags, "Water the beds on Sunday")
+            let seeds = ev(ps["ana"]!, 2100, now - day, Actions.addTask(crew, title: "Order the seeds for spring").tags, "Order the seeds for spring")
+            let shed = ev(ps["ben"]!, 2100, now - 6 * day, Actions.addTask(crew, title: "Clear the bed by the shed").tags, "Clear the bed by the shed")
+            evs += [sieve, sunday, seeds, shed]
+            evs.append(ev(ps["ben"]!, 2101, now - 2 * 3600, Actions.taskAction(crew, taskId: sieve.id, action: "claim").tags))
+            evs.append(ev(ps["ben"]!, 2101, now - 20 * 60, Actions.taskAction(crew, taskId: sieve.id, action: "working").tags))
+            evs.append(ev(ps["ana"]!, 2101, now - day + 120, [["e", seeds.id], ["action", "assign"], ["p", me]] + Actions.taskAction(crew, taskId: seeds.id, action: "x").tags.filter { $0.first != "e" && $0.first != "action" }))
+            evs.append(ev(ps["chloe"]!, 2101, now - 5 * day, Actions.taskAction(crew, taskId: shed.id, action: "claim").tags))
+            evs.append(ev(ps["chloe"]!, 2101, now - 3 * day, Actions.taskAction(crew, taskId: shed.id, action: "done").tags))
+        }
         // ---- end of the to-do block ----
         // receipts (docs/receipts.md §2; canvas messages/ticks-sheet-group): Sam's question in the
         // repair café, and the others' 38576 for screens receiptssome / receiptsall / receiptsoff
