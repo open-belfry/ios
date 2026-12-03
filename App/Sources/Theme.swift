@@ -235,12 +235,15 @@ extension View {
                 FeedGeometry(content: g.contentSize.height, offset: g.contentOffset.y,
                              container: g.containerSize.height, top: g.contentInsets.top, bottom: g.contentInsets.bottom)
             } action: { old, new in
-                guard !pos.userScrolling, allowed() else { return }
+                // only the content's own changes: the keyboard, a sheet or the safe area change the
+                // container or the insets, and the feed's height handler takes those
+                guard !pos.userScrolling, new.container == old.container, new.top == old.top,
+                      new.bottom == old.bottom, allowed() else { return }
                 LoopWatch.tick("stickToEnd")
                 if new.pastEnd {
                     // resting below the last row: a blank page
                     pos.settle { if !pos.userScrolling && allowed() { pos.toEnd() } }
-                } else if abs(new.content - old.content) > 0.5, old.atEnd {
+                } else if abs(new.content - old.content) > 0.5, old.atEnd, !new.exactlyAtEnd {
                     pos.settle { if !pos.userScrolling && allowed() { pos.toEnd() } }
                 }
             }
@@ -263,6 +266,8 @@ struct FeedGeometry: Equatable {
     /// content + bottom - container at the end, so this is the content's height at the end).
     private var shownEnd: CGFloat { offset + container - bottom }
     var atEnd: Bool { shownEnd >= content - 80 }
+    /// Already showing the last row's bottom: no scroll needed.
+    var exactlyAtEnd: Bool { abs(shownEnd - content) < 1 }
     /// More than a few points of nothing under the last row (a feed shorter than the screen
     /// starts at its top and is never past its end).
     var pastEnd: Bool { content + top + bottom > container && shownEnd > content + 24 }
