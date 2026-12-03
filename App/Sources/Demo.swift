@@ -128,6 +128,19 @@ enum Demo {
                                 site: "ToolShare Journal")
             evs.append(ev(ps["emma"]!, 9, now - 2800, Actions.postMessage("tools-2b8e", text: text).tags + p.tags(), text))
         }
+        // `-screen longfeed`: a long channel of rows of very different heights (one line, joins,
+        // paragraphs), as a real Townsquare is: a lazy feed's estimates are wrong there, which is
+        // what left a channel blank at its end on a phone (2026-12-03). Its last line is "The end".
+        if ProcessInfo.processInfo.arguments.contains("longfeed") {
+            let people = ["ana", "ben", "chloe", "dev", "emma"]
+            let para = "The beds by the shed need turning before the frost, and the compost wants sieving. "
+            for i in 0..<400 {
+                let who = ps[people[i % people.count]]!
+                let text = i % 7 == 0 ? String(repeating: para, count: 2 + i % 5) : i % 3 == 0 ? "Sure." : "Line \(i): " + String(para.prefix(20 + (i * 13) % 60))
+                msg(who, "tools-2b8e", now - 40_000 + i * 90, text)
+            }
+            msg(ps["ana"]!, "tools-2b8e", now - 600, "The end")
+        }
         let y = now - day
         let welcome = msg(ps["ana"]!, "general", y - 7200, "Welcome to our belfry! Everything we say here stays on **our own server**.")
         msg(ps["ben"]!, "general", y - 7000, "Finally 🎉 No more group chat in someone else's app.")
