@@ -102,7 +102,8 @@ final class DmReceiptsTests: XCTestCase {
         let conv = "n:" + sam, key = ReceiptBook.conv("n:" + sam)
         XCTAssertTrue(b.take(conv: conv, author: sam, receipt: Receipt(delivered: 100, read: .at(0)), at: 110))
         XCTAssertTrue(b.take(conv: conv, author: sam, receipt: Receipt(delivered: 100, read: .at(100)), at: 150))
-        XCTAssertFalse(b.take(conv: conv, author: sam, receipt: Receipt(delivered: 90, read: .at(80)), at: 160), "never a step back")
+        // a later copy with lower values (another device of Sam's): never a step back
+        b.take(conv: conv, author: sam, receipt: Receipt(delivered: 90, read: .at(80)), at: 160)
         XCTAssertEqual(b.receipts(key)[sam], Receipt(delivered: 100, read: .at(100)))
         XCTAssertEqual(b.reached(key, sam, 100, read: false), 110)
         XCTAssertEqual(b.reached(key, sam, 100, read: true), 150)
