@@ -2969,7 +2969,7 @@ read it. No app sent or (on iPhone and the web) read kind 8576.
   (`where: people`, the others minus agents). Its sheet shows the channel's steps (Delivered to …,
   Read by …, the people's rows in a group conversation) once someone of the conversation has ever
   sent a receipt; before that the steps stay as they were (no "Waiting" for an app that sends none).
-- **Sending (off: `Receipts.privateSending`).** The lead's gate of §3. When on: my receipt per
+- **Sending (`Receipts.privateSending`, on since 2026-12-04, the owner's word).** My receipt per
   conversation = delivered (the newest message this device holds there) and read (`belfry:read`
   `d`, or `off`), written when a value moves forward, 3 s debounce, one per conversation per 10 s,
   never equal to the last one sent, only with a message from someone else in the last 7 days.

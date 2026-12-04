@@ -458,6 +458,7 @@ show the sign-in's code screen / the older-belfry state with made-up values (not
 
 - 2026-12-04 receipts in people conversations (SPEC 19.72, receipts.md §3): 8576 is READ
   (`DirectMessages.placeReceipts` → `onReceipt` → `ReceiptBook.take(conv:)`, key `d|<conv>`;
-  `AppModel.dmReceipts` gives a direct message's mark and steps). SENDING is written
-  (`DirectMessages.sendReceipt`, `AppModel.writeDmReceipts`) but OFF: `Receipts.privateSending`
-  is the lead's gate; never turn it on without the lead passing on Xavier's word.
+  `AppModel.dmReceipts` gives a direct message's mark and steps). SENDING
+  (`DirectMessages.sendReceipt`, `AppModel.writeDmReceipts`; a private group: an 8576 in its
+  8572, no 38576 there) is ON since 2026-12-04 by Xavier's word (`Receipts.privateSending`).
+  A receipt that fails in the outbox is dropped silently (`OutboxItem.isReceipt`).

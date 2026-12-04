@@ -5,7 +5,7 @@ import Foundation
 // on my messages from the receipts the groups relay holds (`SyncEngine.receipts`), and my own
 // receipt written per group when a value moves forward. 8576 (people conversations, §3) is read
 // into the same book (`ReceiptBook.conv`) and written by `writeDmReceipts` only when
-// `Receipts.privateSending` is on (the lead's gate; off).
+// `Receipts.privateSending` is on (it is, since 2026-12-04).
 
 /// One of my channel messages as its receipts say.
 struct ChannelReceipts {

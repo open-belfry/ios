@@ -53,9 +53,10 @@ public enum Receipts {
     public static let groupKind = 38576
     /// A private receipt's rumor (§3).
     public static let privateKind = 8576
-    /// The lead's gate (receipts.md §3): no app SENDS 8576 until the lead passes on the owner's
-    /// word. Reading is always on. One switch for people conversations; nothing else reads it.
-    public static var privateSending = false
+    /// The gate of receipts.md §3 on SENDING 8576 (people conversations and private groups).
+    /// Open since 2026-12-04, the owner's word ("It's turn on by default so yes i expect it to
+    /// work"). Reading is always on. Nothing else reads this switch.
+    public static var privateSending = true
     /// The outer tag of every event that carries a receipt (§3), beside ["silent", "1"].
     public static let outerTag: Tag = ["receipt", "1"]
 

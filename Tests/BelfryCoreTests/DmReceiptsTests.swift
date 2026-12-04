@@ -20,12 +20,20 @@ final class DmReceiptsTests: XCTestCase {
         GiftWrap.rumor(kind: Receipts.privateKind, pubkey: from, tags: to.map { ["p", $0] } + Receipts.valueTags(Receipt(delivered: delivered, read: read)), content: "", createdAt: at)
     }
 
-    func testTheGateIsClosed() async throws {
-        XCTAssertFalse(Receipts.privateSending, "no app sends 8576 until the lead says so")
+    func testTheGateIsOpenAndNothingLeavesWhereNothingMay() async throws {
+        XCTAssertTrue(Receipts.privateSending, "open since 2026-12-04 (the owner)")
         let ana = try LocalSigner(secret: Keys.generateSecret())
-        let dms = DirectMessages(engine: try engine(ana))
-        let sent = await dms.sendReceipt(Receipt(delivered: 10, read: .at(10)), in: "n:" + String(repeating: "b", count: 64))
-        XCTAssertFalse(sent)
+        let e = try engine(ana)
+        let dms = DirectMessages(engine: e)
+        let r = Receipt(delivered: 10, read: .at(10))
+        // a local-only engine (the demo), Notes and e-mail never send one
+        let demo = await dms.sendReceipt(r, in: "n:" + String(repeating: "b", count: 64))
+        XCTAssertFalse(demo)
+        let notes = await dms.sendReceipt(r, in: Notes.conv(ana.pubkey))
+        XCTAssertFalse(notes)
+        let mail = await dms.sendReceipt(r, in: "m:lou@example.org")
+        XCTAssertFalse(mail)
+        XCTAssertTrue(e.outboxItems().isEmpty)
     }
 
     func testAnOpenedReceiptLandsInItsConversationAndIsNeverAMessage() async throws {
