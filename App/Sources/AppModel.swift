@@ -91,6 +91,10 @@ final class AppModel: ObservableObject {
     /// Requests waiting (Requests screen): people and agents asking to join the belfry.
     @Published var belfryRequests = [BelfryRequest]()
     @Published var agentRequests = [AgentRequest]()
+    /// Requests decided on this device (UI-71): kept out of a refreshed list until the server
+    /// lists them again with "failed": true.
+    var decidedApplications = Set<Int>()
+    var decidedAgentRequests = Set<Int>()
     var demoRequestsSeeded = false
     var requestsAt: Date?
     /// Photos full screen (a message's photos, swiped through).

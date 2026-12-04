@@ -242,6 +242,8 @@ public struct BelfryRequest: Hashable, Sendable, Identifiable {
     public var username = ""
     /// The address was proven by a code (the web's way in).
     public var verified = false
+    /// The work behind an earlier decision failed five times (SRV-67): it waits again, with a mark.
+    public var failed = false
 
     /// "@lina · lina.moreau@example.org": how a steward reads who asks (board home/members-request-name).
     public func whoLine(showEmail: Bool) -> String {
@@ -260,6 +262,8 @@ public struct AgentRequest: Hashable, Sendable, Identifiable {
     public let about: String
     public let created: String
     public let forMe: Bool
+    /// The work behind an earlier decision failed five times (SRV-67).
+    public var failed = false
     public init(id: Int, pubkey: String, name: String, about: String, created: String, forMe: Bool) {
         self.id = id; self.pubkey = pubkey; self.name = name; self.about = about; self.created = created; self.forMe = forMe
     }
@@ -290,6 +294,7 @@ public extension BelfryAPI {
             b.since = r["since"] as? String ?? ""
             b.username = (r["username"] as? String).flatMap { LoginLink.isUsername($0) ? $0 : nil } ?? ""
             b.verified = r["verified"] as? Bool ?? false
+            b.failed = r["failed"] as? Bool ?? false
             return b
         }
     }
@@ -297,8 +302,10 @@ public extension BelfryAPI {
     static func parseAgentRequests(_ x: Any?) -> [AgentRequest] {
         (x as? [[String: Any]] ?? []).compactMap { r in
             guard let id = int(r["id"]), let pk = r["pubkey"] as? String, isHex64(pk) else { return nil }
-            return AgentRequest(id: id, pubkey: pk, name: (r["name"] as? String ?? "").sliceUnits(100), about: (r["about"] as? String ?? "").sliceUnits(500),
-                                created: r["created"] as? String ?? "", forMe: r["for_me"] as? Bool ?? false)
+            var a = AgentRequest(id: id, pubkey: pk, name: (r["name"] as? String ?? "").sliceUnits(100), about: (r["about"] as? String ?? "").sliceUnits(500),
+                                 created: r["created"] as? String ?? "", forMe: r["for_me"] as? Bool ?? false)
+            a.failed = r["failed"] as? Bool ?? false
+            return a
         }
     }
 

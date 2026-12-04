@@ -132,9 +132,19 @@ extension AppModel {
         }
         // any member sees who asks to join and vouches (web 8f0ccb8), whatever the setting
         if admin || (!derive.amGuest && derive.agentOwner(me) == nil && !derive.isAgent(me)) {
-            if let p = try? await api.applications() { belfryRequests = p }
+            if let p = try? await api.applications() {
+                decidedApplications.subtract(p.filter(\.failed).map(\.id))
+                let hide = Decisions.hidden(decided: decidedApplications, items: engine?.outboxItems() ?? [], path: Decisions.applications)
+                belfryRequests = p.filter { $0.failed || !hide.contains($0.id) }
+            }
         } else { belfryRequests = [] }
-        if admin { if let a = try? await api.agentRequests() { agentRequests = a } } else { agentRequests = [] }
+        if admin {
+            if let a = try? await api.agentRequests() {
+                decidedAgentRequests.subtract(a.filter(\.failed).map(\.id))
+                let hide = Decisions.hidden(decided: decidedAgentRequests, items: engine?.outboxItems() ?? [], path: Decisions.agentRequests)
+                agentRequests = a.filter { $0.failed || !hide.contains($0.id) }
+            }
+        } else { agentRequests = [] }
     }
 
     /// How many things wait for me (Requests' count, also on ☰).
@@ -148,11 +158,21 @@ extension AppModel {
         requestCount > 0 || derive.isCommunityAdmin || groups.contains { $0.closed && $0.admins.contains(me) }
     }
 
+    /// Accept / Decline at once (UI-71): recorded here, the row leaves the list, the call waits in
+    /// the outbox (signed when sent, works offline; 5xx / no answer are tried again, 409 decided is
+    /// done). Nil = queued.
     func decideApplication(_ id: Int, approve: Bool) async -> String? {
-        if engine?.localOnly == true { belfryRequests.removeAll { $0.id == id }; return nil }
-        defer { Task { await loadRequests(force: true) } }
-        do { try await api.decideApplication(id, approve: approve); belfryRequests.removeAll { $0.id == id }; return nil }
-        catch let e as ApiError { return e.message } catch { return BelfryAPI.network }
+        decidedApplications.insert(id)
+        belfryRequests.removeAll { $0.id == id }
+        queueDecision(Decisions.applications, id: id, approve: approve)
+        return nil
+    }
+
+    /// The outbox item for a decision; its display is a NIP-98 kind nobody shows.
+    private func queueDecision(_ path: String, id: Int, approve: Bool) {
+        guard let engine, !engine.localOnly else { return }
+        engine.enqueueCall(Decisions.call(base: config.apiBase, path: path, id: id, approve: approve),
+                           display: Draft(.groups, kind: 27235, tags: [["u", config.apiBase + path], ["method", "POST"]]))
     }
 
     func vouchApplication(_ id: Int, on: Bool) async -> String? {
@@ -166,10 +186,10 @@ extension AppModel {
     }
 
     func decideAgentRequest(_ id: Int, approve: Bool) async -> String? {
-        if engine?.localOnly == true { agentRequests.removeAll { $0.id == id }; return nil }
-        defer { Task { await loadRequests(force: true) } }
-        do { try await api.decideAgentRequest(id, approve: approve); agentRequests.removeAll { $0.id == id }; return nil }
-        catch let e as ApiError { return e.message } catch { return BelfryAPI.network }
+        decidedAgentRequests.insert(id)
+        agentRequests.removeAll { $0.id == id }
+        queueDecision(Decisions.agentRequests, id: id, approve: approve)
+        return nil
     }
 
     /// Vouch in a group, then ask Belfry to count at once.
