@@ -264,6 +264,8 @@ extension EnvironmentValues {
 /// The native menu of a held message (iMessage / WhatsApp): quick reactions in a row, then the
 /// web's message menu as rows with icons, Delete last.
 struct MessageMenu: View {
+    /// How long the system's context menu takes to put the held row back.
+    static let closeDelay = 0.45
     @EnvironmentObject var model: AppModel
     let m: Message
     let group: String
@@ -276,7 +278,12 @@ struct MessageMenu: View {
         if !pending {
             ControlGroup {
                 ForEach(EmojiUsage.top(4), id: \.self) { e in
-                    Button { model.toggleReaction(e, on: m, in: group) } label: { Text(e) }
+                    // after the menu has closed: while iOS animates the held row back, it draws the
+                    // row at its old size, so a first reaction landing then was cut off top and
+                    // bottom for half a second (Xavier's recording, 2026-12-04)
+                    Button {
+                        DispatchQueue.main.asyncAfter(deadline: .now() + MessageMenu.closeDelay) { model.toggleReaction(e, on: m, in: group) }
+                    } label: { Text(e) }
                         .accessibilityLabel("React with \(e)")
                 }
                 Button { h.sheet(m, false) } label: { Label("More reactions", systemImage: "face.smiling") }

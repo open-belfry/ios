@@ -672,7 +672,7 @@ struct Bubble: View {
                         // as on a channel's message: the four I use most, then the larger choice
                         ControlGroup {
                             ForEach(EmojiUsage.top(4), id: \.self) { e in
-                                Button { react(e) } label: { Text(e) }.accessibilityLabel("React with \(e)")
+                                Button { DispatchQueue.main.asyncAfter(deadline: .now() + MessageMenu.closeDelay) { react(e) } } label: { Text(e) }.accessibilityLabel("React with \(e)")
                             }
                             Button { moreEmoji = true } label: { Label("More reactions", systemImage: "face.smiling") }
                         }

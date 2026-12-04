@@ -578,7 +578,7 @@ struct TodoLineRow: View {
         if !pending && !locked && !model.derive.amGuest {
             ControlGroup {
                 ForEach(EmojiUsage.top(4), id: \.self) { e in
-                    Button { model.toggleReaction(e, on: m, in: group) } label: { Text(e) }
+                    Button { DispatchQueue.main.asyncAfter(deadline: .now() + MessageMenu.closeDelay) { model.toggleReaction(e, on: m, in: group) } } label: { Text(e) }
                         .accessibilityLabel("React with \(e)")
                 }
                 Button { moreEmoji = true } label: { Label("More reactions", systemImage: "face.smiling") }
