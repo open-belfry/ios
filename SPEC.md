@@ -2976,7 +2976,14 @@ read it. No app sent or (on iPhone and the web) read kind 8576.
   Format 3: copies under the conversation's key, never a new key (no key = held = no receipt);
   sealed: wraps to each letterbox; else NIP-17 wraps made at once through the signer. Every copy
   carries `["silent","1"]` and `["receipt","1"]`, one copy to myself. A held or unknown
-  conversation sends none. Not done: a private group's 8576 writer; a failed receipt in the
-  outbox must be checked to be silent before the gate opens.
+  conversation sends none. A private group written encrypted sends its receipt as an 8576
+  (`h`, delivered, read; no thread tags) inside the group's 8572, never with a new key, and then
+  no 38576 there (it would tell the relay who read what); with the switch off, as before.
+- **A receipt's copy** (`vectors/receipt-copies.json`, ours): built exactly as the same copy of a
+  message, then `["silent","1"]` unless it is there already, then `["receipt","1"]`
+  (`Receipts.outerTags`).
+- **A failure is silent** (§2, §3): a receipt in the outbox (38576, an 8576 draft, a copy tagged
+  `receipt`) that is refused, or has been tried 20 times, is dropped: no mark, no Why, and it is
+  in no "waiting to be sent" count (`OutboxItem.isReceipt`, `shown`, `SyncEngine.receiptUpdate`).
 
-Tests: `DmReceiptsTests`.
+Tests: `DmReceiptsTests`, `EncVectorTests` (a receipt's 8572s differ from a message's only by the outer tags).
