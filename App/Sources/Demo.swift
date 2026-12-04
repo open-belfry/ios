@@ -16,6 +16,44 @@ enum DemoPictures {
         for (i, n) in names.enumerated() {
             ImageCache.shared.put(url(n), draw(i, wide: n.hasPrefix("cover")))
         }
+        ImageCache.shared.put(url("agent-helper"), agentFace())
+    }
+
+    /// The Minutes helper's picture (made up, drawn here): a friendly robot face on a teal ground.
+    static func agentFace() -> UIImage {
+        let side: CGFloat = 400
+        let fmt = UIGraphicsImageRendererFormat()
+        fmt.scale = 1
+        return UIGraphicsImageRenderer(size: CGSize(width: side, height: side), format: fmt).image { r in
+            let c = r.cgContext
+            let colors = [UIColor(red: 0.36, green: 0.78, blue: 0.74, alpha: 1).cgColor, UIColor(red: 0.16, green: 0.5, blue: 0.56, alpha: 1).cgColor] as CFArray
+            if let g = CGGradient(colorsSpace: CGColorSpaceCreateDeviceRGB(), colors: colors, locations: [0, 1]) {
+                c.drawLinearGradient(g, start: .zero, end: CGPoint(x: side, y: side), options: [])
+            }
+            // antenna
+            UIColor.white.setStroke()
+            let ant = UIBezierPath(); ant.move(to: CGPoint(x: 200, y: 112)); ant.addLine(to: CGPoint(x: 200, y: 78)); ant.lineWidth = 12; ant.stroke()
+            UIColor(red: 1, green: 0.8, blue: 0.35, alpha: 1).setFill()
+            c.fillEllipse(in: CGRect(x: 182, y: 52, width: 36, height: 36))
+            // head
+            UIColor.white.setFill()
+            UIBezierPath(roundedRect: CGRect(x: 100, y: 112, width: 200, height: 170), cornerRadius: 48).fill()
+            UIBezierPath(roundedRect: CGRect(x: 78, y: 170, width: 26, height: 56), cornerRadius: 12).fill()
+            UIBezierPath(roundedRect: CGRect(x: 296, y: 170, width: 26, height: 56), cornerRadius: 12).fill()
+            // eyes and smile
+            let ink = UIColor(red: 0.12, green: 0.3, blue: 0.36, alpha: 1)
+            ink.setFill()
+            c.fillEllipse(in: CGRect(x: 145, y: 162, width: 34, height: 40))
+            c.fillEllipse(in: CGRect(x: 221, y: 162, width: 34, height: 40))
+            ink.setStroke()
+            let smile = UIBezierPath(arcCenter: CGPoint(x: 200, y: 222), radius: 30, startAngle: 0.2 * .pi, endAngle: 0.8 * .pi, clockwise: true)
+            smile.lineWidth = 10; smile.lineCapStyle = .round; smile.stroke()
+            // a notepad under the chin (it writes the minutes)
+            UIColor.white.withAlphaComponent(0.9).setFill()
+            UIBezierPath(roundedRect: CGRect(x: 150, y: 300, width: 100, height: 64), cornerRadius: 10).fill()
+            ink.withAlphaComponent(0.5).setFill()
+            for k in 0..<3 { c.fill(CGRect(x: 164, y: 314 + CGFloat(k) * 15, width: k == 2 ? 44 : 72, height: 6)) }
+        }
     }
 
     /// A simple scene: a sky, a sun, the ground, a few shapes, in one of five palettes.
@@ -316,7 +354,7 @@ enum Demo {
         evs.append(ev(ps["ana"]!, 9, now - 5000, ann.tags, ann.content))
         evs.append(ev(groupsKey, 1985, now - 1900, [["h", "general"], ["L", "belfry/guest"], ["l", "saved", "belfry/guest"], ["p", signer("guest").pubkey]]))
         // the agent's own profile (ONB-75): a name, what it does, its model, marked as a bot
-        evs.append(ev(signer("helper"), 0, now - 1600, [], "{\"name\":\"Minutes helper\",\"about\":\"Writes the minutes of the Thursday meetings and posts the to-dos.\",\"model\":\"Claude Sonnet 4.5\",\"bot\":true}"))
+        evs.append(ev(signer("helper"), 0, now - 1600, [], "{\"name\":\"Minutes helper\",\"about\":\"Writes the minutes of the Thursday meetings and posts the to-dos.\",\"model\":\"Claude Sonnet 4.5\",\"bot\":true,\"picture\":\"\(DemoPictures.url("agent-helper"))\"}"))
         evs.append(ev(groupsKey, 9000, now - 1500, [["h", "general"], ["p", signer("helper").pubkey, "member"], ["invited-by", me], ["agent", "1"], ["name", "Minutes helper"]]))
         evs.append(ev(ps["ana"]!, 1985, now - 10 * day, Actions.setTopics("general", ["garden"]).tags))
         let rota = msg(ps["ben"]!, "garden-3f2a", now - 4 * day, "Tomatoes are in. Watering rota: Mon Ana, Wed me, Fri Chloé.")
