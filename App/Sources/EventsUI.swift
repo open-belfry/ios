@@ -376,74 +376,215 @@ struct EventFormSheet: View {
     }
 }
 
-/// The event's ticket types: add, edit, delete (no prices in v1).
+/// The event's ticket types (Xavier, 2026-12-04): a list of them, a tap pushes the ticket's details,
+/// Edit there opens the form; delete by swiping a row left or with "Delete Ticket" on its page.
 struct TicketsSheet: View {
     @EnvironmentObject var model: AppModel
     @Environment(\.dismiss) private var dismiss
     let e: CalEvent
-    @State private var editing: TicketForm?
+    /// Screenshots: the ticket pushed at once, and its form opened.
+    var openTicket: String? = nil
+    var openEdit = false
+    @State private var path: [String] = []
+    @State private var adding: TicketForm?
+    @State private var deleting: Ticket?
     var body: some View {
         let list = model.derive.tickets(e).filter { !$0.implicit }
-        NavigationStack {
+        let people = model.derive.eventPeople(e)
+        NavigationStack(path: $path) {
             List {
-                if list.isEmpty { Text("No tickets: anyone answers with an RSVP.").foregroundStyle(.secondary) }
-                ForEach(list) { t in
-                    HStack {
-                        VStack(alignment: .leading) {
-                            Text(t.title).font(.subheadline.weight(.semibold))
-                            Text([t.quantity.map { "\($0) places" }, t.closed ? "by application" : "open", t.members ? "members only" : nil].compactMap { $0 }.joined(separator: " · "))
-                                .font(.caption).foregroundStyle(.secondary)
-                        }
-                        Spacer()
-                        Button("Edit") {
-                            var f = TicketForm(id: t.id, title: t.title)
-                            f.summary = t.summary; f.quantity = t.quantity.map(String.init) ?? ""; f.closed = t.closed; f.prompt = t.prompt; f.members = t.members; f.position = t.position
-                            editing = f
-                        }
-                        .buttonStyle(.borderless)
-                        BusyButton("Delete", role: .destructive) { model.deleteTicket(t) }.buttonStyle(.borderless)
+                if list.isEmpty {
+                    Text("No tickets yet: anyone answers with an RSVP.").foregroundStyle(.secondary)
+                }
+                Section {
+                    ForEach(list) { t in
+                        NavigationLink(value: t.id) { TicketListRow(t: t, taken: people.taken(t.d)) }
+                            .swipeActions(edge: .trailing, allowsFullSwipe: false) {
+                                Button(role: .destructive) { deleting = t } label: { Label("Delete", systemImage: "trash") }
+                            }
                     }
                 }
-                Button { var f = TicketForm(title: ""); f.position = list.count + 1; editing = f } label: { ActionRow(icon: "plus", title: "Add a ticket") }
             }
             .navigationTitle("Tickets")
             .navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
-            .sheet(item: Binding(get: { editing.map { TicketKey(form: $0) } }, set: { editing = $0?.form })) { k in TicketFormSheet(e: e, form: k.form) }
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("Done") { dismiss() } }
+                ToolbarItem(placement: .primaryAction) {
+                    Button { var f = TicketForm(title: ""); f.position = list.count + 1; adding = f } label: { Image(systemName: "plus") }
+                        .accessibilityLabel("Add a ticket")
+                }
+            }
+            .navigationDestination(for: String.self) { id in TicketDetailScreen(e: e, id: id, openEdit: openEdit && id == openTicket) }
+            .sheet(item: Binding(get: { adding.map { TicketKey(form: $0) } }, set: { adding = $0?.form })) { k in TicketFormSheet(e: e, form: k.form) }
+            .confirmationDialog(deleting.map { "Delete \($0.title)?" } ?? "", isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } }), titleVisibility: .visible) {
+                Button("Delete Ticket", role: .destructive) { if let t = deleting { model.deleteTicket(t) }; deleting = nil }
+            } message: {
+                Text(deletingMessage(people))
+            }
+        }
+        .onAppear { if let openTicket, path.isEmpty { path = [openTicket] } }
+    }
+
+    private func deletingMessage(_ people: EventPeople) -> String {
+        guard let t = deleting else { return "" }
+        let n = people.taken(t.d)
+        return n == 0 ? "Nobody has this ticket yet." : "\(n) \(n == 1 ? "person has" : "people have") this ticket."
+    }
+}
+
+/// A ticket in the list: its name, then price · places · how to get it.
+struct TicketListRow: View {
+    let t: Ticket
+    let taken: Int
+    var body: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(t.title).font(.body)
+            Text(TicketListRow.line(t, taken: taken)).font(.subheadline).foregroundStyle(.secondary)
+        }
+        .padding(.vertical, 2)
+    }
+
+    static func line(_ t: Ticket, taken: Int) -> String {
+        var parts = [t.price(now: .now).line]
+        if let q = t.quantity { parts.append("\(taken) of \(q) taken") } else if taken > 0 { parts.append("\(taken) taken") }
+        if t.closed { parts.append("By application") }
+        if t.members { parts.append("Members only") }
+        return parts.joined(separator: " · ")
+    }
+}
+
+/// One ticket type, read only: every field with its label; Edit opens the form.
+struct TicketDetailScreen: View {
+    @EnvironmentObject var model: AppModel
+    @Environment(\.dismiss) private var dismiss
+    let e: CalEvent
+    let id: String
+    var openEdit = false
+    @State private var editing: TicketForm?
+    @State private var confirmDelete = false
+    @State private var opened = false
+    var body: some View {
+        let ticket = model.derive.tickets(e).first { $0.id == id && !$0.implicit }
+        Group {
+            if let t = ticket {
+                let price = t.price(now: .now)
+                let taken = model.derive.eventPeople(e).taken(t.d)
+                List {
+                    Section {
+                        LabeledContent("Name", value: t.title)
+                        LabeledContent("Price", value: price.line)
+                        if !price.vat.isEmpty, !price.amount.isEmpty {
+                            LabeledContent("VAT", value: "\(price.vat)%" + (price.vatIncluded ? " included" : " on top"))
+                        }
+                        LabeledContent("Places", value: t.quantity.map(String.init) ?? "No limit")
+                        LabeledContent("Taken", value: String(taken))
+                    }
+                    if !t.summary.isEmpty {
+                        Section("Description") { Text(t.summary) }
+                    }
+                    Section {
+                        LabeledContent("Needs an application", value: t.closed ? "Yes" : "No")
+                        if t.closed && !t.prompt.isEmpty {
+                            VStack(alignment: .leading, spacing: 4) {
+                                Text("Question").font(.subheadline).foregroundStyle(.secondary)
+                                Text(t.prompt)
+                            }
+                        }
+                        LabeledContent("Members only", value: t.members ? "Yes" : "No")
+                    } header: { Text("Who can get it") } footer: {
+                        if price.priced { Text("A priced ticket is asked for: people pay the hosts, and the place is theirs once a host confirms the payment.") }
+                    }
+                    Section {
+                        Button("Delete Ticket", role: .destructive) { confirmDelete = true }
+                    }
+                }
+                .navigationTitle(t.title)
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar { ToolbarItem(placement: .primaryAction) { Button("Edit") { editing = TicketForm(t) } } }
+                .sheet(item: Binding(get: { editing.map { TicketKey(form: $0) } }, set: { editing = $0?.form })) { k in TicketFormSheet(e: e, form: k.form) }
+                .confirmationDialog("Delete \(t.title)?", isPresented: $confirmDelete, titleVisibility: .visible) {
+                    Button("Delete Ticket", role: .destructive) { model.deleteTicket(t); dismiss() }
+                } message: {
+                    Text(taken == 0 ? "Nobody has this ticket yet." : "\(taken) \(taken == 1 ? "person has" : "people have") this ticket.")
+                }
+                .onAppear {
+                    if openEdit, !opened { opened = true; DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { editing = TicketForm(t) } }
+                }
+            } else {
+                ContentUnavailableView("Ticket deleted", systemImage: "ticket")
+            }
         }
     }
 }
 
 struct TicketKey: Identifiable { let form: TicketForm; var id: String { form.id ?? "new" } }
 
+/// New / edit a ticket type: each field with its label, the price with its currency and VAT.
 struct TicketFormSheet: View {
     @EnvironmentObject var model: AppModel
     @Environment(\.dismiss) private var dismiss
     let e: CalEvent
     @State var form: TicketForm
+    static let currencies: [(String, String)] = [("EUR", "Euro (€)"), ("USD", "US dollar"), ("GBP", "Pound (£)"), ("CHF", "Swiss franc"), ("HOUR", "Hours")]
     var body: some View {
+        let check = form.priceCheck
         NavigationStack {
             Form {
                 Section {
-                    TextField("Name", text: $form.title).font(.body)
-                    TextField("In one line", text: $form.summary).font(.body)
-                    TextField("Places (empty: no limit)", text: $form.quantity).keyboardType(.numberPad).font(.body)
+                    field("Name", "Required", $form.title)
+                    field("Places", "No limit", $form.quantity).keyboardType(.numberPad)
+                }
+                Section("Description") {
+                    TextField("What the ticket gives", text: $form.summary, axis: .vertical).lineLimit(2...5).font(.body)
                 }
                 Section {
+                    field("Price", "Free", $form.price).keyboardType(.decimalPad)
+                    Picker("Currency", selection: $form.currency) {
+                        ForEach(currencyChoices, id: \.0) { c in Text(c.1).tag(c.0) }
+                    }
+                    if form.currency.count == 3, form.currency.allSatisfy(\.isUppercase) {
+                        field("VAT %", "None", $form.vat).keyboardType(.decimalPad)
+                        if !form.vat.jsTrim().isEmpty { Toggle("VAT included in the price", isOn: $form.vatIncluded).tint(Theme.toggle) }
+                    }
+                } header: { Text("Price") } footer: {
+                    if check == .invalid { Text("Write the price as a number, like 50 or 15.50.").foregroundStyle(.red) }
+                    else if !form.vatValid { Text("Write the VAT as a number, like 21.").foregroundStyle(.red) }
+                    else if check == .free { Text("Leave the price empty for a free ticket.") }
+                    else { Text("People ask for a priced ticket and pay the hosts; the place is theirs once a host confirms the payment.") }
+                }
+                Section("Who can get it") {
                     Toggle("Needs an application", isOn: $form.closed).tint(Theme.toggle)
-                    if form.closed { TextField("Why would you like to come?", text: $form.prompt, axis: .vertical).lineLimit(1...4).font(.body) }
+                    if form.closed {
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text("Question").font(.subheadline).foregroundStyle(.secondary)
+                            TextField("Why would you like to come?", text: $form.prompt, axis: .vertical).lineLimit(1...4).font(.body)
+                        }
+                    }
                     Toggle("Members only", isOn: $form.members).tint(Theme.toggle)
                 }
             }
-            .navigationTitle(form.id == nil ? "New ticket" : "Edit ticket")
+            .navigationTitle(form.id == nil ? "New Ticket" : "Edit Ticket")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
-                ToolbarItem(placement: .confirmationAction) { BusyButton("Save") { model.saveTicket(e, form); dismiss() }.disabled(form.title.jsTrim().isEmpty) }
+                ToolbarItem(placement: .confirmationAction) {
+                    BusyButton("Save") { model.saveTicket(e, form); dismiss() }
+                        .disabled(form.title.jsTrim().isEmpty || check == .invalid || !form.vatValid)
+                }
             }
         }
-        .presentationDetents([.medium, .large])
         .solidSheet()
+    }
+
+    /// The currencies offered, with the ticket's own label kept when it is none of them.
+    private var currencyChoices: [(String, String)] {
+        Self.currencies.contains { $0.0 == form.currency } ? Self.currencies : Self.currencies + [(form.currency, form.currency)]
+    }
+
+    private func field(_ label: String, _ prompt: String, _ text: Binding<String>) -> some View {
+        LabeledContent(label) {
+            TextField(prompt, text: text).multilineTextAlignment(.trailing).font(.body)
+        }
     }
 }
 

@@ -67,7 +67,43 @@ public struct TicketForm: Hashable, Sendable {
     public var prompt = ""
     public var members = false
     public var position = 0
+    /// The plain price (SPEC 19.51): a decimal amount, "" = free.
+    public var price = ""
+    /// "EUR", "USD", "HOUR", or the host's own label.
+    public var currency = "EUR"
+    /// A VAT rate in percent, "" = none stated (only written on a 3-letter currency).
+    public var vat = ""
+    public var vatIncluded = false
+    /// Tags this form does not edit, kept as they were (`price_at`).
+    public var kept: [Tag] = []
     public init(id: String? = nil, title: String) { self.id = id; self.title = title }
+
+    /// The form to edit an existing ticket type.
+    public init(_ t: Ticket) {
+        self.init(id: t.id, title: t.title)
+        summary = t.summary; quantity = t.quantity.map(String.init) ?? ""; closed = t.closed; prompt = t.prompt
+        members = t.members; position = t.position
+        let tags = t.ev?.tags ?? []
+        if let p = tags.first(where: { $0.first == "price" }) {
+            if p.count > 1 { price = p[1] }
+            if p.count > 2, !p[2].isEmpty { currency = p[2] }
+        }
+        if let v = tags.first(where: { $0.first == "vat" }), v.count > 1 { vat = v[1]; vatIncluded = v.count > 2 && v[2] == "included" }
+        kept = tags.filter { $0.first == "price_at" }
+    }
+
+    /// The price as typed: nil = free; an amount that can't be read is `.invalid`.
+    public enum PriceCheck: Equatable { case free, invalid, priced(amount: String, currency: String) }
+    public var priceCheck: PriceCheck {
+        let raw = price.trimmingCharacters(in: .whitespacesAndNewlines).replacingOccurrences(of: ",", with: ".")
+        if raw.isEmpty { return .free }
+        guard let got = TicketPrice.amount(raw, currency) else { return .invalid }
+        return (Double(got.0) ?? 0) == 0 ? .free : .priced(amount: got.0, currency: got.1)
+    }
+    public var vatValid: Bool {
+        let v = vat.trimmingCharacters(in: .whitespacesAndNewlines).replacingOccurrences(of: ",", with: ".")
+        return v.isEmpty || TicketPrice.vatRx.test(v)
+    }
 }
 
 public extension Actions {
@@ -451,6 +487,14 @@ public enum EventActions {
             tags.append(["closed"]); tags.append(["prompt", p.isEmpty ? "Why would you like to come?" : p])
         }
         if t.members { tags.append(["members"]) }
+        if case .priced(let amount, let cur) = t.priceCheck {
+            tags.append(["price", amount, cur])
+            let v = t.vat.trimmingCharacters(in: .whitespacesAndNewlines).replacingOccurrences(of: ",", with: ".")
+            if !v.isEmpty, TicketPrice.vatRx.test(v), cur.count == 3, cur.allSatisfy(\.isUppercase) {
+                tags.append(t.vatIncluded ? ["vat", v, "included"] : ["vat", v])
+            }
+        }
+        tags += t.kept.filter { $0.first == "price_at" }
         return Draft(.main, kind: 30402, content: summary, tags: tags)
     }
 

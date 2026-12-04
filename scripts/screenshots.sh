@@ -381,6 +381,11 @@ shot 28-files files light
 shot 31-all-events events light
 shot 32-event-host eventhost light
 shot 33-event-form eventform light
+# 2026-12-04 (Xavier): Tickets as a list, a ticket's page, its form with labels and the price
+shot 33b-tickets eventtickets light
+shot 33c-ticket eventticket light
+shot 33d-ticket-edit eventticketedit light
+shot 33e-ticket-edit-dark eventticketedit dark
 shot 34-notifications notifications light
 shot 11-feed-dark feed dark
 shot 12-channels-dark channels dark

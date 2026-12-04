@@ -155,7 +155,11 @@ struct EventScreenBody: View {
         .navigationDestination(isPresented: $invitingPeople) { EventInviteScreen(e: e) }
         .sheet(isPresented: $getTickets) { GetTicketsSheet(e: e, api: api) }
         .sheet(isPresented: $editing) { EventFormSheet(editing: e, channel: nil) }
-        .sheet(isPresented: $ticketsSheet) { TicketsSheet(e: e) }
+        .sheet(isPresented: $ticketsSheet) {
+            // screenshots: eventticket / eventticketedit open the demo's Lunch ticket
+            let s = model.launch.screen ?? ""
+            TicketsSheet(e: e, openTicket: ["eventticket", "eventticketedit"].contains(s) ? "lunch" : nil, openEdit: s == "eventticketedit")
+        }
         .sheet(isPresented: $cancelSheet) { CancelEventSheet(e: e) }
         .confirmationDialog("Delete this event?", isPresented: $confirmDelete, titleVisibility: .visible) {
             Button("Delete", role: .destructive) { model.deleteEvent(e) }
@@ -516,6 +520,7 @@ struct EventScreenBody: View {
             case "eventpeople", "meetingpeople": sub = .people
             case "ticket": showTicket = true
             case "checkin": checkingIn = true
+            case "eventtickets", "eventticket", "eventticketedit": ticketsSheet = true
             case "eventrole": openProfile(Demo.signer("ana").pubkey)
             default: break
             }

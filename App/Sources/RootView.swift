@@ -697,7 +697,7 @@ struct RootView: View {
             DispatchQueue.main.asyncAfter(deadline: .now() + 2) { path.append(PlaceRoute.channels) }
         case "proposal", "proposalup", "proposalfull": selection = .channel("prop-quiet-hours-after-22-00-7f3a2b")
         case "events": selection = .events
-        case "eventhost":
+        case "eventhost", "eventtickets", "eventticket", "eventticketedit":
             selection = .channel(generalId)
             DispatchQueue.main.asyncAfter(deadline: .now() + 2) { model.openEvent = "2026-gwday1" }
         case "meeting", "meetingpeople":

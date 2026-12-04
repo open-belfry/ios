@@ -277,6 +277,16 @@ enum Demo {
             evs.append(ev(you, dr.kind, now - 2 * day + i, dr.tags, dr.content))
         }
         evs.append(ev(ps["emma"]!, 9021, now - day, [["h", "ev-" + dd2], ["ticket", dd2 + ":help"]], "Two spades and a quiche"))
+        // two priced ticket types (SPEC 19.51; the Tickets list, a ticket's page and its form)
+        let coord2 = "31923:\(me):\(dd2)"
+        for (i, t) in [("lunch", "Lunch", "Soup, bread and cake from the garden", "40", ["price", "12", "EUR"], [Tag]()),
+                       ("supporter", "Supporter", "Lunch, and a seedling to take home", "", ["price", "25", "EUR"], [["vat", "21", "included"]])].enumerated() {
+            var tags: [Tag] = [["d", "\(dd2):\(t.0)"], ["a", coord2, "wss://relay.demo.belfry.sh"], ["h", "ev-" + dd2], ["title", t.1], ["t", "ticket"], ["position", String(i + 2)], ["summary", t.2]]
+            if !t.3.isEmpty { tags.append(["quantity", t.3]) }
+            tags.append(t.4); tags += t.5
+            evs.append(ev(you, 30402, now - 2 * day + 10 + i, tags, t.2))
+        }
+        evs.append(ev(groupsKey, 9000, now - day + 5, [["h", "ev-" + dd2], ["p", ps["ana"]!.pubkey, "member"], ["ticket", dd2 + ":lunch"], ["paid", "paid"], ["a", coord2]]))
         evs.append(ev(you, 9, now - 2 * day + 20, [["h", "garden-3f2a"], ["a", "31923:\(me):\(dd2)", "wss://relay.demo.belfry.sh"]], "Work day next week, by application: https://demo.belfry.sh/events/\(dd2)"))
         // a meeting I made from #general (SPEC 19.23): Ana and Ben invited, Ana checked in, Lou
         // added by name (an account I hold), starting in half an hour
