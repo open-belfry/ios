@@ -700,7 +700,7 @@ struct AccountSheet: View {
 
     private var content: some View {
         let _ = model.version
-        let queued = model.engine?.outboxItems() ?? []
+        let queued = (model.engine?.outboxItems() ?? []).shown
         return List {
                 Section {
                     Button { if pushed { model.openProfile = model.me } else { edit = true } } label: {

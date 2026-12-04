@@ -19,7 +19,7 @@ public enum GiftWrap {
         let one = Keys.generateSecret()
         let content = try NIP44.encrypt(seal.json, conversationKey: NIP44.conversationKey(secret: one, publicKey: Data(hex: to) ?? Data()))
         // my own copy (a note to myself too): silent, the belfry sends no push for it (sealed.md 4)
-        let tags: [Tag] = [["p", to]] + (receipt || to == rumor.pubkey ? [Sealed.silentTag] : []) + (receipt ? [Receipts.outerTag] : [])
+        let tags = Sealed.outer([["p", to]] + (to == rumor.pubkey ? [Sealed.silentTag] : []), receipt)
         return try NostrEvent(pubkey: "", createdAt: backdate(), kind: 1059, tags: tags, content: content).signed(with: one)
     }
 

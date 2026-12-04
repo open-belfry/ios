@@ -558,6 +558,9 @@ public final class EncEngine: @unchecked Sendable {
             if !k.held.mine && k.held.lists != set { key = nil }
         }
         let now = Int(Date().timeIntervalSince1970)
+        // a receipt (receipts.md §3) never starts a key: it waits, and is dropped after its tries
+        let receipt = t.kind == Receipts.privateKind
+        if key == nil, receipt { throw Held.cantCheckGroup }
         if key == nil {
             let nk = Enc.newKey()
             let envs = try Enc.groupEnvelopes(maker: device, k: nk.k, group: h, devices: devs, lists: Enc.listsHash(lines))
@@ -569,7 +572,7 @@ public final class EncEngine: @unchecked Sendable {
         let before = (key!.unconfirmedGroup ?? []).map { var x = $0.template; x.createdAt = now; return x }
         let rumor = Enc.withId(NostrEvent(pubkey: me, createdAt: t.createdAt, kind: t.kind, tags: t.tags, content: t.content))
         let mentions = EncEngine.npubsIn(t.content)
-        return (before, try Enc.groupMessage(device: device, rumor: rumor, K: key!.held.K, group: h, mentions: mentions))
+        return (before, try Enc.groupMessage(device: device, rumor: rumor, K: key!.held.K, group: h, mentions: mentions, receipt: receipt))
     }
     static let npubRx = Rx("nostr:(npub1[02-9ac-hj-np-z]{58})")
     /// §17.14: the accounts a text mentions (nostr:npub…), for the outer p of a group 8572.

@@ -59,6 +59,17 @@ public enum Receipts {
     /// The outer tag of every event that carries a receipt (§3), beside ["silent", "1"].
     public static let outerTag: Tag = ["receipt", "1"]
 
+    /// The outer tags of a receipt's copy from those the same copy of a message has (§3;
+    /// vectors/receipt-copies.json): the same tags in the same order, then ["silent", "1"] unless
+    /// it is there already (my own copy of a message is silent too), then ["receipt", "1"].
+    public static func outerTags(_ message: [Tag]) -> [Tag] {
+        message + (message.contains(Sealed.silentTag) ? [] : [Sealed.silentTag]) + [outerTag]
+    }
+
+    /// A private receipt's rumor tags (§3): the conversation's own tags as on a message (the p
+    /// tags; in a private group the h tag), then the values.
+    public static func rumorTags(place: [Tag], _ r: Receipt) -> [Tag] { place + valueTags(r) }
+
     /// The values of a private receipt (§3): delivered and read, no threads.
     public static func valueTags(_ r: Receipt) -> [Tag] {
         var t: [Tag] = [["delivered", String(r.delivered)]]

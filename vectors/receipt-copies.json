@@ -1,0 +1,314 @@
+{
+ "about": "The outer event of a receipt's copy (open-belfry/server docs/receipts.md \u00a73). Written by belfry-ios 2026-12-04 for web, iPhone and Android. Rule: a receipt's copy is built exactly as the same copy of a message (same kind, same tags in the same order, same encryption of the rumor), then [\"silent\",\"1\"] is appended unless that copy already has it, then [\"receipt\",\"1\"]. Nothing else differs. 'message' = the outer tags of a message's copy, 'receipt' = the outer tags of the receipt's copy to the same reader. a = me (the author), b = the other person; d, lb and group values are placeholders.",
+ "outer": [
+  {
+   "name": "format 3, people: the copy to the other person (kind 8572)",
+   "kind": 8572,
+   "message": [
+    [
+     "p",
+     "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+    ],
+    [
+     "d",
+     "1111111111111111111111111111111111111111111111111111111111111111"
+    ]
+   ],
+   "receipt": [
+    [
+     "p",
+     "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+    ],
+    [
+     "d",
+     "1111111111111111111111111111111111111111111111111111111111111111"
+    ],
+    [
+     "silent",
+     "1"
+    ],
+    [
+     "receipt",
+     "1"
+    ]
+   ]
+  },
+  {
+   "name": "format 3, people: my own copy (already silent: not added twice)",
+   "kind": 8572,
+   "message": [
+    [
+     "p",
+     "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    ],
+    [
+     "d",
+     "2222222222222222222222222222222222222222222222222222222222222222"
+    ],
+    [
+     "silent",
+     "1"
+    ]
+   ],
+   "receipt": [
+    [
+     "p",
+     "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    ],
+    [
+     "d",
+     "2222222222222222222222222222222222222222222222222222222222222222"
+    ],
+    [
+     "silent",
+     "1"
+    ],
+    [
+     "receipt",
+     "1"
+    ]
+   ]
+  },
+  {
+   "name": "format 3, private group: the one 8572 on the groups relay",
+   "kind": 8572,
+   "message": [
+    [
+     "h",
+     "pod-garden-7f3a"
+    ],
+    [
+     "d",
+     "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+    ]
+   ],
+   "receipt": [
+    [
+     "h",
+     "pod-garden-7f3a"
+    ],
+    [
+     "d",
+     "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+    ],
+    [
+     "silent",
+     "1"
+    ],
+    [
+     "receipt",
+     "1"
+    ]
+   ]
+  },
+  {
+   "name": "format 1, NIP-17: the wrap to the other person (kind 1059)",
+   "kind": 1059,
+   "message": [
+    [
+     "p",
+     "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+    ]
+   ],
+   "receipt": [
+    [
+     "p",
+     "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+    ],
+    [
+     "silent",
+     "1"
+    ],
+    [
+     "receipt",
+     "1"
+    ]
+   ]
+  },
+  {
+   "name": "format 1, NIP-17: my own wrap",
+   "kind": 1059,
+   "message": [
+    [
+     "p",
+     "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    ],
+    [
+     "silent",
+     "1"
+    ]
+   ],
+   "receipt": [
+    [
+     "p",
+     "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    ],
+    [
+     "silent",
+     "1"
+    ],
+    [
+     "receipt",
+     "1"
+    ]
+   ]
+  },
+  {
+   "name": "format 1, version-1 sealed: the wrap to the other person's letterbox",
+   "kind": 1059,
+   "message": [
+    [
+     "p",
+     "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+    ],
+    [
+     "lb",
+     "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd"
+    ]
+   ],
+   "receipt": [
+    [
+     "p",
+     "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+    ],
+    [
+     "lb",
+     "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd"
+    ],
+    [
+     "silent",
+     "1"
+    ],
+    [
+     "receipt",
+     "1"
+    ]
+   ]
+  },
+  {
+   "name": "format 1, version-1 sealed: my own wrap",
+   "kind": 1059,
+   "message": [
+    [
+     "p",
+     "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    ],
+    [
+     "lb",
+     "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd"
+    ],
+    [
+     "silent",
+     "1"
+    ]
+   ],
+   "receipt": [
+    [
+     "p",
+     "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    ],
+    [
+     "lb",
+     "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd"
+    ],
+    [
+     "silent",
+     "1"
+    ],
+    [
+     "receipt",
+     "1"
+    ]
+   ]
+  }
+ ],
+ "rumor": [
+  {
+   "name": "people conversation: the p tags as on a message, then delivered, then read",
+   "place": [
+    [
+     "p",
+     "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+    ]
+   ],
+   "receipt": {
+    "delivered": 1800000100,
+    "read": 1800000090
+   },
+   "kind": 8576,
+   "content": "",
+   "tags": [
+    [
+     "p",
+     "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+    ],
+    [
+     "delivered",
+     "1800000100"
+    ],
+    [
+     "read",
+     "1800000090"
+    ]
+   ]
+  },
+  {
+   "name": "read receipts off",
+   "place": [
+    [
+     "p",
+     "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+    ]
+   ],
+   "receipt": {
+    "delivered": 1800000100,
+    "read": "off"
+   },
+   "kind": 8576,
+   "content": "",
+   "tags": [
+    [
+     "p",
+     "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+    ],
+    [
+     "delivered",
+     "1800000100"
+    ],
+    [
+     "read",
+     "off"
+    ]
+   ]
+  },
+  {
+   "name": "private group: the h tag, no thread tags",
+   "place": [
+    [
+     "h",
+     "pod-garden-7f3a"
+    ]
+   ],
+   "receipt": {
+    "delivered": 1800000100,
+    "read": 1800000100
+   },
+   "kind": 8576,
+   "content": "",
+   "tags": [
+    [
+     "h",
+     "pod-garden-7f3a"
+    ],
+    [
+     "delivered",
+     "1800000100"
+    ],
+    [
+     "read",
+     "1800000100"
+    ]
+   ]
+  }
+ ]
+}

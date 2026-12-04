@@ -109,7 +109,7 @@ extension AppModel {
         guard let keep = group.first(where: works) else { return }
         if keep.slot != slot {
             // this one is merged away, from the one that stays; never with something unsent
-            guard engine.outboxItems().isEmpty else { return }
+            guard engine.outboxItems().shown.isEmpty else { return }
             alreadyHere(keep)
             return
         }

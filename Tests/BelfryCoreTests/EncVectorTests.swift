@@ -244,6 +244,14 @@ final class EncVectorTests: XCTestCase {
         let msgs = try Enc.peopleMessage(device: sk("d2"), rumor: r1, K: kp.K, people: [K["sam"]!, K["lina"]!], me: K["sam"]!, fixed: fixed("m1", 3300))
         let wantM = try evs(v.dict("people_messages")["messages"])
         for (a, b) in zip(msgs, wantM) { XCTAssertEqual(a.id, b.id); XCTAssertEqual(a.content, b.content); XCTAssertEqual(a.sig, b.sig) }
+        // a receipt's copies (receipts.md §3, vectors/receipt-copies.json): the same bytes but the outer tags
+        let rc = try Enc.peopleMessage(device: sk("d2"), rumor: r1, K: kp.K, people: [K["sam"]!, K["lina"]!], me: K["sam"]!, fixed: fixed("m1", 3300), receipt: true)
+        XCTAssertEqual(rc.count, msgs.count)
+        for (a, b) in zip(rc, msgs) {
+            XCTAssertEqual(a.content, b.content); XCTAssertEqual(a.kind, b.kind); XCTAssertEqual(a.pubkey, b.pubkey); XCTAssertEqual(a.createdAt, b.createdAt)
+            XCTAssertEqual(a.tags, Receipts.outerTags(b.tags))
+            XCTAssertTrue(Enc.silent(a)); XCTAssertTrue(a.isValid)
+        }
     }
 
     func testGroupEnvelopesAndMessageByteForByte() throws {
@@ -259,6 +267,9 @@ final class EncVectorTests: XCTestCase {
         for (a, b) in zip(signed, want) { XCTAssertEqual(a.id, b.id); XCTAssertEqual(a.content, b.content) }
         let gr = try XCTUnwrap(Enc.openGroupMessage(k: gk.k, try event(v.dict("group_messages").list("cases")[0]["message"])).rumor)
         let t = try Enc.groupMessage(device: sk("d2"), rumor: gr, K: gk.K, group: "pod-garden-7f3a", fixed: fixed("gm", 3400), mentions: [K["lina"]!])
+        let tr = try Enc.groupMessage(device: sk("d2"), rumor: gr, K: gk.K, group: "pod-garden-7f3a", fixed: fixed("gm", 3400), mentions: [K["lina"]!], receipt: true)
+        XCTAssertEqual(tr.content, t.content); XCTAssertEqual(tr.kind, t.kind); XCTAssertEqual(tr.createdAt, t.createdAt)
+        XCTAssertEqual(tr.tags, Receipts.outerTags(t.tags))
         let gm = try Enc.signWith(sk("sam"), kind: t.kind, createdAt: t.createdAt, tags: t.tags, content: t.content, aux: aux)
         let wantG = try event(v.dict("group_messages").list("cases")[0]["message"])
         XCTAssertEqual(gm.id, wantG.id)

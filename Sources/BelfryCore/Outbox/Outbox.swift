@@ -263,3 +263,22 @@ public enum OutboxPass {
         return r
     }
 }
+
+// ---- receipts in the outbox (docs/receipts.md §2 "a failure is silent", §3 the same) --------------
+
+public extension OutboxItem {
+    /// A receipt on its way: my 38576, a private group's 8576 before it is wrapped, or a signed
+    /// copy tagged ["receipt", "1"] (a 1059 wrap, an 8572).
+    var isReceipt: Bool {
+        kind == Receipts.groupKind || kind == Receipts.privateKind || (signed?.tags ?? tags).contains(Receipts.outerTag)
+    }
+    /// A receipt is tried this often (waiting counts), then forgotten.
+    static let receiptTries = 20
+    /// Refused, or out of tries: it leaves the outbox without a word (no mark, no Why, no count).
+    var receiptGivesUp: Bool { isReceipt && (status == .failed || tries >= OutboxItem.receiptTries) }
+}
+
+public extension Array where Element == OutboxItem {
+    /// What a count or a list of things waiting shows: never a receipt.
+    var shown: [OutboxItem] { filter { !$0.isReceipt } }
+}

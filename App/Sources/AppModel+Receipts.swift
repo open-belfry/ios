@@ -212,10 +212,16 @@ extension AppModel {
                 continue
             }
             // a newer receipt replaces one of the same group still waiting in the outbox
-            for item in engine.outboxItems() where item.kind == Receipts.groupKind && item.tags.contains(["d", g.id]) && item.signed == nil {
+            for item in engine.outboxItems() where item.signed == nil && ((item.kind == Receipts.groupKind && item.tags.contains(["d", g.id])) || (item.kind == Receipts.privateKind && item.tags.contains(["h", g.id]))) {
                 engine.cancel(item.localId)
             }
-            engine.enqueue(Draft(kind: Receipts.groupKind, tags: Receipts.groupTags(g.id, due)))
+            // a private group written encrypted (§3, behind the gate): an 8576 inside its 8572, and
+            // no 38576 there (it would tell the relay who read what); gate off: as before
+            if Receipts.privateSending, encEngine?.encryptedGroup(g.id) == true {
+                engine.enqueue(Draft(kind: Receipts.privateKind, tags: Receipts.rumorTags(place: [["h", g.id]], due)))
+            } else {
+                engine.enqueue(Draft(kind: Receipts.groupKind, tags: Receipts.groupTags(g.id, due)))
+            }
             engine.receipts.didSend(g.id, due)
             receiptWrites[g.id] = Date()
             try? await Task.sleep(nanoseconds: UInt64(ReceiptBook.anyGap * 1_000_000_000))

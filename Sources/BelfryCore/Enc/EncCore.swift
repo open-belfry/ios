@@ -378,17 +378,19 @@ public enum Enc {
         let s = eventJSON(try sealFor(device, r, K, f, 0))
         return try people.enumerated().map { i, a in
             let once = f?.oneTime ?? Crypto.random(32)
-            return try signWith(once, kind: msg, createdAt: f?.at ?? now0(), tags: [["p", a], ["d", alias(K, a)]] + (a == me || receipt ? [silent] : []) + (receipt ? [Receipts.outerTag] : []),
+            let tags: [Tag] = [["p", a], ["d", alias(K, a)]] + (a == me ? [silent] : [])
+            return try signWith(once, kind: msg, createdAt: f?.at ?? now0(), tags: receipt ? Receipts.outerTags(tags) : tags,
                                 content: try encrypt(s, once, K, f?.nonce?(100 + i)), aux: f?.aux)
         }
     }
 
     /// §6 group: one 8572 by the sender's account (unsigned: the signer signs it); p per mention (§17.14).
-    public static func groupMessage(device: Data, rumor: NostrEvent, K: String, group: String, fixed f: Fixed? = nil, mentions: [String] = []) throws -> EventTemplate {
+    public static func groupMessage(device: Data, rumor: NostrEvent, K: String, group: String, fixed f: Fixed? = nil, mentions: [String] = [], receipt: Bool = false) throws -> EventTemplate {
         let r = withId(rumor)
         var seen = Set<String>()
         let m = mentions.filter { isKey($0) && seen.insert($0).inserted }
-        return EventTemplate(kind: msg, content: eventJSON(try sealFor(device, r, K, f, 0)), tags: [["h", group], ["d", K]] + m.map { ["p", $0] }, createdAt: f?.at ?? now0())
+        let tags: [Tag] = [["h", group], ["d", K]] + m.map { ["p", $0] }
+        return EventTemplate(kind: msg, content: eventJSON(try sealFor(device, r, K, f, 0)), tags: receipt ? Receipts.outerTags(tags) : tags, createdAt: f?.at ?? now0())
     }
 
     /// The key a message names (its d: an alias for people, K for a group).

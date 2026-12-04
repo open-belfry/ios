@@ -371,6 +371,15 @@ public final class SyncEngine: @unchecked Sendable {
         }
     }
 
+    /// A receipt that was refused or is out of tries is forgotten, silently (receipts.md §2 "a
+    /// failure is silent", §3 the same): no mark, no Why, no count. True: UPDATED was one.
+    @discardableResult
+    func receiptUpdate(_ updated: OutboxItem) -> Bool {
+        guard updated.receiptGivesUp else { return false }
+        if pending(updated.localId) != nil { drop(updated.localId) }
+        return true
+    }
+
     public func flush() async {
         lock.lock()
         if stopped { lock.unlock(); return }
@@ -390,6 +399,7 @@ public final class SyncEngine: @unchecked Sendable {
             self.onSent?(item, ev)
         }, onUpdate: { updated in
             self.lock.lock(); let cur = self.outbox[updated.localId]; self.lock.unlock()
+            if self.receiptUpdate(updated) { return }
             if cur != nil, cur != updated { self.put(updated) }
             if updated.status == .failed { self.onFailed?(updated) }
         }) { item in

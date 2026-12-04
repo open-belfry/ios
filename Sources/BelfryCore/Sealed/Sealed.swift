@@ -84,6 +84,7 @@ public enum Sealed {
 
     /// Only the exact two-element tag counts (another value, a third element, another case: absent).
     public static func isSilent(_ tags: [Tag]) -> Bool { tags.contains(silentTag) }
+    static func outer(_ tags: [Tag], _ receipt: Bool) -> [Tag] { receipt ? Receipts.outerTags(tags) : tags }
 
     public static func wrap(_ rumor: NostrEvent, device: Data, to account: String, lb: String, now: Int = .now, silent: Bool? = nil, receipt: Bool = false) throws -> NostrEvent {
         let json = Sealed.json(rumor)
@@ -93,7 +94,7 @@ public enum Sealed {
         let seal = try NostrEvent(pubkey: "", createdAt: GiftWrap.backdate(now: now), kind: 13, tags: [], content: sealContent).signed(with: device)
         let one = Keys.generateSecret()
         let content = try NIP44.encrypt(seal.json, conversationKey: conv(one, lb))
-        return try NostrEvent(pubkey: "", createdAt: GiftWrap.backdate(now: now), kind: 1059, tags: [["p", account], ["lb", lb]] + ((silent ?? (receipt || account == rumor.pubkey)) ? [silentTag] : []) + (receipt ? [Receipts.outerTag] : []), content: content).signed(with: one)
+        return try NostrEvent(pubkey: "", createdAt: GiftWrap.backdate(now: now), kind: 1059, tags: Sealed.outer([["p", account], ["lb", lb]] + ((silent ?? (account == rumor.pubkey)) ? [silentTag] : []), receipt), content: content).signed(with: one)
     }
 
     public enum Opening: Sendable {

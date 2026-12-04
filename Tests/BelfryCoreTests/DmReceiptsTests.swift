@@ -128,4 +128,84 @@ final class DmReceiptsTests: XCTestCase {
         XCTAssertEqual(b.take([rumor]), ["board-5d1e"])
         XCTAssertEqual(b.receipts("board-5d1e")[sam.pubkey], Receipt(delivered: 50, read: .at(40)))
     }
+
+    /// vectors/receipt-copies.json (ours, 2026-12-04): the outer tags of a receipt's copy, its rumor.
+    func testReceiptCopiesVector() throws {
+        let v = try vector("receipt-copies")
+        func tags(_ x: Any?) -> [Tag] { (x as? [[String]]) ?? [] }
+        let outer = v.list("outer")
+        XCTAssertEqual(outer.count, 7)
+        for c in outer {
+            XCTAssertEqual(Receipts.outerTags(tags(c["message"])), tags(c["receipt"]), c.str("name") ?? "")
+            XCTAssertTrue(Enc.silent(tags: tags(c["receipt"])), c.str("name") ?? "")
+        }
+        let rumors = v.list("rumor")
+        XCTAssertEqual(rumors.count, 3)
+        for c in rumors {
+            let d = c.dict("receipt")
+            let read: Receipt.Read = (d["read"] as? String) == "off" ? .off : .at((d["read"] as? NSNumber)?.intValue ?? 0)
+            let r = Receipt(delivered: (d["delivered"] as? NSNumber)?.intValue ?? 0, read: read)
+            XCTAssertEqual(Receipts.rumorTags(place: tags(c["place"]), r), tags(c["tags"]), c.str("name") ?? "")
+            XCTAssertEqual((c["kind"] as? NSNumber)?.intValue, Receipts.privateKind)
+        }
+    }
+
+    func testTheWrapsOfAReceiptDifferOnlyByTheirTags() async throws {
+        let ana = try LocalSigner(secret: Keys.generateSecret())
+        let sam = try LocalSigner(secret: Keys.generateSecret())
+        let r = receiptRumor(ana.pubkey, to: [sam.pubkey], delivered: 5, read: .at(5))
+        for to in [sam.pubkey, ana.pubkey] {
+            let m = try await GiftWrap.wrap(r, to: to, signer: ana)
+            let c = try await GiftWrap.wrap(r, to: to, signer: ana, receipt: true)
+            XCTAssertEqual(c.kind, 1059)
+            XCTAssertEqual(c.tags, Receipts.outerTags(m.tags))
+            XCTAssertTrue(c.isValid)
+        }
+    }
+
+    /// receipts.md §2 "a failure is silent" (§3 the same): refused or out of tries, a receipt
+    /// leaves the outbox; it is in no count meanwhile.
+    func testAFailedReceiptIsSilent() async throws {
+        let ana = try LocalSigner(secret: Keys.generateSecret())
+        let sam = try LocalSigner(secret: Keys.generateSecret())
+        let wrap = try await GiftWrap.wrap(receiptRumor(ana.pubkey, to: [sam.pubkey], delivered: 5, read: .at(5)), to: sam.pubkey, signer: ana, receipt: true)
+        let copy = OutboxItem(target: .main, kind: wrap.kind, content: wrap.content, tags: wrap.tags, createdAt: wrap.createdAt, signed: wrap, dm: nil)
+        let group = OutboxItem(target: .groups, kind: Receipts.groupKind, content: "", tags: Receipts.groupTags("general", Receipt(delivered: 5)), createdAt: 5)
+        let priv = OutboxItem(target: .groups, kind: Receipts.privateKind, content: "", tags: Receipts.rumorTags(place: [["h", "board-5d1e"]], Receipt(delivered: 5)), createdAt: 5)
+        let message = OutboxItem(target: .groups, kind: 9, content: "Hello", tags: [["h", "general"]], createdAt: 5)
+        let mine = try await GiftWrap.wrap(GiftWrap.rumor(kind: 14, pubkey: ana.pubkey, tags: [["p", sam.pubkey]], content: "Hi"), to: ana.pubkey, signer: ana)
+        let silentMessage = OutboxItem(target: .main, kind: 1059, content: mine.content, tags: mine.tags, createdAt: mine.createdAt, signed: mine, dm: "x")
+        XCTAssertTrue(copy.isReceipt); XCTAssertTrue(group.isReceipt); XCTAssertTrue(priv.isReceipt)
+        XCTAssertFalse(message.isReceipt)
+        XCTAssertFalse(silentMessage.isReceipt, "my own copy of a real message is silent, not a receipt")
+        XCTAssertEqual([copy, group, priv, message, silentMessage].shown.map(\.localId), [message.localId, silentMessage.localId])
+        // refused: gives up at once; a message that fails stays, with its mark
+        var updates = [OutboxItem]()
+        _ = await OutboxPass.run([copy, group, priv, message], onUpdate: { updates.append($0) }) { _ in .error("blocked: no") }
+        XCTAssertEqual(updates.count, 4)
+        for u in updates { XCTAssertEqual(u.status, .failed); XCTAssertEqual(u.receiptGivesUp, u.localId != message.localId) }
+        // waiting: kept until its tries are used up
+        var waiting = copy
+        waiting.tries = OutboxItem.receiptTries - 1
+        XCTAssertFalse(waiting.receiptGivesUp)
+        waiting.tries += 1
+        XCTAssertTrue(waiting.receiptGivesUp)
+        var old = message
+        old.tries = 500
+        XCTAssertFalse(old.receiptGivesUp)
+    }
+
+    /// The engine forgets a refused receipt: nothing of it is left in the outbox.
+    func testTheEngineDropsARefusedReceipt() async throws {
+        let ana = try LocalSigner(secret: Keys.generateSecret())
+        let e = try engine(ana)
+        XCTAssertFalse(Outbox.classify("blocked: no") == .retry)
+        var item = OutboxItem(target: .groups, kind: Receipts.groupKind, content: "", tags: Receipts.groupTags("general", Receipt(delivered: 5)), createdAt: 5)
+        e.demoPut(item)
+        XCTAssertEqual(e.outboxItems().count, 1)
+        XCTAssertTrue(e.outboxItems().shown.isEmpty)
+        item.status = .failed
+        e.receiptUpdate(item)
+        XCTAssertTrue(e.outboxItems().isEmpty)
+    }
 }

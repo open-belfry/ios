@@ -734,7 +734,7 @@ public final class DirectMessages: @unchecked Sendable {
         guard !MailThreads.isMail(conv), !Notes.isNotes(conv, me: me) else { return false }
         let to = MailThreads.peers(conv).filter { $0 != me }
         guard !to.isEmpty, to.allSatisfy(isHex64) else { return false }
-        let rumor = GiftWrap.rumor(kind: Receipts.privateKind, pubkey: me, tags: to.map { ["p", $0] } + Receipts.valueTags(r), content: "")
+        let rumor = GiftWrap.rumor(kind: Receipts.privateKind, pubkey: me, tags: Receipts.rumorTags(place: to.map { ["p", $0] }, r), content: "")
         // format 3 first, as `deliver`: unknown format, no engine, or anything held = no receipt
         if !engine.isGuestSession {
             let encConv = enc?.isEncrypted(Array(Set(to + [me]))) == true
