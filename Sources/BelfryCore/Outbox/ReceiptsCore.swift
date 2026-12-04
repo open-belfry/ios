@@ -53,6 +53,33 @@ public enum Receipts {
     public static let groupKind = 38576
     /// A private receipt's rumor (§3).
     public static let privateKind = 8576
+    /// The lead's gate (receipts.md §3): no app SENDS 8576 until the lead passes on the owner's
+    /// word. Reading is always on. One switch for people conversations; nothing else reads it.
+    public static var privateSending = false
+    /// The outer tag of every event that carries a receipt (§3), beside ["silent", "1"].
+    public static let outerTag: Tag = ["receipt", "1"]
+
+    /// The values of a private receipt (§3): delivered and read, no threads.
+    public static func valueTags(_ r: Receipt) -> [Tag] {
+        var t: [Tag] = [["delivered", String(r.delivered)]]
+        switch r.read {
+        case .off: t.append(["read", "off"])
+        case .at(let v): t.append(["read", String(v)])
+        }
+        return t
+    }
+
+    /// §3: the people conversation a receipt belongs to, as this device names it: its people are
+    /// exactly the p tags plus the author, I am one of them, and it is one of HAVE (a receipt never
+    /// creates a conversation). Not Notes, not e-mail.
+    public static func peopleConv(_ rumor: NostrEvent, me: String, have: Set<String>) -> String? {
+        guard rumor.kind == privateKind, rumor.tag("h") == nil else { return nil }
+        let p = rumor.tagValues("p")
+        let all = Set(p + [rumor.pubkey])
+        guard all.contains(me), all.count > 1, all.allSatisfy(isHex64) else { return nil }
+        let conv = MailThreads.nostrConv(author: rumor.pubkey, pTags: p, me: me)
+        return have.contains(conv) && !MailThreads.isMail(conv) ? conv : nil
+    }
     /// The belfry's e-mail opened report (§4).
     public static let openedKind = 8577
     public static let maxMembers = SendMark.receiptsLimit

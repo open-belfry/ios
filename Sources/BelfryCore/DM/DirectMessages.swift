@@ -54,6 +54,8 @@ public final class DirectMessages: @unchecked Sendable {
     /// rumor, kept with the conversation data (`dm-waiting-reactions`) for at most 30 days.
     struct Waiting: Codable { var json: String; var at: Int }
     private var waitingReactions = [String: Waiting]()
+    /// Receipts (8576, receipts.md §3) opened in this pass: placed once the pass has taken its messages.
+    private var receiptRumors = [NostrEvent]()
 
     /// The conversation of the message a reaction (or the reaction a take-back) points at, as
     /// this device holds it. Call with the lock held.
@@ -258,6 +260,12 @@ public final class DirectMessages: @unchecked Sendable {
                 if e.kind == 1059 {
                     if let opened = try await GiftWrap.unwrap(e, signer: engine.signer) {
                         lock.lock()
+                        // a receipt the old way (receipts.md §3); in a conversation sealed or
+                        // encrypted here it never counts (as a clear reaction, §17.2)
+                        if opened.rumor.kind == Receipts.privateKind {
+                            let c = MailThreads.nostrConv(author: opened.rumor.pubkey, pTags: opened.rumor.tagValues("p"), me: me)
+                            if sealed?.isSealed(c) != true, !clearAfterKey(c, opened.rumor.createdAt) { receiptRumors.append(opened.rumor) }
+                        }
                         // a reaction or its taking back: under the bubble, never a message. One that
                         // comes the old way into a conversation already sealed here is ignored.
                         if (opened.rumor.kind == 7 || opened.rumor.kind == 5), clearAfterKey(targetConv(opened.rumor), opened.rumor.createdAt) {
@@ -316,6 +324,7 @@ public final class DirectMessages: @unchecked Sendable {
                 changed = true
             }
         }
+        placeReceipts()
         lock.lock()
         if settleWaiting() { changed = true }
         let was = lockedWraps
@@ -359,6 +368,11 @@ public final class DirectMessages: @unchecked Sendable {
     private func take(_ rumor: NostrEvent, sharedBy: String?) {
         lock.lock()
         defer { lock.unlock() }
+        // a receipt (receipts.md §3): never a message; one that came as shared history proves nothing
+        if rumor.kind == Receipts.privateKind {
+            if sharedBy == nil { receiptRumors.append(rumor) }
+            return
+        }
         if rumor.kind == 7 || rumor.kind == 5 {
             // shared history is not proven: its reactions count only on messages that are themselves
             // shared, and its take-backs only for reactions that came the same way; they never
@@ -689,6 +703,72 @@ public final class DirectMessages: @unchecked Sendable {
 
     /// A message of AUTHOR landed in CONV (typing indicators).
     public var onMessage: ((String, String) -> Void)?
+
+    // ---- receipts (docs/receipts.md §3) ----------------------------------------------------------
+
+    /// A receipt of AUTHOR opened in people conversation CONV, dated AT (any thread).
+    public var onReceipt: ((_ conv: String, _ author: String, _ receipt: Receipt, _ at: Int) -> Void)?
+
+    /// The receipts this pass opened, given to `onReceipt`: each belongs to the conversation whose
+    /// people are exactly its p tags plus its author, and only when this device has that
+    /// conversation (it never creates one; any other is dropped). Never Notes, never e-mail.
+    private func placeReceipts() {
+        lock.lock()
+        let list = receiptRumors
+        receiptRumors = []
+        let have = list.isEmpty ? [] : Set(items.values.map(\.conv))
+        lock.unlock()
+        for r in list {
+            guard let conv = Receipts.peopleConv(r, me: me, have: have), !Notes.isNotes(conv, me: me),
+                  let v = Receipts.receipt(of: r.tags) else { continue }
+            onReceipt?(conv, r.pubkey, v, r.createdAt)
+        }
+    }
+
+    /// Sends my receipt R in people conversation CONV as its messages go (§3): format 3 under the
+    /// conversation's key, sealed, or NIP-17 wraps made now; every copy silent and tagged
+    /// ["receipt", "1"], one to myself. False: nothing was queued (the gate, a held conversation,
+    /// the signer away…): the caller tries again at the next change. Never shown, never kept here.
+    public func sendReceipt(_ r: Receipt, in conv: String) async -> Bool {
+        guard Receipts.privateSending, !engine.localOnly, !engine.guestMode.reading else { return false }
+        guard !MailThreads.isMail(conv), !Notes.isNotes(conv, me: me) else { return false }
+        let to = MailThreads.peers(conv).filter { $0 != me }
+        guard !to.isEmpty, to.allSatisfy(isHex64) else { return false }
+        let rumor = GiftWrap.rumor(kind: Receipts.privateKind, pubkey: me, tags: to.map { ["p", $0] } + Receipts.valueTags(r), content: "")
+        // format 3 first, as `deliver`: unknown format, no engine, or anything held = no receipt
+        if !engine.isGuestSession {
+            let encConv = enc?.isEncrypted(Array(Set(to + [me]))) == true
+            if EncEngine.expected(db: engine.db, config: engine.config) || encConv {
+                guard let enc else { return false }
+                let f = await enc.sendFormat()
+                if f == 3 || encConv {
+                    guard let out = try? await enc.encrypt(rumor, people: to, receipt: true) else { return false }
+                    for e in out.events { engine.enqueueSigned(e, target: .main, dm: nil) }
+                    return true
+                }
+                if f == nil { return false }
+            }
+        }
+        if sealed == nil, sealedExpected { return false }
+        if let s = sealed {
+            await s.refresh(to)
+            if s.way(conv) == .unknown { return false }
+            if s.isSealed(conv) {
+                if s.writesStopped?() == true { return false }
+                guard let ws = try? s.wraps(rumor, to: to, receipt: true) else { return false }
+                for w in ws { engine.enqueueSigned(w, target: .main, dm: nil) }
+                return true
+            }
+        }
+        // the old way: wrapped now through the signer (a receipt does not wait in the outbox for it)
+        var ws = [NostrEvent]()
+        for p in to + [me] {
+            guard let w = try? await withTimeout(8, "timeout: receipt", { try await GiftWrap.wrap(rumor, to: p, signer: self.engine.signer, receipt: true) }) else { return false }
+            ws.append(w)
+        }
+        for w in ws { engine.enqueueSigned(w, target: .main, dm: nil) }
+        return true
+    }
 
     /// Called when this device sends a DM or an e-mail (push: stay quiet for its own echo).
     public var onSend: (() -> Void)?

@@ -748,8 +748,8 @@ struct Bubble: View {
                                    canRetry: r.status != "failed",
                                    discard: { model.dms?.discard(dm.rid); model.version += 1 })
                 } else if dm.mine {
-                    // at the belfry (the receipts come next)
-                    SendMarkButton(mark: .one, id: dm.rid, tries: model.dmTries(dm.rid), openAtStart: TicksScreen.take(model.launch.screen))
+                    // its receipts (receipts.md §3): one tick until someone's app says more
+                    SendMarkButton(mark: dm.kind == 1301 ? .one : model.dmReceipts(dm).mark, id: dm.rid, tries: model.dmTries(dm.rid), openAtStart: TicksScreen.take(model.launch.screen))
                 }
             }
             // an e-mail's pictures show in the message; its other files are rows (PicturesUI)

@@ -373,12 +373,12 @@ public enum Enc {
     }
 
     /// §6 people: one 8572 per person (the sender's own copy silent), each under its own one-time key.
-    public static func peopleMessage(device: Data, rumor: NostrEvent, K: String, people: [String], me: String, fixed f: Fixed? = nil) throws -> [NostrEvent] {
+    public static func peopleMessage(device: Data, rumor: NostrEvent, K: String, people: [String], me: String, fixed f: Fixed? = nil, receipt: Bool = false) throws -> [NostrEvent] {
         let r = withId(rumor)
         let s = eventJSON(try sealFor(device, r, K, f, 0))
         return try people.enumerated().map { i, a in
             let once = f?.oneTime ?? Crypto.random(32)
-            return try signWith(once, kind: msg, createdAt: f?.at ?? now0(), tags: [["p", a], ["d", alias(K, a)]] + (a == me ? [silent] : []),
+            return try signWith(once, kind: msg, createdAt: f?.at ?? now0(), tags: [["p", a], ["d", alias(K, a)]] + (a == me || receipt ? [silent] : []) + (receipt ? [Receipts.outerTag] : []),
                                 content: try encrypt(s, once, K, f?.nonce?(100 + i)), aux: f?.aux)
         }
     }

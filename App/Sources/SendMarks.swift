@@ -335,6 +335,11 @@ extension AppModel {
             channelPart = r
             steps += channelSteps(r)
             people = receiptRows(r)
+        } else if let d, !mail, !note, !pending, mark != .failed, case let r = dmReceipts(d), dmReceiptsKnown(r) {
+            // a people conversation whose people send receipts (receipts.md §3): as a channel's
+            channelPart = r
+            steps += channelSteps(r)
+            people = receiptRows(r)
         } else if !note {
             let big = (group.map { $0.members.union($0.admins).count } ?? 0) > SendMark.receiptsLimit
             let one = d.map { MailThreads.peers($0.conv).filter { $0 != me }.count == 1 } ?? false

@@ -583,6 +583,10 @@ final class AppModel: ObservableObject {
         e.onTyping = { ev in tc.receive(ev) }
         d.onMessage = { conv, author in Task { @MainActor in tc.message(place: Typing.place(conv: conv), author: author) } }
         e.onFailed = { [weak d] item in d?.outboxFailed(item) }
+        // a receipt opened in a people conversation (receipts.md §3): into the book the ticks read
+        d.onReceipt = { [weak self, weak e] conv, author, r, at in
+            if e?.receipts.take(conv: conv, author: author, receipt: r, at: at) == true { DispatchQueue.main.async { self?.changed() } }
+        }
         d.onSend = { Push.markSent() }
         // guest mode: nothing is sent until joining; a refused write opens the Join sheet
         e.guestMode.reading = s.reading == true

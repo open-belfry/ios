@@ -2950,3 +2950,33 @@ lists the other in primary / also / redirects.
 
 Tests: `AccountsTests` (`testOneAccountUnderTwoNames`, `testDuplicatesOfBeforeTheCheck`,
 `testShownAddressIsThePrimaryName`, `testNothingBeforeThisDeviceSignedInIsUnread`).
+
+### 19.72 Receipts in people conversations (iOS, 2026-12-04; open-belfry/server docs/receipts.md §3; Android `SessionReceipts.kt`)
+
+Xavier, 2026-12-04: a message to a person stayed at "Arrived at the belfry" though the person had
+read it. No app sent or (on iPhone and the web) read kind 8576.
+
+- **Reading (on).** An 8576 rumor opened from a format-3 8572, a sealed wrap or a NIP-17 wrap is
+  never a message, never unread, never kept as an item. It belongs to the people conversation whose
+  people are exactly its `p` tags plus its author, I must be one of them, and this device must
+  already hold that conversation (`Receipts.peopleConv`): it never creates one; any other is
+  dropped. Never Notes, never e-mail, never one that came as shared history, and one that comes
+  the old way into a conversation sealed or encrypted here does not count. Its values go into the
+  receipts book under `d|<conv>` (`ReceiptBook.conv`), highest values per author. A private
+  group's 8576 (an `h` tag) counts only as the rumor opened from the group's 8572 (no signature),
+  never an event the relay gave in the clear, and is kept under the group's id.
+- **The ticks.** My message in a people conversation takes its mark from `Receipts.mark`
+  (`where: people`, the others minus agents). Its sheet shows the channel's steps (Delivered to …,
+  Read by …, the people's rows in a group conversation) once someone of the conversation has ever
+  sent a receipt; before that the steps stay as they were (no "Waiting" for an app that sends none).
+- **Sending (off: `Receipts.privateSending`).** The lead's gate of §3. When on: my receipt per
+  conversation = delivered (the newest message this device holds there) and read (`belfry:read`
+  `d`, or `off`), written when a value moves forward, 3 s debounce, one per conversation per 10 s,
+  never equal to the last one sent, only with a message from someone else in the last 7 days.
+  Format 3: copies under the conversation's key, never a new key (no key = held = no receipt);
+  sealed: wraps to each letterbox; else NIP-17 wraps made at once through the signer. Every copy
+  carries `["silent","1"]` and `["receipt","1"]`, one copy to myself. A held or unknown
+  conversation sends none. Not done: a private group's 8576 writer; a failed receipt in the
+  outbox must be checked to be silent before the gate opens.
+
+Tests: `DmReceiptsTests`.

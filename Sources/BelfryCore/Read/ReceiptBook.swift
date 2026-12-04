@@ -44,19 +44,48 @@ public final class ReceiptBook: @unchecked Sendable {
         var changed = Set<String>()
         lock.lock()
         for e in list {
-            guard let g = Receipts.groupOf(e), let r = Receipts.receipt(of: e.tags) else { continue }
-            let had = book[g]?[e.pubkey]
-            let newer = had.map { e.createdAt >= $0.at } ?? true
-            let merged = Receipts.merge(had?.r, r, nextIsNewer: newer)
-            var next = Entry(r: merged, at: max(had?.at ?? 0, e.createdAt), ds: had?.ds, rs: had?.rs)
-            if merged.delivered > (had?.r.delivered ?? 0) { next.ds = Array(((had?.ds ?? []) + [[merged.delivered, e.createdAt]]).suffix(40)) }
-            if case .at(let v) = merged.read, v > (had?.r.read.value ?? 0) { next.rs = Array(((had?.rs ?? []) + [[v, e.createdAt]]).suffix(40)) }
-            if next != had { book[g, default: [:]][e.pubkey] = next; changed.insert(g) }
+            // a private group's receipt (§3): the 8576 opened from its 8572, never one the relay
+            // gave in the clear (an opened rumor has no signature; relay events always have one)
+            let g: String
+            if let x = Receipts.groupOf(e) { g = x }
+            else if e.kind == Receipts.privateKind, e.sig.isEmpty, let h = e.tag("h"), !h.isEmpty { g = h }
+            else { continue }
+            guard let r = Receipts.receipt(of: e.tags) else { continue }
+            if put(g, e.pubkey, r, e.createdAt) { changed.insert(g) }
         }
         let snapshot = changed.isEmpty ? nil : book
         lock.unlock()
         if let snapshot { db?.set(ReceiptBook.kBook, snapshot) }
         for g in changed { onChange?(g) }
+        return changed
+    }
+
+    /// Under the lock: R of AUTHOR in KEY, dated AT; true when it changed something.
+    private func put(_ g: String, _ author: String, _ r: Receipt, _ at: Int) -> Bool {
+        let had = book[g]?[author]
+        let newer = had.map { at >= $0.at } ?? true
+        let merged = Receipts.merge(had?.r, r, nextIsNewer: newer)
+        var next = Entry(r: merged, at: max(had?.at ?? 0, at), ds: had?.ds, rs: had?.rs)
+        if merged.delivered > (had?.r.delivered ?? 0) { next.ds = Array(((had?.ds ?? []) + [[merged.delivered, at]]).suffix(40)) }
+        if case .at(let v) = merged.read, v > (had?.r.read.value ?? 0) { next.rs = Array(((had?.rs ?? []) + [[v, at]]).suffix(40)) }
+        if next == had { return false }
+        book[g, default: [:]][author] = next
+        return true
+    }
+
+    /// A people conversation's key in the book (never a group's id: those have no colon first).
+    public static func conv(_ conv: String) -> String { "d|" + conv }
+
+    /// A receipt opened from people conversation CONV (§3), written by AUTHOR at AT.
+    @discardableResult
+    public func take(conv: String, author: String, receipt r: Receipt, at: Int) -> Bool {
+        let key = ReceiptBook.conv(conv)
+        lock.lock()
+        let changed = put(key, author, r, at)
+        let snapshot = changed ? book : nil
+        lock.unlock()
+        if let snapshot { db?.set(ReceiptBook.kBook, snapshot) }
+        if changed { onChange?(key) }
         return changed
     }
 
@@ -75,6 +104,7 @@ public final class ReceiptBook: @unchecked Sendable {
         return (read ? e.rs : e.ds)?.first { $0.count == 2 && $0[0] >= at }?[1]
     }
 
+    /// (AUTHOR's own receipts of people conversations count too.)
     public func hasWritten(_ author: String) -> Bool {
         lock.lock(); defer { lock.unlock() }
         return book.values.contains { $0[author] != nil }

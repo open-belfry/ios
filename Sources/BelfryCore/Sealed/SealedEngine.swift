@@ -585,13 +585,13 @@ public final class SealedEngine: @unchecked Sendable {
 
     /// The wraps of RUMOR for a sealed conversation: one per participant's letterbox and one to my
     /// own. No signer call. Throws when this device may not write (it is not in my head).
-    public func wraps(_ rumor: NostrEvent, to: [String], selfCopy: Bool = true) throws -> [NostrEvent] {
+    public func wraps(_ rumor: NostrEvent, to: [String], selfCopy: Bool = true, receipt: Bool = false) throws -> [NostrEvent] {
         guard mine == .inside else { throw BelfryError.invalid("You can write here once this device is added.") }
         var targets = [String]()
         for p in to + (selfCopy ? [me] : []) where !targets.contains(p) { targets.append(p) }
         return try targets.map { p in
             guard let lb = letterbox(p) else { throw BelfryError.invalid("This conversation can't be locked for everyone yet. Try again.") }
-            return try Sealed.wrap(rumor, device: device, to: p, lb: lb)
+            return try Sealed.wrap(rumor, device: device, to: p, lb: lb, receipt: receipt)
         }
     }
 

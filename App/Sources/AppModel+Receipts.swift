@@ -3,8 +3,9 @@ import Foundation
 
 // The channels' receipts (open-belfry/server docs/receipts.md §2; web receiptscore.ts): the marks
 // on my messages from the receipts the groups relay holds (`SyncEngine.receipts`), and my own
-// receipt written per group when a value moves forward. 8576 (private conversations) is not
-// written: the lead's gate (§3) is not lifted.
+// receipt written per group when a value moves forward. 8576 (people conversations, §3) is read
+// into the same book (`ReceiptBook.conv`) and written by `writeDmReceipts` only when
+// `Receipts.privateSending` is on (the lead's gate; off).
 
 /// One of my channel messages as its receipts say.
 struct ChannelReceipts {
@@ -60,6 +61,62 @@ extension AppModel {
             out.notPickedUp = people.contains { rb.hasWritten($0) }
         }
         return out
+    }
+
+    /// One of my messages in a people conversation as its receipts say (§3). The same shape as a
+    /// channel's: the people are the conversation's others (no agents).
+    func dmReceipts(_ dm: Dm) -> ChannelReceipts {
+        let d = derive
+        let people = MailThreads.peers(dm.conv).filter { $0 != me && !d.isAgent($0) }.sorted()
+        let key = ReceiptBook.conv(dm.conv)
+        let book = engine?.receipts.receipts(key) ?? [:]
+        var input = ReceiptMarkInput(where: .people, sent: .ok, at: dm.at, others: people)
+        input.myReceiptsOff = readReceiptsOff
+        for p in people { if let r = book[p] { input.receipts[p] = r } }
+        var out = ChannelReceipts(mark: Receipts.mark(input), people: people)
+        out.myOff = readReceiptsOff
+        out.delivered = people.filter { (book[$0]?.delivered ?? 0) >= dm.at }
+        out.everyone = people.filter { book[$0]?.read != .off }
+        out.read = out.everyone.filter { p in
+            guard let r = book[p], case .at(let v) = r.read else { return false }
+            return v >= dm.at
+        }
+        if let rb = engine?.receipts {
+            for p in out.delivered { if let t = rb.reached(key, p, dm.at, read: false) { out.deliveredAt[p] = t } }
+            for p in out.read { if let t = rb.reached(key, p, dm.at, read: true) { out.readAt[p] = t } }
+            if out.delivered.isEmpty, Int.now - dm.at >= 120 { out.notPickedUp = people.contains { rb.hasWritten($0) } }
+        }
+        return out
+    }
+
+    /// Someone of this conversation has ever sent a receipt anywhere: only then do its steps say
+    /// "Waiting" (an app that sends none would wait for ever).
+    func dmReceiptsKnown(_ r: ChannelReceipts) -> Bool {
+        guard let rb = engine?.receipts else { return false }
+        return !r.delivered.isEmpty || r.people.contains { rb.hasWritten($0) }
+    }
+
+    /// My 8576 per people conversation whose values moved (§3: as `writeReceipts`, one per
+    /// conversation per 10 s; never Notes, e-mail, or a conversation with nothing from someone else
+    /// in 7 days). Nothing while the gate is closed.
+    @MainActor func writeDmReceipts() async {
+        guard Receipts.privateSending, let engine, let dms else { return }
+        let r = readState
+        let now = Int.now
+        for t in dms.threads() where !MailThreads.isMail(t.conv) && !Notes.isNotes(t.conv, me: me) {
+            let list = dms.thread(t.conv).filter { $0.pending != true && $0.failed == nil }
+            guard list.contains(where: { !$0.mine && $0.at > now - ReceiptBook.recent }), let newest = list.map(\.at).max() else { continue }
+            let key = ReceiptBook.conv(t.conv)
+            let mine = Receipt(delivered: newest, read: readReceiptsOff ? .off : .at(r.d[t.conv] ?? 0))
+            guard let due = engine.receipts.due(key, me: me, local: mine) else { continue }
+            if let last = receiptWrites[key], Date().timeIntervalSince(last) < ReceiptBook.groupGap {
+                receiptsChanged()
+                continue
+            }
+            receiptWrites[key] = Date()
+            if await dms.sendReceipt(due, in: t.conv) { engine.receipts.didSend(key, due) }
+            try? await Task.sleep(nanoseconds: UInt64(ReceiptBook.anyGap * 1_000_000_000))
+        }
     }
 
     /// The Delivered and Read steps of a channel message (canvas Messages v30: nobody yet =
@@ -125,6 +182,7 @@ extension AppModel {
             try? await Task.sleep(nanoseconds: UInt64(ReceiptBook.debounce * 1_000_000_000))
             if Task.isCancelled { return }
             await self?.writeReceipts()
+            await self?.writeDmReceipts()
         }
     }
 

@@ -455,3 +455,9 @@ show the sign-in's code screen / the older-belfry state with made-up values (not
   forgetting). `ReadState.deviceSince` (kv `read-since`, set by `ReadSync.state`): nothing before
   this device's first open is unread. Not done: links, references and the other `isOwn` call
   sites for the old name (the list is in the agent's STATUS.md), `applinks:chat.openbelfry.org`.
+
+- 2026-12-04 receipts in people conversations (SPEC 19.72, receipts.md §3): 8576 is READ
+  (`DirectMessages.placeReceipts` → `onReceipt` → `ReceiptBook.take(conv:)`, key `d|<conv>`;
+  `AppModel.dmReceipts` gives a direct message's mark and steps). SENDING is written
+  (`DirectMessages.sendReceipt`, `AppModel.writeDmReceipts`) but OFF: `Receipts.privateSending`
+  is the lead's gate; never turn it on without the lead passing on Xavier's word.

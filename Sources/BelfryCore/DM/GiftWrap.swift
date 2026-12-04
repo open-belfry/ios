@@ -12,13 +12,14 @@ public enum GiftWrap {
     }
 
     /// Seal (signed by SIGNER, the author) and wrap (signed by a one-time key) RUMOR for TO.
-    public static func wrap(_ rumor: NostrEvent, to: String, signer: Signer) async throws -> NostrEvent {
+    /// RECEIPT (receipts.md §3): every wrap of a receipt is silent and tagged ["receipt", "1"].
+    public static func wrap(_ rumor: NostrEvent, to: String, signer: Signer, receipt: Bool = false) async throws -> NostrEvent {
         let sealed = try await signer.nip44Encrypt(peer: to, plaintext: rumor.json)
         let seal = try await signer.sign(EventTemplate(kind: 13, content: sealed, tags: [], createdAt: backdate()))
         let one = Keys.generateSecret()
         let content = try NIP44.encrypt(seal.json, conversationKey: NIP44.conversationKey(secret: one, publicKey: Data(hex: to) ?? Data()))
         // my own copy (a note to myself too): silent, the belfry sends no push for it (sealed.md 4)
-        let tags: [Tag] = [["p", to]] + (to == rumor.pubkey ? [Sealed.silentTag] : [])
+        let tags: [Tag] = [["p", to]] + (receipt || to == rumor.pubkey ? [Sealed.silentTag] : []) + (receipt ? [Receipts.outerTag] : [])
         return try NostrEvent(pubkey: "", createdAt: backdate(), kind: 1059, tags: tags, content: content).signed(with: one)
     }
 

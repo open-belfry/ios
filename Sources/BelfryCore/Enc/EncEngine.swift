@@ -372,7 +372,9 @@ public final class EncEngine: @unchecked Sendable {
     /// unconfirmed ones again), then one copy per person. nil: not encrypted (a conversation that
     /// starts over 100 devices: no lock). Throws Held when it can't be encrypted now. MISSING:
     /// people with no device (§17.5). Never another account's key (§17.8), never backdated (§17.11).
-    public func encrypt(_ rumor: NostrEvent, people: [String]) async throws -> (events: [NostrEvent], missing: [String])? {
+    /// RECEIPT (receipts.md §3): every copy is tagged silent + receipt, and a receipt never starts a
+    /// key: without one this device can use it throws Held (a held conversation sends no receipt).
+    public func encrypt(_ rumor: NostrEvent, people: [String], receipt: Bool = false) async throws -> (events: [NostrEvent], missing: [String])? {
         let m = me
         let all = Array(Set([m] + people)).sorted()
         if lock.withLock({ all.contains(where: world.unanswered.contains) }) { throw Held.noList(nil) }
@@ -401,6 +403,7 @@ public final class EncEngine: @unchecked Sendable {
         let lists = Enc.peopleLists(per.compactMap { p in p.list.map { (account: p.account, id: $0) } })
         var out = [NostrEvent]()
         var key = lock.withLock { Enc.pickKey(keys.values.map(\.held), conv: conv, lists: lists).flatMap { keys[$0.K] } }
+        if key == nil, receipt { throw Held.noList(nil) }
         if key == nil {
             let nk = Enc.newKey()
             let r = Enc.keyRumor(maker: devicePub, k: nk.k, people: per.map { ($0.account, $0.list) })
@@ -423,7 +426,7 @@ public final class EncEngine: @unchecked Sendable {
             }
         }
         let to = all.filter { !missing.contains($0) }
-        out += try Enc.peopleMessage(device: device, rumor: rumor, K: key!.held.K, people: to, me: m)
+        out += try Enc.peopleMessage(device: device, rumor: rumor, K: key!.held.K, people: to, me: m, receipt: receipt)
         lock.withLock { noteConv(conv, key!.held.at) }
         return (out, missing)
     }
