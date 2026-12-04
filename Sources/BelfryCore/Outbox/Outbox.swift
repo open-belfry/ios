@@ -47,10 +47,19 @@ public struct HttpCall: Codable, Hashable, Sendable {
     public static func outcome(status: Int, body: Data) -> String? {
         if (200..<300).contains(status) { return nil }
         let code = ((try? JSONSerialization.jsonObject(with: body)) as? [String: Any])?["error"] as? String ?? ""
-        // a request decided already (SRV-67: the opposite decision while the first one works) is done
-        if status == 409 && code == "decided" { return nil }
         if status == 0 || status >= 500 || [401, 408, 429].contains(status) { return "timeout: http \(status)" }
         return "error: http \(status)" + (code.isEmpty ? "" : " " + code)
+    }
+
+    /// OUTCOME for this call: a decision on a request (Decisions) is also done when the request
+    /// was decided already (409 decided: SRV-67, the opposite decision while the first works) or
+    /// is gone (404 not_found).
+    public func outcome(status: Int, body: Data) -> String? {
+        if Decisions.isDecision(self), status == 409 || status == 404 {
+            let code = ((try? JSONSerialization.jsonObject(with: body)) as? [String: Any])?["error"] as? String ?? ""
+            if (status == 409 && code == "decided") || (status == 404 && code == "not_found") { return nil }
+        }
+        return HttpCall.outcome(status: status, body: body)
     }
 
     /// What a call made at once means for the person (moderation.md): 2xx, also

@@ -452,7 +452,7 @@ public final class SyncEngine: @unchecked Sendable {
             // signed now, not when queued; a 4xx that isn't 401 / 408 / 429 fails for good
             // the demo (local only, no transport): nothing leaves the device
             let (data, status) = localOnly && transport == nil ? (Data("{}".utf8), 200) : try await signedRequest(call.url, method: call.method, json: call.json)
-            if let err = HttpCall.outcome(status: status, body: data) { throw BelfryError.relay(err) }
+            if let err = call.outcome(status: status, body: data) { throw BelfryError.relay(err) }
             // the change stays shown (in memory) until the relay's own copy arrives
             let shown = item.asEvent(me: me)
             lock.lock(); events["call-" + item.localId] = NostrEvent(id: "call-" + item.localId, pubkey: shown.pubkey, createdAt: shown.createdAt,

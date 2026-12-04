@@ -25,7 +25,23 @@ final class DecisionsTests: XCTestCase {
     }
 
     func testDecidedAlreadyIsDoneAndServerErrorsRetry() {
-        XCTAssertNil(HttpCall.outcome(status: 409, body: Data("{\"error\":\"decided\"}".utf8)))
+        let decide = Decisions.call(base: "https://x/api", path: Decisions.applications, id: 1, approve: true)
+        let ev = Decisions.eventCall(base: "https://x/api", d: "abc", pubkey: "p", approve: false, ticket: nil)
+        let decided = Data("{\"error\":\"decided\"}".utf8), gone = Data("{\"error\":\"not_found\"}".utf8)
+        for c in [decide, ev] {
+            XCTAssertTrue(Decisions.isDecision(c))
+            XCTAssertNil(c.outcome(status: 409, body: decided))
+            XCTAssertNil(c.outcome(status: 404, body: gone))
+            XCTAssertEqual(Outbox.classify(c.outcome(status: 503, body: Data())!), .retry)
+        }
+        XCTAssertEqual(ev.url, "https://x/api/events/abc/decide")
+        XCTAssertEqual(ev.json["action"] as? String, "decline")
+        // other calls keep the old rules: a vouch or a channel setting refused stays refused
+        let vouch = HttpCall(url: "https://x/api/applications", json: ["vouch": 1, "on": true])
+        let meta = HttpCall(url: "https://x/api/group-meta", json: ["channel": "g"])
+        XCTAssertFalse(Decisions.isDecision(vouch))
+        XCTAssertEqual(Outbox.classify(vouch.outcome(status: 409, body: decided)!), .failed)
+        XCTAssertEqual(Outbox.classify(meta.outcome(status: 404, body: gone)!), .failed)
         XCTAssertEqual(Outbox.classify(HttpCall.outcome(status: 503, body: Data())!), .retry)
         XCTAssertEqual(Outbox.classify(HttpCall.outcome(status: 0, body: Data())!), .retry)
         XCTAssertEqual(Outbox.classify(HttpCall.outcome(status: 409, body: Data("{\"error\":\"archived\"}".utf8))!), .failed)

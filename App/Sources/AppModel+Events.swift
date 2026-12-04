@@ -88,8 +88,11 @@ extension AppModel {
             engine?.enqueue(EventActions.decide(e, pubkey: pk, approve: approve, ticketD: ticket, application: application))
             return nil
         }
-        do { try await api.decideEvent(d: e.d, pubkey: pk, approve: approve, ticket: ticket); return nil }
-        catch let x as ApiError { return x.message } catch { return BelfryAPI.generic }
+        // through the belfry, queued (UI-71): shown at once by the 9000 / 9001 it makes, works offline
+        guard let engine else { return "That did not work. Try again." }
+        engine.enqueueCall(Decisions.eventCall(base: config.apiBase, d: e.d, pubkey: pk, approve: approve, ticket: ticket),
+                           display: EventActions.decide(e, pubkey: pk, approve: approve, ticketD: ticket, application: application))
+        return nil
     }
 
     func addCoHost(_ e: CalEvent, _ pk: String) { engine?.enqueue(EventActions.addCoHost(e, pubkey: pk)) }
