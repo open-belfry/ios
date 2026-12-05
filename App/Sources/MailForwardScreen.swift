@@ -41,10 +41,16 @@ enum MailForwardLoad: Equatable {
 
     @MainActor static func load(_ model: AppModel, _ channel: String, _ forward: Binding<MailForward?>, _ state: Binding<MailForwardLoad>) async {
         guard model.engine?.localOnly == false else { return }
+        // the last answer at once (UI-72), the belfry's behind it
+        if state.wrappedValue != .loaded, let k = model.kept("mail-forward:" + channel, as: KeptForward.self) {
+            forward.wrappedValue = k.forward
+            state.wrappedValue = .loaded
+        }
         do {
             let f = try await model.api.mailForward(channel: channel)
             forward.wrappedValue = f
             state.wrappedValue = .loaded
+            model.keep("mail-forward:" + channel, KeptForward(forward: f))
         } catch {
             if Task.isCancelled || (error as? URLError)?.code == .cancelled || error is CancellationError { return }
             if state.wrappedValue != .loaded { state.wrappedValue = .failed }
@@ -165,7 +171,8 @@ struct MailAliasRow: View {
         .accessibilityIdentifier("settings-address")
         .task {
             guard alias == nil, !model.isDemo else { return }
-            alias = try? await model.api.mailAlias(channel: channel)
+            alias = model.kept("mail-alias:" + channel, as: MailAlias.self)
+            if let a = try? await model.api.mailAlias(channel: channel) { alias = a; model.keep("mail-alias:" + channel, a) }
             if let a = alias { model.keepChannelAddress(channel, a.address) }
         }
         .onChange(of: alias) { _, a in if let a { model.keepChannelAddress(channel, a.address) } }

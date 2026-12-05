@@ -223,7 +223,7 @@ public extension BelfryAPI {
 
 // ---- requests to join the belfry, agents asking to join (docs/membership.md, docs/agents.md) ---
 
-public struct BelfryRequest: Hashable, Sendable, Identifiable {
+public struct BelfryRequest: Hashable, Sendable, Identifiable, Codable {
     public let id: Int
     public let name: String
     public let motivation: String
@@ -255,7 +255,7 @@ public struct BelfryRequest: Hashable, Sendable, Identifiable {
     public var isGuest: Bool { kind == "guest" }
 }
 
-public struct AgentRequest: Hashable, Sendable, Identifiable {
+public struct AgentRequest: Hashable, Sendable, Identifiable, Codable {
     public let id: Int
     public let pubkey: String
     public let name: String
@@ -434,7 +434,7 @@ public extension BelfryAPI {
 // ---- a channel's "Forward e-mails" (collective-belfry docs/mail.md "Forwarding") ----------------
 
 /// A channel's forward: the belfry's own setting, never an event (every member would read the address).
-public struct MailForward: Hashable, Sendable {
+public struct MailForward: Hashable, Sendable, Codable {
     public let address: String
     /// False: waiting for the outside address to confirm; nothing is forwarded yet.
     public let on: Bool
@@ -488,7 +488,7 @@ public extension BelfryAPI {
 
 /// The address a channel is written to and answers from: the belfry's word, never worked out on
 /// the device when the belfry answers.
-public struct MailAlias: Hashable, Sendable {
+public struct MailAlias: Hashable, Sendable, Codable {
     public let channel: String
     /// The part before the @.
     public let alias: String

@@ -307,7 +307,7 @@ struct SettingsTab: View {
         let g = model.group(id)
         // started from a printed card: the card, for its stewards (cards/steward)
         if let card { CardSettingsSection(group: id, card: card) }
-        Section("Name") { TextField("Name", text: $name).font(.body).onAppear { load() }.task(id: id) { card = await model.groupCard(id) } }
+        Section("Name") { TextField("Name", text: $name).font(.body).onAppear { load() }.task(id: id) { card = model.keptGroupCard(id); card = await model.groupCard(id) } }
         Section("Description") { TextField("What is it about? (Markdown)", text: $about, axis: .vertical).lineLimit(3...8).font(.body) }
         // a private group stays private: only invited people, nothing to choose and no question
         // (one-shape.md "Groups: open, closed, private")

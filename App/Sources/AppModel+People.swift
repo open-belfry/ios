@@ -136,15 +136,17 @@ extension AppModel {
                 decidedApplications.subtract(p.filter(\.failed).map(\.id))
                 let hide = Decisions.hidden(decided: decidedApplications, items: engine?.outboxItems() ?? [], path: Decisions.applications)
                 belfryRequests = p.filter { $0.failed || !hide.contains($0.id) }
+                engine?.db.set("requests", p)
             }
-        } else { belfryRequests = [] }
+        } else { belfryRequests = []; engine?.db.set("requests", [BelfryRequest]()) }
         if admin {
             if let a = try? await api.agentRequests() {
                 decidedAgentRequests.subtract(a.filter(\.failed).map(\.id))
                 let hide = Decisions.hidden(decided: decidedAgentRequests, items: engine?.outboxItems() ?? [], path: Decisions.agentRequests)
                 agentRequests = a.filter { $0.failed || !hide.contains($0.id) }
+                engine?.db.set("agent-requests", a)
             }
-        } else { agentRequests = [] }
+        } else { agentRequests = []; engine?.db.set("agent-requests", [AgentRequest]()) }
     }
 
     /// How many things wait for me (Requests' count, also on ☰).
@@ -285,7 +287,9 @@ extension AppModel {
 
     func myAgents() async -> MyAgents? {
         if engine?.localOnly != false { return MyAgents(agents: [], limit: 1) }
-        return try? await api.myAgents()
+        guard let a = try? await api.myAgents() else { return kept("my-agents", as: MyAgents.self) }
+        keep("my-agents", a)
+        return a
     }
 
     func setMyAgent(_ pk: String, mine: Bool) async -> String? {

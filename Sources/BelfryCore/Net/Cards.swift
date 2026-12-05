@@ -218,7 +218,7 @@ public struct CardConfirmed: Equatable, Sendable {
 }
 
 /// The card a group was started from, for its stewards.
-public struct CardOfGroup: Equatable, Sendable {
+public struct CardOfGroup: Equatable, Sendable, Codable {
     public let id: String
     public let kind: CardKind
     /// The person's name only (never a key).

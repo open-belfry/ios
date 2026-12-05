@@ -31,9 +31,9 @@ public struct GuestLink: Hashable, Sendable {
 
 public struct ChannelGuest: Hashable, Sendable { public let added: Bool; public let already: Bool; public let member: Bool }
 
-public struct MyAgent: Hashable, Sendable, Identifiable { public let pubkey: String; public let name: String; public let since: String; public var id: String { pubkey } }
+public struct MyAgent: Hashable, Sendable, Identifiable, Codable { public let pubkey: String; public let name: String; public let since: String; public var id: String { pubkey } }
 
-public struct MyAgents: Hashable, Sendable {
+public struct MyAgents: Hashable, Sendable, Codable {
     public let agents: [MyAgent]
     public let limit: Int
     public init(agents: [MyAgent], limit: Int) { self.agents = agents; self.limit = limit }

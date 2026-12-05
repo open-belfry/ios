@@ -614,6 +614,14 @@ final class AppModel: ObservableObject {
         groupsAbsent = db.get("groups-absent", as: [String: Int].self) ?? [:]
         presenceAt = nil
         membership = db.get("membership", as: MembershipSettings.self) ?? MembershipSettings()
+        // UI-72: what waits for me is drawn from the last answer, a decision still queued kept out
+        if !s.demo {
+            let items = e.outboxItems()
+            let hideA = Decisions.hidden(decided: [], items: items, path: Decisions.applications)
+            let hideG = Decisions.hidden(decided: [], items: items, path: Decisions.agentRequests)
+            belfryRequests = (db.get("requests", as: [BelfryRequest].self) ?? []).filter { $0.failed || !hideA.contains($0.id) }
+            agentRequests = (db.get("agent-requests", as: [AgentRequest].self) ?? []).filter { $0.failed || !hideG.contains($0.id) }
+        }
         pinsCheck()
         phase = .ready
         if !s.demo {
@@ -824,6 +832,8 @@ final class AppModel: ObservableObject {
         membership = MembershipSettings()
         belfryRequests = []
         agentRequests = []
+        decidedApplications = []
+        decidedAgentRequests = []
         demoRequestsSeeded = false
         requestsAt = nil
         groupsAbsent = [:]

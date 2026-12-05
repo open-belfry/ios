@@ -252,7 +252,15 @@ extension AppModel {
             guard let id = demoCards.first(where: { $0.value == group })?.key ?? (launch.screen == "cardsteward" ? "K7Q2MX" : nil) else { return nil }
             return CardOfGroup(id: id, kind: BelfryCore.Group.typeOf(group) == .pod ? .group : .topic, startedBy: launch.screen == "cardsteward" ? "Lou" : name(me), joinedByScan: launch.screen == "cardsteward" ? 8 : 0)
         }
-        return try? await api.groupCard(group)
+        // "no card" is an answer too: kept as such; no answer gives the kept one (UI-72)
+        do {
+            let c = try await api.groupCard(group)
+            keep("group-card:" + group, KeptCard(card: c))
+            return c
+        } catch { return keptGroupCard(group) }
+    }
+
+    func keptGroupCard(_ group: String) -> CardOfGroup? { kept("group-card:" + group, as: KeptCard.self)?.card
     }
 
     func retireCard(_ id: String) async -> CardFailure? {

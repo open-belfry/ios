@@ -77,12 +77,16 @@ struct InviteSheet: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
             .task {
-                if !model.derive.amGuest && !model.derive.isAgent(model.me) { agents = await model.myAgents() }
-                await model.loadMembership()
-                if model.mayInviteMembers { await model.loadRoles() }
+                // UI-72: drawn from the kept copies at once, refreshed behind them
+                let mayAgents = !model.derive.amGuest && !model.derive.isAgent(model.me)
+                if mayAgents, !model.isDemo { agents = model.kept("my-agents", as: MyAgents.self) }
                 // Member by default for those who may invite members; a guest of the channel otherwise
                 if !toBelfry { sync() }
                 ready = true
+                if mayAgents { agents = await model.myAgents() ?? agents }
+                await model.loadMembership()
+                if model.mayInviteMembers { await model.loadRoles() }
+                if !toBelfry { sync() }
             }
             .task(id: key) { if outside && ready { await fetch() } }
             .onChange(of: role) { _, _ in sync() }

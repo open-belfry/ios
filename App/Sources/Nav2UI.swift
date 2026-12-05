@@ -130,7 +130,7 @@ struct BellButton: View {
         .sheet(isPresented: $open, onDismiss: { level = NotifyMemo.levels[memoKey]?[id] ?? level }) { NotifySheet(id: id) }
         .onChange(of: open) { _, isOpen in if !isOpen { level = NotifyMemo.levels[memoKey]?[id] ?? level } }
         .task(id: id) {
-            if level == nil { level = NotifyMemo.levels[memoKey]?[id] ?? (model.isDemo ? (model.launch.screen == "belleverything" ? "all" : "default") : nil) }
+            if level == nil { level = NotifyMemo.levels[memoKey]?[id] ?? (model.isDemo ? (model.launch.screen == "belleverything" ? "all" : "default") : model.cachedNotificationSettings?.level(id)) }
             if model.launch.screen == "bellsheet" { try? await Task.sleep(nanoseconds: 1_200_000_000); open = true }
             guard !model.isDemo else { return }
             if case .success(let s) = await model.loadNotificationSettings() {
