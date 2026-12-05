@@ -622,6 +622,8 @@ final class AppModel: ObservableObject {
             let hideG = Decisions.hidden(decided: [], items: items, path: Decisions.agentRequests)
             belfryRequests = (db.get("requests", as: [BelfryRequest].self) ?? []).filter { $0.failed || !hideA.contains($0.id) }
             agentRequests = (db.get("agent-requests", as: [AgentRequest].self) ?? []).filter { $0.failed || !hideG.contains($0.id) }
+            // Devices: the last list at once (it was stored and never read back), refreshed on open
+            mySessions = db.get("my-sessions", as: [SessionInfo].self)
         }
         pinsCheck()
         phase = .ready
