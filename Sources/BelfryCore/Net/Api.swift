@@ -261,7 +261,9 @@ public struct BelfryAPI: Sendable {
         if let authorization { req.setValue(authorization, forHTTPHeaderField: "Authorization") }
         if let body { req.httpBody = body; req.setValue("application/json", forHTTPHeaderField: "Content-Type") }
         let data: Data, resp: URLResponse
-        do { (data, resp) = try await session.data(for: req) } catch { throw ApiError("network", 0, BelfryAPI.network) }
+        let session = self.session, request = req
+        do { (data, resp) = try await withTimeout(NetWords.callLimit, NetWords.noAnswer) { try await session.data(for: request) } }
+        catch { throw ApiError(NetWords.reason(error) == NetWords.noAnswer ? "timeout" : "network", 0, NetWords.line(error)) }
         return Answer(status: (resp as? HTTPURLResponse)?.statusCode ?? 0, body: (try? JSONSerialization.jsonObject(with: data)) as? [String: Any])
     }
 

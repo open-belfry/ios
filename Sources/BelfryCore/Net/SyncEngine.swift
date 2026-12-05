@@ -410,7 +410,7 @@ public final class SyncEngine: @unchecked Sendable {
             let local = self.localOnly
             do { outcome = .ok(try await self.send(item) { if !local { self.trace.step(id, label: label, $0) } }) }
             catch let e as BelfryError { outcome = .error(e.relayMessage) }
-            catch { outcome = .error("timeout: \(error.localizedDescription)") }
+            catch { outcome = .error(NetWords.reason(error)) }
             if !self.localOnly { self.traceEnd(item, id, outcome) }
             return outcome
         }
@@ -606,7 +606,8 @@ public final class SyncEngine: @unchecked Sendable {
         req.setValue("Nostr " + Data(auth.json.utf8).base64EncodedString(), forHTTPHeaderField: "Authorization")
         if let body { req.httpBody = body; req.setValue("application/json", forHTTPHeaderField: "Content-Type") }
         if let transport { return try await transport(req) }
-        let (data, resp) = try await URLSession.shared.data(for: req)
+        let request = req
+        let (data, resp) = try await withTimeout(NetWords.callLimit, NetWords.noAnswer) { try await URLSession.shared.data(for: request) }
         return (data, (resp as? HTTPURLResponse)?.statusCode ?? 0)
     }
 

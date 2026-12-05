@@ -157,7 +157,7 @@ extension DirectMessages {
                 updateQueue { $0[id] = nil }
                 return
             } catch {
-                let msg = (error as? BelfryError)?.relayMessage ?? "timeout: \(error.localizedDescription)"
+                let msg = NetWords.reason(error)
                 lock.lock(); let key = queue[id]?.key ?? id; lock.unlock()
                 if Outbox.classify(msg) == .failed {
                     lock.lock(); items[key]?.failed = msg; lock.unlock()
