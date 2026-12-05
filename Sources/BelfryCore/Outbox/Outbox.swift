@@ -189,6 +189,13 @@ public enum OutboxPass {
     /// behind a read marker or a settings call.
     public static func lane(_ item: OutboxItem) -> String {
         if let dm = item.dm { return "dm:" + (item.signed?.tag("p") ?? item.wrapTo ?? dm) }
+        // a belfry call with no group: its own lane per endpoint and subject (UI-76), so one
+        // that waits never holds back another
+        if let c = item.http, !item.tags.contains(where: { $0.count >= 2 && $0[0] == "h" }) {
+            let j = c.json
+            let subject = ["decide", "vouch", "pubkey", "channel", "id"].lazy.compactMap { j[$0].map { "\($0)" } }.first ?? ""
+            return "api:" + (URL(string: c.url)?.path ?? c.url) + ":" + subject
+        }
         if let h = item.tags.first(where: { $0.count >= 2 && $0[0] == "h" })?[1] { return "h:" + h }
         let d = item.tags.first(where: { $0.count >= 2 && $0[0] == "d" })?[1]
         return "k:\(item.kind)" + (d.map { ":" + $0 } ?? "")

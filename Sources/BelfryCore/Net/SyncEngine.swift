@@ -46,6 +46,9 @@ public final class SyncEngine: @unchecked Sendable {
     private var incomingScheduled = false
     /// Each send's steps and timing (SPEC 19.50): the line under a message, About → Diagnostics.
     public let trace = SendTrace()
+    /// UI-75: what this app sent and received with each one's state (kv "sync-log").
+    public let log: SyncLog
+    private var logSaveDue = false
     private var _online = true
     public var online: Bool { lock.lock(); defer { lock.unlock() }; return _online }
     private var _access: AccessState = .unknown
@@ -79,11 +82,24 @@ public final class SyncEngine: @unchecked Sendable {
         self.signer = signer
         self.localOnly = localOnly
         self.attachmentsDir = attachmentsDir
+        self.log = SyncLog(db.get("sync-log", as: [SyncRecord].self) ?? [])
         for e in db.allEvents() { events[e.id] = e; if e.kind == 39000, let d = e.tag("d") { knownGroups.insert(d) } }
         for o in db.outbox() { outbox[o.localId] = o }
         lastCreatedAt = events.values.filter { $0.pubkey == signer.pubkey }.map(\.createdAt).max() ?? 0
         if let b = signer as? BunkerSigner {
             b.onRequest = { [weak self] m, secs in if secs >= 1 { self?.trace.note("signer \(m) \(SendTrace.secs(secs))") } }
+        }
+        log.onChange = { [weak self] _ in self?.saveLogSoon() }
+    }
+
+    /// The log is stored at most every 2 s.
+    private func saveLogSoon() {
+        lock.lock(); let due = logSaveDue; logSaveDue = true; lock.unlock()
+        guard !due else { return }
+        DispatchQueue.global().asyncAfter(deadline: .now() + 2) { [weak self] in
+            guard let self else { return }
+            self.lock.lock(); self.logSaveDue = false; self.lock.unlock()
+            self.db.set("sync-log", Array(self.log.all().reversed()))
         }
     }
 
@@ -144,6 +160,7 @@ public final class SyncEngine: @unchecked Sendable {
         lock.unlock()
         guard !unseen.isEmpty else { return [] }
         db.add(unseen)
+        if verify { log.received(unseen) }
         receipts.take(unseen)
         changed()
         onNewEvents?(unseen)
@@ -309,6 +326,7 @@ public final class SyncEngine: @unchecked Sendable {
         if fresh && flushing { enqueuedDuringFlush = true }
         lock.unlock()
         db.putOutbox(item)
+        if fresh { log.queued(item) }
         changed()
     }
 
@@ -334,7 +352,7 @@ public final class SyncEngine: @unchecked Sendable {
     }
 
     /// Removes a queued item that has not gone out (a reaction taken back before it was sent).
-    public func cancel(_ localId: String) { drop(localId) }
+    public func cancel(_ localId: String) { log.cancelled(localId); drop(localId) }
 
     public func flushSoon() { Task { await self.flush() } }
 
@@ -412,6 +430,7 @@ public final class SyncEngine: @unchecked Sendable {
             catch let e as BelfryError { outcome = .error(e.relayMessage) }
             catch { outcome = .error(NetWords.reason(error)) }
             if !self.localOnly { self.traceEnd(item, id, outcome) }
+            if case .error(let m) = outcome { self.log.attempt(item, error: m) } else { self.log.attempt(item, error: nil) }
             return outcome
         }
         lock.lock()
