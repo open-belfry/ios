@@ -134,8 +134,10 @@ extension AppModel {
         if admin || (!derive.amGuest && derive.agentOwner(me) == nil && !derive.isAgent(me)) {
             if let p = try? await api.applications() {
                 decidedApplications.subtract(p.filter(\.failed).map(\.id))
-                let hide = Decisions.hidden(decided: decidedApplications, items: engine?.outboxItems() ?? [], path: Decisions.applications)
-                belfryRequests = p.filter { $0.failed || !hide.contains($0.id) }
+                let items = engine?.outboxItems() ?? []
+                let hide = Decisions.hidden(decided: decidedApplications, items: items, path: Decisions.applications)
+                let vouches = Decisions.queuedVouches(items)
+                belfryRequests = p.filter { $0.failed || !hide.contains($0.id) }.map { r in vouches[r.id].map { r.vouching($0) } ?? r }
                 engine?.db.set("requests", p)
             }
         } else { belfryRequests = []; engine?.db.set("requests", [BelfryRequest]()) }
@@ -173,18 +175,33 @@ extension AppModel {
     /// The outbox item for a decision; its display is a NIP-98 kind nobody shows.
     private func queueDecision(_ path: String, id: Int, approve: Bool) {
         guard let engine, !engine.localOnly else { return }
-        engine.enqueueCall(Decisions.call(base: config.apiBase, path: path, id: id, approve: approve),
-                           display: Draft(.groups, kind: 27235, tags: [["u", config.apiBase + path], ["method", "POST"]]))
+        engine.enqueueCall(Decisions.call(base: config.apiBase, path: path, id: id, approve: approve), display: callDisplay(path))
     }
 
+    /// Vouch at once (UI-73): shown here, the call waits in the outbox; the list is read again
+    /// when the belfry has it (it may have let them in).
     func vouchApplication(_ id: Int, on: Bool) async -> String? {
-        if engine?.localOnly == true {
-            belfryRequests = belfryRequests.map { $0.id == id ? BelfryRequest(id: $0.id, name: $0.name, motivation: $0.motivation, created: $0.created, vouches: max(0, $0.vouches + (on ? 1 : -1)), vouched: on, email: $0.email) : $0 }
-            return nil
+        belfryRequests = belfryRequests.map { $0.id == id ? $0.vouching(on) : $0 }
+        guard let engine, !engine.localOnly else { return nil }
+        engine.enqueueCall(Decisions.vouchCall(base: config.apiBase, id: id, on: on), display: callDisplay(Decisions.applications))
+        return nil
+    }
+
+    /// The display of a belfry call that changes no relay event: a NIP-98 kind nobody shows.
+    func callDisplay(_ path: String) -> Draft { Draft(.groups, kind: 27235, tags: [["u", config.apiBase + path], ["method", "POST"]]) }
+
+    /// What the belfry answered for a call from the outbox: read again what it changed.
+    func callDone(_ call: HttpCall) {
+        let path = URL(string: call.url)?.path ?? ""
+        let base = URL(string: config.apiBase)?.path ?? ""
+        let rel = path.hasPrefix(base) ? String(path.dropFirst(base.count)) : path
+        Task { @MainActor in
+            switch rel {
+            case Decisions.applications, Decisions.agentRequests: await loadRequests(force: true)
+            case "/group-delete", "/meeting-guests/transfer": await refresh()
+            default: if rel.hasPrefix("/events/") { await refresh() }
+            }
         }
-        defer { Task { await loadRequests(force: true) } }
-        do { _ = try await api.vouchApplication(id, on: on); return nil }
-        catch let e as ApiError { return e.message } catch { return BelfryAPI.network }
     }
 
     func decideAgentRequest(_ id: Int, approve: Bool) async -> String? {

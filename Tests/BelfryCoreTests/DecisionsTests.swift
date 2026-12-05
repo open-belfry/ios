@@ -53,4 +53,18 @@ final class DecisionsTests: XCTestCase {
         let a = BelfryAPI.parseAgentRequests([["id": 7, "pubkey": String(repeating: "b", count: 64), "failed": true]])
         XCTAssertEqual(a.first?.failed, true)
     }
+
+    func testQueuedVouchesOverlay() {
+        let base = "https://x/api"
+        func q(_ id: Int, _ on: Bool, at: Int, _ st: OutboxItem.Status = .queued) -> OutboxItem {
+            OutboxItem(target: .api, kind: 27235, content: "", tags: [], createdAt: at, status: st, http: Decisions.vouchCall(base: base, id: id, on: on))
+        }
+        let v = Decisions.queuedVouches([q(1, true, at: 1), q(1, false, at: 2), q(2, true, at: 1, .failed), q(3, true, at: 1)])
+        XCTAssertEqual(v, [1: false, 3: true])
+        let r = BelfryRequest(id: 1, name: "N", motivation: "", created: "", vouches: 1, vouched: false, email: nil)
+        XCTAssertEqual(r.vouching(true).vouches, 2)
+        XCTAssertEqual(r.vouching(true).vouching(true).vouches, 2)
+        XCTAssertEqual(r.vouching(false).vouches, 1)
+        XCTAssertFalse(Decisions.isDecision(Decisions.vouchCall(base: base, id: 1, on: true)))
+    }
 }

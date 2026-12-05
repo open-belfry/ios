@@ -30,6 +30,23 @@ public enum Decisions {
         return (path.hasSuffix(applications) || path.hasSuffix(agentRequests)) && call.json["decide"] != nil
     }
 
+    /// A vouch on a request to join (POST /applications {"vouch": id, "on": bool}): set to a
+    /// state, so sending it twice is safe.
+    public static func vouchCall(base: String, id: Int, on: Bool) -> HttpCall {
+        HttpCall(url: base + applications, json: ["vouch": id, "on": on])
+    }
+
+    /// My vouches still queued: request id → on (the latest one queued wins).
+    public static func queuedVouches(_ items: [OutboxItem]) -> [Int: Bool] {
+        var out = [Int: Bool]()
+        for i in items.sorted(by: { $0.createdAt < $1.createdAt }) where i.status == .queued {
+            guard let c = i.http, URL(string: c.url)?.path.hasSuffix(applications) == true,
+                  let n = c.json["vouch"] as? NSNumber, let on = c.json["on"] as? Bool else { continue }
+            out[n.intValue] = on
+        }
+        return out
+    }
+
     /// The request ids decided by an outbox item at PATH, split by status.
     public static func ids(_ items: [OutboxItem], path: String) -> (queued: Set<Int>, failed: Set<Int>) {
         var q = Set<Int>(), f = Set<Int>()

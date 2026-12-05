@@ -228,8 +228,8 @@ public struct BelfryRequest: Hashable, Sendable, Identifiable, Codable {
     public let name: String
     public let motivation: String
     public let created: String
-    public let vouches: Int
-    public let vouched: Bool
+    public var vouches: Int
+    public var vouched: Bool
     public let email: String?
     /// A guest asking from inside (guestapply.py): `kind` guest, their channels, who invited them
     /// (a name), their key and their first guest day.
@@ -244,6 +244,15 @@ public struct BelfryRequest: Hashable, Sendable, Identifiable, Codable {
     public var verified = false
     /// The work behind an earlier decision failed five times (SRV-67): it waits again, with a mark.
     public var failed = false
+
+    /// With my vouch ON (or taken back): the count follows when my vouch changes.
+    public func vouching(_ on: Bool) -> BelfryRequest {
+        guard on != vouched else { return self }
+        var r = self
+        r.vouched = on
+        r.vouches = max(0, vouches + (on ? 1 : -1))
+        return r
+    }
 
     /// "@lina · lina.moreau@example.org": how a steward reads who asks (board home/members-request-name).
     public func whoLine(showEmail: Bool) -> String {

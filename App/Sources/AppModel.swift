@@ -529,6 +529,7 @@ final class AppModel: ObservableObject {
         let e = SyncEngine(config: config, db: db, signer: signer, localOnly: s.demo, attachmentsDir: AppModel.attachmentsDir)
         let d = DirectMessages(engine: e)
         e.onChange = { [weak self] in DispatchQueue.main.async { self?.changed() } }
+        e.onCallDone = { [weak self] call, _ in DispatchQueue.main.async { self?.callDone(call) } }
         d.onChange = { [weak self] in DispatchQueue.main.async { self?.changed() } }
         // read state across devices (SPEC 19.27): guests, guest mode and the demo keep it here
         let rs = ReadSync(engine: e, seedD: { d.readMarks })

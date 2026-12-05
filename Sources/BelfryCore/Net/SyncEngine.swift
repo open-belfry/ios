@@ -70,6 +70,8 @@ public final class SyncEngine: @unchecked Sendable {
     public let receipts: ReceiptBook
     /// New events arrived (after storing).
     public var onNewEvents: (([NostrEvent]) -> Void)?
+    /// A belfry call from the outbox was answered 2xx (its body): the app refreshes what it changed.
+    public var onCallDone: ((HttpCall, Data) -> Void)?
     /// A relay answered the live subscription (EOSE).
     public var onEOSE: ((Target) -> Void)?
     /// Makes an HTTP request (tests, the demo); nil = URLSession. Returns the body and the status.
@@ -472,6 +474,7 @@ public final class SyncEngine: @unchecked Sendable {
             // the demo (local only, no transport): nothing leaves the device
             let (data, status) = localOnly && transport == nil ? (Data("{}".utf8), 200) : try await signedRequest(call.url, method: call.method, json: call.json)
             if let err = call.outcome(status: status, body: data) { throw BelfryError.relay(err) }
+            onCallDone?(call, data)
             // the change stays shown (in memory) until the relay's own copy arrives
             let shown = item.asEvent(me: me)
             lock.lock(); events["call-" + item.localId] = NostrEvent(id: "call-" + item.localId, pubkey: shown.pubkey, createdAt: shown.createdAt,
