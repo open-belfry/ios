@@ -84,6 +84,15 @@ public final class SyncLog: @unchecked Sendable {
         }
     }
 
+    /// Taken out of the outbox without being sent (too old to send safely).
+    public func dropped(_ item: OutboxItem, reason: String) {
+        let now = clock()
+        upsert(item.localId) { r in
+            if r == nil { r = SyncRecord(id: item.localId, what: SyncLog.what(item), at: item.createdAt, updated: now, state: .cancelled, outbox: item.localId) }
+            r?.state = .cancelled; r?.reason = reason; r?.updated = now
+        }
+    }
+
     /// A batch of events that came in (only their kinds are named).
     public func received(_ events: [NostrEvent]) {
         guard !events.isEmpty else { return }

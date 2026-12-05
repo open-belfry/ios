@@ -215,8 +215,10 @@ public final class SyncEngine: @unchecked Sendable {
         if guestMode.refuse() { return "" }
         lock.lock(); let locked = lockedGroups; lock.unlock()
         if GroupLock.refuses(display, locked: locked) { return "" }
-        let item = OutboxItem(target: .api, kind: display.kind, content: display.content, tags: display.tags,
+        var item = OutboxItem(target: .api, kind: display.kind, content: display.content, tags: display.tags,
                               createdAt: nextCreatedAt(), http: call)
+        // the same client_id on every try: the belfry does it once (docs/retries.md)
+        item.http = call.withClientId(item.localId)
         put(item, fresh: true)
         flushSoon()
         return item.localId
@@ -408,6 +410,12 @@ public final class SyncEngine: @unchecked Sendable {
         flushAgain = false
         enqueuedDuringFlush = false
         lock.unlock()
+        // a set-to-a-state call older than the belfry's memory of it is dropped, not sent
+        let cutoff = Int(Date().timeIntervalSince1970) - HttpCall.replayWindow
+        for o in outboxItems() where o.http?.setsState == true && o.createdAt < cutoff {
+            log.dropped(o, reason: "older than a day: not sent")
+            drop(o.localId)
+        }
         let items = outboxItems()
         let result = await OutboxPass.run(items, onSent: { item, ev in
             // persist and drop each sent item incrementally so a crash/kill mid-pass never replays it

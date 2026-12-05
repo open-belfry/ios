@@ -230,6 +230,9 @@ final class SettingsQueueTests: XCTestCase {
         XCTAssertEqual(seen.count, 1)
         guard let first = seen.first else { return XCTFail("no request") }
         XCTAssertTrue(first.value(forHTTPHeaderField: "Authorization")?.hasPrefix("Nostr ") == true)
+        // the outbox item's id as client_id (docs/retries.md): the same on every try
+        let sentBody = (try? JSONSerialization.jsonObject(with: first.httpBody ?? Data())) as? [String: Any]
+        XCTAssertEqual(sentBody?["client_id"] as? String, e.outboxItems().first?.localId)
         let failed = SettingsQueue.failed(e.outboxItems(), channel: "website")
         XCTAssertEqual(failed.count, 1)
         XCTAssertEqual(SettingsQueue.message(failed[0]), "The new name and description weren't saved: you're not allowed to change this channel.")

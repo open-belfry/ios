@@ -41,6 +41,32 @@ public struct HttpCall: Codable, Hashable, Sendable {
         (try? JSONSerialization.jsonObject(with: Data(body.utf8))) as? [String: Any] ?? [:]
     }
 
+    /// docs/retries.md (SRV-69): the same `client_id` on every try makes the tries one call.
+    /// Only on writes (a path that also reads would give the same reading back for a day).
+    public func withClientId(_ id: String) -> HttpCall {
+        guard HttpCall.isClientId(id) else { return self }
+        var j = json
+        if j["client_id"] == nil { j["client_id"] = id }
+        return HttpCall(method: method, url: url, json: j)
+    }
+
+    /// 8–64 characters of A-Z a-z 0-9 -.
+    public static func isClientId(_ s: String) -> Bool {
+        (8...64).contains(s.count) && s.unicodeScalars.allSatisfy { ($0.value < 128) && (CharacterSet.alphanumerics.contains($0) || $0 == "-") }
+    }
+
+    /// A call that sets something to a state (a vouch, a channel's settings, a role in a
+    /// group): past the belfry's 24 h memory of its `client_id`, a late try could undo a newer
+    /// change, so it is dropped instead of sent (docs/retries.md).
+    public var setsState: Bool {
+        let path = URL(string: url)?.path ?? ""
+        if path.hasSuffix("/applications") { return json["vouch"] != nil }
+        return path.hasSuffix("/group-meta") || path.hasSuffix("/group-roles")
+    }
+
+    /// How long the belfry keeps a call's first answer.
+    public static let replayWindow = 24 * 3600
+
     /// What an answer means for the outbox: nil = done; else an error message for
     /// `Outbox.classify`: 401 / 408 / 429 / 5xx / no answer are tried again, any other 4xx fails
     /// for good with its `error` code.

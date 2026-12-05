@@ -60,3 +60,21 @@ final class SyncLogTests: XCTestCase {
         XCTAssertEqual(OutboxPass.lane(a), "h:g") // a call about a group keeps the group's order
     }
 }
+
+final class ClientIdTests: XCTestCase {
+    func testClientIdAndStaleness() {
+        let c = Decisions.call(base: "https://x/api", path: Decisions.applications, id: 4, approve: true)
+        let id = "local-" + String(repeating: "a", count: 16)
+        XCTAssertTrue(HttpCall.isClientId(id))
+        XCTAssertFalse(HttpCall.isClientId("short"))
+        XCTAssertFalse(HttpCall.isClientId("has space here"))
+        let w = c.withClientId(id)
+        XCTAssertEqual(w.json["client_id"] as? String, id)
+        XCTAssertEqual(w.json["decide"] as? Int, 4)
+        XCTAssertEqual(w.withClientId("local-bbbbbbbbbbbbbbbb").json["client_id"] as? String, id) // kept on every try
+        XCTAssertFalse(c.setsState)
+        XCTAssertTrue(Decisions.vouchCall(base: "https://x/api", id: 1, on: true).setsState)
+        XCTAssertTrue(HttpCall(url: "https://x/api/group-meta", json: ["channel": "g"]).setsState)
+        XCTAssertTrue(Decisions.isDecision(w))
+    }
+}
