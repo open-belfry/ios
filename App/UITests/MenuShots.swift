@@ -258,13 +258,21 @@ final class MenuShots: XCTestCase {
     func testThreadMention() {
         let app = launch("threadlong")
         // the bar's item keeps no identifier of ours: found by its words (the mention as a name)
-        let header = app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH %@", "@Ana Silva change")).firstMatch
-        if !header.waitForExistence(timeout: 15) {
-            let near = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@ OR label CONTAINS %@", "change the disc", "replies"))
-            let found = (0..<min(near.count, 8)).map { near.element(boundBy: $0).label.prefix(70) }.joined(separator: " | ")
-            XCTFail("no thread header naming the mention; found: \(found)")
-            return
-        }
+        // a test's first launch may not open the thread by itself: tap its line, as a person does
+        let line = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", "Open the thread"))
+        if let l = hittable(line, timeout: 6) { l.tap(); sleep(2) }
+        // the header's title: the mention as a name, in the bar (the same words are in the first message)
+        let titles = app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH %@", "@Ana Silva change"))
+        var found: XCUIElement?
+        let until = Date().addingTimeInterval(15)
+        repeat {
+            for k in 0..<min(titles.count, 6) {
+                let e = titles.element(boundBy: k)
+                if e.exists, e.frame.midY < 130, e.frame.height < 50 { found = e; break }
+            }
+            if found == nil { usleep(500_000) }
+        } while found == nil && Date() < until
+        guard let header = found else { XCTFail("no thread header naming the mention"); return }
         let screen = app.windows.firstMatch.frame
         XCTAssertTrue(header.frame.minX >= 44 && header.frame.maxX <= screen.width - 8, "the header is wider than its bar: \(header.frame) in \(screen.width)")
         let last = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", "Last reply here"))
