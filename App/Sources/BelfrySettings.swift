@@ -363,6 +363,12 @@ struct ChannelsSettings: View {
             }
             Button("Cancel", role: .cancel) {}
         }
+        // until something is changed here, the list follows what is known: opened before the
+        // channels and their order had loaded, it stayed empty (and a change would then have
+        // published an order made from nothing); found by testDeleteEmptyChannel, 2026-12-08
+        .onChange(of: model.version) { _, _ in
+            if saved == 0 { let now = model.derive.channelCategories(); if now != cats { cats = now } }
+        }
         .onAppear {
             guard !loaded else { return }
             loaded = true
