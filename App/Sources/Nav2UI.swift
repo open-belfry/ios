@@ -110,33 +110,38 @@ struct AddChannelScreen: View {
 
 /// The bell at a channel's top right (CH-61, Channels canvas v30: channels/bell-sheet,
 /// bell-everything): a tap opens "Notify me about #x", the same sheet as the pull-down's
-/// Notifications row; it never toggles by itself. Filled when the choice is Everything, an
-/// outline otherwise; the sheet saves each choice at once.
+/// Notifications row; it never toggles by itself. It always draws the channel's current choice
+/// (Xavier, 2026-12-07), from the model so it changes the moment the sheet's does: filled =
+/// Everything, outline = When it's for me, struck through = Nothing.
 struct BellButton: View {
     @EnvironmentObject var model: AppModel
     let id: String
-    @State private var level: String?
     @State private var open = false
 
-    private var memoKey: String { model.config.domain + "|" + model.me }
-    private var choice: NotifyChoice { NotifyChoice.of(level: level ?? "default") }
+    private var choice: NotifyChoice {
+        if model.isDemo, model.launch.screen == "belleverything" { return .everything }
+        return NotifyChoice.of(level: model.notifyLevel(id) ?? "default")
+    }
 
     var body: some View {
         Button { hideKeyboard(); open = true } label: {
-            Image(systemName: choice == .everything ? "bell.fill" : "bell")
+            Image(systemName: BellButton.icon(choice))
         }
         .accessibilityLabel("Notifications: " + choice.title)
         .accessibilityIdentifier("channel-bell")
-        .sheet(isPresented: $open, onDismiss: { level = NotifyMemo.levels[memoKey]?[id] ?? level }) { NotifySheet(id: id) }
-        .onChange(of: open) { _, isOpen in if !isOpen { level = NotifyMemo.levels[memoKey]?[id] ?? level } }
+        .sheet(isPresented: $open) { NotifySheet(id: id) }
         .task(id: id) {
-            if level == nil { level = NotifyMemo.levels[memoKey]?[id] ?? (model.isDemo ? (model.launch.screen == "belleverything" ? "all" : "default") : model.cachedNotificationSettings?.level(id)) }
             if model.launch.screen == "bellsheet" { try? await Task.sleep(nanoseconds: 1_200_000_000); open = true }
             guard !model.isDemo else { return }
-            if case .success(let s) = await model.loadNotificationSettings() {
-                level = s.level(id)
-                NotifyMemo.levels[memoKey] = s.channels.merging([id: s.level(id)]) { a, _ in a }
-            }
+            _ = await model.loadNotificationSettings()
+        }
+    }
+
+    static func icon(_ c: NotifyChoice) -> String {
+        switch c {
+        case .everything: return "bell.fill"
+        case .forMe: return "bell"
+        case .nothing: return "bell.slash"
         }
     }
 }

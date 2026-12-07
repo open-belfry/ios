@@ -20,6 +20,11 @@ struct MembersDirectory: View {
         let sections = Dictionary(grouping: shown) { letter(name($0.pubkey, $0.name)) }
         let letters = sections.keys.sorted { a, b in a == "#" ? false : b == "#" ? true : a < b }
         List {
+            // the search field is the list's first row, not the navigation bar's drawer: the bar's
+            // field stayed in place over the page underneath during a back swipe (Xavier, 2026-12-07)
+            searchField
+                .listRowSeparator(.hidden)
+                .listRowInsets(EdgeInsets(top: 4, leading: 16, bottom: 4, trailing: 16))
             if query.isEmpty {
                 // what waits for me, only when something does (web 98c33fc)
                 RequestSections(error: $error)
@@ -36,7 +41,7 @@ struct MembersDirectory: View {
         .sectionIndex()
         .navigationTitle(PlaceNames.members)
         .navigationBarTitleDisplayMode(.large)
-        .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .automatic), prompt: "Search")
+        .scrollDismissesKeyboard(.immediately)
         .drawerItem()
         // "add one" is an icon top right, never a first row (Xavier, 2026-11-22: "adding a new
         // member should be top right like creating a new group"); only for who may invite
@@ -62,6 +67,22 @@ struct MembersDirectory: View {
         .onAppear { if model.launch.screen == "membersinvite" { DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { inviting = true } } }
         .task { await load() }
         .refreshable { await load() }
+    }
+
+    private var searchField: some View {
+        HStack(spacing: 6) {
+            Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
+            TextField("Search", text: $query).font(.body)
+                .textInputAutocapitalization(.never).autocorrectionDisabled()
+                .submitLabel(.search)
+                .accessibilityIdentifier("members-search")
+            if !query.isEmpty {
+                Button { query = "" } label: { Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary) }
+                    .buttonStyle(.plain).accessibilityLabel("Clear the search")
+            }
+        }
+        .padding(.horizontal, 12).frame(height: 40)
+        .background(Color(uiColor: .tertiarySystemFill), in: Capsule())
     }
 
     @ViewBuilder private func letterSection(_ l: String, _ people: [DirMember]) -> some View {

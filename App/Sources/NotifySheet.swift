@@ -146,6 +146,7 @@ struct NotifySheet: View {
         error = nil
         tapped += 1
         level = c.level
+        model.showNotifyLevel(id, c.level)
         Task {
             switch await model.setNotificationSettings(["channels": [id: c.level]]) {
             case .success(let s):
@@ -153,6 +154,7 @@ struct NotifySheet: View {
                 NotifyMemo.levels[memoKey, default: [:]][id] = s.level(id)
             case .failure(let e):
                 level = was
+                model.showNotifyLevel(id, was)
                 error = e.message
             }
             busy = false

@@ -190,12 +190,22 @@ extension AppModel {
         return engine?.db.get("notification-settings", as: NotificationSettings.self)
     }
 
+    /// The channel's stored level as this phone knows it now (nil: never read).
+    func notifyLevel(_ id: String) -> String? { (liveNotifications ?? cachedNotificationSettings)?.level(id) }
+
+    /// Shows LEVEL for the channel at once (the sheet's tap, before the belfry answered; put back if it says no).
+    func showNotifyLevel(_ id: String, _ level: String) {
+        var s = liveNotifications ?? cachedNotificationSettings ?? NotificationSettings()
+        s.channels[id] = level
+        liveNotifications = s
+    }
+
     func loadNotificationSettings() async -> Result<NotificationSettings, ApiError> {
         if isDemo { return .success(demoNotifications) }
         let e = engine
         do {
             let s = try await api.notificationSettings()
-            if self.engine === e { e?.db.set("notification-settings", s) }
+            if self.engine === e { e?.db.set("notification-settings", s); liveNotifications = s }
             return .success(s)
         }
         catch let err as ApiError { return .failure(err) } catch { return .failure(ApiError("network", 0, BelfryAPI.network)) }
@@ -215,12 +225,13 @@ extension AppModel {
                 }
             }
             demoNotifications = s
+            liveNotifications = s
             return .success(s)
         }
         let e = engine
         do {
             let s = try await api.notificationSettings(set: set)
-            if self.engine === e { e?.db.set("notification-settings", s) }
+            if self.engine === e { e?.db.set("notification-settings", s); liveNotifications = s }
             return .success(s)
         }
         catch let err as ApiError { return .failure(err) } catch { return .failure(ApiError("network", 0, BelfryAPI.network)) }
