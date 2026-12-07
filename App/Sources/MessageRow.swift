@@ -217,7 +217,7 @@ struct SpecialBody: View {
             InboxCardView(m: m, group: group)
         case .none:
             if !m.text.isEmpty {
-                MessageText(text: m.text, shownEvents: m.eventRefs)
+                LongMessage(id: m.id, text: m.text) { MessageText(text: m.text, shownEvents: m.eventRefs) }
                 if let p = model.preview(of: m) { LinkPreviewCard(p: p) }
             }
         }
@@ -534,7 +534,7 @@ struct ReplyRow: View {
                     }
                 }
                 if !r.text.isEmpty {
-                    MessageText(text: r.text, shownEvents: r.eventRefs)
+                    LongMessage(id: r.id, text: r.text) { MessageText(text: r.text, shownEvents: r.eventRefs) }
                     if let p = model.preview(of: r) { LinkPreviewCard(p: p) }
                 }
                 MessageButtonsView(m: r, group: group.isEmpty ? (r.ev.tag("h") ?? "") : group)

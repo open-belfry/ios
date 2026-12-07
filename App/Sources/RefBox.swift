@@ -19,6 +19,70 @@ struct MessageText: View {
     }
 }
 
+/// Long messages seen before on this phone (Xavier, 2026-12-08: "long messages are shortened with
+/// show more unless it's the first time we see it"). The first time a long message is drawn it is
+/// whole, and stays so until the app is closed; from then on it opens shortened.
+enum SeenLong {
+    private static let key = "seen-long-messages"
+    private static let keep = 3000
+    private static var fresh = Set<String>()
+    private static var seen: [String] = UserDefaults.standard.stringArray(forKey: key) ?? []
+    private static var seenSet = Set(seen)
+
+    /// Longer than a screen's worth: about 600 characters or 12 lines.
+    static func isLong(_ text: String) -> Bool {
+        if text.count > 600 { return true }
+        var lines = 0
+        for c in text where c.isNewline { lines += 1; if lines > 12 { return true } }
+        return false
+    }
+
+    /// Whether ID is drawn whole: its first time on this phone (and the rest of this run).
+    @MainActor static func whole(_ id: String) -> Bool {
+        if ProcessInfo.processInfo.arguments.contains("longfeedseen") { return false } // the screenshot of a seen one
+        if fresh.contains(id) { return true }
+        if seenSet.contains(id) { return false }
+        fresh.insert(id)
+        seen.append(id)
+        seenSet.insert(id)
+        if seen.count > keep { let cut = seen.count - keep; seenSet.subtract(seen.prefix(cut)); seen.removeFirst(cut) }
+        UserDefaults.standard.set(seen, forKey: key)
+        return true
+    }
+}
+
+/// A message's text, shortened to about eight lines with "Show more" when it is long and was seen
+/// before; "Show less" puts it back.
+struct LongMessage<Content: View>: View {
+    let id: String
+    let text: String
+    @ViewBuilder var content: () -> Content
+    @State private var open: Bool?
+
+    var body: some View {
+        if !SeenLong.isLong(text) { content() } else {
+            let isOpen = open ?? SeenLong.whole(id)
+            VStack(alignment: .leading, spacing: 4) {
+                if isOpen {
+                    content()
+                } else {
+                    VStack(alignment: .leading, spacing: 4) { content() }
+                        .fixedSize(horizontal: false, vertical: true)
+                        .frame(height: UIFont.preferredFont(forTextStyle: .body).lineHeight * 8, alignment: .top)
+                        .clipped()
+                }
+                // shown only once it was seen before: a message read for the first time has no button
+                if !(open == nil && isOpen) {
+                    Button(isOpen ? "Show less" : "Show more") { withAnimation(.snappy(duration: 0.2)) { open = !isOpen } }
+                        .font(.subheadline.weight(.semibold))
+                        .buttonStyle(.borderless)
+                        .accessibilityIdentifier(isOpen ? "show-less" : "show-more")
+                }
+            }
+        }
+    }
+}
+
 /// The links the names inside a text carry for a message and a to-do (the app's own schemes, as
 /// belfry-channel / belfry-event / belfry-user).
 enum RefLink {

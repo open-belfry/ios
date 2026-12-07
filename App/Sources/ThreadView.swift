@@ -58,6 +58,8 @@ struct ThreadView: View {
             }
             .initialScrollAnchorBottom()
             .feedScroll(feedPos, proxy)
+            // scrolling takes the keyboard away, as in the channel (Xavier, 2026-12-08)
+            .scrollDismissesKeyboard(.interactively)
             .onChange(of: replies.count) { _, _ in
                 if flash != nil { return }
                 feedPos.toEnd(animated: true)

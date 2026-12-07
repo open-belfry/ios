@@ -53,6 +53,7 @@ shot 141f-todo-folded todo-folded light
 shot 143-member-invite join-member light
 shot 210-og-preview ogpreview light
 shot 211-long-feed longfeed light
+shot 211b-long-message-seen longfeedseen light
 shot 210b-og-preview-dark ogpreview dark
 shot 211-og-composer ogcomposer light
 shot 212-og-dm ogdm light

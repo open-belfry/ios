@@ -383,7 +383,16 @@ struct ChannelsSettings: View {
         }
     }
 
+    /// Never publishes an order made before the channels and their order had loaded, nor one that
+    /// drops a channel this phone knows (the order is the whole belfry's; the lead, 2026-12-08):
+    /// the list is read again instead and nothing is sent.
     private func save() {
+        let known = Set(model.derive.channelCategories().flatMap(\.channels))
+        let listed = Set(cats.flatMap(\.channels))
+        guard !known.isEmpty, known.isSubset(of: listed) else {
+            cats = model.derive.channelCategories()
+            return
+        }
         model.setChannelLayout(cats)
         saved += 1
     }

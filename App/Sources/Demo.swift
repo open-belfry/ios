@@ -141,6 +141,8 @@ enum Demo {
                 let text = i % 7 == 0 ? String(repeating: para, count: 2 + i % 5) : i % 3 == 0 ? "Sure." : "Line \(i): " + String(para.prefix(20 + (i * 13) % 60))
                 msg(who, long, now - 40_000 + i * 90, text)
             }
+            // "longfeedseen": a message longer than a screen, seen before (shortened, Show more)
+            if ProcessInfo.processInfo.arguments.contains("longfeedseen") { msg(ps["ben"]!, long, now - 20, String(repeating: para, count: 12)) }
             msg(ps["ana"]!, long, now - 5, "The end")
         }
         let y = now - day

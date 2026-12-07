@@ -786,7 +786,7 @@ struct Bubble: View {
             }
             // a direct message ends with a reference: its box under the bubble's text (not in e-mails)
             VStack(alignment: .leading, spacing: 6) {
-                if dm.kind == 1301 { MarkdownText(text: dm.text.isEmpty ? " " : dm.text) } else { MessageText(text: dm.text.isEmpty ? " " : dm.text) }
+                if dm.kind == 1301 { MarkdownText(text: dm.text.isEmpty ? " " : dm.text) } else { LongMessage(id: dm.rid, text: dm.text) { MessageText(text: dm.text.isEmpty ? " " : dm.text) } }
             }
                 .padding(10)
                 .background(dm.mine ? Color.brand.opacity(0.14) : Color(uiColor: .secondarySystemBackground), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
