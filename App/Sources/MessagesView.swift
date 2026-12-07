@@ -419,7 +419,11 @@ struct ConversationView: View {
                         DmFilesBlock(files: f)
                     case .notice(let n):
                         // the amber line opens the sheet; every other line the Encryption screen
-                        DeviceNoticeLine(notice: n) { hideKeyboard(); if n.what == .locked { sharing = n } else { encryption = true } }
+                        // one to one: nothing about the other person's devices (Xavier, 2026-12-07:
+                        // "That's the problem of the other person. Not yours."); a group keeps its lines
+                        if n.who == model.me || MailThreads.peers(conv).filter({ $0 != model.me }).count > 1 {
+                            DeviceNoticeLine(notice: n) { hideKeyboard(); if n.what == .locked { sharing = n } else { encryption = true } }
+                        }
                     }
                 }
                 if locked { LockedThreadBlock(since: since, showHow: { how = true }, devices: model.sealed.unlockers) }
@@ -622,7 +626,6 @@ struct Bubble: View {
     let dm: Dm
     /// Reply (one shape): opens the message's thread. Nil where there is no thread (e-mail).
     var reply: (() -> Void)? = nil
-    @State private var notSealed = false
     @State private var moreEmoji = false
     @State private var why = false
     @State private var discardAsk = false
@@ -721,24 +724,6 @@ struct Bubble: View {
                 } else if let missing = dm.missing, !missing.isEmpty {
                     // §17.5: someone with no device here won't get it
                     Text("\(missing.map { model.firstName($0) }.joined(separator: ", ")) won’t get this").font(.caption2).foregroundStyle(.secondary)
-                } else if dm.unsealed == true {
-                    // it came the old way after the conversation was sealed (board messages/encryption-thread)
-                    Button { notSealed = true } label: {
-                        HStack(spacing: 3) {
-                            Image(systemName: "lock.open").font(.caption2)
-                            Text("Not sealed").font(.caption2)
-                        }
-                        .foregroundStyle(.secondary)
-                    }
-                    .buttonStyle(.plain)
-                    .popover(isPresented: $notSealed) {
-                        Text("This message was not sent with the lock. It may come from an old app version.")
-                            .font(.footnote).multilineTextAlignment(.leading)
-                            .fixedSize(horizontal: false, vertical: true)
-                            .frame(width: 250)
-                            .padding(14)
-                            .presentationCompactAdaptation(.popover)
-                    }
                 } else if dm.mine, let r = report {
                     // an e-mail out: ✓ the belfry got it, grey ✓✓ delivered, ! not sent (ticks-email); not
                     // confirmed (UI-69): ✓, its sheet has Try again (the same event again) and Discard

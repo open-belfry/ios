@@ -103,7 +103,6 @@ struct EncryptionScreen: View {
         let s = model.sealedConv(conv) ?? SealedConv(others: [])
         let mine = model.sealed.myDevices
         let group = s.others.count > 1
-        let counted = s.others.contains { $0.mailName == nil }
         let mail = s.others.contains { $0.mailName != nil }
         let f3 = model.sealed.format3
         List {
@@ -182,13 +181,11 @@ struct EncryptionScreen: View {
             if !s.others.isEmpty {
                 Section {
                     ForEach(s.others) { p in person(p) }
-                } header: { Text("Others") } footer: {
-                    if counted { Text(f3 ? "You see how many devices others have, never which." : "You see only how many devices others have, not which.") }
-                }
+                } header: { Text("Others") }
             }
             if f3 {
                 Section("How it works") {
-                    fact("lock", "Each message is encrypted on the device that sends it. Only the devices above can read it.")
+                    fact("lock", "Each message is encrypted on the device that sends it. Only the devices above can read this conversation.")
                     fact("eye.slash", "The belfry stores and delivers your messages but can't read them, and neither can its admins. It does see who writes to whom, and when.")
                     fact("key", "Each device has its own key, made when it signs in, that never leaves it. When a device is added or removed, the next message uses a new lock, so a removed device can't read anything new.")
                     if mail {
@@ -197,7 +194,7 @@ struct EncryptionScreen: View {
                 }
             } else {
             Section {
-                fact("eye.slash", "The server and the belfry's admins can't read it.")
+                fact("eye.slash", "The server and the belfry's admins can't read this conversation.")
                 fact("arrow.triangle.2.circlepath", group ? "When a device is removed or someone leaves, the lock changes: they can't read anything new."
                      : "When a device is removed, the lock changes: that device can't read anything new.")
                 if mail {
