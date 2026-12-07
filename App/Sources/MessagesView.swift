@@ -33,7 +33,9 @@ struct MessagesView: View {
         let everything = all.filter { $0.conv != notes }
         let threads = noAgentsShot ? [] : agentsOnly ? everything.filter { withAgents($0.conv) } : everything
         // my agents I have not written with yet: a row each, so the filter shows every one of mine
-        let quiet = agentsOnly && !noAgentsShot ? model.derive.agentsOf(model.me).filter { a in !everything.contains { $0.conv == "n:" + a } } : []
+        let quiet = agentsOnly && !noAgentsShot ? model.derive.agentsOf(model.me).filter { a in !everything.contains { $0.conv == "n:" + a } }
+            // the demo's agent is a channel's guest, not listed as mine: shown for the board's screenshot
+            + (model.isDemo && model.launch.screen == "messagesagents" ? [Demo.signer("helper").pubkey] : []) : []
         let mayAdd = !model.derive.amGuest && !model.derive.isAgent(model.me)
         List {
             filterChips
@@ -142,7 +144,7 @@ struct MessagesView: View {
             // boards messages/filter-*
             if model.isDemo { filterKey = ["messagesagents", "messagesnoagent"].contains(screen) ? "agents" : "all" }
             if screen == "messagesnoagent" { noAgentsShot = true }
-            if ["conversation", "mail", "encmail", "encmaildevices", "sendstill", "sendnotyet", "sendwhy", "tickssheet", "dmfiles", "dmfilessending", "typingdm", "ogdm"].contains(screen) {
+            if ["conversation", "mail", "encmail", "encmaildevices", "sendstill", "sendnotyet", "sendwhy", "tickssheet", "dmfiles", "dmfilessending", "ogdm"].contains(screen) {
                 // the demo's e-mail may still be on its way in: look a few times
                 Task { @MainActor in
                     for _ in 0..<6 {
@@ -171,6 +173,8 @@ struct MessagesView: View {
             // boards messages/encryption-*: Lina's conversation, the group's, the three steps
             if screen == "encshared" || screen == "encsharedwhy" { DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { navigate("n:" + Demo.signer("dev").pubkey) } }
             // board one-shape/dm-thread: Ana's conversation holds the demo's thread
+            // board messages/writing-dm: Ana writes in her conversation
+            if screen == "typingdm" { DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { navigate("n:" + Demo.signer("ana").pubkey) } }
             if screen == "dmthread" { DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { navigate("n:" + Demo.signer("ana").pubkey) } }
             // boards one-shape/notes-empty, notes-unsealed
             if ["notesempty", "notesunsealed"].contains(screen) { DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) { navigate(Notes.conv(model.me)) } }
