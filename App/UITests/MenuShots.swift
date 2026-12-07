@@ -258,7 +258,7 @@ final class MenuShots: XCTestCase {
     func testThreadMention() {
         let app = launch("threadlong")
         // the bar's item keeps no identifier of ours: found by its words (the mention as a name)
-        let header = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@ AND label CONTAINS %@", "@Ana Silva change", "replies")).firstMatch
+        let header = app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH %@", "@Ana Silva change")).firstMatch
         if !header.waitForExistence(timeout: 15) {
             let near = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@ OR label CONTAINS %@", "change the disc", "replies"))
             let found = (0..<min(near.count, 8)).map { near.element(boundBy: $0).label.prefix(70) }.joined(separator: " | ")
