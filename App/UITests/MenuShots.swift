@@ -464,8 +464,12 @@ final class MenuShots: XCTestCase {
         // admin; the demo answers 200 without the network)
         let before = app.buttons.matching(identifier: "mail-thread-row").count
         drag(-0.8)
-        XCTAssertFalse(app.staticTexts["Delete this e-mail thread for everyone?"].firstMatch.waitForExistence(timeout: 2), "the delete still asks first")
-        let deadline = Date().addingTimeInterval(10)
+        // no question; 8 s to undo (the lead, 2026-12-08), then the belfry's delete
+        let undo = app.buttons["mail-undo"].firstMatch
+        XCTAssertTrue(undo.waitForExistence(timeout: 4), "no Undo after the delete swipe")
+        XCTAssertFalse(app.staticTexts["Delete this e-mail thread for everyone?"].firstMatch.exists, "the delete still asks first")
+        shot("120e-mail-swipe-deleted-undo")
+        let deadline = Date().addingTimeInterval(25)
         while app.buttons.matching(identifier: "mail-thread-row").count >= before, Date() < deadline { sleep(1) }
         XCTAssertLessThan(app.buttons.matching(identifier: "mail-thread-row").count, before, "the deleted thread is still in the feed")
     }

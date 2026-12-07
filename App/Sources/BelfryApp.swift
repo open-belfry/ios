@@ -64,7 +64,8 @@ struct BelfryApp: App {
             }
             .onContinueUserActivity(NSUserActivityTypeBrowsingWeb) { act in if let u = act.webpageURL { model.handle(url: u) } }
             .onChange(of: scenePhase) { _, phase in
-                if phase == .background { model.backgroundFlush() }
+                // an inbox thread's Undo ends with the app going away: its delete goes now
+                if phase == .background { model.commitMailDelete(); model.backgroundFlush() }
                 if phase == .active {
                     model.wake()
                     if model.phase == .ready { Task { await model.checkPush() } }

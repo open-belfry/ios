@@ -197,6 +197,8 @@ struct ChannelView: View {
             }
             .onChange(of: model.myPins) { _, _ in model.previewCheck(id) }
             .onDisappear { if model.visibleChannel == id { model.visibleChannel = nil }; if model.missingMessage == id { model.missingMessage = nil } }
+            // leaving the screen ends the Undo: the delete goes now
+            .onDisappear { if model.pendingMailDelete?.group == id { model.commitMailDelete() } }
             .onUserScroll { if model.missingMessage == id { withAnimation { model.missingMessage = nil } } }
             .bottomBar {
                 VStack(spacing: 0) {
@@ -223,6 +225,7 @@ struct ChannelView: View {
                     let takes = d.webPage(g)?.takes ?? Set(WebPage.kinds)
                     // Navigation v2 (nav2/channel-preview): a channel not in my menu
                     if model.previewing.contains(id) { PreviewBar(label: model.derive.label(id)) }
+                    MailUndoBar(group: id)
                     if takes.contains("message") {
                         Composer(group: id, placeholder: composerPlaceholder(g), canAnnounce: d.canAdmin(g), topic: topic, draftKey: "c:" + id, kinds: takes) { text, attachments, announce in
                             model.post(text, in: id, attachments: attachments, announce: announce, topic: topic)

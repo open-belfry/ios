@@ -96,6 +96,11 @@ final class AppModel: ObservableObject {
     var decidedApplications = Set<Int>()
     /// Until when a channel's feed must not move to its end by itself (a row was just swiped).
     var quietFeedUntil = Date.distantPast
+    /// An inbox thread swiped to Delete: its 8 s Undo, then the call (MailSwipe.swift).
+    @Published var pendingMailDelete: PendingMailDelete?
+    @Published var mailDeleting = Set<String>()
+    @Published var mailDeleteFailed: MailDeleteFailure?
+    var mailDeleteTask: Task<Void, Never>?
     /// The notification settings as last read or set in this run: what a channel's bell draws from, so
     /// it changes the moment the sheet's choice does (Xavier, 2026-12-07).
     @Published var liveNotifications: NotificationSettings?

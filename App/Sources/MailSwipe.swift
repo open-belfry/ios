@@ -122,7 +122,78 @@ extension AppModel {
     }
 }
 
-/// One e-mail thread in the channel feed with its swipes, its people list and its delete question.
+/// An e-mail thread swiped to Delete and not sent yet: 8 s to undo (UI-78; the lead, 2026-12-08:
+/// no question, but a way back, since the delete is for the whole team and for good).
+struct PendingMailDelete { let group: String; let root: Message; let until: Date }
+struct MailDeleteFailure { let id: String; let group: String; let root: Message; let result: HttpCall.NowResult }
+
+extension AppModel {
+    static let mailUndo: TimeInterval = 8
+
+    /// The row leaves now; POST /message-delete goes when the bar ends, or at once when the
+    /// screen is left, the app goes to the background or another thread is deleted.
+    func deleteMailSoon(_ root: Message, in group: String) {
+        commitMailDelete()
+        quietFeedUntil = Date().addingTimeInterval(AppModel.mailUndo + 12)
+        pendingMailDelete = PendingMailDelete(group: group, root: root, until: Date().addingTimeInterval(AppModel.mailUndo))
+        mailDeleteTask = Task { @MainActor [weak self] in
+            try? await Task.sleep(nanoseconds: UInt64(AppModel.mailUndo * 1_000_000_000))
+            guard !Task.isCancelled else { return }
+            self?.commitMailDelete()
+        }
+    }
+
+    /// Undo: the row comes back and nothing is sent.
+    func undoMailDelete() {
+        mailDeleteTask?.cancel()
+        mailDeleteTask = nil
+        pendingMailDelete = nil
+        quietFeedUntil = Date().addingTimeInterval(3)
+    }
+
+    /// Sends the pending delete now (nothing pending: nothing).
+    func commitMailDelete() {
+        mailDeleteTask?.cancel()
+        mailDeleteTask = nil
+        guard let p = pendingMailDelete else { return }
+        pendingMailDelete = nil
+        mailDeleting.insert(p.root.id)
+        Task { @MainActor in
+            let r = await deleteMailThread(p.root, in: p.group)
+            quietFeedUntil = Date().addingTimeInterval(3)
+            mailDeleting.remove(p.root.id)
+            if r != .done { mailDeleteFailed = MailDeleteFailure(id: p.root.id, group: p.group, root: p.root, result: r) }
+        }
+    }
+}
+
+/// "E-mail deleted · Undo · 8" above the composer (board one-shape/mail-swipe-deleted-undo).
+struct MailUndoBar: View {
+    @EnvironmentObject var model: AppModel
+    let group: String
+
+    var body: some View {
+        if let p = model.pendingMailDelete, p.group == group {
+            TimelineView(.periodic(from: .now, by: 0.5)) { ctx in
+                let left = max(1, Int(ceil(p.until.timeIntervalSince(ctx.date))))
+                HStack(spacing: 10) {
+                    Image(systemName: "trash").foregroundStyle(.secondary)
+                    Text("E-mail deleted").font(.subheadline)
+                    Spacer(minLength: 8)
+                    Button("Undo · \(left)") { withAnimation(.snappy) { model.undoMailDelete() } }
+                        .buttonStyle(.bordered).controlSize(.small).monospacedDigit()
+                        .accessibilityIdentifier("mail-undo")
+                }
+                .padding(.horizontal, 16).padding(.vertical, 8)
+                .background(Color(.secondarySystemBackground))
+            }
+            .accessibilityIdentifier("mail-undo-bar")
+            .transition(.opacity)
+        }
+    }
+}
+
+/// One e-mail thread in the channel feed with its swipes and its people list.
 struct MailFeedRow: View {
     @EnvironmentObject var model: AppModel
     let t: InboxThread
@@ -131,8 +202,6 @@ struct MailFeedRow: View {
     @State private var assigning = false
     @State private var gone = false
     @State private var folded = false
-    @State private var deleting = false
-    @State private var deleteFailed: HttpCall.NowResult?
     @State private var clock = SwipeClock()
 
     var body: some View {
@@ -145,43 +214,51 @@ struct MailFeedRow: View {
                               secondary: { pk in MailAssign.hasWords(model.derive, group, pk) },
                               assign: { pk in if let root = t.root, t.state.assignee != pk { model.assignCard(root, in: group, to: pk) } })
         }
-        .alert(deleteFailed == .notAllowed ? "You can't delete this thread" : "Couldn't delete this thread",
-               isPresented: Binding(get: { deleteFailed != nil }, set: { if !$0 { deleteFailed = nil } })) {
-            if deleteFailed == .tryAgain {
-                Button("Try again") { delete() }
+        .alert(failed?.result == .notAllowed ? "You can't delete this thread" : "Couldn't delete this thread",
+               isPresented: Binding(get: { failed != nil }, set: { if !$0 { model.mailDeleteFailed = nil } })) {
+            if let f = failed, f.result == .tryAgain {
+                Button("Try again") { model.mailDeleteFailed = nil; model.deleteMailSoon(f.root, in: f.group); model.commitMailDelete() }
                 Button("Cancel", role: .cancel) {}
             } else {
                 Button("OK", role: .cancel) {}
             }
         } message: {
-            Text(deleteFailed == .notAllowed ? "Only the channel's stewards and the belfry's admins can delete an e-mail thread. Nothing was deleted."
-                                             : "The belfry didn't answer. Nothing was deleted.")
+            Text(failed?.result == .notAllowed ? "Only the channel's stewards and the belfry's admins can delete an e-mail thread. Nothing was deleted."
+                                               : "The belfry didn't answer. Nothing was deleted.")
         }
         // deleted: the row leaves to the left, where it was pushed, then its place closes; it comes
-        // back if the belfry says no (Xavier, 2026-12-08: no question first, the feed stays put)
+        // back on Undo, or if the belfry says no (Xavier, 2026-12-08: no question first, the feed
+        // stays put)
         .offset(x: gone ? -UIScreen.main.bounds.width : 0)
         .frame(height: folded ? 0 : nil, alignment: .top)
         .clipped()
-        .allowsHitTesting(!deleting)
-    }
-
-    /// One delete at a time, with no question first: the row goes at once and comes back with
-    /// the reason if the belfry refuses or doesn't answer.
-    private func delete() {
-        guard let root = t.root, !deleting else { return }
-        deleting = true
-        model.quietFeedUntil = Date().addingTimeInterval(20)
-        withAnimation(.easeIn(duration: 0.22)) { gone = true }
-        withAnimation(.easeInOut(duration: 0.2).delay(0.22)) { folded = true }
-        Task {
-            let r = await model.deleteMailThread(root, in: group)
-            model.quietFeedUntil = Date().addingTimeInterval(3)
-            deleting = false
-            if r != .done {
+        .allowsHitTesting(!leaving)
+        .onChange(of: leaving) { _, out in
+            if out {
+                withAnimation(.easeIn(duration: 0.22)) { gone = true }
+                withAnimation(.easeInOut(duration: 0.2).delay(0.22)) { folded = true }
+            } else {
                 withAnimation(.snappy) { folded = false; gone = false }
-                deleteFailed = r
             }
         }
+        .onAppear { if leaving { gone = true; folded = true } }
+    }
+
+    /// Swiped to Delete: waiting for its Undo to end, or being deleted by the belfry.
+    private var leaving: Bool {
+        guard let id = t.root?.id else { return false }
+        return model.pendingMailDelete?.root.id == id || model.mailDeleting.contains(id)
+    }
+
+    private var failed: MailDeleteFailure? {
+        guard let f = model.mailDeleteFailed, f.id == t.root?.id else { return nil }
+        return f
+    }
+
+    /// No question first: the row goes at once, with 8 s to undo.
+    private func delete() {
+        guard let root = t.root, !leaving else { return }
+        model.deleteMailSoon(root, in: group)
     }
 
     /// Right: Me, further: Someone else… (CH-92 board, CH-94), for anyone who may write here.
