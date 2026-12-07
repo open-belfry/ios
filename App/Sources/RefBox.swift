@@ -70,6 +70,8 @@ struct LongMessage<Content: View>: View {
                         .fixedSize(horizontal: false, vertical: true)
                         .frame(height: UIFont.preferredFont(forTextStyle: .body).lineHeight * 8, alignment: .top)
                         .clipped()
+                        // the cut fades out: a line is never shown sliced in half
+                        .mask(LinearGradient(stops: [.init(color: .black, location: 0), .init(color: .black, location: 0.78), .init(color: .clear, location: 1)], startPoint: .top, endPoint: .bottom))
                 }
                 // shown only once it was seen before: a message read for the first time has no button
                 if !(open == nil && isOpen) {
