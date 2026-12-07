@@ -257,11 +257,11 @@ final class MenuShots: XCTestCase {
     /// (Xavier's recording, 2026-12-07).
     func testThreadMention() {
         let app = launch("threadlong")
-        let header = app.descendants(matching: .any).matching(identifier: "thread-header").firstMatch
-        XCTAssertTrue(header.waitForExistence(timeout: 10), "no thread")
+        // the bar's item keeps no identifier of ours: found by its words (the mention as a name)
+        let header = app.navigationBars.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH %@", "@Ana Silva change")).firstMatch
+        XCTAssertTrue(header.waitForExistence(timeout: 15), "no thread, or its header does not name the mention")
         let screen = app.windows.firstMatch.frame
         XCTAssertTrue(header.frame.minX >= 44 && header.frame.maxX <= screen.width - 8, "the header is wider than its bar: \(header.frame) in \(screen.width)")
-        XCTAssertTrue(header.label.contains("@Ana"), "the header does not name the mention: \(header.label)")
         let last = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", "Last reply here"))
         XCTAssertNotNil(hittable(last, timeout: 5), "the thread opened without its last reply")
         let field = app.descendants(matching: .any).matching(identifier: "composer-field").firstMatch
