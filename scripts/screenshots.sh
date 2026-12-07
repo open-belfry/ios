@@ -371,6 +371,7 @@ shot 14-message-menu menu light
 shot 15-delete-confirm delete light
 shot 16-edit edit light
 shot 17-thread-screen threadscreen light
+shot 17b-thread-long threadlong light
 shot 18-channel-search chsearch light
 shot 19-add-menu add light
 shot 20-pod pod light

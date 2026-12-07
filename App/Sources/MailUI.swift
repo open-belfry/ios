@@ -328,9 +328,13 @@ struct MailThreadView: View {
                     Color.clear.frame(height: 1).id("bottom")
                 }
                 .padding(.vertical, 8)
+                .background(ScrollViewFinder { feedPos.scrollView = $0 })
             }
             .initialScrollAnchorBottom()
             .feedScroll(feedPos, proxy)
+            // as the channel and the thread: never resting below the last row
+            .trackAtBottom(feedPos)
+            .stickToEnd(feedPos) { true }
             .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { _ in feedPos.settle { feedPos.toEnd() } }
             .onAppear {
                 for id in t.ids { model.markThreadRead(group, id) }

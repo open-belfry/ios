@@ -252,6 +252,56 @@ final class MenuShots: XCTestCase {
         shot("212b-town-open-later")
     }
 
+    /// A thread with a long first message: its header stays inside the bar, and typing "@" in its
+    /// composer (the picker opens over it) leaves the last reply on screen: the thread went blank
+    /// (Xavier's recording, 2026-12-07).
+    func testThreadMention() {
+        let app = launch("threadlong")
+        func any(_ words: String) -> XCUIElementQuery { app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", words)) }
+        // "Last reply here" is only in the thread. A test's first launch may not open it by itself:
+        // then tap its line in the channel, as a person does.
+        let last = any("Last reply here")
+        if hittable(last, timeout: 4) == nil {
+            shot("17a-thread-before")
+            if let l = hittable(any("8 replies"), timeout: 8) { l.tap() }
+        }
+        let opened = hittable(last, timeout: 8) != nil
+        shot("17a-thread-open")
+        XCTAssertTrue(opened, "the thread did not open with its last reply on screen")
+        // the header's title: the mention as a name, inside the bar
+        let screen = app.windows.firstMatch.frame
+        let titles = any("@Ana Silva change")
+        var top = [String]()
+        var header: XCUIElement?
+        for k in 0..<min(titles.count, 8) {
+            let e = titles.element(boundBy: k)
+            guard e.exists else { continue }
+            top.append("\(e.elementType.rawValue) \(Int(e.frame.minX)),\(Int(e.frame.minY)) \(Int(e.frame.width))x\(Int(e.frame.height))")
+            if e.frame.midY < 130, e.frame.height < 60 { header = e }
+        }
+        if let header {
+            XCTAssertTrue(header.frame.minX >= 44 && header.frame.maxX <= screen.width - 8, "the header is wider than its bar: \(header.frame) in \(screen.width)")
+        } else {
+            XCTFail("no header naming the mention; elements with its words: \(top.joined(separator: " | "))")
+        }
+        let field = app.descendants(matching: .any).matching(identifier: "composer-field").firstMatch
+        XCTAssertTrue(field.waitForExistence(timeout: 5))
+        field.tap()
+        if !app.keyboards.firstMatch.waitForExistence(timeout: 3) { field.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap() }
+        _ = app.keyboards.firstMatch.waitForExistence(timeout: 3)
+        sleep(1)
+        shot("17b-thread-keyboard")
+        XCTAssertNotNil(hittable(last, timeout: 5), "the last reply is not above the keyboard")
+        field.typeText("@")
+        sleep(2)
+        shot("17c-thread-at")
+        XCTAssertNotNil(hittable(any("So about"), timeout: 3), "typing @ left the thread blank")
+        field.typeText("an")
+        sleep(2)
+        shot("17d-thread-at-name")
+        XCTAssertNotNil(hittable(any("So about"), timeout: 3), "the thread is blank while a name is typed")
+    }
+
     /// MSG-23: a long press on a reaction chip opens its own menu (who reacted, All reactions), never
     /// the message's; All reactions opens the sheet.
     func testReactorsLongPress() {

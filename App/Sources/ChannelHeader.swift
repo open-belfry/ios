@@ -48,8 +48,27 @@ enum ChannelHeaderItems {
     /// A thread's title: the beginning of its first message (thread names: not in this version).
     @MainActor static func threadTitle(_ model: AppModel, group: String, root: String) -> String {
         guard let r = model.derive.message(group, root) else { return "Thread" }
-        let s = model.derive.activitySnippet(r)
-        return s.isEmpty ? "Thread" : s
+        // a mention reads as its name, never "@…" (Xavier's recording, 2026-12-07)
+        let d = model.derive
+        let base = !r.text.isEmpty ? mentionNames(d, r.text) : r.media.isEmpty ? "" : "a photo"
+        let line = d.plainRefs(base).split(whereSeparator: \.isNewline).first.map(String.init) ?? ""
+        let cut = line.count > 80 ? String(line.prefix(80)).trimmingCharacters(in: .whitespaces) + "…" : line
+        return cut.isEmpty ? "Thread" : cut
+    }
+
+    private static let mentionRx = Rx("nostr:(npub1[02-9ac-hj-np-z]{58})")
+
+    /// TEXT with each mention as "@Name" (a person without a name here stays "@…").
+    @MainActor static func mentionNames(_ d: Derive, _ text: String) -> String {
+        let ms = mentionRx.matches(text)
+        if ms.isEmpty { return text }
+        var out = text
+        for m in ms {
+            guard let n = m[1], let pk = Bech32.pubkey(npub: n) else { continue }
+            let name = d.realName(pk)
+            if !name.isEmpty { out = out.replacingOccurrences(of: "nostr:" + n, with: "@" + name) }
+        }
+        return out
     }
 }
 

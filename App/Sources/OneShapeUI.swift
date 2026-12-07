@@ -78,6 +78,8 @@ struct IconRow: View {
 /// The two-line header in a navigation bar's principal slot: the title (one line), then the row.
 /// Tapping it opens the expanded level (pull-down).
 struct OneHeader: View {
+    /// The width a header may take (the same budget as its icon row).
+    static var room: CGFloat { UIScreen.main.bounds.width - 150 }
     let title: String
     let items: [HeaderItem]
     var glyph: AnyView? = nil
@@ -90,7 +92,7 @@ struct OneHeader: View {
             VStack(spacing: 1) {
                 HStack(spacing: 4) {
                     if let glyph { glyph }
-                    Text(title).font(.headline).foregroundStyle(.primary).lineLimit(1)
+                    Text(title).font(.headline).foregroundStyle(.primary).lineLimit(1).truncationMode(.tail)
                     if chevron {
                         Image(systemName: "chevron.down").font(.caption2.weight(.bold)).foregroundStyle(.secondary)
                             .rotationEffect(.degrees(open ? 180 : 0))
@@ -100,6 +102,9 @@ struct OneHeader: View {
             }
         }
         .buttonStyle(.plain)
+        // never wider than the bar between its side buttons: a long title ran under the right edge,
+        // cut without "…", and took the icons with it (Xavier's recording, 2026-12-07)
+        .frame(maxWidth: OneHeader.room)
         .accessibilityElement(children: .combine)
         .accessibilityHint("Shows more")
     }

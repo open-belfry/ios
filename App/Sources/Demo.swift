@@ -164,6 +164,14 @@ enum Demo {
         reply(you, ladder, y - 3100, "Let's try mine first")
         reply(ps["chloe"]!, ladder, now - 600, "Done! Gutter is clean, thank you both 🙏")
         reply(ps["dev"]!, budget, now - 2400, "Can we add a line for the repair café tools?")
+        // `-screen threadlong`: a thread whose first message starts with a mention and is longer than
+        // the bar, with replies past a screen (the header's width; "@" in its composer)
+        if ProcessInfo.processInfo.arguments.contains("threadlong") {
+            let ask = msg(you, "general", now - 900, "nostr:\(Bech32.npub(ps["ana"]!.pubkey)!) change the discounts on the website so that hosts get their nights at cost")
+            let para = "So about 25 to 33 per person-night, well under a hotel. On guests chipping in for the host's ticket: the page can say hosts may ask their guests for a contribution, but I would not make the village collect it."
+            for i in 0..<7 { reply(ps[i % 2 == 0 ? "ana" : "ben"]!, ask, now - 800 + i * 20, "\(i + 1). " + para) }
+            reply(ps["ana"]!, ask, now - 500, "Last reply here")
+        }
         func react(_ who: LocalSigner, _ target: NostrEvent, _ emoji: String, _ at: Int) {
             let d = Actions.react("general", messageId: target.id, author: target.pubkey, emoji: emoji)
             evs.append(ev(who, 7, at, d.tags, emoji))

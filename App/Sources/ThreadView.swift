@@ -55,9 +55,15 @@ struct ThreadView: View {
                     Color.clear.frame(height: 1).id("bottom")
                 }
                 .padding(.vertical, 8)
+                // the scroll view itself, for `FeedPosition.settleAtEnd`
+                .background(ScrollViewFinder { feedPos.scrollView = $0 })
             }
             .initialScrollAnchorBottom()
             .feedScroll(feedPos, proxy)
+            // as the channel: never resting below the last reply. Typing "@" opened the picker
+            // over the composer and the thread went blank (Xavier's recording, 2026-12-07).
+            .trackAtBottom(feedPos)
+            .stickToEnd(feedPos) { focusId == nil }
             // scrolling takes the keyboard away, as in the channel (Xavier, 2026-12-08)
             .scrollDismissesKeyboard(.interactively)
             .onChange(of: replies.count) { _, _ in
@@ -66,6 +72,7 @@ struct ThreadView: View {
                 model.markThreadRead(group, rootId)
             }
             .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { _ in
+                // no atBottom check here: the keyboard shrinks the feed first, which already reads as "not at the end"
                 if focusId == nil { feedPos.settle { feedPos.toEnd() } }
             }
             .onAppear {
