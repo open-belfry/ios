@@ -94,6 +94,8 @@ final class AppModel: ObservableObject {
     /// Requests decided on this device (UI-71): kept out of a refreshed list until the server
     /// lists them again with "failed": true.
     var decidedApplications = Set<Int>()
+    /// Until when a channel's feed must not move to its end by itself (a row was just swiped).
+    var quietFeedUntil = Date.distantPast
     /// The notification settings as last read or set in this run: what a channel's bell draws from, so
     /// it changes the moment the sheet's choice does (Xavier, 2026-12-07).
     @Published var liveNotifications: NotificationSettings?

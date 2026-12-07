@@ -167,7 +167,7 @@ struct Composer: View {
         .sensoryFeedback(.impact(weight: .light), trigger: sent)
         // who types here: a 22 pt strip kept above the composer, so the line never moves the feed
         // and never covers a message (SPEC 19.66)
-        .padding(.top, !compact && !group.isEmpty ? 22 : 0)
+        .padding(.top, !compact && !group.isEmpty ? TypingLine.height : 0)
         .overlay(alignment: .top) {
             if !compact, !group.isEmpty {
                 TypingLine(center: model.typing, place: Typing.place(group: group, root: typingRoot))

@@ -169,6 +169,9 @@ struct ChannelView: View {
                 if UIApplication.shared.applicationState == .active { model.markChannelRead(id) }
                 if pendingFocus != nil {
                     tryJump(rows: rows, proxy)
+                } else if new < old || Date() < model.quietFeedUntil {
+                    // a row went (an e-mail thread deleted) or changed under a swipe: the feed stays
+                    // where it is (Xavier, 2026-12-08)
                 } else if focus == nil && scrollTarget == nil {
                     // a new message: glide to it; the first load (or many at once): jump and settle
                     if old > 0 && new - old <= 3 { feedPos.toEnd(animated: true) } else { toEnd(proxy) }
@@ -304,8 +307,11 @@ struct ChannelView: View {
                                 .rotationEffect(.degrees(pull == .closed ? 0 : 180))
                         }
                         if g != nil {
-                            let items = ChannelHeaderItems.items(model, id)
-                            if !items.isEmpty { IconRow(items: items, font: .caption2) }
+                            // who writes here, in place of the icon row (board messages/writing-channel)
+                            WritingSwitch(center: model.typing, place: Typing.place(group: id, root: nil)) {
+                                let items = ChannelHeaderItems.items(model, id)
+                                if !items.isEmpty { IconRow(items: items, font: .caption2) }
+                            }
                         }
                     }
                 }

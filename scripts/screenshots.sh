@@ -145,6 +145,9 @@ shot 062c-typing-two typingtwo light
 shot 062d-typing-many typingmany light
 shot 062e-typing-dm typingdm light
 shot 062f-typing-list typinglist light
+shot 062g-messages-agents messagesagents light
+shot 062h-messages-no-agent messagesnoagent light
+shot 062i-messages-no-agent-dark messagesnoagent dark
 shot 062g-typing-setting typingsetting light
 # 2026-11-21: Close on a request card (belfry:request-close) and its question
 shot 150c-request-close reqclose light

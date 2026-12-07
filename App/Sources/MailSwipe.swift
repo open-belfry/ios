@@ -6,7 +6,7 @@ import UIKit
 // 2026-12-01; the lead's ruling the same day): right = Assign to me, further = Someone else… (the
 // people list, CH-92's label); left = Close (Reopen on a closed one), further = Delete for the
 // channel's stewards and the belfry's admins only (POST /message-delete with the thread, the
-// groups key's 9005), always asked first. The feed is a scroll view, not a List, so the swipe is
+// groups key's 9005), with no question first (Xavier, 2026-12-08). The feed is a scroll view, not a List, so the swipe is
 // a horizontal drag of its own: it starts only when the finger moves sideways, so scrolling stays.
 
 struct SwipeAction {
@@ -62,13 +62,17 @@ struct SwipeRow<Content: View>: View {
             let on = chosen(dx) != nil
             HStack {
                 if dx < 0 { Spacer(minLength: 0) }
+                // one line always: a narrow strip cuts the label, it never wraps it letter by letter
+                // (Xavier, 2026-12-08)
                 Label(a.title, systemImage: a.icon).labelStyle(.titleAndIcon)
                     .font(.subheadline.weight(.semibold)).foregroundStyle(.white)
+                    .lineLimit(1).fixedSize()
                     .padding(.horizontal, 20)
                 if dx > 0 { Spacer(minLength: 0) }
             }
-            .frame(width: abs(dx))
+            .frame(width: abs(dx), alignment: dx < 0 ? .trailing : .leading)
             .frame(maxHeight: .infinity)
+            .clipped()
             .background(on ? a.tint : Color(.systemGray3))
             .accessibilityHidden(true)
         }
@@ -125,7 +129,8 @@ struct MailFeedRow: View {
     let group: String
     let open: () -> Void
     @State private var assigning = false
-    @State private var askDelete = false
+    @State private var gone = false
+    @State private var folded = false
     @State private var deleting = false
     @State private var deleteFailed: HttpCall.NowResult?
     @State private var clock = SwipeClock()
@@ -140,9 +145,6 @@ struct MailFeedRow: View {
                               secondary: { pk in MailAssign.hasWords(model.derive, group, pk) },
                               assign: { pk in if let root = t.root, t.state.assignee != pk { model.assignCard(root, in: group, to: pk) } })
         }
-        .confirmationDialog("Delete this e-mail thread for everyone?", isPresented: $askDelete, titleVisibility: .visible) {
-            Button("Delete", role: .destructive) { delete() }
-        } message: { Text("This can't be undone.") }
         .alert(deleteFailed == .notAllowed ? "You can't delete this thread" : "Couldn't delete this thread",
                isPresented: Binding(get: { deleteFailed != nil }, set: { if !$0 { deleteFailed = nil } })) {
             if deleteFailed == .tryAgain {
@@ -155,18 +157,30 @@ struct MailFeedRow: View {
             Text(deleteFailed == .notAllowed ? "Only the channel's stewards and the belfry's admins can delete an e-mail thread. Nothing was deleted."
                                              : "The belfry didn't answer. Nothing was deleted.")
         }
-        .opacity(deleting ? 0.5 : 1)
+        // deleted: the row leaves to the left, where it was pushed, then its place closes; it comes
+        // back if the belfry says no (Xavier, 2026-12-08: no question first, the feed stays put)
+        .offset(x: gone ? -UIScreen.main.bounds.width : 0)
+        .frame(height: folded ? 0 : nil, alignment: .top)
+        .clipped()
         .allowsHitTesting(!deleting)
     }
 
-    /// One delete at a time; the row is dimmed and locked until the belfry answers.
+    /// One delete at a time, with no question first: the row goes at once and comes back with
+    /// the reason if the belfry refuses or doesn't answer.
     private func delete() {
         guard let root = t.root, !deleting else { return }
         deleting = true
+        model.quietFeedUntil = Date().addingTimeInterval(20)
+        withAnimation(.easeIn(duration: 0.22)) { gone = true }
+        withAnimation(.easeInOut(duration: 0.2).delay(0.22)) { folded = true }
         Task {
             let r = await model.deleteMailThread(root, in: group)
+            model.quietFeedUntil = Date().addingTimeInterval(3)
             deleting = false
-            if r != .done { deleteFailed = r }
+            if r != .done {
+                withAnimation(.snappy) { folded = false; gone = false }
+                deleteFailed = r
+            }
         }
     }
 
@@ -186,16 +200,18 @@ struct MailFeedRow: View {
     }
 
     /// Left: Close (Reopen when closed); further: Delete, for the channel's stewards and the
-    /// belfry's admins only, asked first.
+    /// belfry's admins only, with no question first.
     private var trailing: [SwipeAction] {
         guard let root = t.root, MailAssign.mayAssign(model, group) else { return [] }
         let closed = t.state.status == .closed
         var out = [SwipeAction(title: closed ? "Reopen" : "Close", icon: closed ? "arrow.uturn.backward" : "xmark.circle",
                                tint: closed ? .green : .orange, id: "mail-swipe-close") {
+            // the row stays where it is and shows its new state
+            model.quietFeedUntil = Date().addingTimeInterval(3)
             model.setCard(root, in: group, closed: !closed)
         }]
         if model.derive.canAdmin(group) {
-            out.append(SwipeAction(title: "Delete", icon: "trash", tint: .red, id: "mail-swipe-delete") { askDelete = true })
+            out.append(SwipeAction(title: "Delete", icon: "trash", tint: .red, id: "mail-swipe-delete") { delete() })
         }
         return out
     }

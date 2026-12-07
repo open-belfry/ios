@@ -11,14 +11,34 @@ struct MessagesView: View {
     @State private var path = [ConvRoute]()
     @State private var didLaunch = false
     @State private var how = false
+    /// All · Agents (boards messages/filter-*, Messages v32; Xavier, 2026-12-07). A hashtag chip
+    /// each comes later.
+    @AppStorage("messages-filter") private var filterKey = "all"
+    @State private var noAgentsShot = false
+
+    private var agentsOnly: Bool { filterKey == "agents" }
+
+    /// A conversation with agents only (the community's too, as the board shows Scout).
+    private func withAgents(_ conv: String) -> Bool {
+        guard !MailThreads.isMail(conv) else { return false }
+        let others = MailThreads.peers(conv).filter { $0 != model.me }
+        return !others.isEmpty && others.allSatisfy { model.derive.isAgent($0) }
+    }
 
     var body: some View {
         let _ = model.version
         // Notes to myself is its own first row, always (one-shape.md; boards messages/notes-list)
         let all = model.dms?.threads() ?? []
         let notes = Notes.conv(model.me)
-        let threads = all.filter { $0.conv != notes }
+        let everything = all.filter { $0.conv != notes }
+        let threads = noAgentsShot ? [] : agentsOnly ? everything.filter { withAgents($0.conv) } : everything
+        // my agents I have not written with yet: a row each, so the filter shows every one of mine
+        let quiet = agentsOnly && !noAgentsShot ? model.derive.agentsOf(model.me).filter { a in !everything.contains { $0.conv == "n:" + a } } : []
+        let mayAdd = !model.derive.amGuest && !model.derive.isAgent(model.me)
         List {
+            filterChips
+                .listRowSeparator(.hidden)
+                .listRowInsets(EdgeInsets(top: 6, leading: 16, bottom: 2, trailing: 16))
             // a device added without a prompt here: said on top until answered (sealed.md 5.2 step 2a)
             ForEach(model.sealed.added) { n in
                 DeviceAddedCard(notice: n)
@@ -46,12 +66,16 @@ struct MessagesView: View {
                     .listRowSeparator(.hidden)
                     .listRowInsets(EdgeInsets(top: 8, leading: 16, bottom: 4, trailing: 16))
             }
-            if !model.me.isEmpty {
+            if !model.me.isEmpty, !agentsOnly {
                 Button { navigate(notes) } label: { NotesRow(last: all.first { $0.conv == notes }?.last).contentShape(Rectangle()) }
                     .buttonStyle(.plain)
                     .accessibilityIdentifier("notes-row")
             }
-            if threads.isEmpty && !locked && !checking && model.sealed.added.isEmpty {
+            if agentsOnly {
+                if threads.isEmpty && quiet.isEmpty {
+                    NoAgentsYet(mayAdd: mayAdd).listRowSeparator(.hidden)
+                }
+            } else if threads.isEmpty && !locked && !checking && model.sealed.added.isEmpty {
                 Text("No other messages yet. Write to anyone in the town with the pen.")
                     .font(.subheadline).foregroundStyle(.secondary).multilineTextAlignment(.center)
                     .frame(maxWidth: .infinity).padding(.vertical, 24)
@@ -62,8 +86,19 @@ struct MessagesView: View {
                 Button { navigate(t.conv) } label: { ThreadRow(thread: t).contentShape(Rectangle()) }
                     .buttonStyle(.plain)
             }
+            if agentsOnly {
+                ForEach(quiet, id: \.self) { a in
+                    Button { navigate("n:" + a) } label: { QuietAgentRow(pubkey: a).contentShape(Rectangle()) }
+                        .buttonStyle(.plain)
+                }
+                // with agents: Add an agent at the end of the list (who may: as on Me → Agents)
+                if !(threads.isEmpty && quiet.isEmpty), mayAdd, model.derive.agentsOf(model.me).isEmpty || model.derive.isCommunityAdmin {
+                    Button { hideKeyboard(); model.showAddAgent = true } label: { Label("Add an agent", systemImage: "plus") }
+                        .accessibilityIdentifier("messages-add-agent")
+                }
+            }
             // format 3: where the earlier messages are, at the bottom with the oldest (encrypted/new-list)
-            if model.sealed.format3, model.sealed.earlier > 0 {
+            if !agentsOnly, model.sealed.format3, model.sealed.earlier > 0 {
                 Enc3EarlierLine(list: true).listRowSeparator(.hidden)
             }
         }
@@ -104,6 +139,9 @@ struct MessagesView: View {
             guard !didLaunch else { return }
             didLaunch = true
             let screen = model.launch.screen ?? ""
+            // boards messages/filter-*
+            if model.isDemo { filterKey = ["messagesagents", "messagesnoagent"].contains(screen) ? "agents" : "all" }
+            if screen == "messagesnoagent" { noAgentsShot = true }
             if ["conversation", "mail", "encmail", "encmaildevices", "sendstill", "sendnotyet", "sendwhy", "tickssheet", "dmfiles", "dmfilessending", "typingdm", "ogdm"].contains(screen) {
                 // the demo's e-mail may still be on its way in: look a few times
                 Task { @MainActor in
@@ -198,6 +236,73 @@ struct NotesRow: View {
     }
 }
 
+extension MessagesView {
+    /// All · Agents: chips, so a chip per hashtag can join them later without a redesign.
+    var filterChips: some View {
+        HStack(spacing: 8) {
+            chip("All", "all")
+            chip("Agents", "agents")
+            Spacer(minLength: 0)
+        }
+    }
+
+    private func chip(_ title: String, _ key: String) -> some View {
+        let on = filterKey == key
+        return Button { filterKey = key } label: {
+            Text(title).font(.subheadline.weight(on ? .semibold : .regular))
+                .foregroundStyle(on ? Color(.systemBackground) : Color.primary)
+                .padding(.horizontal, 14).frame(height: 32)
+                .background(on ? Color.primary : Color(.tertiarySystemFill), in: Capsule())
+                .contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(on ? .isSelected : [])
+        .accessibilityIdentifier("messages-filter-" + key)
+    }
+}
+
+/// Agents with none yet: what an agent is, and the way to add one (board messages/filter-agents-empty).
+struct NoAgentsYet: View {
+    @EnvironmentObject var model: AppModel
+    let mayAdd: Bool
+    var body: some View {
+        VStack(spacing: 12) {
+            Image(systemName: "sparkles").font(.system(size: 30)).foregroundStyle(.secondary).padding(.bottom, 2)
+            Text("No agents yet").font(.headline)
+            Text("An agent is an AI assistant, like Claude or ChatGPT, that joins \(model.config.name) as yours. It reads the channels you choose, answers you here, and can take notes or keep to-dos. Everyone sees it is your agent.")
+                .font(.subheadline).foregroundStyle(.secondary).multilineTextAlignment(.center)
+            if mayAdd {
+                Button { hideKeyboard(); model.showAddAgent = true } label: { Label("Add an agent", systemImage: "plus") }
+                    .buttonStyle(.borderedProminent).tint(.primary).foregroundStyle(Color(.systemBackground))
+                    .padding(.top, 4)
+                    .accessibilityIdentifier("messages-add-agent")
+            }
+        }
+        .frame(maxWidth: .infinity)
+        .padding(.horizontal, 12).padding(.vertical, 36)
+    }
+}
+
+/// One of my agents I have not written with yet.
+struct QuietAgentRow: View {
+    @EnvironmentObject var model: AppModel
+    let pubkey: String
+    var body: some View {
+        HStack(alignment: .top, spacing: 12) {
+            Avatar(pubkey: pubkey, size: 40)
+            VStack(alignment: .leading, spacing: 2) {
+                HStack(spacing: 6) {
+                    Text(model.name(pubkey)).font(.body.weight(.semibold)).lineLimit(1)
+                    Chip(text: "Agent", icon: "sparkles")
+                }
+                Text("No messages yet").font(.subheadline).foregroundStyle(.secondary)
+            }
+            Spacer(minLength: 0)
+        }
+        .accessibilityElement(children: .combine)
+    }
+}
+
 struct ThreadRow: View {
     @EnvironmentObject var model: AppModel
     let thread: DmThread
@@ -214,6 +319,10 @@ struct ThreadRow: View {
             VStack(alignment: .leading, spacing: 2) {
                 HStack {
                     Text(title).font(.body.weight(.semibold)).lineLimit(1)
+                    // a conversation with an agent carries the Agent chip (board messages/filter-all)
+                    if !mail, let other = MailThreads.peers(thread.conv).first(where: { $0 != model.me }), MailThreads.peers(thread.conv).filter({ $0 != model.me }).count == 1, model.derive.isAgent(other) {
+                        Chip(text: "Agent", icon: "sparkles")
+                    }
                     // not allowed yet: every conversation and e-mail thread carries the lock (the lead, 2026-11-22)
                     if model.sealed.notAllowed, !model.lockedHere(thread.conv) {
                         Image(systemName: "lock.fill").font(.caption2).foregroundStyle(.secondary).accessibilityLabel("This device can't read new messages here yet")
@@ -227,9 +336,11 @@ struct ThreadRow: View {
                         Text("Locked on this device").font(.subheadline)
                     }
                     .foregroundStyle(.secondary)
-                } else if !mail, model.sealedConv(thread.conv) == nil, MailThreads.peers(thread.conv).filter({ $0 != model.me }).count == 1, !model.typing.typers(Typing.place(conv: thread.conv)).isEmpty {
-                    // one to one: "typing…" with the dots in place of the preview (SPEC 19.66); never in a sealed conversation
-                    HStack(spacing: 6) { TypingDots(); Text("typing…") }.font(.subheadline).foregroundStyle(.secondary)
+                } else if !mail, model.sealedConv(thread.conv) == nil, let w = model.typing.typers(Typing.place(conv: thread.conv)).first {
+                    // "writing…" in blue in place of the last message; a group says who (board
+                    // messages/writing-list); never in a sealed conversation
+                    Text(MailThreads.peers(thread.conv).filter({ $0 != model.me }).count == 1 ? "writing…" : "\(model.firstName(w)) is writing…")
+                        .font(.subheadline).foregroundStyle(.blue).lineLimit(1)
                         .accessibilityIdentifier("row-typing")
                 } else {
                     // one line: an e-mail thread's subject, else the last message
@@ -447,9 +558,13 @@ struct ConversationView: View {
                     // the face and the name push the profile; the small lock by the name of a sealed
                     // conversation pushes the Encryption screen (board messages/encryption-thread)
                     VStack(spacing: 1) {
-                        Button { model.openProfile = peer } label: { Avatar(pubkey: peer, size: 26) }
-                            .buttonStyle(.plain)
-                            .accessibilityHidden(true)
+                        // writing: the name moves up and "writing…" in blue sits under it (board messages/writing-dm)
+                        WritingGate(center: model.typing, place: Typing.place(conv: conv)) { writing in
+                        if !writing {
+                            Button { model.openProfile = peer } label: { Avatar(pubkey: peer, size: 26) }
+                                .buttonStyle(.plain)
+                                .accessibilityHidden(true)
+                        }
                         HStack(spacing: 0) {
                             // face, name, lock, ›: the same header sealed or not
                             Button { model.openProfile = peer } label: {
@@ -465,6 +580,10 @@ struct ConversationView: View {
                             }
                             .buttonStyle(.plain)
                             .accessibilityHidden(true)
+                        }
+                        if writing {
+                            Text("writing…").font(.caption2).foregroundStyle(.blue).accessibilityIdentifier("writing-header")
+                        }
                         }
                     }
                 }
@@ -545,7 +664,7 @@ struct ConversationView: View {
                     .composerBackground(compact: false)
             } else {
             VStack(spacing: 6) {
-                if !mail, !notes, model.sealedConv(conv) == nil { TypingLine(center: model.typing, place: Typing.place(conv: conv)).padding(.horizontal, -12) }
+                if !mail, !notes, model.sealedConv(conv) == nil { TypingLine(center: model.typing, place: Typing.place(conv: conv), faces: false).padding(.horizontal, -12) }
                 // a refusal to send unlocked is a quiet grey line, the text stays in the box; a failure is red
                 if let error { Text(error).font(.caption).foregroundStyle([DirectMessages.cantCheck, Sealed.tooLong, Notes.notYet].contains(error) ? Color.secondary : Color.red).multilineTextAlignment(.center) }
                 // the link being typed: its preview, read from this phone, its picture encrypted

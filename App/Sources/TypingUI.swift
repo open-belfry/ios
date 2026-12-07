@@ -123,34 +123,87 @@ import SwiftUI
     }
 }
 
-/// "Lina Moreau is typing…" with the names semibold, and the dots.
+/// The words for who writes (boards messages/writing-*, Messages v32; Xavier, 2026-12-07: "like
+/// WhatsApp"): one "Lina Moreau is writing…", two "Lina and Ben are writing…", more "3 people are
+/// writing…".
+enum WritingWords {
+    @MainActor static func line(_ model: AppModel, _ who: [String]) -> String {
+        switch who.count {
+        case 0: return ""
+        case 1: return model.name(who[0]) + " is writing…"
+        case 2: return model.firstName(who[0]) + " and " + model.firstName(who[1]) + " are writing…"
+        default: return "\(who.count) people are writing…"
+        }
+    }
+}
+
+/// A header's second line: who writes here, in blue, in place of what it shows otherwise.
+struct WritingSwitch<Idle: View>: View {
+    @EnvironmentObject var model: AppModel
+    @ObservedObject var center: TypingCenter
+    let place: String
+    /// A person's conversation says only "writing…".
+    var short = false
+    var font: Font = .caption2
+    @ViewBuilder var idle: () -> Idle
+
+    var body: some View {
+        let who = center.typers(place)
+        if who.isEmpty { idle() } else {
+            Text(short ? "writing…" : WritingWords.line(model, who))
+                .font(font).foregroundStyle(.blue).lineLimit(1)
+                .accessibilityIdentifier("writing-header")
+        }
+    }
+}
+
+/// Draws CONTENT knowing whether someone writes in PLACE (redrawn when that changes).
+struct WritingGate<Content: View>: View {
+    @ObservedObject var center: TypingCenter
+    let place: String
+    @ViewBuilder var content: (Bool) -> Content
+    var body: some View { content(!center.typers(place).isEmpty) }
+}
+
+/// Above the composer, where the message will appear: the writers' pictures (overlapping; none in
+/// a person's conversation) and a bubble with three moving dots.
 struct TypingLine: View {
     @EnvironmentObject var model: AppModel
     @ObservedObject var center: TypingCenter
     let place: String
+    var faces = true
     @State private var said = ""
+    static let height: CGFloat = 30
 
     var body: some View {
-        let names = center.typers(place).map { model.name($0) }
-        let line = Typing.text(names)
+        let who = center.typers(place)
+        let line = WritingWords.line(model, who)
         HStack(spacing: 6) {
-            if !names.isEmpty {
+            if !who.isEmpty {
+                if faces {
+                    HStack(spacing: -8) {
+                        ForEach(Array(who.prefix(3)), id: \.self) { pk in
+                            Avatar(pubkey: pk, size: 22)
+                                .overlay(Circle().strokeBorder(Color(.systemBackground), lineWidth: 1.5))
+                        }
+                    }
+                }
                 TypingDots()
-                text(names).lineLimit(1).truncationMode(.tail)
+                    .foregroundStyle(.secondary)
+                    .padding(.horizontal, 10).frame(height: 22)
+                    .background(Color(.secondarySystemBackground), in: Capsule())
             }
             Spacer(minLength: 0)
         }
-        .font(.system(size: 13))
-        .foregroundStyle(.secondary)
-        .frame(height: 22)
+        .frame(height: TypingLine.height)
         .padding(.horizontal, 16)
         // the page's own colour under it: a message scrolled behind never shows through
         .background(Color(.systemBackground))
-        .opacity(names.isEmpty ? 0 : 1)
+        .opacity(who.isEmpty ? 0 : 1)
         .allowsHitTesting(false)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(line)
-        .accessibilityHidden(names.isEmpty)
+        .accessibilityHidden(who.isEmpty)
         .accessibilityIdentifier("typing-line")
         .onChange(of: line) { _, l in
             // VoiceOver: politely, once per change of names
@@ -158,14 +211,6 @@ struct TypingLine: View {
             said = l
             let a = NSAttributedString(string: l, attributes: [.accessibilitySpeechAnnouncementPriority: UIAccessibilityPriority.low])
             UIAccessibility.post(notification: .announcement, argument: a)
-        }
-    }
-
-    private func text(_ names: [String]) -> Text {
-        switch names.count {
-        case 1: return Text(names[0]).fontWeight(.semibold) + Text(" is typing…")
-        case 2: return Text(names[0]).fontWeight(.semibold) + Text(" and ") + Text(names[1]).fontWeight(.semibold) + Text(" are typing…")
-        default: return Text("Several people are typing…")
         }
     }
 }
