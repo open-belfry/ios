@@ -660,7 +660,8 @@ assigning adds `["l","assigned","belfry/inbox"],["e",card],["p",assignee]`.
   (default question "Why do you want to join, and what would you bring?"); then in the parent
   kind 9 `⬡ New pod: <name>[ · <about>]` with `[["h",parent],["pod",id]]`. Admit an applicant:
   9000 `[["h",id],["p",pk,"member"]]`; decline / remove: 9001 `[["h",id],["p",pk]]`.
-- **Event**: `x` = 8 hex; chat `ws-<x>` (9007 + 9002, about = first line of the description or
+- **Event (the older shape: still read, no longer written; a new event is a Belfry event, 19.18:
+  `d`, chat `ev-<d>`)**: `x` = 8 hex; chat `ws-<x>` (9007 + 9002, about = first line of the description or
   "Chat for this event"); on the **community relay** kind 31923 (timed) or 31922 (all-day):
   `[["d","session-<x>"],["title",…],["h","ws-<x>",<groups relay>],["start",…],["start_tzid",tz],
   ["end",…],["end_tzid",tz],["location",…],["r",https link]]` (all-day: ISO dates, no tzid),
@@ -2911,8 +2912,9 @@ lanes `OutboxPass.lane`; `SendState` / `SendTrace` in `Outbox/SendTrace.swift`; 
 - **Direct messages** (Notes too; never an e-mail): the same build, the picture encrypted
   AES-256-GCM like a direct message's file (`x` on the ciphertext, `ox`, key and nonce in the
   `imeta`), the tags inside the rumor (`DirectMessages.send(preview:)`; `privatePreview` drops any
-  picture in the clear). Thread replies in a conversation send no preview yet. Private groups: a
-  plain link (no format 3 on iOS yet).
+  picture in the clear). Thread replies in a conversation send no preview yet. Private groups
+  (format 3, `EncEngine.previewEncrypted`): the same preview with its picture encrypted, inside
+  the encrypted message.
 - **Not an attachment.** The preview's `imeta` is never drawn as one of the message's pictures.
 
 ### 19.71 One belfry under several names (iOS, 2026-12-03; Xavier via the lead, after belfry.sh → openbelfry.org; the web and Android follow the same three rules)
@@ -2987,3 +2989,19 @@ read it. No app sent or (on iPhone and the web) read kind 8576.
   in no "waiting to be sent" count (`OutboxItem.isReceipt`, `shown`, `SyncEngine.receiptUpdate`).
 
 Tests: `DmReceiptsTests`, `EncVectorTests` (a receipt's 8572s differ from a message's only by the outer tags).
+
+### 19.73 Encryption screens, Xavier's board changes of 2026-12-07 (iOS; = belfry-android SPEC at d72a5b98; Messages v34–v38, Encrypted v50; ENC-26)
+
+- **No "Not sealed" mark** under a message ("It should always be sealed. So remove that."): no mark and
+  no explanation. `unsealed` is still computed and shows nothing.
+- **Device lines.** In a one-to-one conversation only my own device lines show ("You added a
+  device · Safari on Mac"); none about the other person, plain or amber ("That's the problem of the
+  other person. Not yours."), so the sheet to share earlier messages with their new device has no
+  entry there. A group keeps every line.
+- **Who can read this** (format 3): no line under Others; How it works says "Only the devices above
+  can read this conversation." The older Encryption screen: "The server and the belfry's admins
+  can't read this conversation."
+- **Typing** (19.66, MSG-43): no kind 20100 is sent or shown in a private group, as in a
+  format-3 or sealed conversation (the lead, 2026-12-07).
+- **The channel's bell** always draws the stored level: filled = Everything, outline = When it's
+  for me (`default` and `mentions`), struck through = Nothing; it changes with the sheet's tap.
