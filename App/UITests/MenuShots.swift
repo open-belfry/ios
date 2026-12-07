@@ -327,6 +327,9 @@ final class MenuShots: XCTestCase {
     func testDeleteEmptyChannel() {
         let app = launch("settingschannels")
         let kitchen = app.buttons["channels-row-kitchen-7d10"].firstMatch
+        // the channels sit under The town and Categories now: a row low on the screen may not be in
+        // the list's tree until it is scrolled to (failed three times on main bf98e30)
+        if !kitchen.waitForExistence(timeout: 8) { app.swipeUp(); sleep(1) }
         XCTAssertTrue(kitchen.waitForExistence(timeout: 10), "no Shared kitchen row in Settings → Channels")
         kitchen.tap()
         let end = app.buttons["channel-end"].firstMatch
