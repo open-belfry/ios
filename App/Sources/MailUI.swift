@@ -335,9 +335,7 @@ struct MailThreadView: View {
             // as the channel and the thread: never resting below the last row
             .trackAtBottom(feedPos)
             .stickToEnd(feedPos) { true }
-            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { _ in
-                if feedPos.atBottom { feedPos.settle { feedPos.toEnd() } }
-            }
+            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { _ in feedPos.settle { feedPos.toEnd() } }
             .onAppear {
                 for id in t.ids { model.markThreadRead(group, id) }
                 DispatchQueue.main.async { feedPos.toEnd() }

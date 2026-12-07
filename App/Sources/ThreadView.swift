@@ -72,7 +72,8 @@ struct ThreadView: View {
                 model.markThreadRead(group, rootId)
             }
             .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { _ in
-                if focusId == nil && feedPos.atBottom { feedPos.settle { feedPos.toEnd() } }
+                // no atBottom check here: the keyboard shrinks the feed first, which already reads as "not at the end"
+                if focusId == nil { feedPos.settle { feedPos.toEnd() } }
             }
             .onAppear {
                 model.markThreadRead(group, rootId)
