@@ -263,7 +263,7 @@ final class MenuShots: XCTestCase {
         let last = any("Last reply here")
         if hittable(last, timeout: 4) == nil {
             shot("17a-thread-before")
-            if let l = hittable(any("Open the thread"), timeout: 6) { l.tap() } else if let l = hittable(any("8 replies"), timeout: 3) { l.tap() }
+            if let l = hittable(any("8 replies"), timeout: 8) { l.tap() }
         }
         let opened = hittable(last, timeout: 8) != nil
         shot("17a-thread-open")
