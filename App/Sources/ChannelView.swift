@@ -538,6 +538,10 @@ struct ChannelView: View {
             DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
                 if let root = model.derive.threadsInOrder(id).max(by: { $0.info.count < $1.info.count })?.root { thread = ThreadRoute(group: id, root: root) }
             }
+        case "threadlong":
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
+                if let root = model.derive.messages(id).last(where: { $0.text.contains("change the discounts") }) { thread = ThreadRoute(group: id, root: root.id) }
+            }
         case "chsearch": DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { search = true }
         case "groupcards":
             // the cards of the demo's deleted and archived groups (SPEC 19.30)

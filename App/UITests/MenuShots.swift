@@ -252,6 +252,35 @@ final class MenuShots: XCTestCase {
         shot("212b-town-open-later")
     }
 
+    /// A thread with a long first message: its header stays inside the bar, and typing "@" in its
+    /// composer (the picker opens over it) leaves the last reply on screen: the thread went blank
+    /// (Xavier's recording, 2026-12-07).
+    func testThreadMention() {
+        let app = launch("threadlong")
+        let header = app.descendants(matching: .any).matching(identifier: "thread-header").firstMatch
+        XCTAssertTrue(header.waitForExistence(timeout: 10), "no thread")
+        let screen = app.windows.firstMatch.frame
+        XCTAssertTrue(header.frame.minX >= 44 && header.frame.maxX <= screen.width - 8, "the header is wider than its bar: \(header.frame) in \(screen.width)")
+        XCTAssertTrue(header.label.contains("@Ana"), "the header does not name the mention: \(header.label)")
+        let last = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", "Last reply here"))
+        XCTAssertNotNil(hittable(last, timeout: 5), "the thread opened without its last reply")
+        let field = app.descendants(matching: .any).matching(identifier: "composer-field").firstMatch
+        XCTAssertTrue(field.waitForExistence(timeout: 5))
+        field.tap()
+        if !app.keyboards.firstMatch.waitForExistence(timeout: 3) { field.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap() }
+        _ = app.keyboards.firstMatch.waitForExistence(timeout: 3)
+        sleep(1)
+        XCTAssertNotNil(hittable(last, timeout: 5), "the last reply is not above the keyboard")
+        field.typeText("@")
+        sleep(2)
+        shot("17c-thread-at")
+        XCTAssertNotNil(hittable(app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", "7. So about")), timeout: 3), "typing @ left the thread blank")
+        field.typeText("an")
+        sleep(2)
+        shot("17d-thread-at-name")
+        XCTAssertNotNil(hittable(app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", "So about")), timeout: 3), "the thread is blank while a name is typed")
+    }
+
     /// MSG-23: a long press on a reaction chip opens its own menu (who reacted, All reactions), never
     /// the message's; All reactions opens the sheet.
     func testReactorsLongPress() {
