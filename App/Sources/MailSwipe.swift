@@ -187,7 +187,6 @@ struct MailUndoBar: View {
                 .padding(.horizontal, 16).padding(.vertical, 8)
                 .background(Color(.secondarySystemBackground))
             }
-            .accessibilityIdentifier("mail-undo-bar")
             .transition(.opacity)
         }
     }
