@@ -237,6 +237,11 @@ public enum OutboxPass {
     public static func connectionDown(_ message: String) -> Bool { message.hasPrefix("timeout:") || message == "connection closed" }
 
     /// One flush pass over ITEMS. SEND signs (unless pre-signed), uploads and publishes one item.
+    /// CURRENT reads an item's copy in the store at its turn (shared rule, the lead 2026-12-08,
+    /// vectors/outbox.json "replaced or discarded during a pass"): an item gone from the store is
+    /// skipped, not attempted; one changed since the pass began is sent as its current copy (its
+    /// local id and client_id as stored); one that left the store while it was being sent is not
+    /// written back if its send fails. Already sent when it left: it was sent (it can't be taken back).
     /// Items are walked by created_at; failed ones are skipped. After a retryable error (SPEC 5, 19.50):
     /// - the item's lane waits for the rest of the pass (order kept within it);
     /// - a signer that did not answer holds back every item that still needs signing;
@@ -245,6 +250,7 @@ public enum OutboxPass {
     public static func run(_ items: [OutboxItem],
                            onSent: ((OutboxItem, NostrEvent?) -> Void)? = nil,
                            onUpdate: ((OutboxItem) -> Void)? = nil,
+                           current: ((OutboxItem) -> OutboxItem?)? = nil,
                            send: (OutboxItem) async -> SendOutcome) async -> PassResult {
         var box = items
         var r = PassResult()
@@ -253,7 +259,13 @@ public enum OutboxPass {
         var relayDownForOthers = Set<Target>() // by anything else: direct messages still go
         var signerOut = false
         func replace(_ next: OutboxItem) { box = box.map { $0.localId == next.localId ? next : $0 } }
-        for item in items.sorted(by: { $0.createdAt != $1.createdAt ? $0.createdAt < $1.createdAt : $0.localId < $1.localId }) {
+        for first in items.sorted(by: { $0.createdAt != $1.createdAt ? $0.createdAt < $1.createdAt : $0.localId < $1.localId }) {
+            var item = first
+            if let current {
+                guard let now = current(first) else { box.removeAll { $0.localId == first.localId }; continue }
+                item = now
+                replace(now)
+            }
             if item.status == .failed { continue }
             let lane = item.target.rawValue + "/" + lane(item)
             let isDm = item.dm != nil
@@ -261,7 +273,15 @@ public enum OutboxPass {
                 || (signerOut && item.signed == nil)
             if held { r.stalled.insert(item.target); continue }
             r.attempted.append(item.localId)
-            switch await send(item) {
+            let outcome = await send(item)
+            // taken out of the store while it was being sent, and not sent: nothing to write back
+            if case .error(let msg) = outcome, Outbox.classify(msg) != .duplicate, let current, current(item) == nil {
+                box.removeAll { $0.localId == item.localId }
+                // the relay's state still holds back this item's lane for the rest of the pass
+                if !msg.hasPrefix("hold:"), Outbox.classify(msg) == .retry { r.stalled.insert(item.target); lanes.insert(lane) }
+                continue
+            }
+            switch outcome {
             case .ok(let ev):
                 box.removeAll { $0.localId == item.localId }
                 r.sent.append((item, ev))

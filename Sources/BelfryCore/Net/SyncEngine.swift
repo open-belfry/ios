@@ -334,6 +334,21 @@ public final class SyncEngine: @unchecked Sendable {
         changed()
     }
 
+    /// Writes ITEM back only if it is still in the outbox, checked and written under one lock. False: it is gone.
+    @discardableResult
+    func putIfPresent(_ item: OutboxItem) -> Bool {
+        lock.lock()
+        guard let cur = outbox[item.localId] else { lock.unlock(); return false }
+        if cur == item { lock.unlock(); return true }
+        outbox[item.localId] = item
+        outboxVersion += 1
+        // stored inside the lock, so a drop after it removes this row too
+        db.putOutbox(item)
+        lock.unlock()
+        changed()
+        return true
+    }
+
     func drop(_ localId: String) {
         lock.lock()
         let gone = outbox.removeValue(forKey: localId)
@@ -426,11 +441,11 @@ public final class SyncEngine: @unchecked Sendable {
             self.drop(item.localId)
             self.onSent?(item, ev)
         }, onUpdate: { updated in
-            self.lock.lock(); let cur = self.outbox[updated.localId]; self.lock.unlock()
             if self.receiptUpdate(updated) { return }
-            if cur != nil, cur != updated { self.put(updated) }
+            // only if it is still queued: a cancel that lands meanwhile is never undone
+            guard self.putIfPresent(updated) else { return }
             if updated.status == .failed { self.onFailed?(updated) }
-        }) { item in
+        }, current: { self.pending($0.localId) }) { item in
             if !self.localOnly && !self.online { return .error("timeout: offline") }
             let id = item.dm ?? item.localId
             let label = SendTrace.label(item)

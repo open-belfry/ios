@@ -67,7 +67,9 @@ public final class SyncLog: @unchecked Sendable {
             if r == nil { r = SyncRecord(id: item.localId, what: SyncLog.what(item), at: item.createdAt, updated: now, state: .waiting, outbox: item.localId) }
             r?.tries += 1
             r?.updated = now
+            // taken out while it was being sent: sent if it went (the lead: it reads as sent), else it stays cancelled
             guard let m = error else { r?.state = .done; r?.reason = nil; return }
+            if r?.state == .cancelled { return }
             switch Outbox.classify(m) {
             case .duplicate: r?.state = .done; r?.reason = nil
             case .failed: r?.state = .refused; r?.reason = SyncLog.plain(m)

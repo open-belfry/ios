@@ -97,6 +97,64 @@ final class FundamentalsTests: XCTestCase {
         XCTAssertEqual(result.items.map(\.localId), ["b"])
     }
 
+    /// The outbox race (the lead, 2026-12-08): an item replaced or cancelled during a pass.
+    private func signedEngine(_ tag: String) throws -> (SyncEngine, LocalSigner) {
+        let (db, _) = try tempDB(tag)
+        let me = try LocalSigner(secret: Keys.generateSecret())
+        return (SyncEngine(config: .defaults(domain: "example.org"), db: db, signer: me, localOnly: true,
+                           attachmentsDir: URL(fileURLWithPath: NSTemporaryDirectory())), me)
+    }
+
+    /// Queued without a flush of its own (enqueueSigned starts one), so the test's flush is the only pass.
+    private func queue(_ e: SyncEngine, _ me: LocalSigner, _ text: String, _ at: Int) throws -> String {
+        let ev = try me.signNow(EventTemplate(kind: 9, content: text, tags: [["h", "general"]], createdAt: at))
+        let item = OutboxItem(target: .groups, kind: ev.kind, content: ev.content, tags: ev.tags, createdAt: ev.createdAt, signed: ev, dm: nil)
+        e.put(item, fresh: true)
+        return item.localId
+    }
+
+    func testOutboxSkipsAnItemCancelledBeforeItsTurn() async throws {
+        let (e, me) = try signedEngine("race-skip")
+        let a = try queue(e, me, "a", 1_800_000_001)
+        let b = try queue(e, me, "b", 1_800_000_002)
+        let seen = Box<[String]>([])
+        // A's send cancels B (a switch flipped back): B is never sent
+        e.reseal = { item in
+            seen.value.append(item.localId)
+            if item.localId == a { e.cancel(b) }
+            return nil
+        }
+        let sent = Box<[String]>([])
+        e.onSent = { item, _ in sent.value.append(item.localId) }
+        await e.flush()
+        XCTAssertEqual(seen.value, [a])
+        XCTAssertEqual(sent.value, [a])
+        XCTAssertTrue(e.outboxItems().isEmpty)
+        XCTAssertEqual(e.log.all().first { $0.id == b }?.state, .cancelled)
+    }
+
+    func testOutboxNeverWritesBackAnItemCancelledWhileSending() async throws {
+        let (e, me) = try signedEngine("race-back")
+        let a = try queue(e, me, "a", 1_800_000_001)
+        e.reseal = { _ in
+            e.cancel(a)
+            throw BelfryError.relay("timeout: the relay did not answer")
+        }
+        await e.flush()
+        XCTAssertTrue(e.outboxItems().isEmpty, "a cancelled item came back")
+        XCTAssertTrue(e.db.outbox().isEmpty, "a cancelled item came back in SQLite")
+        XCTAssertEqual(e.log.all().first { $0.id == a }?.state, .cancelled)
+    }
+
+    func testOutboxItemCancelledAfterItWentReadsAsSent() async throws {
+        let (e, me) = try signedEngine("race-sent")
+        let a = try queue(e, me, "a", 1_800_000_001)
+        e.reseal = { _ in e.cancel(a); return nil }
+        await e.flush()
+        XCTAssertTrue(e.outboxItems().isEmpty)
+        XCTAssertEqual(e.log.all().first { $0.id == a }?.state, .done)
+    }
+
     func testSelfEncryptedOutboxItemSurvivesOfflineAndEncryptsAtFlushTime() async throws {
         let (db, path) = try tempDB("selfenc")
         let me = try LocalSigner(secret: Keys.generateSecret())
@@ -195,3 +253,6 @@ final class FundamentalsTests: XCTestCase {
         XCTAssertEqual(decoded, s)
     }
 }
+
+/// A value a test's closure can change.
+final class Box<T>: @unchecked Sendable { var value: T; init(_ v: T) { value = v } }

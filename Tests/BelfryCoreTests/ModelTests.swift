@@ -146,19 +146,32 @@ final class ModelTests: XCTestCase {
         }
         for s in v.list("sequences") {
             var items = s.list("items").map {
-                OutboxItem(localId: $0.str("localId")!, target: Target(rawValue: $0.str("target")!)!, kind: 9, content: "", tags: [],
+                OutboxItem(localId: $0.str("localId")!, target: Target(rawValue: $0.str("target")!)!, kind: 9, content: $0.str("content") ?? "", tags: [],
                            createdAt: $0.int("created_at")!)
             }
+            // the store the pass reads at each item's turn ("while_sending" changes it)
+            var store = [String: OutboxItem]()
             for r in s.list("rounds") {
                 for id in r.strs("retry") {
                     items = items.map { var x = $0; if x.localId == id { x.status = .queued; x.error = nil }; return x }
                 }
                 let outcomes = r["outcomes"] as? [String: String] ?? [:]
-                let result = await OutboxPass.run(items) { item in
+                let during = r["while_sending"] as? [String: [String: Any]] ?? [:]
+                store = Dictionary(uniqueKeysWithValues: items.map { ($0.localId, $0) })
+                var contents = [String: String]()
+                let result = await OutboxPass.run(items, current: { store[$0.localId] }) { item in
+                    if let w = during[item.localId] {
+                        for id in w.strs("drop") { store[id] = nil }
+                        for u in w.list("update") {
+                            if var x = store[u.str("localId")!], let c = u.str("content") { x.content = c; store[x.localId] = x }
+                        }
+                    }
                     if let msg = outcomes[item.localId] { return .error(msg) }
+                    contents[item.localId] = item.content
                     return .ok(nil)
                 }
                 let e = r.dict("expect")
+                if let want = e["sent_content"] as? [String: String] { XCTAssertEqual(contents, want, s.str("name")!) }
                 XCTAssertEqual(result.attempted, e.strs("attempted"))
                 XCTAssertEqual(result.sent.map(\.item.localId), e.strs("sent"))
                 let remaining = e.list("remaining")
