@@ -112,7 +112,7 @@ struct ChannelPlaceView: View {
             // the order (Xavier, 2026-11-22): what its admins set, then Pin for everyone who is here
             // (an admin's Settings hold the Pin section themselves, before Save and Archive)
             case .settings: if model.derive.canAdmin(model.group(id)) { SettingsTab(id: id) } else { PinSection(id: id) }
-            case .events, .members, .emails: EmptyView()
+            case .events, .members, .emails, .unverified: EmptyView()
             }
         }
         // screenshots: the end of Settings (the E-mail and Pin sections)
