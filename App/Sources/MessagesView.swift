@@ -144,6 +144,7 @@ struct MessagesView: View {
             // boards messages/filter-*
             if model.isDemo { filterKey = ["messagesagents", "messagesnoagent"].contains(screen) ? "agents" : "all" }
             if screen == "messagesnoagent" { noAgentsShot = true }
+            if screen == "newmessage" { newOne = true }
             if ["conversation", "mail", "encmail", "encmaildevices", "sendstill", "sendnotyet", "sendwhy", "tickssheet", "dmfiles", "dmfilessending", "ogdm"].contains(screen) {
                 // the demo's e-mail may still be on its way in: look a few times
                 Task { @MainActor in
@@ -880,30 +881,39 @@ struct NewConversation: View {
     @Environment(\.openConversation) private var navigate
     @State private var to = ""
     @State private var error: String?
+    /// The belfry's member directory (kept from the last answer, refreshed on open)
+    @State private var directory: [DirMember]?
+
+    /// Someone in the list: a name (never a key) and a second line.
+    struct Pick: Identifiable, Hashable {
+        let pubkey: String
+        let name: String
+        let line: String?
+        var id: String { pubkey }
+    }
 
     var body: some View {
-        // someone taken out of the belfry is in no list (Derive.removed)
-        let gone = model.derive.removed
-        let people = model.profiles.filter { $0.key != model.me && !gone.contains($0.key) && ($0.value.name != nil || $0.value.nip05 != nil) }
-            .map { (pubkey: $0.key, name: $0.value.name ?? "", nip05: $0.value.nip05) }
-            .sorted { $0.name < $1.name }
-        let q = to.lowercased()
-        let matches = q.isEmpty ? Array(people.prefix(8)) : people.filter { $0.name.lowercased().contains(q) || ($0.nip05?.lowercased().contains(q) ?? false) }
+        let _ = model.version
+        let lists = NewConversation.lists(model, directory: directory ?? model.storedDirectory)
+        let q = to.lowercased().trimmingCharacters(in: .whitespaces)
+        func hit(_ p: Pick) -> Bool { q.isEmpty || p.name.lowercased().contains(q) || (p.line?.lowercased().contains(q) ?? false) }
+        let agents = lists.agents.filter(hit)
+        let recent = q.isEmpty ? lists.recent : []
+        let members = lists.members.filter(hit)
         NavigationStack {
             List {
                 Section {
                     TextField("A name, name@\(model.config.domain) or an e-mail address", text: $to)
                         .textInputAutocapitalization(.never).autocorrectionDisabled().keyboardType(.emailAddress)
                         .onSubmit(go)
+                        .accessibilityIdentifier("new-message-to")
                     if let error { Text(error).font(.caption).foregroundStyle(.red) }
                 }
-                Section("Members") {
-                    ForEach(matches, id: \.pubkey) { p in
-                        Button { open("n:" + p.pubkey) } label: {
-                            HStack { Avatar(pubkey: p.pubkey, size: 30); VStack(alignment: .leading) { Text(p.name); if let n = p.nip05 { Text(n).font(.caption).foregroundStyle(.secondary) } } }
-                        }.buttonStyle(.plain)
-                    }
-                }
+                // Xavier, 2026-12-08: my agents first, then the people I wrote with last, then every
+                // member (no guests, no one else's agents); all of them, not the first eight
+                if !agents.isEmpty { Section("Your agents") { rows(agents) } }
+                if !recent.isEmpty { Section("Recent") { rows(recent) } }
+                if !members.isEmpty { Section("Members") { rows(members) } }
             }
             .navigationTitle("New message")
             .navigationBarTitleDisplayMode(.inline)
@@ -911,7 +921,81 @@ struct NewConversation: View {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
                 ToolbarItem(placement: .confirmationAction) { Button("Next", action: go).disabled(to.isEmpty) }
             }
+            .task {
+                guard !model.isDemo, model.engine != nil else { return }
+                if let l = await model.fetchDirectory("New message") { directory = l }
+            }
         }
+    }
+
+    @ViewBuilder private func rows(_ list: [Pick]) -> some View {
+        ForEach(list) { p in
+            Button { open("n:" + p.pubkey) } label: {
+                HStack(spacing: 12) {
+                    Avatar(pubkey: p.pubkey, size: 30)
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text(p.name)
+                        if let l = p.line { Text(l).font(.caption).foregroundStyle(.secondary) }
+                    }
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityIdentifier("new-message-person")
+        }
+    }
+
+    /// The three lists: my agents, the people of my latest one-to-one conversations (at most 5),
+    /// and every member of the belfry: the directory (members only), plus any profile known here
+    /// that is neither a guest nor an agent. Never me, never someone taken out, never a nameless key.
+    static func lists(_ model: AppModel, directory: [DirMember]?) -> (agents: [Pick], recent: [Pick], members: [Pick]) {
+        let d = model.derive
+        let me = model.me
+        let gone = d.removed
+        let profiles = model.profiles
+        func name(_ pk: String, _ fallback: String = "") -> String {
+            let n = d.realName(pk)
+            return n.isEmpty ? fallback : n
+        }
+        func pick(_ pk: String, _ fallback: String = "", line: String? = nil) -> Pick? {
+            let n = name(pk, fallback)
+            guard !n.isEmpty, pk != me, !gone.contains(pk) else { return nil }
+            return Pick(pubkey: pk, name: n, line: line ?? profiles[pk]?.nip05)
+        }
+        let byName: (Pick, Pick) -> Bool = { a, b in
+            a.name.lowercased() != b.name.lowercased() ? a.name.lowercased() < b.name.lowercased() : a.pubkey < b.pubkey
+        }
+        let mine = d.agentsOf(me)
+        let dirAgents = directory?.first { $0.pubkey == me }?.agents ?? []
+        let agentKeys = Array(Set(mine + dirAgents.map(\.pubkey)))
+        let agents = agentKeys.compactMap { pk in pick(pk, dirAgents.first { $0.pubkey == pk }?.name ?? "", line: "Your agent") }.sorted(by: byName)
+
+        var seen = Set<String>()
+        var memberList = [Pick]()
+        for m in directory ?? [] where !seen.contains(m.pubkey) && !d.isGuest(m.pubkey) && !d.isAgent(m.pubkey) && d.agentOwner(m.pubkey) == nil {
+            if let p = pick(m.pubkey, m.name) { memberList.append(p); seen.insert(m.pubkey) }
+        }
+        for (pk, prof) in profiles where !seen.contains(pk) && (prof.name != nil || prof.nip05 != nil) {
+            guard !d.isGuest(pk), !d.isAgent(pk), !prof.bot, !d.onlyReading.contains(pk) else { continue }
+            if let p = pick(pk) { memberList.append(p); seen.insert(pk) }
+        }
+        memberList.sort(by: byName)
+
+        let notes = Notes.conv(me)
+        let recentKeys = (model.dms?.threads() ?? [])
+            .filter { $0.conv != notes && !MailThreads.isMail($0.conv) }
+            .sorted { $0.last.at > $1.last.at }
+            .compactMap { t -> String? in
+                let others = MailThreads.peers(t.conv).filter { $0 != me }
+                return others.count == 1 ? others[0] : nil
+            }
+            .filter { !agentKeys.contains($0) }
+        var recent = [Pick]()
+        for pk in recentKeys where !recent.contains(where: { $0.pubkey == pk }) {
+            if let p = pick(pk) { recent.append(p) }
+            if recent.count == 5 { break }
+        }
+        return (agents, recent, memberList)
     }
 
     func go() {
