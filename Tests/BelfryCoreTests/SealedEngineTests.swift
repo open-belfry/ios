@@ -641,6 +641,18 @@ final class SealedEngineTests: XCTestCase {
         XCTAssertEqual(alias, "m:hello@example.org") // the belfry answered: no such member
         let outside = try await dms.conv(for: "ana@elsewhere.org", people: [])
         XCTAssertEqual(outside, "m:ana@elsewhere.org")
+        // a NIP-05 name on another domain opens a direct message (Xavier, 2026-12-08); a bare
+        // domain is its "_" name; a failed lookup elsewhere stays an e-mail
+        let xavier = try Keys.publicKeyHex(secret: secret("xavier"))
+        dms.lookUp = { name, domain in domain == "xavierdamman.com" && ["_", "xavier"].contains(name) ? .key(xavier) : domain == "down.example" ? .failed : .none }
+        let named = try await dms.conv(for: "xavier@xavierdamman.com", people: [])
+        XCTAssertEqual(named, "n:" + xavier)
+        let bare = try await dms.conv(for: "XavierDamman.com", people: [])
+        XCTAssertEqual(bare, "n:" + xavier)
+        let nobody = try await dms.conv(for: "nobody.example", people: [])
+        XCTAssertNil(nobody)
+        let down = try await dms.conv(for: "ana@down.example", people: [])
+        XCTAssertEqual(down, "m:ana@down.example")
         // only a 200 with a names object is an answer
         XCTAssertEqual(Discovery.nip05Read(Data(#"{"names":{}}"#.utf8), status: 200, name: "lina"), .none)
         XCTAssertEqual(Discovery.nip05Read(Data(#"{"names":{"lina":"\#(lina)"}}"#.utf8), status: 200, name: "lina"), .key(lina))

@@ -398,7 +398,12 @@ struct ThreadRow: View {
 
 struct ConversationView: View {
     @EnvironmentObject var model: AppModel
-    let conv: String
+    /// The conversation opened; a new e-mail moves to its thread once sent (`moved`).
+    private let opened: String
+    /// A new e-mail's thread (address + subject), from its first send on: the screen shows it.
+    @State private var moved: String?
+    var conv: String { moved ?? opened }
+    init(conv: String) { opened = conv }
     @State private var text = ""
     @State private var subject = ""
     @State private var error: String?
@@ -730,14 +735,25 @@ struct ConversationView: View {
         text = ""
         let preview = model.dmPreviewTags(t, conv: conv, off: previewOff)
         previewOff = nil
+        // a new e-mail lives in the thread its subject names (Xavier, 2026-12-08: after Send the
+        // subject stayed and the e-mail wasn't there): the screen moves to it at once
+        let fresh = MailThreads.isNewMail(conv)
+        let at = conv
+        if fresh {
+            let s = subject.trimmingCharacters(in: .whitespaces)
+            moved = MailThreads.thread(address: MailThreads.address(conv), subject: s.isEmpty ? "(no subject)" : s)
+        }
         Task {
             do {
-                if MailThreads.isMail(conv) {
-                    try await dms.sendMail(t, in: conv, subject: subject, fromName: model.realName(model.me))
+                if MailThreads.isMail(at) {
+                    let target = try await dms.sendMail(t, in: at, subject: subject, fromName: model.realName(model.me))
+                    if fresh { moved = target; subject = "" }
                 } else {
                     try await dms.send(t, in: conv, preview: preview)
                 }
             } catch {
+                // refused before it was kept (no address, no bridge): back on the new e-mail, text kept
+                if fresh { moved = nil }
                 text = t
                 self.error = (error as? BelfryError)?.errorDescription ?? "Not sent. Try again."
             }
