@@ -39,6 +39,8 @@ struct UnverifiedScreen: View {
                 ForEach(list) { t in
                     Button { open = UnverifiedKey(thread: t.id) } label: {
                         HStack(spacing: 10) {
+                            // CH-99: an unverified sender's face is the grey generic one
+                            SenderFace(address: t.address, name: nil, unverified: true, size: 36)
                             VStack(alignment: .leading, spacing: 2) {
                                 Text(t.subject.isEmpty ? "(no subject)" : t.subject).font(.body.weight(.semibold)).lineLimit(1)
                                 Text(t.address + " · " + Format.short(t.last)).font(.footnote).foregroundStyle(.secondary).lineLimit(1)
@@ -112,7 +114,7 @@ struct UnverifiedThreadView: View {
                     VStack(alignment: .leading, spacing: 14) {
                         why(t)
                         ForEach(t.mails, id: \.m.id) { it in
-                            MailCard(it: it, alias: d.mailLocal(group), canReply: false) {}
+                            MailCard(it: it, alias: d.mailLocal(group), canReply: false, unverified: true) {}
                         }
                         if t.unverified, !model.locked(group), let root = t.root {
                             HStack(spacing: 10) {
