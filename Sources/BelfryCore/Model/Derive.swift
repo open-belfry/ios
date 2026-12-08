@@ -38,6 +38,9 @@ public struct WorldContext: Hashable, Sendable {
     /// while the group's own name is still its default. Display only; ids never change. Off in
     /// the shared vectors (vectors/placenames.json tests it on its own).
     public var placeNames: Bool = false
+    /// CH-96: an e-mail thread whose sender could not be checked is not in the channel (its feed,
+    /// its counts): only in the channel's "Unverified senders" (true in the app).
+    public var hideUnverifiedMail: Bool = false
     /// belfry.json `nostr.pubkey`: with the groups key, the handler of `belfry:` buttons.
     public var belfryKey: String?
 
@@ -1311,7 +1314,7 @@ public final class Derive {
         let mt = mailThreads(groupId)
         var items: [FeedItem] = list.filter { mt.of[$0.id] == nil }.map { .message($0) }
         if topic == nil {
-            items += mt.list.map { .mailThread($0) }
+            items += shownMailThreads(groupId).map { .mailThread($0) }
             items += guestJoins(groupId).map { .join($0) }
             if groupId == generalId { items += belfryJoins().map { .join($0) } }
             if actions { items += activities(groupId).map { .action($0) } }

@@ -15,7 +15,7 @@ enum ChannelHeaderItems {
         let c = ChannelCounts(model, id)
         var out = [HeaderItem]()
         if d.isInbox(g) {
-            let open = d.mailThreads(id).list.filter { $0.state.status == .open }
+            let open = d.shownMailThreads(id).filter { $0.state.status == .open }
             let mine = open.filter { $0.state.assignee == model.me }.count
             if !open.isEmpty {
                 out.append(HeaderItem(key: "lead", icon: "envelope", text: "\(open.count) open",
@@ -84,7 +84,7 @@ enum MailAssign {
 
     /// "Has 2 e-mails here" (open threads in GROUP), nil for none.
     static func hasWords(_ d: Derive, _ group: String, _ pk: String) -> String? {
-        let n = d.mailThreads(group).list.filter { $0.state.status == .open && $0.state.assignee == pk }.count
+        let n = d.shownMailThreads(group).filter { $0.state.status == .open && $0.state.assignee == pk }.count
         return n == 0 ? nil : n == 1 ? "Has 1 e-mail here" : "Has \(n) e-mails here"
     }
 
@@ -110,7 +110,7 @@ struct EmailsScreen: View {
 
     var body: some View {
         let _ = model.version
-        let all = model.derive.mailThreads(id).list.sorted { $0.last > $1.last }
+        let all = model.derive.shownMailThreads(id).sorted { $0.last > $1.last }
         let shown = all.filter { pick($0, tab) }
         List {
             Section {

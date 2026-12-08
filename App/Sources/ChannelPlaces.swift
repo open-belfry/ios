@@ -8,12 +8,13 @@ import SwiftUI
 // Notifications, Log, Settings (those who may edit the channel). Channel info is gone.
 
 enum ChannelPlace: String, Hashable, Identifiable {
-    case emails, pinned, events, proposals, todos, photos, files, groups, topics, members, notifications, log, settings
+    case emails, unverified, pinned, events, proposals, todos, photos, files, groups, topics, members, notifications, log, settings
     var id: String { rawValue }
 
     var title: String {
         switch self {
         case .emails: return "E-mails"
+        case .unverified: return "Unverified senders"
         case .pinned: return "Pinned"
         case .events: return "Events"
         case .proposals: return "To decide"
@@ -32,6 +33,7 @@ enum ChannelPlace: String, Hashable, Identifiable {
     var symbol: String {
         switch self {
         case .emails: return "envelope"
+        case .unverified: return "exclamationmark.triangle"
         case .pinned: return "pin"
         case .events: return "calendar"
         case .proposals: return "doc.text"
@@ -66,6 +68,7 @@ struct ChannelPlaceView: View {
             case .events: EventsScreen(channel: id, sheet: true)
             case .members: ChannelMembersScreen(id: id)
             case .emails: EmailsScreen(id: id) { tid in go(.thread(tid)) }
+            case .unverified: UnverifiedScreen(id: id)
             default: list
             }
         }

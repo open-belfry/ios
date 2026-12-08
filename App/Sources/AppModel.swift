@@ -419,6 +419,7 @@ final class AppModel: ObservableObject {
                                agents: config.agents, kinds: kinds, pending: pendingIds, groupsAbsent: groupsAbsent)
         ctx.belfryKey = isDemo ? Demo.signer("belfry").pubkey : config.belfryKey
         ctx.placeNames = true // #general reads Townsquare (SPEC 19.31)
+        ctx.hideUnverifiedMail = true // CH-96: only in the channel's "Unverified senders"
         let list = engine?.snapshot() ?? []
         let d = Derive(events: list, context: ctx)
         // offline first: the channels nothing arrived in keep what the last snapshot worked out

@@ -89,22 +89,27 @@ struct OneHeader: View {
 
     var body: some View {
         Button(action: tap) {
-            VStack(spacing: 1) {
-                HStack(spacing: 4) {
-                    if let glyph { glyph }
-                    Text(title).font(.headline).foregroundStyle(.primary).lineLimit(1).truncationMode(.tail)
-                    if chevron {
-                        Image(systemName: "chevron.down").font(.caption2.weight(.bold)).foregroundStyle(.secondary)
-                            .rotationEffect(.degrees(open ? 180 : 0))
+            // everything from the left, the caret at the right end (Xavier, 2026-12-08)
+            HStack(spacing: 6) {
+                VStack(alignment: .leading, spacing: 1) {
+                    HStack(spacing: 4) {
+                        if let glyph { glyph }
+                        Text(title).font(.headline).foregroundStyle(.primary).lineLimit(1).truncationMode(.tail)
                     }
+                    if !items.isEmpty { IconRow(items: items, font: .caption2) }
                 }
-                if !items.isEmpty { IconRow(items: items, font: .caption2) }
+                Spacer(minLength: 0)
+                if chevron {
+                    Image(systemName: "chevron.down").font(.caption.weight(.bold)).foregroundStyle(.secondary)
+                        .rotationEffect(.degrees(open ? 180 : 0))
+                }
             }
+            .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         // never wider than the bar between its side buttons: a long title ran under the right edge,
         // cut without "…", and took the icons with it (Xavier's recording, 2026-12-07)
-        .frame(maxWidth: OneHeader.room)
+        .frame(maxWidth: .infinity, alignment: .leading)
         .accessibilityElement(children: .combine)
         .accessibilityHint("Shows more")
     }

@@ -250,8 +250,10 @@ struct MailThreadView: View {
     let threadId: String
     var focusReply = false
     @State private var feedPos = FeedPosition()
-    /// nil until the header is tapped: pulled while the thread is open (it needs someone)
-    @State private var pulledChoice: Bool?
+    /// The pull-down under the header: the e-mails and what can be done (the app's one drawer,
+    /// as a channel's; Xavier, 2026-12-08: no part unfolding in the feed under a caret).
+    @State private var pull: PullLevel = .closed
+    @State private var opened = false
     @State private var fields = false
     @State private var expanded = Set<String>()
     @State private var composing: MailCompose?
@@ -307,12 +309,14 @@ struct MailThreadView: View {
         d.canAdmin(group) && d.isInbox(d.group(group)) && t.lastIn != nil && !model.locked(group)
     }
 
-    private func pulled(_ t: InboxThread) -> Bool { pulledChoice ?? (t.state.status == .open && model.launch.screen != "mailcomment") }
+    private func togglePull() {
+        if pull == .closed { hideKeyboard() }
+        withAnimation(.snappy(duration: 0.28)) { pull = pull == .closed ? .full : .closed }
+    }
 
     private func content(_ t: InboxThread, _ d: Derive) -> some View {
         let may = canMail(t, d)
         let act = d.canAdmin(group) && !model.locked(group)
-        let isPulled = pulled(t)
         return ScrollViewReader { proxy in
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 12) {
@@ -323,7 +327,6 @@ struct MailThreadView: View {
                                       pick: { hideKeyboard(); assigning = true })
                             .padding(.horizontal)
                     }
-                    if isPulled { pulledPart(t, d, may: may, act: act) }
                     ForEach(entries(t, d)) { e in row(e, t, may: may).id(e.id) }
                     Color.clear.frame(height: 1).id("bottom")
                 }
@@ -338,6 +341,12 @@ struct MailThreadView: View {
             .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { _ in feedPos.settle { feedPos.toEnd() } }
             .onAppear {
                 for id in t.ids { model.markThreadRead(group, id) }
+                // an open thread shows the e-mail it waits on, unfolded in the conversation
+                if !opened {
+                    opened = true
+                    if t.state.status == .open, let li = t.lastIn, model.launch.screen != "mailcomment" { expanded.insert(li.m.id) }
+                    if model.launch.screen == "mailpulled" { DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) { togglePull() } }
+                }
                 DispatchQueue.main.async { feedPos.toEnd() }
                 if model.launch.screen == "mailreply", may {
                     DispatchQueue.main.asyncAfter(deadline: .now() + 1) { composing = MailCompose(thread: t.id, draft: nil) }
@@ -360,13 +369,20 @@ struct MailThreadView: View {
                 .padding(.top, 4)
             }
         }
+        .overlay(alignment: .top) {
+            PullPanel(level: $pull) { _, close in
+                ScrollView {
+                    pulledPart(t, d, may: may, act: act, close: close)
+                        .background(GeometryReader { g in Color.clear.preference(key: PDHeightKey.self, value: g.size.height) })
+                }
+                .scrollBounceBehavior(.basedOnSize)
+            }
+        }
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .principal) {
-                OneHeader(title: t.subject.isEmpty ? "E-mail" : t.subject, items: headerItems(t, d), open: isPulled) {
-                    withAnimation(.snappy(duration: 0.25)) { pulledChoice = !isPulled }
-                }
-                .accessibilityIdentifier("mail-header")
+                OneHeader(title: t.subject.isEmpty ? "E-mail" : t.subject, items: headerItems(t, d), open: pull != .closed) { togglePull() }
+                    .accessibilityIdentifier("mail-header")
             }
             // CH-92: Unassign in ⋯
             if MailAssign.mayAssign(model, group), let root = t.root, t.state.assignee != nil {
@@ -434,7 +450,7 @@ struct MailThreadView: View {
 
     // MARK: pulled down: the e-mails, then what can be done
 
-    @ViewBuilder private func pulledPart(_ t: InboxThread, _ d: Derive, may: Bool, act: Bool) -> some View {
+    @ViewBuilder private func pulledPart(_ t: InboxThread, _ d: Derive, may: Bool, act: Bool, close: @escaping () -> Void) -> some View {
         VStack(alignment: .leading, spacing: 10) {
             fieldsLine(t, d)
             Text(t.mails.count == 1 ? "The e-mail" : "The e-mails · \(t.mails.count)")
@@ -442,15 +458,17 @@ struct MailThreadView: View {
                 .accessibilityAddTraits(.isHeader)
             ForEach(t.mails, id: \.m.id) { it in
                 MailCard(it: it, alias: d.mailLocal(group), canReply: may && it.dir == .incoming && it.m.id == t.lastIn?.m.id) {
+                    close()
                     composing = MailCompose(thread: t.id, draft: nil)
                 }
             }
             if act, let root = t.root { actions(t, root) }
         }
         .padding(.horizontal)
+        .padding(.top, 12)
         .padding(.bottom, 6)
+        .frame(maxWidth: .infinity, alignment: .leading)
         .accessibilityIdentifier("mail-pulled")
-        Divider().padding(.horizontal)
     }
 
     /// "From Lou · To hello@ · Cc 2", opening on tap into the three fields.

@@ -49,6 +49,17 @@ public struct InboxThread: Hashable, Sendable, Identifiable {
 
     public var root: Message? { mails.first?.m }
     public var latest: MailItem? { mails.last }
+    /// CH-96: nothing proves who wrote it (no e-mail in it passed DKIM or SPF for its From) and
+    /// the channel never answered it by e-mail.
+    public var unverified: Bool {
+        var incoming = false
+        for m in mails {
+            if m.dir == .outgoing { return false }
+            if m.verified { return false }
+            incoming = true
+        }
+        return incoming
+    }
 }
 
 extension Derive {
@@ -171,6 +182,18 @@ extension Derive {
         }
         mailThreadsCache[groupId] = (list, of)
         return (list, of)
+    }
+
+    /// The e-mail threads the channel shows (its feed, its counts, its E-mails list), oldest first.
+    public func shownMailThreads(_ groupId: String) -> [InboxThread] {
+        let all = mailThreads(groupId).list
+        return ctx.hideUnverifiedMail ? all.filter { !$0.unverified } : all
+    }
+
+    /// CH-96: the threads kept out of the channel, newest first (none while the rule is off).
+    public func unverifiedMail(_ groupId: String) -> [InboxThread] {
+        guard ctx.hideUnverifiedMail else { return [] }
+        return mailThreads(groupId).list.filter(\.unverified).sorted { $0.last > $1.last }
     }
 
     /// The e-mail thread an event belongs to (an e-mail's id or the root's).
