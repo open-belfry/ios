@@ -645,6 +645,8 @@ final class SealedEngineTests: XCTestCase {
         // domain is its "_" name; a failed lookup elsewhere stays an e-mail
         let xavier = try Keys.publicKeyHex(secret: secret("xavier"))
         dms.lookUp = { name, domain in domain == "xavierdamman.com" && ["_", "xavier"].contains(name) ? .key(xavier) : domain == "down.example" ? .failed : .none }
+        // MSG-94: only a key this belfry knows (member, agent or guest) opens a direct message
+        dms.isKnown = { pk in pk == xavier ? true : pk == lina ? false : nil }
         let named = try await dms.conv(for: "xavier@xavierdamman.com", people: [])
         XCTAssertEqual(named, "n:" + xavier)
         let bare = try await dms.conv(for: "XavierDamman.com", people: [])
@@ -653,6 +655,18 @@ final class SealedEngineTests: XCTestCase {
         XCTAssertNil(nobody)
         let down = try await dms.conv(for: "ana@down.example", people: [])
         XCTAssertEqual(down, "m:ana@down.example")
+        // a key elsewhere that the belfry doesn't know: name@domain is an e-mail, a bare domain,
+        // a hex key or an npub is refused; no answer from /whois: can't check, never a guess
+        dms.lookUp = { name, domain in domain == "stranger.example" ? .key(lina) : domain == "silent.example" ? .key(String(repeating: "c", count: 64)) : .none }
+        let stranger = try await dms.conv(for: "lina@stranger.example", people: [])
+        XCTAssertEqual(stranger, "m:lina@stranger.example")
+        for typed in ["stranger.example", lina, Bech32.npub(lina)!] {
+            do { _ = try await dms.conv(for: typed, people: []); XCTFail("a stranger opened: \(typed)") }
+            catch { XCTAssertEqual((error as? BelfryError)?.errorDescription, DirectMessages.notMember) }
+        }
+        do { _ = try await dms.conv(for: "who@silent.example", people: []); XCTFail("guessed without /whois") }
+        catch { XCTAssertEqual((error as? BelfryError)?.errorDescription, DirectMessages.cantLookUp) }
+        dms.isKnown = nil
         // the belfry's other names count as its own: a failed lookup there is never e-mail
         var cfg = BelfryConfig.defaults(domain: "example.org")
         cfg.also = ["old.example"]
