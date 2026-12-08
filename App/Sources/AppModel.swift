@@ -599,6 +599,12 @@ final class AppModel: ObservableObject {
             if e?.receipts.take(conv: conv, author: author, receipt: r, at: at) == true { DispatchQueue.main.async { self?.changed() } }
         }
         d.onSend = { Push.markSent() }
+        // MSG-94: a key from elsewhere is a direct message only for someone this belfry knows
+        d.isKnown = { [weak self] pk in
+            guard let self else { return nil }
+            if await self.knowsHere(pk) { return true }
+            do { return try await self.api.whois([pk])[pk] != nil } catch { return nil }
+        }
         // guest mode: nothing is sent until joining; a refused write opens the Join sheet
         e.guestMode.reading = s.reading == true
         e.guestMode.cardTopic = s.cardTopic
@@ -1471,4 +1477,15 @@ struct TodoDraft: Identifiable, Hashable {
     let text: String
     let from: String
     var id: String { from }
+}
+
+extension AppModel {
+    /// MSG-94: what this phone already knows of KEY: a member, agent or guest here (the register's
+    /// word, the directory, a group's members, an agent of a member, a guest's join).
+    @MainActor func knowsHere(_ pk: String) -> Bool {
+        let d = derive
+        if d.ctx.kinds[pk] != nil || d.agentOwner(pk) != nil || d.isGuest(pk) { return true }
+        if storedDirectory?.contains(where: { $0.pubkey == pk || $0.agents.contains { $0.pubkey == pk } }) == true { return true }
+        return d.groups().contains { $0.members.contains(pk) || $0.admins.contains(pk) }
+    }
 }

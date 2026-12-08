@@ -147,6 +147,7 @@ shot 062d-typing-many typingmany light
 shot 062e-typing-dm typingdm light
 shot 062f-typing-list typinglist light
 shot 062g-messages-agents messagesagents light
+shot 062h-new-message newmessage light
 shot 062h-messages-no-agent messagesnoagent light
 shot 062i-messages-no-agent-dark messagesnoagent dark
 shot 062g-typing-setting typingsetting light

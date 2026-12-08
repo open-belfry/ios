@@ -1348,20 +1348,76 @@ public final class DirectMessages: @unchecked Sendable {
     /// would leave unsealed, through the bridge, to somebody who has a letterbox): it throws,
     /// and the text typed stays.
     public static let cantLookUp = "This address could not be checked just now. Try again."
-    var lookUp: (String, String) async -> Discovery.Nip05Answer = { await Discovery.nip05Answer(name: $0, domain: $1) }
+    /// The lead, 2026-12-08: until outside DMs exist (10050 delivery and a way back), a key this
+    /// belfry doesn't know opens nothing that could never arrive.
+    public static let notMember = "Messages to people outside this belfry aren't possible yet."
+    /// MSG-94: does this belfry know KEY (member, agent or guest)? What the phone knows first, then
+    /// POST /whois; nil = no answer (never a guess). Set by the app; unset (tests): known.
+    public var isKnown: ((String) async -> Bool?)?
+    func known(_ pk: String) async -> Bool? {
+        if pk == me { return true }
+        guard let ask = isKnown else { return true }
+        // nil stays nil: no answer is never read as "known"
+        return await ask(pk)
+    }
+    var lookUp: (String, String) async -> Discovery.Nip05Answer = { await Discovery.nip05Answer(name: $0, domain: $1, session: DirectMessages.quick) }
+    /// This belfry's names: its domain, the name it goes by and those it still answers under.
+    var ownDomains: Set<String> {
+        let c = engine.config
+        return Set(([c.domain] + [c.primary].compactMap { $0 } + (c.also ?? [])).map { $0.lowercased() })
+    }
+
+    /// A NIP-05 lookup made while someone waits on Next: an answer in 6 s or none.
+    static let quick: URLSession = {
+        let c = URLSessionConfiguration.ephemeral
+        c.timeoutIntervalForRequest = 6
+        c.timeoutIntervalForResource = 8
+        return URLSession(configuration: c)
+    }()
 
     public func conv(for input: String, people: [(pubkey: String, name: String, nip05: String?)]) async throws -> String? {
         let v = input.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         if let hit = people.first(where: { $0.nip05?.lowercased() == v || $0.name.lowercased() == v }) { return "n:" + hit.pubkey }
-        if isHex64(v) { return "n:" + v }
-        if let pk = Bech32.pubkey(npub: v) { return "n:" + pk }
-        guard let m = Rx("^([^@\\s]+)@([^@\\s]+\\.[^@\\s]+)$").first(v), let name = m[1], let domain = m[2] else { return nil }
-        if domain == engine.config.domain.lowercased(), !engine.localOnly {
-            switch await lookUp(name, domain) {
-            case .key(let pk): return "n:" + pk
-            case .failed: throw BelfryError.invalid(DirectMessages.cantLookUp)
-            case .none: break
+        // MSG-94 (the lead, 2026-12-08): a key from anywhere but this belfry's own names opens a
+        // direct message only when this belfry knows it (member, agent or guest)
+        if let pk = isHex64(v) ? v : Bech32.pubkey(npub: v) {
+            switch await known(pk) {
+            case true?: return "n:" + pk
+            case false?: throw BelfryError.invalid(DirectMessages.notMember)
+            case nil: throw BelfryError.invalid(DirectMessages.cantLookUp)
             }
+        }
+        // a bare domain is its NIP-05 "_" name (xavierdamman.com = _@xavierdamman.com): a direct message or nothing
+        if Rx("^[a-z0-9-]+(\\.[a-z0-9-]+)+$").test(v) {
+            guard !engine.localOnly else { return nil }
+            switch await lookUp("_", v) {
+            case .key(let pk):
+                if ownDomains.contains(v) { return "n:" + pk }
+                switch await known(pk) {
+                case true?: return "n:" + pk
+                case false?: throw BelfryError.invalid(DirectMessages.notMember)
+                case nil: throw BelfryError.invalid(DirectMessages.cantLookUp)
+                }
+            case .none: return nil
+            case .failed: throw BelfryError.invalid(DirectMessages.cantLookUp)
+            }
+        }
+        guard let m = Rx("^([^@\\s]+)@([^@\\s]+\\.[^@\\s]+)$").first(v), let name = m[1], let domain = m[2] else { return nil }
+        guard !engine.localOnly else { return "m:" + v }
+        // name@domain: a NIP-05 name there opens a direct message (Xavier, 2026-12-08), else it is an e-mail
+        switch await lookUp(name, domain) {
+        case .key(let pk) where ownDomains.contains(domain): return "n:" + pk
+        case .key(let pk):
+            // a name elsewhere: a direct message only to someone this belfry knows, else an e-mail
+            switch await known(pk) {
+            case true?: return "n:" + pk
+            case false?: break
+            case nil: throw BelfryError.invalid(DirectMessages.cantLookUp)
+            }
+        // this belfry's own names are never e-mailed by mistake when the lookup fails
+        // (its other names too: belfry.json domains, primary and also)
+        case .failed where ownDomains.contains(domain): throw BelfryError.invalid(DirectMessages.cantLookUp)
+        case .failed, .none: break
         }
         return "m:" + v
     }

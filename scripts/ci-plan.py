@@ -50,7 +50,7 @@ MAP = [
     (r"App/Sources/UnverifiedMail", "inboxpull|unverified.*", "testUnverifiedSwipe"),
     (r"App/Sources/ProposalScreen", "proposal.*", ""),
     (r"App/Sources/PicturesUI", "mailpictures|feed|mailfeed|mailthread|thread|conversation", "testMessageMenu"),
-    (r"App/Sources/(MessagesView|MentionsView)", "messages|notesempty|notesunsealed|homemessages|conversation|dmthread|mentions|mail|mailpictures|enc.*|sendstill|sendnotyet|tickssheet|dmfiles|dmfilessending", "testPushedHasNoDrawer testDmMenu"),
+    (r"App/Sources/(MessagesView|MentionsView)", "messages|newmessage|notesempty|notesunsealed|homemessages|conversation|dmthread|mentions|mail|mailpictures|enc.*|sendstill|sendnotyet|tickssheet|dmfiles|dmfilessending", "testPushedHasNoDrawer testDmMenu"),
     (r"App/Sources/(SendLine|SendMarks)", "sendstill|sendnotyet|sendwhy|tickssheet|conversation|diagnostics|feed|dmfilessending", ""),
     (r"App/Sources/AppModel\+Receipts", "receipts.*|tickssheet|feed", ""),
     (r"App/Sources/DmFilesUI", "dmfiles|dmfilessending|conversation", ""),
