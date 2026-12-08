@@ -79,7 +79,7 @@ This Linux box has no Xcode. Push and let GitHub Actions build (`gh run watch`, 
   RootView, AppModel, the core) get a small smoke set.
 - `core`: `swift test` on macos-15 (Xcode 16.4, Swift 6.1), only when `Sources/`, `Tests/`,
   `vectors/` or the package changed. Core is Swift language mode 5.
-- `sim` (macos-26, Xcode 26): boots the simulator, `xcodegen generate`, `xcodebuild …
+- `sim` (xcode-27 runner, Xcode 27; the TestFlight job too, Apple requires the iOS 27 SDK from April 2027): boots the simulator, `xcodegen generate`, `xcodebuild …
   build-for-testing` (the simulator boots meanwhile), then `scripts/screenshots.sh` with `SHOTS`
   (a regex on the screen names, "all", "none"), `SHARD` (i/n), `UITESTS` (names, "all", "none")
   and `UIMODES`. The script only lists the screens; `scripts/shots.py` captures them: one launch
@@ -192,7 +192,7 @@ show the sign-in's code screen / the older-belfry state with made-up values (not
   `BelfryAPI.signed` / `SyncEngine.signedRequest`, or check the gate itself. Automatic writes
   (seen marks, push registration) are skipped while reading, not refused (a refusal opens the
   Join sheet).
-- iOS 17+, built with the iOS 26 SDK (Xcode 26 in CI): glass (`.glassEffect`, `safeAreaBar`)
+- iOS 17+, built with the iOS 27 SDK (Xcode 27 in CI since 2026-12-08): glass (`.glassEffect`, `safeAreaBar`)
   behind `#if compiler(>=6.2)` + `if #available(iOS 26, *)`, material before (`Theme.swift`:
   `glass(in:)`, `topBar`, `bottomBar`).
 - iPhone layout (2026-11-16, the owner's canvas "One belfry, five places"): a bottom bar Home ·
