@@ -32,7 +32,7 @@ struct UnverifiedScreen: View {
         let _ = model.version
         let d = model.derive
         let list = d.unverifiedMail(id).filter { !going.contains($0.id) }
-        let name = model.group(id).map { "#" + $0.label } ?? "the channel"
+        let name = model.group(id)?.label ?? "the channel"
         List {
             Section {
                 if list.isEmpty { Text("Nothing here.").foregroundStyle(.secondary) }

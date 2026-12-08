@@ -382,7 +382,8 @@ struct MailThreadView: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .principal) {
-                OneHeader(title: t.subject.isEmpty ? "E-mail" : t.subject, items: headerItems(t, d), open: pull != .closed) { togglePull() }
+                OneHeader(title: t.subject.isEmpty ? "E-mail" : t.subject, items: headerItems(t, d), open: pull != .closed,
+                          width: OneHeader.gap(leading: 1, trailing: MailAssign.mayAssign(model, group) && t.root != nil && t.state.assignee != nil ? 1 : 0)) { togglePull() }
                     .accessibilityIdentifier("mail-header")
             }
             // CH-92: Unassign in ⋯

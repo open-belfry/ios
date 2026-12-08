@@ -320,7 +320,7 @@ struct ChannelView: View {
                     }
                     .contentShape(Rectangle())
                 }
-                .frame(maxWidth: .infinity, alignment: .leading)
+                .frame(width: OneHeader.gap(leading: 1, trailing: 2) - (failedSettings.isEmpty ? 0 : 30), alignment: .leading)
                 .accessibilityIdentifier("channel-header")
                 .accessibilityLabel(headerLabel)
                 .accessibilityHint("Shows more about this conversation")

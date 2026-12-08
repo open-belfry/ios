@@ -80,11 +80,23 @@ struct IconRow: View {
 struct OneHeader: View {
     /// The width a header may take (the same budget as its icon row).
     static var room: CGFloat { UIScreen.main.bounds.width - 150 }
+
+    /// The whole gap between the bar's side buttons (LEADING / TRAILING = how many on each side).
+    /// A title view that wide cannot be centred, so the bar lays it out in the gap: it starts right
+    /// after the back (or ☰) button and its caret ends right before the trailing buttons (Xavier,
+    /// 2026-12-08: "left align every thing in the top header and the carret … right aligned").
+    static func gap(leading: Int, trailing: Int) -> CGFloat {
+        let left: CGFloat = leading > 0 ? 64 : 16
+        let right: CGFloat = trailing == 0 ? 16 : trailing == 1 ? 64 : 120
+        return max(120, UIScreen.main.bounds.width - left - right - 12)
+    }
     let title: String
     let items: [HeaderItem]
     var glyph: AnyView? = nil
     var chevron: Bool = true
     var open: Bool = false
+    /// The width it takes in the bar (`gap`); nil: its own width, centred.
+    var width: CGFloat? = nil
     var tap: () -> Void = {}
 
     var body: some View {
@@ -109,7 +121,7 @@ struct OneHeader: View {
         .buttonStyle(.plain)
         // never wider than the bar between its side buttons: a long title ran under the right edge,
         // cut without "…", and took the icons with it (Xavier's recording, 2026-12-07)
-        .frame(maxWidth: .infinity, alignment: .leading)
+        .frame(width: width ?? OneHeader.gap(leading: 1, trailing: 0), alignment: .leading)
         .accessibilityElement(children: .combine)
         .accessibilityHint("Shows more")
     }
