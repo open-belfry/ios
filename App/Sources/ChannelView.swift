@@ -883,8 +883,8 @@ struct ChannelHeaderLine: View {
     var body: some View {
         let items = ChannelHeaderItems.items(model, id)
         let page = ChannelView.publicAddress(model, group)
-        let addressW: CGFloat = page.map { min(CGFloat($0.count) * 6.4 + 18, line * 0.6) } ?? 0
-        let rest: CGFloat = max(60, line - addressW - (page == nil ? 0 : 6))
+        // the icons keep their width; the address takes what is left (at least ~90 pt) and ends in …
+        let rest: CGFloat = page == nil ? line : max(60, line - 96)
         HStack(spacing: 6) {
             if let page, let url = URL(string: "https://" + page) {
                 Link(destination: url) {
@@ -894,8 +894,6 @@ struct ChannelHeaderLine: View {
                     }
                 }
                 .foregroundStyle(.secondary)
-                .frame(maxWidth: addressW, alignment: .leading)
-                .clipped()
                 // the address gives way (truncates); the icon row keeps its own width
                 .layoutPriority(0)
                 .accessibilityIdentifier("channel-public-address")
