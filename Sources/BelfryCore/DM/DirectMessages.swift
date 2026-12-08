@@ -1354,7 +1354,12 @@ public final class DirectMessages: @unchecked Sendable {
     /// MSG-94: does this belfry know KEY (member, agent or guest)? What the phone knows first, then
     /// POST /whois; nil = no answer (never a guess). Set by the app; unset (tests): known.
     public var isKnown: ((String) async -> Bool?)?
-    func known(_ pk: String) async -> Bool? { if pk == me { return true }; return await isKnown?(pk) ?? true }
+    func known(_ pk: String) async -> Bool? {
+        if pk == me { return true }
+        guard let ask = isKnown else { return true }
+        // nil stays nil: no answer is never read as "known"
+        return await ask(pk)
+    }
     var lookUp: (String, String) async -> Discovery.Nip05Answer = { await Discovery.nip05Answer(name: $0, domain: $1, session: DirectMessages.quick) }
     /// This belfry's names: its domain, the name it goes by and those it still answers under.
     var ownDomains: Set<String> {
