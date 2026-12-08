@@ -324,6 +324,9 @@ struct ChannelView: View {
                             }
                         }
                     }
+                    // the title and its line take their width first; the spacer only gets what is left
+                    // (sharing it evenly gave the title ~88 pt: '#Repair c…')
+                    .layoutPriority(1)
                     Spacer(minLength: 0)
                     Image(systemName: "chevron.down").font(.caption.weight(.bold)).foregroundStyle(.secondary)
                         .rotationEffect(.degrees(pull == .closed ? 0 : 180))
