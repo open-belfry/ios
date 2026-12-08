@@ -363,7 +363,7 @@ struct PullDownList: View {
             out.append(PDPlace(place: .emails, value: open > 0 ? "\(open) open" : nil))
             // CH-96: what never showed in the channel (canvas email/unverified-menu)
             let unverified = model.derive.unverifiedMail(id).count
-            if unverified > 0, !model.guestReading { out.append(PDPlace(place: .unverified, value: "\(unverified)")) }
+            if unverified > 0, !model.guestReading, model.derive.canAdmin(id) { out.append(PDPlace(place: .unverified, value: "\(unverified)")) }
         }
         if c.pins > 0 { out.append(PDPlace(place: .pinned, value: "\(c.pins)")) }
         if c.events > 0 { out.append(PDPlace(place: .events, value: "\(c.events)")) }

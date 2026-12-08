@@ -49,9 +49,15 @@ public struct InboxThread: Hashable, Sendable, Identifiable {
 
     public var root: Message? { mails.first?.m }
     public var latest: MailItem? { mails.last }
-    /// CH-96: nothing proves who wrote it (no e-mail in it passed DKIM or SPF for its From) and
-    /// the channel never answered it by e-mail.
+    /// CH-96: a steward said "Not spam" (the newest belfry/mail-sender label by a steward of the
+    /// channel, a belfry admin or the groups key says accepted).
+    public var accepted = false
+
+    /// CH-96 (docs/mail.md "Unverified senders"): nothing proves who wrote it (no e-mail in it
+    /// passed DKIM or SPF for its From), the channel never answered it by e-mail, and no steward
+    /// accepted it.
     public var unverified: Bool {
+        if accepted { return false }
         var incoming = false
         for m in mails {
             if m.dir == .outgoing { return false }
@@ -180,8 +186,38 @@ extension Derive {
                 list[i].state = s
             }
         }
+        if !list.isEmpty { markAccepted(groupId, &list) }
         mailThreadsCache[groupId] = (list, of)
         return (list, of)
+    }
+
+    public static let mailSenderNS = "belfry/mail-sender"
+
+    /// CH-96: "accepted" / "unverified" labels (belfry/mail-sender) on any card of a thread, counted
+    /// only from a steward of the channel (39001, creator, by role), a belfry admin or the groups
+    /// key; the newest wins, the lower id on a tie.
+    private func markAccepted(_ groupId: String, _ list: inout [InboxThread]) {
+        var may = communityAdmins.union(group(groupId)?.admins ?? [])
+        if let k = ctx.groupsKey, !k.isEmpty { may.insert(k) }
+        var newest = [String: (at: Int, id: String, accepted: Bool)]()
+        for e in inGroupSorted(groupId) where e.kind == 1985 && may.contains(e.pubkey) && !deleted().contains(e.id)
+            && e.tags.contains(where: { $0.count >= 2 && $0[0] == "L" && $0[1] == Derive.mailSenderNS }) {
+            guard let card = e.tag("e"),
+                  let v = e.tags.first(where: { $0.count >= 3 && $0[0] == "l" && $0[2] == Derive.mailSenderNS })?[1],
+                  v == "accepted" || v == "unverified" else { continue }
+            if let p = newest[card], p.at > e.createdAt || (p.at == e.createdAt && p.id < e.id) { continue }
+            newest[card] = (e.createdAt, e.id, v == "accepted")
+        }
+        if newest.isEmpty { return }
+        for i in list.indices {
+            var best: (at: Int, id: String, accepted: Bool)?
+            for id in list[i].ids {
+                guard let n = newest[id] else { continue }
+                if let b = best, b.at > n.at || (b.at == n.at && b.id < n.id) { continue }
+                best = n
+            }
+            list[i].accepted = best?.accepted ?? false
+        }
     }
 
     /// The e-mail threads the channel shows (its feed, its counts, its E-mails list), oldest first.
@@ -190,10 +226,19 @@ extension Derive {
         return ctx.hideUnverifiedMail ? all.filter { !$0.unverified } : all
     }
 
-    /// CH-96: the threads kept out of the channel, newest first (none while the rule is off).
+    /// CH-96: the threads kept out of the channel, newest first; only its stewards and the belfry's
+    /// admins see them (none while the rule is off).
     public func unverifiedMail(_ groupId: String) -> [InboxThread] {
-        guard ctx.hideUnverifiedMail else { return [] }
+        guard ctx.hideUnverifiedMail, canAdmin(groupId) else { return [] }
         return mailThreads(groupId).list.filter(\.unverified).sorted { $0.last > $1.last }
+    }
+
+    /// CH-96: the ids of the e-mails kept out of GROUP (its feed, unread, search).
+    public func hiddenMailIds(_ groupId: String) -> Set<String> {
+        guard ctx.hideUnverifiedMail else { return [] }
+        var out = Set<String>()
+        for t in mailThreads(groupId).list where t.unverified { out.formUnion(t.ids) }
+        return out
     }
 
     /// The e-mail thread an event belongs to (an e-mail's id or the root's).

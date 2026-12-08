@@ -1,6 +1,6 @@
 {
  "about": "E-mail threads in a channel (SPEC 19.33, web src/core/mailthreads.ts): e-mails from outside = kind 9 by the groups key with client belfry-mail + mail-from; what went out = kind 9 by the groups key with client belfry-mail-out and e = the e-mail answered. An e-mail joins the thread its References / In-Reply-To (newest first) name, else the thread of the same sender + base subject, else starts one (its root = the thread id). State: open \u2192 waiting (Answered) after an out \u2192 open when they write back; labels belfry/inbox on any of its e-mails (open | closed | assigned + p), latest wins. Team replies = NIP-22 under any of its e-mails. The feed shows one row per thread at its latest activity (id 'mail:' + root); a member's own mail (not by the groups key) stays a message.",
- "generated_by": "belfry-ios (hand-written from mailthreads.ts, 2026-11-16)",
+ "generated_by": "belfry-ios (hand-written from mailthreads.ts, 2026-11-16); senders: belfry-ios, hand-written 2026-12-08 (CH-96)",
  "group": "inbox-7f2a",
  "groups_key": "9999999999999999999999999999999999999999999999999999999999999999",
  "me": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
@@ -428,5 +428,624 @@
   "mail:000000000000000000000000000000000000000000000000000000000000c353",
   "mail:000000000000000000000000000000000000000000000000000000000000c357",
   "mail:000000000000000000000000000000000000000000000000000000000000c352"
- ]
+ ],
+ "senders": {
+  "about": "CH-96 (docs/mail.md \"Unverified senders\", server 61ef73a): a thread is unverified when no e-mail in it has belfry-auth pass, nothing went out in it (belfry-mail-out), and it is not accepted. Accepted = the newest kind 1985 [\"L\",\"belfry/mail-sender\"] [\"l\",\"accepted\"|\"unverified\",\"belfry/mail-sender\"] [\"e\", any card of the thread], counted only when signed by a steward of the channel (39001, creator, admin by role), a belfry admin or the groups key; newest created_at wins, the lower id on a tie. Each case = the top-level events + base + the case's events; admins = the belfry's admins (belfry.json). unverified = the ids of the unverified threads, in mailThreads order.",
+  "steward": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+  "member": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+  "base": [
+   {
+    "id": "000000000000000000000000000000000000000000000000000000000000d000",
+    "pubkey": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+    "created_at": 10,
+    "kind": 39000,
+    "tags": [
+     [
+      "d",
+      "inbox-7f2a"
+     ],
+     [
+      "name",
+      "Contact"
+     ]
+    ],
+    "content": "",
+    "sig": ""
+   },
+   {
+    "id": "000000000000000000000000000000000000000000000000000000000000d0ff",
+    "pubkey": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+    "created_at": 11,
+    "kind": 39001,
+    "tags": [
+     [
+      "d",
+      "inbox-7f2a"
+     ],
+     [
+      "p",
+      "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd"
+     ]
+    ],
+    "content": "",
+    "sig": ""
+   },
+   {
+    "id": "000000000000000000000000000000000000000000000000000000000000d001",
+    "pubkey": "9999999999999999999999999999999999999999999999999999999999999999",
+    "created_at": 800,
+    "kind": 9,
+    "tags": [
+     [
+      "h",
+      "inbox-7f2a"
+     ],
+     [
+      "client",
+      "belfry-mail"
+     ],
+     [
+      "mail-from",
+      "spam@z.org"
+     ],
+     [
+      "mail-name",
+      "Z"
+     ],
+     [
+      "subject",
+      "Win a prize"
+     ],
+     [
+      "message-id",
+      "<7@z>"
+     ],
+     [
+      "belfry-auth",
+      "none"
+     ]
+    ],
+    "content": "Click here",
+    "sig": ""
+   },
+   {
+    "id": "000000000000000000000000000000000000000000000000000000000000d002",
+    "pubkey": "9999999999999999999999999999999999999999999999999999999999999999",
+    "created_at": 850,
+    "kind": 9,
+    "tags": [
+     [
+      "h",
+      "inbox-7f2a"
+     ],
+     [
+      "client",
+      "belfry-mail"
+     ],
+     [
+      "mail-from",
+      "spam@z.org"
+     ],
+     [
+      "mail-name",
+      "Z"
+     ],
+     [
+      "subject",
+      "Re: Win a prize"
+     ],
+     [
+      "message-id",
+      "<8@z>"
+     ],
+     [
+      "in-reply-to",
+      "<7@z>"
+     ],
+     [
+      "references",
+      "<7@z>"
+     ]
+    ],
+    "content": "Still there?",
+    "sig": ""
+   }
+  ],
+  "cases": [
+   {
+    "name": "no label: unverified",
+    "events": [],
+    "unverified": [
+     "000000000000000000000000000000000000000000000000000000000000d001"
+    ]
+   },
+   {
+    "name": "accepted by a steward of the channel (39001)",
+    "events": [
+     {
+      "id": "000000000000000000000000000000000000000000000000000000000000d101",
+      "pubkey": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+      "created_at": 900,
+      "kind": 1985,
+      "tags": [
+       [
+        "h",
+        "inbox-7f2a"
+       ],
+       [
+        "L",
+        "belfry/mail-sender"
+       ],
+       [
+        "l",
+        "accepted",
+        "belfry/mail-sender"
+       ],
+       [
+        "e",
+        "000000000000000000000000000000000000000000000000000000000000d001"
+       ]
+      ],
+      "content": "",
+      "sig": ""
+     }
+    ],
+    "unverified": []
+   },
+   {
+    "name": "a plain member's label is ignored",
+    "events": [
+     {
+      "id": "000000000000000000000000000000000000000000000000000000000000d102",
+      "pubkey": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "created_at": 900,
+      "kind": 1985,
+      "tags": [
+       [
+        "h",
+        "inbox-7f2a"
+       ],
+       [
+        "L",
+        "belfry/mail-sender"
+       ],
+       [
+        "l",
+        "accepted",
+        "belfry/mail-sender"
+       ],
+       [
+        "e",
+        "000000000000000000000000000000000000000000000000000000000000d001"
+       ]
+      ],
+      "content": "",
+      "sig": ""
+     }
+    ],
+    "unverified": [
+     "000000000000000000000000000000000000000000000000000000000000d001"
+    ]
+   },
+   {
+    "name": "accepted by a belfry admin",
+    "admins": [
+     "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff"
+    ],
+    "events": [
+     {
+      "id": "000000000000000000000000000000000000000000000000000000000000d103",
+      "pubkey": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+      "created_at": 900,
+      "kind": 1985,
+      "tags": [
+       [
+        "h",
+        "inbox-7f2a"
+       ],
+       [
+        "L",
+        "belfry/mail-sender"
+       ],
+       [
+        "l",
+        "accepted",
+        "belfry/mail-sender"
+       ],
+       [
+        "e",
+        "000000000000000000000000000000000000000000000000000000000000d001"
+       ]
+      ],
+      "content": "",
+      "sig": ""
+     }
+    ],
+    "unverified": []
+   },
+   {
+    "name": "accepted by the groups key",
+    "events": [
+     {
+      "id": "000000000000000000000000000000000000000000000000000000000000d104",
+      "pubkey": "9999999999999999999999999999999999999999999999999999999999999999",
+      "created_at": 900,
+      "kind": 1985,
+      "tags": [
+       [
+        "h",
+        "inbox-7f2a"
+       ],
+       [
+        "L",
+        "belfry/mail-sender"
+       ],
+       [
+        "l",
+        "accepted",
+        "belfry/mail-sender"
+       ],
+       [
+        "e",
+        "000000000000000000000000000000000000000000000000000000000000d001"
+       ]
+      ],
+      "content": "",
+      "sig": ""
+     }
+    ],
+    "unverified": []
+   },
+   {
+    "name": "a label naming a later card of the thread counts",
+    "events": [
+     {
+      "id": "000000000000000000000000000000000000000000000000000000000000d105",
+      "pubkey": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+      "created_at": 900,
+      "kind": 1985,
+      "tags": [
+       [
+        "h",
+        "inbox-7f2a"
+       ],
+       [
+        "L",
+        "belfry/mail-sender"
+       ],
+       [
+        "l",
+        "accepted",
+        "belfry/mail-sender"
+       ],
+       [
+        "e",
+        "000000000000000000000000000000000000000000000000000000000000d002"
+       ]
+      ],
+      "content": "",
+      "sig": ""
+     }
+    ],
+    "unverified": []
+   },
+   {
+    "name": "taken back: unverified, newer, by a steward",
+    "events": [
+     {
+      "id": "000000000000000000000000000000000000000000000000000000000000d106",
+      "pubkey": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+      "created_at": 900,
+      "kind": 1985,
+      "tags": [
+       [
+        "h",
+        "inbox-7f2a"
+       ],
+       [
+        "L",
+        "belfry/mail-sender"
+       ],
+       [
+        "l",
+        "accepted",
+        "belfry/mail-sender"
+       ],
+       [
+        "e",
+        "000000000000000000000000000000000000000000000000000000000000d001"
+       ]
+      ],
+      "content": "",
+      "sig": ""
+     },
+     {
+      "id": "000000000000000000000000000000000000000000000000000000000000d107",
+      "pubkey": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+      "created_at": 950,
+      "kind": 1985,
+      "tags": [
+       [
+        "h",
+        "inbox-7f2a"
+       ],
+       [
+        "L",
+        "belfry/mail-sender"
+       ],
+       [
+        "l",
+        "unverified",
+        "belfry/mail-sender"
+       ],
+       [
+        "e",
+        "000000000000000000000000000000000000000000000000000000000000d001"
+       ]
+      ],
+      "content": "",
+      "sig": ""
+     }
+    ],
+    "unverified": [
+     "000000000000000000000000000000000000000000000000000000000000d001"
+    ]
+   },
+   {
+    "name": "taken back by a plain member: ignored",
+    "events": [
+     {
+      "id": "000000000000000000000000000000000000000000000000000000000000d108",
+      "pubkey": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+      "created_at": 900,
+      "kind": 1985,
+      "tags": [
+       [
+        "h",
+        "inbox-7f2a"
+       ],
+       [
+        "L",
+        "belfry/mail-sender"
+       ],
+       [
+        "l",
+        "accepted",
+        "belfry/mail-sender"
+       ],
+       [
+        "e",
+        "000000000000000000000000000000000000000000000000000000000000d001"
+       ]
+      ],
+      "content": "",
+      "sig": ""
+     },
+     {
+      "id": "000000000000000000000000000000000000000000000000000000000000d109",
+      "pubkey": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "created_at": 950,
+      "kind": 1985,
+      "tags": [
+       [
+        "h",
+        "inbox-7f2a"
+       ],
+       [
+        "L",
+        "belfry/mail-sender"
+       ],
+       [
+        "l",
+        "unverified",
+        "belfry/mail-sender"
+       ],
+       [
+        "e",
+        "000000000000000000000000000000000000000000000000000000000000d001"
+       ]
+      ],
+      "content": "",
+      "sig": ""
+     }
+    ],
+    "unverified": []
+   },
+   {
+    "name": "tie on created_at: the lower id wins (unverified)",
+    "events": [
+     {
+      "id": "000000000000000000000000000000000000000000000000000000000000d10b",
+      "pubkey": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+      "created_at": 900,
+      "kind": 1985,
+      "tags": [
+       [
+        "h",
+        "inbox-7f2a"
+       ],
+       [
+        "L",
+        "belfry/mail-sender"
+       ],
+       [
+        "l",
+        "accepted",
+        "belfry/mail-sender"
+       ],
+       [
+        "e",
+        "000000000000000000000000000000000000000000000000000000000000d001"
+       ]
+      ],
+      "content": "",
+      "sig": ""
+     },
+     {
+      "id": "000000000000000000000000000000000000000000000000000000000000d10a",
+      "pubkey": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+      "created_at": 900,
+      "kind": 1985,
+      "tags": [
+       [
+        "h",
+        "inbox-7f2a"
+       ],
+       [
+        "L",
+        "belfry/mail-sender"
+       ],
+       [
+        "l",
+        "unverified",
+        "belfry/mail-sender"
+       ],
+       [
+        "e",
+        "000000000000000000000000000000000000000000000000000000000000d001"
+       ]
+      ],
+      "content": "",
+      "sig": ""
+     }
+    ],
+    "unverified": [
+     "000000000000000000000000000000000000000000000000000000000000d001"
+    ]
+   },
+   {
+    "name": "tie on created_at: the lower id wins (accepted)",
+    "events": [
+     {
+      "id": "000000000000000000000000000000000000000000000000000000000000d10c",
+      "pubkey": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+      "created_at": 900,
+      "kind": 1985,
+      "tags": [
+       [
+        "h",
+        "inbox-7f2a"
+       ],
+       [
+        "L",
+        "belfry/mail-sender"
+       ],
+       [
+        "l",
+        "accepted",
+        "belfry/mail-sender"
+       ],
+       [
+        "e",
+        "000000000000000000000000000000000000000000000000000000000000d001"
+       ]
+      ],
+      "content": "",
+      "sig": ""
+     },
+     {
+      "id": "000000000000000000000000000000000000000000000000000000000000d10d",
+      "pubkey": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+      "created_at": 900,
+      "kind": 1985,
+      "tags": [
+       [
+        "h",
+        "inbox-7f2a"
+       ],
+       [
+        "L",
+        "belfry/mail-sender"
+       ],
+       [
+        "l",
+        "unverified",
+        "belfry/mail-sender"
+       ],
+       [
+        "e",
+        "000000000000000000000000000000000000000000000000000000000000d001"
+       ]
+      ],
+      "content": "",
+      "sig": ""
+     }
+    ],
+    "unverified": []
+   },
+   {
+    "name": "accepting says nothing about the sender: a new thread from the same address is unverified",
+    "events": [
+     {
+      "id": "000000000000000000000000000000000000000000000000000000000000d10e",
+      "pubkey": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+      "created_at": 900,
+      "kind": 1985,
+      "tags": [
+       [
+        "h",
+        "inbox-7f2a"
+       ],
+       [
+        "L",
+        "belfry/mail-sender"
+       ],
+       [
+        "l",
+        "accepted",
+        "belfry/mail-sender"
+       ],
+       [
+        "e",
+        "000000000000000000000000000000000000000000000000000000000000d001"
+       ]
+      ],
+      "content": "",
+      "sig": ""
+     },
+     {
+      "id": "000000000000000000000000000000000000000000000000000000000000d003",
+      "pubkey": "9999999999999999999999999999999999999999999999999999999999999999",
+      "created_at": 1000,
+      "kind": 9,
+      "tags": [
+       [
+        "h",
+        "inbox-7f2a"
+       ],
+       [
+        "client",
+        "belfry-mail"
+       ],
+       [
+        "mail-from",
+        "spam@z.org"
+       ],
+       [
+        "mail-name",
+        "Z"
+       ],
+       [
+        "subject",
+        "Another offer"
+       ],
+       [
+        "message-id",
+        "<9@z>"
+       ],
+       [
+        "belfry-auth",
+        "fail"
+       ]
+      ],
+      "content": "Hi again",
+      "sig": ""
+     }
+    ],
+    "unverified": [
+     "000000000000000000000000000000000000000000000000000000000000d003"
+    ]
+   }
+  ]
+ }
 }

@@ -1122,6 +1122,13 @@ final class AppModel: ObservableObject {
         engine?.enqueue(Actions.assignCard(group, card: card.id, assignee: assignee))
     }
 
+    /// CH-96 "Not spam": a steward lets an unverified sender's thread into the channel (outbox).
+    func markNotSpam(_ t: InboxThread, in group: String) {
+        guard let root = t.root else { return }
+        engine?.enqueue(Actions.acceptMailSender(group, card: root.id))
+        UINotificationFeedbackGenerator().notificationOccurred(.success)
+    }
+
     func setCard(_ card: Message, in group: String, closed: Bool) {
         engine?.enqueue(Actions.setCardStatus(group, card: card.id, closed: closed))
     }

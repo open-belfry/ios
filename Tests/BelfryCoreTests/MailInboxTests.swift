@@ -61,6 +61,37 @@ final class MailInboxTests: XCTestCase {
         for id in hidden { XCTAssertNotNil(d.mailThread(group, of: id)) }
     }
 
+    /// CH-96: the senders cases (accepted by a steward, an admin or the groups key; others ignored;
+    /// taken back; ties; a new thread from the same address).
+    func testUnverifiedSendersVector() throws {
+        let v = try vector("mailthreads")
+        let group = try XCTUnwrap(v.str("group"))
+        let sec = try XCTUnwrap(v["senders"] as? [String: Any])
+        let base = try events(v["events"]) + (try events(sec["base"]))
+        let steward = try XCTUnwrap(sec["steward"] as? String)
+        let cases = try XCTUnwrap(sec["cases"] as? [[String: Any]])
+        XCTAssertGreaterThan(cases.count, 5)
+        for c in cases {
+            let name = c["name"] as? String ?? "?"
+            let admins = Set(c["admins"] as? [String] ?? [])
+            var ctx = WorldContext(me: v.str("me") ?? "", communityAdmins: admins, groupsKey: v.str("groups_key"))
+            ctx.hideUnverifiedMail = true
+            let evs = base + (try events(c["events"]))
+            let d = Derive(events: evs, context: ctx)
+            XCTAssertEqual(d.mailThreads(group).list.filter(\.unverified).map(\.id), c["unverified"] as? [String] ?? [], name)
+            // a plain member never sees them; the steward does
+            XCTAssertTrue(d.unverifiedMail(group).isEmpty, name)
+            var sctx = ctx
+            sctx.me = steward
+            let ds = Derive(events: evs, context: sctx)
+            XCTAssertEqual(Set(ds.unverifiedMail(group).map(\.id)), Set(c["unverified"] as? [String] ?? []), name)
+            // out of the feed, the unread count and search
+            let feed = Set(d.feed(group).map(\.id))
+            for t in d.mailThreads(group).list { XCTAssertEqual(feed.contains("mail:" + t.id), !t.unverified, name + " " + t.subject) }
+            XCTAssertTrue(d.search("Click", channel: group).isEmpty == (c["unverified"] as? [String] ?? []).contains(where: { $0.hasSuffix("d001") }), name)
+        }
+    }
+
     func testMailLocal() {
         let admin = String(repeating: "a", count: 64), other = String(repeating: "c", count: 64), relay = String(repeating: "d", count: 64)
         var n = 0

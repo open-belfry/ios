@@ -167,8 +167,7 @@ public extension Derive {
     func unreadIn(_ groupId: String, _ r: ReadState, now: Int) -> Int {
         let upTo = r.readUpTo("c", groupId, now: now)
         // CH-96: an e-mail kept out of the channel is no unread mark there (display only, the lead)
-        var quiet = Set<String>()
-        if ctx.hideUnverifiedMail { for t in mailThreads(groupId).list where t.unverified { quiet.formUnion(t.ids) } }
+        let quiet = hiddenMailIds(groupId)
         var n = 0
         for m in messages(groupId).reversed() {
             if m.ev.createdAt <= upTo { break }

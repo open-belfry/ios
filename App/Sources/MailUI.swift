@@ -289,7 +289,8 @@ struct MailThreadView: View {
     var body: some View {
         let _ = model.version
         let d = model.derive
-        if let t = d.mailThread(group, of: threadId) {
+        // CH-96: only the channel's stewards see an unverified sender's e-mail, in its own screen
+        if let t = d.mailThread(group, of: threadId), !(t.unverified && model.hidesUnverified(group)) {
             content(t, d)
         } else {
             ContentUnavailableView("This e-mail is gone", systemImage: "envelope")

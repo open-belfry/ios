@@ -234,6 +234,11 @@ public extension Actions {
         Draft(kind: 1985, tags: [["h", group], ["L", Derive.inboxNS], ["l", closed ? "closed" : "open", Derive.inboxNS], ["e", card]])
     }
 
+    /// CH-96 "Not spam": a steward accepts an unverified sender's thread (CARD = any of its e-mails).
+    static func acceptMailSender(_ group: String, card: String) -> Draft {
+        Draft(kind: 1985, tags: [["h", group], ["L", Derive.mailSenderNS], ["l", "accepted", Derive.mailSenderNS], ["e", card]])
+    }
+
     /// Who has an e-mail card; ASSIGNEE "" = nobody.
     static func assignCard(_ group: String, card: String, assignee: String) -> Draft {
         Draft(kind: 1985, tags: [["h", group], ["L", Derive.inboxNS], ["l", "assigned", Derive.inboxNS], ["e", card]] + (assignee.isEmpty ? [] : [["p", assignee]]))

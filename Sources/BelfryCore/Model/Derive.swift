@@ -1806,7 +1806,9 @@ public final class Derive {
         let scope = channel.map { [$0] } ?? groupIndex.all.map(\.id)
         var out = [SearchHit]()
         for gid in scope {
-            for m in messages(gid) {
+            // CH-96: an e-mail kept out of the channel is not found there either
+            let hidden = hiddenMailIds(gid)
+            for m in messages(gid) where !hidden.contains(m.id) {
                 let hay = fold("\(m.text) \(displayName(m.pubkey)) \(m.media.map { $0.name ?? "" }.joined(separator: " "))")
                 if words.allSatisfy({ hay.contains($0) }) { out.append(SearchHit(m: m, groupId: gid)) }
             }
