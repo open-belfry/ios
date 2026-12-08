@@ -890,14 +890,18 @@ struct ChannelHeaderLine: View {
                 Link(destination: url) {
                     HStack(spacing: 3) {
                         Image(systemName: "globe").font(.caption2)
-                        Text(page).font(.caption2).lineLimit(1).truncationMode(.tail)
+                        Text(page).font(.caption2).lineLimit(1).truncationMode(.tail).frame(minWidth: 0)
                     }
                 }
                 .foregroundStyle(.secondary)
                 .frame(maxWidth: addressW, alignment: .leading)
+                .clipped()
+                // the address gives way (truncates); the icon row keeps its own width
+                .layoutPriority(0)
                 .accessibilityIdentifier("channel-public-address")
             }
-            if !items.isEmpty { IconRow(items: items, font: .caption2, budget: rest) }
+            if !items.isEmpty { IconRow(items: items, font: .caption2, budget: rest).layoutPriority(1) }
         }
+        .frame(maxWidth: line, alignment: .leading)
     }
 }
