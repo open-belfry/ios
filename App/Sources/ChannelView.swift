@@ -880,26 +880,38 @@ struct ChannelHeaderLine: View {
     let group: BelfryCore.Group?
     let line: CGFloat
 
+    /// A toolbar lays its content out at its natural width, so nothing here may count on SwiftUI
+    /// truncating: the address is shortened by hand to the room the icons leave.
+    static let charW: CGFloat = 6.4
+
+    static func fitted(_ page: String, room: CGFloat) -> String {
+        let n = Int((room - 16) / charW)
+        if page.count <= n { return page }
+        return n < 6 ? "" : String(page.prefix(n - 1)) + "…"
+    }
+
     var body: some View {
         let items = ChannelHeaderItems.items(model, id)
         let page = ChannelView.publicAddress(model, group)
-        // the icons keep their width; the address takes what is left (at least ~90 pt) and ends in …
-        let rest: CGFloat = page == nil ? line : max(60, line - 96)
+        let need: CGFloat = page.map { CGFloat($0.count) * Self.charW + 16 } ?? 0
+        // the icons get what the whole address leaves, at least 40 % of the line
+        let iconBudget: CGFloat = page == nil ? line : max(line * 0.4, line - need - 6)
+        let keep = Set(HeaderRow.fit(items.map { (key: $0.key, width: IconRow.width($0)) }, budget: Double(iconBudget), gap: 8))
+        let iconsW: CGFloat = CGFloat(items.filter { keep.contains($0.key) }.map(IconRow.width).reduce(0, +)) + CGFloat(max(0, keep.count - 1)) * 8
+        let shown = page.map { Self.fitted($0, room: line - iconsW - (iconsW > 0 ? 6 : 0)) } ?? ""
         HStack(spacing: 6) {
-            if let page, let url = URL(string: "https://" + page) {
+            if let page, !shown.isEmpty, let url = URL(string: "https://" + page) {
                 Link(destination: url) {
                     HStack(spacing: 3) {
                         Image(systemName: "globe").font(.caption2)
-                        Text(page).font(.caption2).lineLimit(1).truncationMode(.tail).frame(minWidth: 0)
+                        Text(shown).font(.caption2).lineLimit(1).fixedSize()
                     }
                 }
                 .foregroundStyle(.secondary)
-                // the address gives way (truncates); the icon row keeps its own width
-                .layoutPriority(0)
+                .accessibilityLabel(page)
                 .accessibilityIdentifier("channel-public-address")
             }
-            if !items.isEmpty { IconRow(items: items, font: .caption2, budget: rest).layoutPriority(1) }
+            if !items.isEmpty { IconRow(items: items, font: .caption2, budget: iconBudget) }
         }
-        .frame(maxWidth: line, alignment: .leading)
     }
 }
