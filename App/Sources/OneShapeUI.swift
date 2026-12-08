@@ -8,6 +8,13 @@ import SwiftUI
 // (owner, files, to-dos, photos, comments, pinned); the lead and people stay. Every item has a
 // spoken label.
 
+/// Whose face leads a header row (CH-99).
+struct HeaderFace: Hashable {
+    let address: String
+    let name: String?
+    let unverified: Bool
+}
+
 struct HeaderItem: Identifiable, Hashable {
     /// lead, people, owner, pinned, todos, files, photos, comments, events, state, done…
     let key: String
@@ -18,6 +25,8 @@ struct HeaderItem: Identifiable, Hashable {
     /// A chip (the e-mail state): text on a tinted capsule.
     var chip = false
     var tint: Color? = nil
+    /// A sender's face before the text (CH-99), in place of an icon.
+    var face: HeaderFace? = nil
     var id: String { key }
 
     static func count(_ key: String, _ icon: String, _ n: Int, _ one: String, _ many: String) -> HeaderItem? {
@@ -42,7 +51,7 @@ struct IconRow: View {
 
     /// Points per character of the row's small type, plus the icon and the chip's padding.
     static func width(_ it: HeaderItem) -> Double {
-        Double(it.text.count) * 6.6 + (it.icon == nil ? 0 : 15) + (it.chip ? 12 : 0)
+        Double(it.text.count) * 6.6 + (it.icon == nil && it.face == nil ? 0 : 15) + (it.chip ? 12 : 0)
     }
 
     private var fitted: [HeaderItem] {
@@ -66,7 +75,8 @@ struct IconRow: View {
                 .foregroundStyle(it.tint ?? .secondary)
         } else {
             HStack(spacing: 3) {
-                if let icon = it.icon { Image(systemName: icon).imageScale(.small) }
+                if let f = it.face { SenderFace(address: f.address, name: f.name, unverified: f.unverified, size: 14) }
+                else if let icon = it.icon { Image(systemName: icon).imageScale(.small) }
                 if !it.text.isEmpty { Text(it.text) }
             }
             .foregroundStyle(it.tint ?? (it.accent ? Color.brand : Color.secondary))
