@@ -32,6 +32,66 @@ final class MailInboxTests: XCTestCase {
         XCTAssertTrue(none.mailThreads(group).list.isEmpty)
     }
 
+    /// CH-96: a thread nothing proves (no e-mail in it passed, the channel never answered) is out
+    /// of the channel's feed and counts, and in "Unverified senders"; off by default (the vectors).
+    func testUnverifiedOutOfTheChannel() throws {
+        let v = try vector("mailthreads")
+        let group = try XCTUnwrap(v.str("group"))
+        var ctx = WorldContext(me: v.str("me") ?? "", groupsKey: v.str("groups_key"))
+        let off = Derive(events: try events(v["events"]), context: ctx)
+        XCTAssertEqual(off.shownMailThreads(group).map(\.id), off.mailThreads(group).list.map(\.id))
+        XCTAssertTrue(off.unverifiedMail(group).isEmpty)
+        ctx.hideUnverifiedMail = true
+        let d = Derive(events: try events(v["events"]), context: ctx)
+        let all = d.mailThreads(group).list
+        for t in all {
+            let proven = t.mails.contains { $0.dir == .outgoing || $0.verified }
+            XCTAssertEqual(t.unverified, !proven, t.subject)
+        }
+        let hidden = Set(d.unverifiedMail(group).map(\.id))
+        XCTAssertEqual(hidden, Set(all.filter(\.unverified).map(\.id)))
+        XCTAssertEqual(d.shownMailThreads(group).map(\.id), all.filter { !$0.unverified }.map(\.id))
+        let feed = Set(d.feed(group).map(\.id))
+        for t in all {
+            XCTAssertEqual(feed.contains("mail:" + t.id), !t.unverified, t.subject)
+            // never as plain messages either
+            for id in t.ids { XCTAssertFalse(feed.contains(id)) }
+        }
+        // an opened one still resolves (its own screen)
+        for id in hidden { XCTAssertNotNil(d.mailThread(group, of: id)) }
+    }
+
+    /// CH-96: the senders cases (accepted by a steward, an admin or the groups key; others ignored;
+    /// taken back; ties; a new thread from the same address).
+    func testUnverifiedSendersVector() throws {
+        let v = try vector("mailthreads")
+        let group = try XCTUnwrap(v.str("group"))
+        let sec = try XCTUnwrap(v["senders"] as? [String: Any])
+        let base = try events(v["events"]) + (try events(sec["base"]))
+        let steward = try XCTUnwrap(sec["steward"] as? String)
+        let cases = try XCTUnwrap(sec["cases"] as? [[String: Any]])
+        XCTAssertGreaterThan(cases.count, 5)
+        for c in cases {
+            let name = c["name"] as? String ?? "?"
+            let admins = Set(c["admins"] as? [String] ?? [])
+            var ctx = WorldContext(me: v.str("me") ?? "", communityAdmins: admins, groupsKey: v.str("groups_key"))
+            ctx.hideUnverifiedMail = true
+            let evs = base + (try events(c["events"]))
+            let d = Derive(events: evs, context: ctx)
+            XCTAssertEqual(d.mailThreads(group).list.filter(\.unverified).map(\.id), c["unverified"] as? [String] ?? [], name)
+            // a plain member never sees them; the steward does
+            XCTAssertTrue(d.unverifiedMail(group).isEmpty, name)
+            var sctx = ctx
+            sctx.me = steward
+            let ds = Derive(events: evs, context: sctx)
+            XCTAssertEqual(Set(ds.unverifiedMail(group).map(\.id)), Set(c["unverified"] as? [String] ?? []), name)
+            // out of the feed, the unread count and search
+            let feed = Set(d.feed(group).map(\.id))
+            for t in d.mailThreads(group).list { XCTAssertEqual(feed.contains("mail:" + t.id), !t.unverified, name + " " + t.subject) }
+            XCTAssertTrue(d.search("Click", channel: group).isEmpty == (c["unverified"] as? [String] ?? []).contains(where: { $0.hasSuffix("d001") }), name)
+        }
+    }
+
     func testMailLocal() {
         let admin = String(repeating: "a", count: 64), other = String(repeating: "c", count: 64), relay = String(repeating: "d", count: 64)
         var n = 0

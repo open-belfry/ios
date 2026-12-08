@@ -392,14 +392,19 @@ enum Demo {
         evs.append(ev(you, 30078, now - 14 * day, [["d", Derive.orderD]], JSON.encode(layout)))
         // the same by Ana, who is the belfry's admin in the `-member` demo
         evs.append(ev(ps["ana"]!, 30078, now - 14 * day, [["d", Derive.orderD]], JSON.encode(layout)))
-        func mailIn(_ at: Int, _ from: String, _ name: String, _ subject: String, _ mid: String, _ text: String, irt: String? = nil) -> NostrEvent {
-            var tags: [Tag] = [["h", inbox], ["client", "belfry-mail"], ["mail-from", from], ["mail-name", name], ["subject", subject], ["message-id", mid], ["belfry-auth", "pass"],
+        @discardableResult func mailIn(_ at: Int, _ from: String, _ name: String, _ subject: String, _ mid: String, _ text: String, irt: String? = nil, proven: Bool = true) -> NostrEvent {
+            var tags: [Tag] = [["h", inbox], ["client", "belfry-mail"], ["mail-from", from], ["mail-name", name], ["subject", subject], ["message-id", mid], ["belfry-auth", proven ? "pass" : "none"],
                                ["mail-original", "https://blossom.demo.belfry.sh/demo", "AAAA", "AAAA"]]
             if let irt { tags += [["in-reply-to", irt], ["references", irt]] }
             let e = ev(groupsKey, 9, at, tags, text)
             evs.append(e)
             return e
         }
+        // CH-96: two whose sender could not be checked: never in the channel, only under "Unverified senders"
+        mailIn(now - day - 900, "choir.lou@example.org", "", "Can I book the hall for a choir?", "<choir9@example.org>",
+               "Hello! Our choir is looking for a room on Tuesday evenings. Could we use your hall? We are twelve people.", proven: false)
+        mailIn(now - 4000, "billing@pay-desk.example", "Pay Desk", "Invoice overdue: act now", "<inv77@pay-desk.example>",
+               "Your invoice is overdue. Settle it today to avoid your account being limited.", proven: false)
         let hall = mailIn(now - 2 * day, "lena@townhall.example", "Lena Brandt", "Using the hall for a choir", "<hall1@townhall.example>",
                           "Hello! Our choir is looking for a room on Tuesday evenings. Could we use your hall? We are twelve people.")
         evs.append(ev(groupsKey, 9, now - 2 * day + 3600, [["h", inbox], ["client", "belfry-mail-out"], ["mail-to", "lena@townhall.example"], ["subject", "Re: Using the hall for a choir"],

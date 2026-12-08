@@ -302,6 +302,29 @@ final class MenuShots: XCTestCase {
         XCTAssertNotNil(hittable(any("So about"), timeout: 3), "the thread is blank while a name is typed")
     }
 
+    /// CH-96: a steward's "Unverified senders": swipe right = Not spam (the row leaves the list);
+    /// an opened one has Not spam and Delete, no reply.
+    func testUnverifiedSwipe() {
+        let app = launch("unverified")
+        let rows = app.buttons.matching(identifier: "unverified-open")
+        XCTAssertNotNil(hittable(rows, timeout: 10), "no unverified e-mails listed")
+        let before = rows.count
+        XCTAssertEqual(before, 2, "the demo has two unverified e-mails")
+        shot("120f-unverified-list-test")
+        rows.element(boundBy: 0).swipeRight()
+        sleep(1)
+        let notSpam = app.buttons.matching(identifier: "unverified-swipe-notspam").firstMatch
+        if notSpam.exists && notSpam.isHittable { notSpam.tap() }
+        let end = Date().addingTimeInterval(5)
+        while rows.count >= before && Date() < end { usleep(300_000) }
+        XCTAssertEqual(rows.count, before - 1, "Not spam left the row in the list")
+        rows.element(boundBy: 0).tap()
+        XCTAssertTrue(app.buttons["unverified-notspam"].waitForExistence(timeout: 5), "no Not spam on the opened e-mail")
+        XCTAssertTrue(app.buttons["unverified-delete"].exists, "no Delete on the opened e-mail")
+        XCTAssertFalse(app.descendants(matching: .any)["composer-field"].exists, "an unverified e-mail has no reply box")
+        shot("120g-unverified-thread-test")
+    }
+
     /// MSG-23: a long press on a reaction chip opens its own menu (who reacted, All reactions), never
     /// the message's; All reactions opens the sheet.
     func testReactorsLongPress() {

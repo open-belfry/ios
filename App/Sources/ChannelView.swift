@@ -298,13 +298,13 @@ struct ChannelView: View {
                 HStack(spacing: 6) {
                 // one shape: the title, then the icon row (people, pinned, to-dos, files, events)
                 Button { togglePull() } label: {
-                    VStack(spacing: 1) {
+                    // everything from the left, the caret at the right end (Xavier, 2026-12-08)
+                    HStack(spacing: 6) {
+                    VStack(alignment: .leading, spacing: 1) {
                         HStack(spacing: 4) {
                             if let g, g.type != .channel { ChannelGlyph(group: g, size: 16) }
                             if g?.named == true { Text(titleText(g)).font(.headline).foregroundStyle(.primary).lineLimit(1) }
-                            else { GroupTitle(group: g, id: id).font(.headline).foregroundStyle(.primary).lineLimit(1).fixedSize() }
-                            Image(systemName: "chevron.down").font(.caption2.weight(.bold)).foregroundStyle(.secondary)
-                                .rotationEffect(.degrees(pull == .closed ? 0 : 180))
+                            else { GroupTitle(group: g, id: id).font(.headline).foregroundStyle(.primary).lineLimit(1) }
                         }
                         if g != nil {
                             // who writes here, in place of the icon row (board messages/writing-channel)
@@ -314,7 +314,13 @@ struct ChannelView: View {
                             }
                         }
                     }
+                    Spacer(minLength: 0)
+                    Image(systemName: "chevron.down").font(.caption.weight(.bold)).foregroundStyle(.secondary)
+                        .rotationEffect(.degrees(pull == .closed ? 0 : 180))
+                    }
+                    .contentShape(Rectangle())
                 }
+                .frame(width: OneHeader.gap(leading: 1, trailing: 2) - (failedSettings.isEmpty ? 0 : 30), alignment: .leading)
                 .accessibilityIdentifier("channel-header")
                 .accessibilityLabel(headerLabel)
                 .accessibilityHint("Shows more about this conversation")
@@ -520,6 +526,7 @@ struct ChannelView: View {
         case "pulldown", "proposal": DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { openPull() }
         case "inboxpull": DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { openPull() }
         case "inboxemails": DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { place = .emails }
+        case "unverified", "unverifiedthread": DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { place = .unverified }
         case "pullfull": DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { withAnimation(.snappy) { pull = .full } }
         case "menu":
             DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {

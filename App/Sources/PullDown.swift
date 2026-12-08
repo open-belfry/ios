@@ -133,6 +133,20 @@ struct PullDownPanel: View {
     @Binding var topic: String?
     let openPlace: (ChannelPlace) -> Void
     let showMessage: (String) -> Void
+
+    var body: some View {
+        PullPanel(level: $level) { full, close in
+            PullDownList(id: id, topic: $topic, full: full, close: close, openPlace: openPlace, showMessage: showMessage)
+        }
+    }
+}
+
+/// The panel itself, whatever it holds (a channel's menu, an e-mail thread's e-mails): the one
+/// pull-down of the app (Xavier, 2026-12-08: "reuse the usual component of a drawer"). CONTENT
+/// scrolls by itself and reports its height with `PDHeightKey`.
+struct PullPanel<Content: View>: View {
+    @Binding var level: PullLevel
+    @ViewBuilder let content: (_ full: Bool, _ close: @escaping () -> Void) -> Content
     @State private var drag: CGFloat = 0
     @State private var contentH: CGFloat = 0
 
@@ -161,7 +175,7 @@ struct PullDownPanel: View {
                     .accessibilityHidden(true)
                 VStack(spacing: 0) {
                     // always there (measured, clipped to nothing while closed): nothing pops in
-                    PullDownList(id: id, topic: $topic, full: level == .full, close: close, openPlace: openPlace, showMessage: showMessage)
+                    content(level == .full, close)
                         .frame(maxHeight: .infinity, alignment: .top)
                     handle(short: short, full: full)
                 }
@@ -345,8 +359,11 @@ struct PullDownList: View {
         let locked = g?.archived == true
         var out = [PDPlace]()
         if model.derive.isInbox(g) {
-            let open = model.derive.mailThreads(id).list.filter { $0.state.status == .open }.count
+            let open = model.derive.shownMailThreads(id).filter { $0.state.status == .open }.count
             out.append(PDPlace(place: .emails, value: open > 0 ? "\(open) open" : nil))
+            // CH-96: what never showed in the channel (canvas email/unverified-menu)
+            let unverified = model.derive.unverifiedMail(id).count
+            if unverified > 0, !model.guestReading, model.derive.canAdmin(id) { out.append(PDPlace(place: .unverified, value: "\(unverified)")) }
         }
         if c.pins > 0 { out.append(PDPlace(place: .pinned, value: "\(c.pins)")) }
         if c.events > 0 { out.append(PDPlace(place: .events, value: "\(c.events)")) }

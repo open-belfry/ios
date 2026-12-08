@@ -165,6 +165,9 @@ shot 120b-mail-feed-dark mailfeed dark
 shot 120c-inbox-pulldown inboxpull light
 shot 120d-inbox-emails inboxemails light
 shot 120e-inbox-emails-dark inboxemails dark
+shot 120f-unverified-list unverified light
+shot 120g-unverified-thread unverifiedthread light
+shot 121c-mail-pulled mailpulled light
 # 0.8.0 (g) one shape: the thread pulled (e-mails on top, Cc line, reply-all icon; the draft in the
 # conversation), Reply all (the compose sheet), the thread folded (mailcomment)
 shot 121-mail-thread mailthread light

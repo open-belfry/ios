@@ -419,6 +419,7 @@ final class AppModel: ObservableObject {
                                agents: config.agents, kinds: kinds, pending: pendingIds, groupsAbsent: groupsAbsent)
         ctx.belfryKey = isDemo ? Demo.signer("belfry").pubkey : config.belfryKey
         ctx.placeNames = true // #general reads Townsquare (SPEC 19.31)
+        ctx.hideUnverifiedMail = true // CH-96: only in the channel's "Unverified senders"
         let list = engine?.snapshot() ?? []
         let d = Derive(events: list, context: ctx)
         // offline first: the channels nothing arrived in keep what the last snapshot worked out
@@ -1119,6 +1120,13 @@ final class AppModel: ObservableObject {
 
     func assignCard(_ card: Message, in group: String, to assignee: String) {
         engine?.enqueue(Actions.assignCard(group, card: card.id, assignee: assignee))
+    }
+
+    /// CH-96 "Not spam": a steward lets an unverified sender's thread into the channel (outbox).
+    func markNotSpam(_ t: InboxThread, in group: String) {
+        guard let root = t.root else { return }
+        engine?.enqueue(Actions.acceptMailSender(group, card: root.id))
+        UINotificationFeedbackGenerator().notificationOccurred(.success)
     }
 
     func setCard(_ card: Message, in group: String, closed: Bool) {

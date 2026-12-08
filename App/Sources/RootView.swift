@@ -597,11 +597,11 @@ struct RootView: View {
         case "addagent":
             selection = .channel(generalId)
             DispatchQueue.main.asyncAfter(deadline: .now() + 2) { model.openProfile = model.me } // ProfileView opens the sheet
-        case "mailfeed", "inboxpull", "inboxemails": selection = .channel("hello-79f0")
-        case "mailthread", "mailreply", "mailcomment":
+        case "mailfeed", "inboxpull", "inboxemails", "unverified", "unverifiedthread": selection = .channel("hello-79f0")
+        case "mailthread", "mailreply", "mailcomment", "mailpulled":
             selection = .channel("hello-79f0")
             DispatchQueue.main.asyncAfter(deadline: .now() + 2) {
-                if let t = model.derive.mailThreads("hello-79f0").list.first { model.openThread = ThreadRoute(group: "hello-79f0", root: t.id) }
+                if let t = model.derive.shownMailThreads("hello-79f0").first { model.openThread = ThreadRoute(group: "hello-79f0", root: t.id) }
             }
         case "fullmail":
             selection = .channel(generalId)

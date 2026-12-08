@@ -444,7 +444,7 @@ struct EventScreenBody: View {
         ToolbarItem(placement: .principal) {
             // tiny (board one-shape/event-tiny): the title, then my answer, the date in the
             // accent colour, 👥 going, open to-dos, files
-            OneHeader(title: e.title, items: tinyItems(d), chevron: false) {
+            OneHeader(title: e.title, items: tinyItems(d), chevron: false, width: OneHeader.gap(leading: 1, trailing: 1)) {
                 withAnimation(.snappy(duration: 0.28)) { level = .half }
             }
             .opacity(level == .up ? 1 : 0)
