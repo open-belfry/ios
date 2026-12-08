@@ -68,7 +68,8 @@ final class EncEngineTests: XCTestCase {
         XCTAssertNil(enc.typingForPeople(typing, people: [K["lina"]!]), "no key yet: no typing event, no key made")
         XCTAssertFalse(enc.isEncrypted([K["sam"]!, K["lina"]!]), "typing made no key")
         let rumor = Enc.withId(NostrEvent(pubkey: K["sam"]!, createdAt: Int.now, kind: 14, tags: [["p", K["lina"]!]], content: "Hi"))
-        let out = try XCTUnwrap(try await enc.encrypt(rumor, people: [K["lina"]!]))
+        let sent = try await enc.encrypt(rumor, people: [K["lina"]!])
+        let out = try XCTUnwrap(sent)
         let envs = out.events.filter { $0.kind == Enc.key }
         XCTAssertNil(enc.typingForPeople(typing, people: [K["lina"]!]), "its envelopes not out yet: Lina could not open it")
         envs.forEach { enc.confirmed($0.id) }
