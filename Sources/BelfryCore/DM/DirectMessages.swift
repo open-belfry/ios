@@ -783,11 +783,14 @@ public final class DirectMessages: @unchecked Sendable {
         // never in a sealed conversation (the lead, 2026-11-21: docs/typing.md, not sealed yet)
         if sealed?.isSealed(conv) == true { return }
         let others = MailThreads.peers(conv).filter { $0 != me }
-        // nor in a format-3 conversation (docs/encrypted.md §6: no typing indicators in this version)
-        if let enc, enc.isEncrypted(others + [me]) { return }
         guard !others.isEmpty, others.allSatisfy(isHex64) else { return }
         let now = Int.now
         let rumor = GiftWrap.rumor(kind: Typing.kind, pubkey: me, tags: Typing.dmTags(others: others, stop: stop), content: "", createdAt: now)
+        // a format-3 conversation: kind 28572 with the key held for it, or nothing (docs/typing.md §7)
+        if let enc, enc.isEncrypted(others + [me]) {
+            for ev in enc.typingForPeople(rumor, people: others) ?? [] { await engine.publishTyping(ev, to: .main) }
+            return
+        }
         let signer = engine.signer
         for p in others {
             guard let w = try? await withTimeout(Typing.signerWait, "timeout: typing", {
@@ -803,6 +806,14 @@ public final class DirectMessages: @unchecked Sendable {
 
     /// A 21059 wrap to me: the typing rumor inside and its conversation (nil: not one for me).
     public func openTyping(_ wrap: NostrEvent) async -> (conv: String, author: String, createdAt: Int, stop: Bool)? {
+        // format 3 (docs/typing.md §7): a 28572 for me opens only with a key held here
+        if wrap.kind == Enc.typing {
+            guard wrap.hasTag("p", me), wrap.tag("h") == nil, let o = enc?.openTyping(wrap), o.rumor.pubkey != me else { return nil }
+            let r = o.rumor
+            let conv = MailThreads.nostrConv(author: r.pubkey, pTags: r.tagValues("p"), me: me)
+            if Notes.isNotes(conv, me: me) { return nil }
+            return (conv, r.pubkey, r.createdAt, Typing.isStop(r.tags))
+        }
         guard wrap.kind == Typing.wrapKind, wrap.hasTag("p", me),
               let o = try? await withTimeout(Typing.signerWait, "timeout: typing", { try await GiftWrap.unwrap(wrap, signer: self.engine.signer) }),
               o.rumor.kind == Typing.kind else { return nil }

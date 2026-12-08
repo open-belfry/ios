@@ -10,6 +10,8 @@ import Foundation
 
 public enum Enc {
     public static let list = 8570, key = 8571, msg = 8572, pack = 8573, ask = 8574, answer = 8575
+    /// docs/typing.md §7: a typing rumor (20100) framed exactly as an 8572, ephemeral outer kind.
+    public static let typing = 28572
     public static let seal = 13
     public static let maxList = 20
     public static let maxPeopleDevices = 100
@@ -373,24 +375,24 @@ public enum Enc {
     }
 
     /// §6 people: one 8572 per person (the sender's own copy silent), each under its own one-time key.
-    public static func peopleMessage(device: Data, rumor: NostrEvent, K: String, people: [String], me: String, fixed f: Fixed? = nil, receipt: Bool = false) throws -> [NostrEvent] {
+    public static func peopleMessage(device: Data, rumor: NostrEvent, K: String, people: [String], me: String, fixed f: Fixed? = nil, receipt: Bool = false, kind: Int = msg) throws -> [NostrEvent] {
         let r = withId(rumor)
         let s = eventJSON(try sealFor(device, r, K, f, 0))
         return try people.enumerated().map { i, a in
             let once = f?.oneTime ?? Crypto.random(32)
             let tags: [Tag] = [["p", a], ["d", alias(K, a)]] + (a == me ? [silent] : [])
-            return try signWith(once, kind: msg, createdAt: f?.at ?? now0(), tags: receipt ? Receipts.outerTags(tags) : tags,
+            return try signWith(once, kind: kind, createdAt: f?.at ?? now0(), tags: receipt ? Receipts.outerTags(tags) : tags,
                                 content: try encrypt(s, once, K, f?.nonce?(100 + i)), aux: f?.aux)
         }
     }
 
     /// §6 group: one 8572 by the sender's account (unsigned: the signer signs it); p per mention (§17.14).
-    public static func groupMessage(device: Data, rumor: NostrEvent, K: String, group: String, fixed f: Fixed? = nil, mentions: [String] = [], receipt: Bool = false) throws -> EventTemplate {
+    public static func groupMessage(device: Data, rumor: NostrEvent, K: String, group: String, fixed f: Fixed? = nil, mentions: [String] = [], receipt: Bool = false, kind: Int = msg) throws -> EventTemplate {
         let r = withId(rumor)
         var seen = Set<String>()
         let m = mentions.filter { isKey($0) && seen.insert($0).inserted }
         let tags: [Tag] = [["h", group], ["d", K]] + m.map { ["p", $0] }
-        return EventTemplate(kind: msg, content: eventJSON(try sealFor(device, r, K, f, 0)), tags: receipt ? Receipts.outerTags(tags) : tags, createdAt: f?.at ?? now0())
+        return EventTemplate(kind: kind, content: eventJSON(try sealFor(device, r, K, f, 0)), tags: receipt ? Receipts.outerTags(tags) : tags, createdAt: f?.at ?? now0())
     }
 
     /// The key a message names (its d: an alias for people, K for a group).
@@ -402,12 +404,12 @@ public enum Enc {
         return (s, r)
     }
     public static func openPeopleMessage(k: String, _ m: NostrEvent) throws -> (seal: NostrEvent, rumor: NostrEvent) {
-        guard valid(m), m.kind == msg else { throw Failure.notAMessage }
+        guard valid(m), m.kind == msg || m.kind == typing else { throw Failure.notAMessage }
         guard let kd = Data(hex: k), let s = try? decrypt(m.content, kd, m.pubkey) else { throw Failure.sealDoesNotOpen }
         return try openSeal(k, s)
     }
     public static func openGroupMessage(k: String, _ m: NostrEvent) throws -> (seal: NostrEvent, rumor: NostrEvent) {
-        guard valid(m), m.kind == msg else { throw Failure.notAMessage }
+        guard valid(m), m.kind == msg || m.kind == typing else { throw Failure.notAMessage }
         return try openSeal(k, m.content)
     }
 

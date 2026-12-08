@@ -431,6 +431,63 @@ public final class EncEngine: @unchecked Sendable {
         return (out, missing)
     }
 
+    // ---- typing (docs/typing.md §7, kind 28572) ---------------------------------------------------
+
+    /// The 28572s that tell the OTHER people of a conversation that I type (or stop), one copy each,
+    /// none to myself. Only with a key this device holds for exactly this conversation and would use
+    /// now: no key, no list read, no envelope; any doubt = nil (no typing event).
+    public func typingForPeople(_ rumor: NostrEvent, people: [String]) -> [NostrEvent]? {
+        let m = me
+        let all = Array(Set([m] + people)).sorted()
+        let others = all.filter { $0 != m }
+        guard !others.isEmpty, rumor.kind == Typing.kind, Enc.peopleOf(rumor) == Enc.peopleId(all) else { return nil }
+        if lock.withLock({ all.contains(where: world.unanswered.contains) }) { return nil }
+        guard listedHere() == .yes else { return nil }
+        var per = [(account: String, id: String)]()
+        for a in all {
+            switch devices(a) {
+            case .unknown: return nil
+            case .service: continue
+            case .chain(let c):
+                if c.fork || c.invalidAbove { return nil }
+                per.append((a, c.current.id))
+            }
+        }
+        let conv = Enc.peopleId(all)
+        let lists = Enc.peopleLists(per)
+        guard let key = lock.withLock({ Enc.pickKey(keys.values.map(\.held), conv: conv, lists: lists) }),
+              // its envelopes out already: the others can open it
+              lock.withLock({ keys[key.K]?.unconfirmed?.isEmpty ?? true }) else { return nil }
+        return try? Enc.peopleMessage(device: device, rumor: rumor, K: key.K, people: others, me: m, kind: Enc.typing)
+    }
+
+    /// The 28572 for private group H (signed by the signer): only with the group key this device
+    /// would use now, already judged against the group's devices; no 39002 read, no new key.
+    public func typingForGroup(_ h: String, rumor: NostrEvent) -> EventTemplate? {
+        guard rumor.kind == Typing.kind, groupEncrypts(h), listedHere() == .yes else { return nil }
+        let now = Int(Date().timeIntervalSince1970)
+        let held = lock.withLock { keys.values.filter { $0.held.conv == "g:" + h && $0.unconfirmedGroup == nil && !$0.held.lists.isEmpty } }
+        // the newest such key, not older than 30 days (§5)
+        guard let k = held.max(by: { $0.held.at < $1.held.at }), now - k.held.at <= 30 * 86400 else { return nil }
+        return try? Enc.groupMessage(device: device, rumor: Enc.withId(rumor), K: k.held.K, group: h, kind: Enc.typing)
+    }
+
+    /// A 28572: the typing rumor and where, when it opens and is accepted with a key this device
+    /// already holds. Anything else: nil, without a trace (no envelope fetched, nothing kept).
+    public func openTyping(_ e: NostrEvent) -> (rumor: NostrEvent, conv: String)? {
+        guard e.kind == Enc.typing, let d = Enc.named(e) else { return nil }
+        if let h = e.tag("h") {
+            guard let k = lock.withLock({ keys[d] }), k.held.conv == "g:" + h,
+                  let o = try? Enc.openGroupMessage(k: k.held.k, e), o.rumor.kind == Typing.kind,
+                  Enc.acceptGroupMessage(outer: e, seal: o.seal, rumor: o.rumor, group: h, devices: devices(o.rumor.pubkey)) == .ok else { return nil }
+            return (o.rumor, "g:" + h)
+        }
+        guard let K = lock.withLock({ byAlias[d] }), let key = lock.withLock({ keys[K] }),
+              let o = try? Enc.openPeopleMessage(k: key.held.k, e), o.rumor.kind == Typing.kind,
+              Enc.acceptPeopleMessage(outer: e, seal: o.seal, rumor: o.rumor, keyPeople: key.held.conv, devices: devices(o.rumor.pubkey)) == .ok else { return nil }
+        return (o.rumor, key.held.conv)
+    }
+
     /// The outbox took one of my envelopes out: confirmed.
     public func confirmed(_ id: String) {
         var changed = false

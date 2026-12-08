@@ -962,9 +962,10 @@ public final class SyncEngine: @unchecked Sendable {
     func subscribe(_ t: Target, _ r: Relay) {
         r.subscribe("live-" + t.rawValue, filters: filters(t) + (encFilters?(t) ?? []))
         // typing in my direct conversations: ephemeral wraps to me, from a few seconds ago on
-        if t == .main { r.subscribe("typing-dm", filters: [["kinds": [Typing.wrapKind], "#p": [me], "since": Int.now - 5]]) }
+        // and format 3's 28572s to me (docs/typing.md §7)
+        if t == .main { r.subscribe("typing-dm", filters: [["kinds": [Typing.wrapKind, Enc.typing], "#p": [me], "since": Int.now - 5]]) }
         lock.lock(); let g = typingGroup; let rg = receiptGroups; lock.unlock()
-        if t == .groups, let g { r.subscribe("typing", filters: [["kinds": [Typing.kind], "#h": [g], "since": Int.now - 5]]) }
+        if t == .groups, let g { r.subscribe("typing", filters: SyncEngine.typingFilters(g)) }
         if t == .groups, !rg.isEmpty { r.subscribe("receipts", filters: SyncEngine.receiptFilters(rg)) }
     }
 
@@ -1006,8 +1007,13 @@ public final class SyncEngine: @unchecked Sendable {
         let r = relays[.groups]
         lock.unlock()
         guard !same, let r, r.isUp else { return }
-        if let group { r.subscribe("typing", filters: [["kinds": [Typing.kind], "#h": [group], "since": Int.now - 5]]) }
+        if let group { r.subscribe("typing", filters: SyncEngine.typingFilters(group)) }
         else { r.unsubscribe("typing") }
+    }
+
+    /// An open group's typing: its 20100s, and its 28572s for a private group (docs/typing.md §7).
+    static func typingFilters(_ group: String) -> [[String: Any]] {
+        [["kinds": [Typing.kind, Enc.typing], "#h": [group], "since": Int.now - 5]]
     }
 
     /// Publishes a typing event, best effort: only on a socket that is up, never through the
@@ -1064,7 +1070,7 @@ public final class SyncEngine: @unchecked Sendable {
         r.onEvent = { [weak self] _, ev in
             guard let self else { return }
             // typing indicators are never kept (SPEC 19.66): handed over, signature checked
-            if ev.kind == Typing.kind || ev.kind == Typing.wrapKind {
+            if ev.kind == Typing.kind || ev.kind == Typing.wrapKind || ev.kind == Enc.typing {
                 if ev.isValid { self.onTyping?(ev) }
                 return
             }
