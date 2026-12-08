@@ -112,7 +112,7 @@ struct MailThreadRow: View {
         let name = t.name.isEmpty ? t.address : t.name
         Button(action: open) {
             HStack(alignment: .top, spacing: 10) {
-                SenderFace(address: t.address, name: t.name.isEmpty ? nil : t.name, unverified: t.unverified, size: 36)
+                SenderFace(address: t.address, name: t.name.isEmpty ? nil : t.name, unverified: !t.senderProven, size: 36)
                 VStack(alignment: .leading, spacing: 2) {
                     HStack(alignment: .firstTextBaseline, spacing: 6) {
                         Text(name).font(.body.weight(.semibold)).lineLimit(1)
@@ -424,7 +424,7 @@ struct MailThreadView: View {
         let s = t.state
         var lead = HeaderItem(key: "lead", icon: nil, text: "From \(firstName(t))", label: "From \(fullName(t))", accent: true)
         // CH-99: the sender's face leads the row, not a mail icon
-        lead.face = HeaderFace(address: t.address, name: t.name.isEmpty ? nil : t.name, unverified: t.unverified)
+        lead.face = HeaderFace(address: t.address, name: t.name.isEmpty ? nil : t.name, unverified: !t.senderProven)
         var items = [lead]
         items.append(HeaderItem(key: "state", icon: nil, text: s.status.label, label: s.status.label, chip: true, tint: s.status.tint))
         if let a = s.assignee {
@@ -462,7 +462,7 @@ struct MailThreadView: View {
                 .font(.footnote.weight(.semibold)).foregroundStyle(.secondary)
                 .accessibilityAddTraits(.isHeader)
             ForEach(t.mails, id: \.m.id) { it in
-                MailCard(it: it, alias: d.mailLocal(group), canReply: may && it.dir == .incoming && it.m.id == t.lastIn?.m.id, unverified: t.unverified) {
+                MailCard(it: it, alias: d.mailLocal(group), canReply: may && it.dir == .incoming && it.m.id == t.lastIn?.m.id) {
                     close()
                     composing = MailCompose(thread: t.id, draft: nil)
                 }
@@ -548,7 +548,7 @@ struct MailThreadView: View {
         switch e {
         case .mail(let it):
             MailPreviewLine(it: it, alias: model.derive.mailLocal(group), open: expanded.contains(it.m.id),
-                            canReply: may && it.dir == .incoming && it.m.id == t.lastIn?.m.id, unverified: t.unverified,
+                            canReply: may && it.dir == .incoming && it.m.id == t.lastIn?.m.id,
                             toggle: { withAnimation(.snappy(duration: 0.2)) { if expanded.contains(it.m.id) { expanded.remove(it.m.id) } else { expanded.insert(it.m.id) } } },
                             reply: { composing = MailCompose(thread: t.id, draft: nil) })
         case .reply(let r):
@@ -1003,11 +1003,11 @@ struct FullMailSheet: View {
 /// A card's small face (CH-99): the member who sent an answer, else the sender of an e-mail in.
 struct CardFace: View {
     let it: MailItem
-    /// The thread's CH-96 word; nil: this e-mail's own check.
+    /// Grey regardless (an unverified sender's screen); else this e-mail's own belfry-auth pass decides.
     var unverified: Bool?
     var body: some View {
         if it.dir == .outgoing, let by = it.by { Avatar(pubkey: by, size: 20) }
         else if it.dir == .outgoing { Image(systemName: "paperplane").imageScale(.small).foregroundStyle(MailTint.mailText) }
-        else { SenderFace(address: it.address, name: it.name.isEmpty ? nil : it.name, unverified: unverified ?? !it.verified, size: 20) }
+        else { SenderFace(address: it.address, name: it.name.isEmpty ? nil : it.name, unverified: unverified == true || !it.verified, size: 20) }
     }
 }

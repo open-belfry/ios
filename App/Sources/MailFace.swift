@@ -123,7 +123,9 @@ struct MailFace: View {
 /// e-mail's face is its SENDER, never a mail icon. A member's own picture when the address is a
 /// member's (their nip05); else the face the belfry serves for the address (MailFace: only the
 /// belfry's /avatar, never the sender's domain or Gravatar, PRIV-23), else the initials disc. An
-/// unverified sender (CH-96) gets the grey generic face. No favicon badge yet (no server piece).
+/// unproven sender gets the grey generic face: only belfry-auth pass earns a picture (the lead,
+/// 2026-12-08: a forged From never borrows a member's picture; Not spam or an answer proves
+/// nothing). No favicon badge yet (no server piece).
 struct SenderFace: View {
     @EnvironmentObject var model: AppModel
     let address: String
