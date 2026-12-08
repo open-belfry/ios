@@ -60,6 +60,35 @@ final class EncEngineTests: XCTestCase {
         XCTAssertTrue(enc.isEncrypted([K["sam"]!, K["lina"]!]))
     }
 
+    /// docs/typing.md §7: typing goes as a 28572 framed like an 8572, one copy per OTHER person,
+    /// only with a key already held whose envelopes are out; never a new key for typing.
+    func testTypingGoesAs28572OnlyWithAKeyHeld() async throws {
+        let (_, enc) = try samOn()
+        let typing = Enc.withId(NostrEvent(pubkey: K["sam"]!, createdAt: Int.now, kind: Typing.kind, tags: [["p", K["lina"]!]], content: ""))
+        XCTAssertNil(enc.typingForPeople(typing, people: [K["lina"]!]), "no key yet: no typing event, no key made")
+        XCTAssertFalse(enc.isEncrypted([K["sam"]!, K["lina"]!]), "typing made no key")
+        let rumor = Enc.withId(NostrEvent(pubkey: K["sam"]!, createdAt: Int.now, kind: 14, tags: [["p", K["lina"]!]], content: "Hi"))
+        let sent = try await enc.encrypt(rumor, people: [K["lina"]!])
+        let out = try XCTUnwrap(sent)
+        let envs = out.events.filter { $0.kind == Enc.key }
+        XCTAssertNil(enc.typingForPeople(typing, people: [K["lina"]!]), "its envelopes not out yet: Lina could not open it")
+        envs.forEach { enc.confirmed($0.id) }
+        let t = try XCTUnwrap(enc.typingForPeople(typing, people: [K["lina"]!]))
+        XCTAssertEqual(t.count, 1, "one copy per other person, none to myself")
+        XCTAssertEqual(t[0].kind, Enc.typing)
+        XCTAssertTrue(t[0].hasTag("p", K["lina"]!))
+        XCTAssertFalse(t[0].tags.contains(Enc.silent))
+        XCTAssertTrue(abs(t[0].createdAt - Int.now) <= 2, "created_at = now")
+        // Lina's device opens it with the key from her envelope, as a message
+        let linaEnv = try XCTUnwrap(envs.first { $0.hasTag("p", K["lina"]!) })
+        let k = try XCTUnwrap(try Enc.openPeopleEnvelope(device: sk("c1"), linaEnv)).rumor.content
+        let opened = try Enc.openPeopleMessage(k: k, t[0])
+        XCTAssertEqual(opened.rumor.kind, Typing.kind)
+        XCTAssertEqual(opened.rumor.id, typing.id)
+        // an 8572 (a message) is no typing event
+        XCTAssertNil(enc.openTyping(out.events.first { $0.kind == Enc.msg }!))
+    }
+
     /// §10, format 3: an e-mail out is a people message to {me, the belfry key}. The belfry is a
     /// service (its own device, no list): it gets an envelope and a copy it opens with its own
     /// key, and judges the key rumor as made by a device on my list.

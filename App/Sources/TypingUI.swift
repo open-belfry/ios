@@ -62,8 +62,17 @@ import SwiftUI
         let parts = body.components(separatedBy: "/e:")
         let group = parts[0], root = parts.count > 1 ? parts[1] : nil
         if m.locked(group) { return }
-        // never in a private group (MSG-43; the lead, 2026-12-07): who types there stays off the relay
-        if let g = m.derive.group(group), g.isPod, g.isPrivate { return }
+        // a private group: kind 28572 with the group key held here, or nothing (docs/typing.md §7)
+        if let g = m.derive.group(group), g.isPod, g.isPrivate {
+            guard let enc = m.dms?.enc else { return }
+            let rumor = NostrEvent(pubkey: m.me, createdAt: .now, kind: Typing.kind, tags: Typing.tags(group: group, root: root, stop: stop), content: "")
+            guard let t = enc.typingForGroup(group, rumor: rumor) else { return }
+            Task {
+                guard let ev = await e.signTyping(t) else { return }
+                await e.publishTyping(ev, to: .groups)
+            }
+            return
+        }
         Task {
             guard let ev = await e.signTyping(EventTemplate(kind: Typing.kind, content: "", tags: Typing.tags(group: group, root: root, stop: stop), createdAt: .now)) else { return }
             await e.publishTyping(ev, to: .groups)
@@ -81,7 +90,11 @@ import SwiftUI
                 // and nothing in a private group (MSG-43: no typing where everything is encrypted)
                 guard let g = m.derive.group(h), !(g.isPod && g.isPrivate), m.derive.inChannel(g, ev.pubkey) else { return }
                 self.take(place: Typing.place(group: h, root: ev.tag("e")), author: ev.pubkey, createdAt: ev.createdAt, stop: Typing.isStop(ev.tags))
-            } else if ev.kind == Typing.wrapKind, let t = await m.dms?.openTyping(ev) {
+            } else if ev.kind == Enc.typing, let h = ev.tag("h") {
+                // a private group's 28572: opened with its key held here, else dropped
+                guard let g = m.derive.group(h), let o = m.dms?.enc?.openTyping(ev), m.derive.inChannel(g, o.seen.from) else { return }
+                self.take(place: Typing.place(group: h, root: o.seen.root), author: o.seen.from, createdAt: o.seen.at, stop: o.seen.stop)
+            } else if ev.kind == Typing.wrapKind || ev.kind == Enc.typing, let t = await m.dms?.openTyping(ev) {
                 self.take(place: Typing.place(conv: t.conv), author: t.author, createdAt: t.createdAt, stop: t.stop)
             }
         }

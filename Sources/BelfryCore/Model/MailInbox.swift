@@ -56,6 +56,13 @@ public struct InboxThread: Hashable, Sendable, Identifiable {
     /// CH-96 (docs/mail.md "Unverified senders"): nothing proves who wrote it (no e-mail in it
     /// passed DKIM or SPF for its From), the channel never answered it by e-mail, and no steward
     /// accepted it.
+    /// CH-99 (the lead, 2026-12-08): the sender's own proof, for a face: an e-mail in from this
+    /// thread's address with belfry-auth pass. Not CH-96's state: Not spam or an answer proves nothing.
+    public var senderProven: Bool {
+        let a = address.lowercased()
+        return mails.contains { $0.dir == .incoming && $0.verified && $0.address.lowercased() == a }
+    }
+
     public var unverified: Bool {
         if accepted { return false }
         var incoming = false

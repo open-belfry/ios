@@ -84,6 +84,8 @@ struct MailFace: View {
     let address: String
     let name: String?
     var size: CGFloat = 40
+    /// The small envelope on its corner (the Messages list); off where the row already says e-mail.
+    var badge = true
     @State private var picture: UIImage?
 
     var body: some View {
@@ -99,11 +101,13 @@ struct MailFace: View {
         .frame(width: size, height: size)
         .clipShape(Circle())
         .overlay(alignment: .bottomTrailing) {
+            if badge {
             Image(systemName: "envelope.fill").font(.system(size: size * 0.24, weight: .semibold)).foregroundStyle(.white)
                 .frame(width: size * 0.42, height: size * 0.42)
                 .background(Color.secondary, in: Circle())
                 .overlay(Circle().stroke(Color(uiColor: .systemBackground), lineWidth: 1.5))
                 .offset(x: 3, y: 3)
+            }
         }
         .accessibilityHidden(true)
         // a row on screen asks; the demo and guests' reading mode ask nobody
@@ -112,5 +116,42 @@ struct MailFace: View {
             guard picture == nil, !model.isDemo, !address.isEmpty else { return }
             picture = await MailFaces.load(address: address, apiBase: model.config.apiBase)
         }
+    }
+}
+
+/// CH-99 (Xavier via the lead, 2026-12-08; boards Inbound e-mail v20 nAv, One shape v18): an
+/// e-mail's face is its SENDER, never a mail icon. A member's own picture when the address is a
+/// member's (their nip05); else the face the belfry serves for the address (MailFace: only the
+/// belfry's /avatar, never the sender's domain or Gravatar, PRIV-23), else the initials disc. An
+/// unproven sender gets the grey generic face: only belfry-auth pass earns a picture (the lead,
+/// 2026-12-08: a forged From never borrows a member's picture; Not spam or an answer proves
+/// nothing). No favicon badge yet (no server piece).
+struct SenderFace: View {
+    @EnvironmentObject var model: AppModel
+    let address: String
+    let name: String?
+    var unverified = false
+    var size: CGFloat = 36
+
+    var body: some View {
+        if unverified {
+            Image(systemName: "person.fill")
+                .font(.system(size: size * 0.5, weight: .medium))
+                .foregroundStyle(.white)
+                .frame(width: size, height: size)
+                .background(Color(uiColor: .systemGray3), in: Circle())
+                .accessibilityHidden(true)
+        } else if let pk = SenderFace.member(model, address) {
+            Avatar(pubkey: pk, size: size)
+        } else {
+            MailFace(address: address, name: name, size: size, badge: false)
+        }
+    }
+
+    /// The member whose address (nip05) ADDRESS is, if any.
+    static func member(_ model: AppModel, _ address: String) -> String? {
+        let a = address.trimmingCharacters(in: .whitespaces).lowercased()
+        guard !a.isEmpty else { return nil }
+        return model.profiles.first { $0.value.nip05?.lowercased() == a }?.key
     }
 }

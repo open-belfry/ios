@@ -10,6 +10,8 @@ import Foundation
 
 public enum Enc {
     public static let list = 8570, key = 8571, msg = 8572, pack = 8573, ask = 8574, answer = 8575
+    /// docs/typing.md §7: a typing rumor (20100) framed exactly as an 8572, ephemeral outer kind.
+    public static let typing = 28572
     public static let seal = 13
     public static let maxList = 20
     public static let maxPeopleDevices = 100
@@ -373,24 +375,59 @@ public enum Enc {
     }
 
     /// §6 people: one 8572 per person (the sender's own copy silent), each under its own one-time key.
-    public static func peopleMessage(device: Data, rumor: NostrEvent, K: String, people: [String], me: String, fixed f: Fixed? = nil, receipt: Bool = false) throws -> [NostrEvent] {
+    public static func peopleMessage(device: Data, rumor: NostrEvent, K: String, people: [String], me: String, fixed f: Fixed? = nil, receipt: Bool = false, kind: Int = msg) throws -> [NostrEvent] {
         let r = withId(rumor)
         let s = eventJSON(try sealFor(device, r, K, f, 0))
         return try people.enumerated().map { i, a in
             let once = f?.oneTime ?? Crypto.random(32)
             let tags: [Tag] = [["p", a], ["d", alias(K, a)]] + (a == me ? [silent] : [])
-            return try signWith(once, kind: msg, createdAt: f?.at ?? now0(), tags: receipt ? Receipts.outerTags(tags) : tags,
+            return try signWith(once, kind: kind, createdAt: f?.at ?? now0(), tags: receipt ? Receipts.outerTags(tags) : tags,
                                 content: try encrypt(s, once, K, f?.nonce?(100 + i)), aux: f?.aux)
         }
     }
 
     /// §6 group: one 8572 by the sender's account (unsigned: the signer signs it); p per mention (§17.14).
-    public static func groupMessage(device: Data, rumor: NostrEvent, K: String, group: String, fixed f: Fixed? = nil, mentions: [String] = [], receipt: Bool = false) throws -> EventTemplate {
+    public static func groupMessage(device: Data, rumor: NostrEvent, K: String, group: String, fixed f: Fixed? = nil, mentions: [String] = [], receipt: Bool = false, kind: Int = msg) throws -> EventTemplate {
         let r = withId(rumor)
         var seen = Set<String>()
         let m = mentions.filter { isKey($0) && seen.insert($0).inserted }
         let tags: [Tag] = [["h", group], ["d", K]] + m.map { ["p", $0] }
-        return EventTemplate(kind: msg, content: eventJSON(try sealFor(device, r, K, f, 0)), tags: receipt ? Receipts.outerTags(tags) : tags, createdAt: f?.at ?? now0())
+        return EventTemplate(kind: kind, content: eventJSON(try sealFor(device, r, K, f, 0)), tags: receipt ? Receipts.outerTags(tags) : tags, createdAt: f?.at ?? now0())
+    }
+
+    /// docs/typing.md §7: who types, read from a 28572 (vectors/typing-encrypted.json TypingSeen).
+    public struct TypingSeen: Equatable, Sendable {
+        public let from: String
+        public let at: Int
+        public let stop: Bool
+        /// people: the conversation's accounts but me, sorted; nil in a group
+        public let peers: [String]?
+        public let h: String?
+        public let root: String?
+    }
+
+    /// A 28572 opened with K's secret K_SECRET (a key already held) and accepted exactly as a message:
+    /// KEY_PEOPLE for a people conversation, GROUP for a private group; a 20100 not by ME, at most
+    /// `skew` s from NOW. Anything else: nil (dropped without a trace).
+    public static func readTyping(_ m: NostrEvent, k: String, keyPeople: String? = nil, group: String? = nil,
+                                  devices: (String) -> Devices, me: String, now: Int) -> TypingSeen? {
+        guard m.kind == typing else { return nil }
+        let o: (seal: NostrEvent, rumor: NostrEvent)
+        if let group {
+            guard let x = try? openGroupMessage(k: k, m) else { return nil }
+            o = x
+            guard acceptGroupMessage(outer: m, seal: o.seal, rumor: o.rumor, group: group, devices: devices(o.rumor.pubkey)) == .ok else { return nil }
+        } else {
+            guard let keyPeople, let x = try? openPeopleMessage(k: k, m) else { return nil }
+            o = x
+            guard acceptPeopleMessage(outer: m, seal: o.seal, rumor: o.rumor, keyPeople: keyPeople, devices: devices(o.rumor.pubkey)) == .ok else { return nil }
+        }
+        let r = o.rumor
+        guard r.kind == Typing.kind, r.pubkey != me, abs(r.createdAt - now) <= Int(Typing.skew) else { return nil }
+        let stop = Typing.isStop(r.tags)
+        if let group { return TypingSeen(from: r.pubkey, at: r.createdAt, stop: stop, peers: nil, h: group, root: one(r.tags, "e")) }
+        let peers = Array(Set([r.pubkey] + values(r.tags, "p").filter { isKey($0) })).filter { $0 != me }.sorted()
+        return TypingSeen(from: r.pubkey, at: r.createdAt, stop: stop, peers: peers, h: nil, root: nil)
     }
 
     /// The key a message names (its d: an alias for people, K for a group).
@@ -402,12 +439,12 @@ public enum Enc {
         return (s, r)
     }
     public static func openPeopleMessage(k: String, _ m: NostrEvent) throws -> (seal: NostrEvent, rumor: NostrEvent) {
-        guard valid(m), m.kind == msg else { throw Failure.notAMessage }
+        guard valid(m), m.kind == msg || m.kind == typing else { throw Failure.notAMessage }
         guard let kd = Data(hex: k), let s = try? decrypt(m.content, kd, m.pubkey) else { throw Failure.sealDoesNotOpen }
         return try openSeal(k, s)
     }
     public static func openGroupMessage(k: String, _ m: NostrEvent) throws -> (seal: NostrEvent, rumor: NostrEvent) {
-        guard valid(m), m.kind == msg else { throw Failure.notAMessage }
+        guard valid(m), m.kind == msg || m.kind == typing else { throw Failure.notAMessage }
         return try openSeal(k, m.content)
     }
 
