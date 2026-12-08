@@ -912,10 +912,9 @@ struct NewConversation: View {
         let _ = model.version
         let lists = NewConversation.lists(model, directory: directory ?? model.storedDirectory)
         let q = to.lowercased().trimmingCharacters(in: .whitespaces)
-        func hit(_ p: Pick) -> Bool { q.isEmpty || p.name.lowercased().contains(q) || (p.line?.lowercased().contains(q) ?? false) }
-        let agents = lists.agents.filter(hit)
+        let agents = lists.agents.filter { NewConversation.hit($0, q) }
         let recent = q.isEmpty ? lists.recent : []
-        let members = lists.members.filter(hit)
+        let members = lists.members.filter { NewConversation.hit($0, q) }
         NavigationStack {
             List {
                 Section {
@@ -943,6 +942,9 @@ struct NewConversation: View {
             }
         }
     }
+
+    /// Typed text Q (lowercased) finds P by name or by its second line (an address).
+    static func hit(_ p: Pick, _ q: String) -> Bool { q.isEmpty || p.name.lowercased().contains(q) || (p.line?.lowercased().contains(q) ?? false) }
 
     @ViewBuilder private func rows(_ list: [Pick]) -> some View {
         ForEach(list) { p in
