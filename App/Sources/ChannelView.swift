@@ -320,27 +320,7 @@ struct ChannelView: View {
                         if g != nil {
                             // who writes here, in place of the icon row (board messages/writing-channel)
                             WritingSwitch(center: model.typing, place: Typing.place(group: id, root: nil)) {
-                                let items = ChannelHeaderItems.items(model, id)
-                                let page = ChannelView.publicAddress(model, g)
-                                let line = OneHeader.gap(leading: 1, trailing: 2) - 24 - (failedSettings.isEmpty ? 0 : 30)
-                                let addressW = page.map { min(CGFloat($0.count) * 6.4 + 18, line * 0.6) } ?? 0
-                                HStack(spacing: 6) {
-                                    // CH-100 (Xavier, 2026-12-08): a public channel's line starts with the
-                                    // globe and where it is public, a link opening that page
-                                    if let page {
-                                        Link(destination: URL(string: "https://" + page) ?? URL(string: "https://" + model.config.domain)!) {
-                                            HStack(spacing: 3) {
-                                                Image(systemName: "globe").font(.caption2)
-                                                Text(page).font(.caption2).lineLimit(1).truncationMode(.tail)
-                                            }
-                                        }
-                                        .foregroundStyle(.secondary)
-                                        .frame(maxWidth: addressW, alignment: .leading)
-                                        .fixedSize(horizontal: false, vertical: true)
-                                        .accessibilityIdentifier("channel-public-address")
-                                    }
-                                    if !items.isEmpty { IconRow(items: items, font: .caption2, budget: max(60, line - addressW - (page == nil ? 0 : 6))) }
-                                }
+                                ChannelHeaderLine(id: id, group: g, line: OneHeader.gap(leading: 1, trailing: 2) - 24 - (failedSettings.isEmpty ? 0 : 30))
                             }
                         }
                     }
@@ -888,6 +868,36 @@ extension View {
             onScrollPhaseChange { _, phase in if phase == .interacting { action() } }
         } else {
             self
+        }
+    }
+}
+
+/// The channel header's second line (CH-100): a public channel's globe and address (a link of its
+/// own, opening the page), then the icon row with what fits in LINE points.
+struct ChannelHeaderLine: View {
+    @EnvironmentObject var model: AppModel
+    let id: String
+    let group: BelfryCore.Group?
+    let line: CGFloat
+
+    var body: some View {
+        let items = ChannelHeaderItems.items(model, id)
+        let page = ChannelView.publicAddress(model, group)
+        let addressW: CGFloat = page.map { min(CGFloat($0.count) * 6.4 + 18, line * 0.6) } ?? 0
+        let rest: CGFloat = max(60, line - addressW - (page == nil ? 0 : 6))
+        HStack(spacing: 6) {
+            if let page, let url = URL(string: "https://" + page) {
+                Link(destination: url) {
+                    HStack(spacing: 3) {
+                        Image(systemName: "globe").font(.caption2)
+                        Text(page).font(.caption2).lineLimit(1).truncationMode(.tail)
+                    }
+                }
+                .foregroundStyle(.secondary)
+                .frame(maxWidth: addressW, alignment: .leading)
+                .accessibilityIdentifier("channel-public-address")
+            }
+            if !items.isEmpty { IconRow(items: items, font: .caption2, budget: rest) }
         }
     }
 }
