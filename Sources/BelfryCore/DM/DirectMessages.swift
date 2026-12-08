@@ -1349,6 +1349,12 @@ public final class DirectMessages: @unchecked Sendable {
     /// and the text typed stays.
     public static let cantLookUp = "This address could not be checked just now. Try again."
     var lookUp: (String, String) async -> Discovery.Nip05Answer = { await Discovery.nip05Answer(name: $0, domain: $1, session: DirectMessages.quick) }
+    /// This belfry's names: its domain, the name it goes by and those it still answers under.
+    var ownDomains: Set<String> {
+        let c = engine.config
+        return Set(([c.domain] + [c.primary].compactMap { $0 } + (c.also ?? [])).map { $0.lowercased() })
+    }
+
     /// A NIP-05 lookup made while someone waits on Next: an answer in 6 s or none.
     static let quick: URLSession = {
         let c = URLSessionConfiguration.ephemeral
@@ -1377,7 +1383,8 @@ public final class DirectMessages: @unchecked Sendable {
         switch await lookUp(name, domain) {
         case .key(let pk): return "n:" + pk
         // this belfry's own names are never e-mailed by mistake when the lookup fails
-        case .failed where domain == engine.config.domain.lowercased(): throw BelfryError.invalid(DirectMessages.cantLookUp)
+        // (its other names too: belfry.json domains, primary and also)
+        case .failed where ownDomains.contains(domain): throw BelfryError.invalid(DirectMessages.cantLookUp)
         case .failed, .none: break
         }
         return "m:" + v

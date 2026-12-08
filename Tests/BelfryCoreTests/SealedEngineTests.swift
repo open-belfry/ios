@@ -653,6 +653,14 @@ final class SealedEngineTests: XCTestCase {
         XCTAssertNil(nobody)
         let down = try await dms.conv(for: "ana@down.example", people: [])
         XCTAssertEqual(down, "m:ana@down.example")
+        // the belfry's other names count as its own: a failed lookup there is never e-mail
+        var cfg = BelfryConfig.defaults(domain: "example.org")
+        cfg.also = ["old.example"]
+        let other = DirectMessages(engine: SyncEngine(config: cfg, db: try .memory(), signer: account, localOnly: false,
+                                                      attachmentsDir: FileManager.default.temporaryDirectory))
+        other.lookUp = { _, _ in .failed }
+        do { _ = try await other.conv(for: "lina@old.example", people: []); XCTFail("an own name left as e-mail") }
+        catch { XCTAssertEqual((error as? BelfryError)?.errorDescription, DirectMessages.cantLookUp) }
         // only a 200 with a names object is an answer
         XCTAssertEqual(Discovery.nip05Read(Data(#"{"names":{}}"#.utf8), status: 200, name: "lina"), .none)
         XCTAssertEqual(Discovery.nip05Read(Data(#"{"names":{"lina":"\#(lina)"}}"#.utf8), status: 200, name: "lina"), .key(lina))
