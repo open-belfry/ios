@@ -1,6 +1,6 @@
 {
-  "about": "The outbox: every write is saved first, then published in created_at order. Per relay (\"target\"), a transient error stops that relay's later items for this pass (order kept), other relays go on; a permanent error marks the item failed (shown with Retry) and does not block; \"duplicate:\" counts as sent. A pass runs on: enqueue, online, foreground, relay connected, and every 15 s while something is queued. An upload the file storage refuses with 4xx (\"upload failed (<status>…)\") other than 401, 408 or 429 is permanent: that message fails (web sync.ts, village-app 1834584; Android addition).",
-  "generated_by": "tools/vectors/build.mjs from the web chat (village-app, branch belfry-chat)",
+  "about": "The outbox: every write is saved first, then published in created_at order. Per relay (\"target\"), a transient error stops that relay's later items for this pass (order kept), other relays go on; a permanent error marks the item failed (shown with Retry) and does not block; \"duplicate:\" counts as sent. A pass runs on: enqueue, online, foreground, relay connected, and every 15 s while something is queued. An upload the file storage refuses with 4xx (\"upload failed (<status>…)\") other than 401, 408 or 429 is permanent: that message fails (web sync.ts, village-app 1834584; Android addition). A pass reads each item again from the store at its turn (shared rule, the lead 2026-12-08): an item gone from the store is skipped, not attempted; an item changed since the pass began is sent as its current copy (same localId and client_id); a pass never writes back an item that is no longer in the store (one taken out while it was being sent and then failing is not kept). One already sent when it was taken out counts as sent (it cannot be taken back). In a round, \"while_sending\" says what changes in the store while an item is being sent: \"drop\" removes items, \"update\" replaces items by localId with the fields given; \"sent_content\" is the content each sent item went with.",
+  "generated_by": "tools/vectors/build.mjs from the web chat (village-app, branch belfry-chat); the two \"during a pass\" sequences: belfry-ios (open-belfry/ios), from the lead's ruling 2026-12-08",
   "people": {
     "alice": {
       "pubkey": "40cdc7a8f540035aa9d3cd252c780b6e36b5b95815dbb45129895b93ca8ea072",
@@ -266,6 +266,160 @@
             "sent": [
               "B"
             ],
+            "remaining": []
+          }
+        }
+      ]
+    },
+    {
+      "name": "replaced or discarded during a pass",
+      "items": [
+        {
+          "localId": "A",
+          "target": "groups",
+          "created_at": 1793000101,
+          "status": "queued",
+          "tries": 0,
+          "content": "a"
+        },
+        {
+          "localId": "B",
+          "target": "groups",
+          "created_at": 1793000102,
+          "status": "queued",
+          "tries": 0,
+          "content": "b"
+        },
+        {
+          "localId": "C",
+          "target": "main",
+          "created_at": 1793000103,
+          "status": "queued",
+          "tries": 0,
+          "content": "c1"
+        },
+        {
+          "localId": "D",
+          "target": "main",
+          "created_at": 1793000104,
+          "status": "queued",
+          "tries": 0,
+          "content": "d"
+        },
+        {
+          "localId": "E",
+          "target": "groups",
+          "created_at": 1793000105,
+          "status": "queued",
+          "tries": 0,
+          "content": "e"
+        }
+      ],
+      "rounds": [
+        {
+          "retry": [],
+          "outcomes": {},
+          "while_sending": {
+            "A": {
+              "drop": [
+                "B"
+              ],
+              "update": [
+                {
+                  "localId": "C",
+                  "content": "c2"
+                }
+              ]
+            }
+          },
+          "expect": {
+            "attempted": [
+              "A",
+              "C",
+              "D",
+              "E"
+            ],
+            "sent": [
+              "A",
+              "C",
+              "D",
+              "E"
+            ],
+            "sent_content": {
+              "A": "a",
+              "C": "c2",
+              "D": "d",
+              "E": "e"
+            },
+            "remaining": []
+          }
+        }
+      ]
+    },
+    {
+      "name": "taken out while it was being sent",
+      "items": [
+        {
+          "localId": "F",
+          "target": "groups",
+          "created_at": 1793000201,
+          "status": "queued",
+          "tries": 0,
+          "content": "f"
+        },
+        {
+          "localId": "G",
+          "target": "main",
+          "created_at": 1793000202,
+          "status": "queued",
+          "tries": 0,
+          "content": "g"
+        },
+        {
+          "localId": "H",
+          "target": "main",
+          "created_at": 1793000203,
+          "status": "queued",
+          "tries": 0,
+          "content": "h"
+        }
+      ],
+      "rounds": [
+        {
+          "retry": [],
+          "outcomes": {
+            "F": "timeout: the relay did not answer",
+            "G": "invalid: bad"
+          },
+          "while_sending": {
+            "F": {
+              "drop": [
+                "F"
+              ]
+            },
+            "G": {
+              "drop": [
+                "G"
+              ]
+            },
+            "H": {
+              "drop": [
+                "H"
+              ]
+            }
+          },
+          "expect": {
+            "attempted": [
+              "F",
+              "G",
+              "H"
+            ],
+            "sent": [
+              "H"
+            ],
+            "sent_content": {
+              "H": "h"
+            },
             "remaining": []
           }
         }
