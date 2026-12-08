@@ -808,11 +808,10 @@ public final class DirectMessages: @unchecked Sendable {
     public func openTyping(_ wrap: NostrEvent) async -> (conv: String, author: String, createdAt: Int, stop: Bool)? {
         // format 3 (docs/typing.md §7): a 28572 for me opens only with a key held here
         if wrap.kind == Enc.typing {
-            guard wrap.hasTag("p", me), wrap.tag("h") == nil, let o = enc?.openTyping(wrap), o.rumor.pubkey != me else { return nil }
-            let r = o.rumor
-            let conv = MailThreads.nostrConv(author: r.pubkey, pTags: r.tagValues("p"), me: me)
+            guard wrap.hasTag("p", me), wrap.tag("h") == nil, let o = enc?.openTyping(wrap), let peers = o.seen.peers else { return nil }
+            let conv = "n:" + peers.joined(separator: ",")
             if Notes.isNotes(conv, me: me) { return nil }
-            return (conv, r.pubkey, r.createdAt, Typing.isStop(r.tags))
+            return (MailThreads.nostrConv(author: o.seen.from, pTags: peers, me: me), o.seen.from, o.seen.at, o.seen.stop)
         }
         guard wrap.kind == Typing.wrapKind, wrap.hasTag("p", me),
               let o = try? await withTimeout(Typing.signerWait, "timeout: typing", { try await GiftWrap.unwrap(wrap, signer: self.engine.signer) }),

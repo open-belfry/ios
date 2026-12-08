@@ -92,8 +92,8 @@ import SwiftUI
                 self.take(place: Typing.place(group: h, root: ev.tag("e")), author: ev.pubkey, createdAt: ev.createdAt, stop: Typing.isStop(ev.tags))
             } else if ev.kind == Enc.typing, let h = ev.tag("h") {
                 // a private group's 28572: opened with its key held here, else dropped
-                guard let g = m.derive.group(h), let o = m.dms?.enc?.openTyping(ev), o.rumor.pubkey != m.me, m.derive.inChannel(g, o.rumor.pubkey) else { return }
-                self.take(place: Typing.place(group: h, root: o.rumor.tag("e")), author: o.rumor.pubkey, createdAt: o.rumor.createdAt, stop: Typing.isStop(o.rumor.tags))
+                guard let g = m.derive.group(h), let o = m.dms?.enc?.openTyping(ev), m.derive.inChannel(g, o.seen.from) else { return }
+                self.take(place: Typing.place(group: h, root: o.seen.root), author: o.seen.from, createdAt: o.seen.at, stop: o.seen.stop)
             } else if ev.kind == Typing.wrapKind || ev.kind == Enc.typing, let t = await m.dms?.openTyping(ev) {
                 self.take(place: Typing.place(conv: t.conv), author: t.author, createdAt: t.createdAt, stop: t.stop)
             }

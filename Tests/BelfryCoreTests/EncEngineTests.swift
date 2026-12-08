@@ -85,7 +85,7 @@ final class EncEngineTests: XCTestCase {
         let opened = try Enc.openPeopleMessage(k: k, t[0])
         XCTAssertEqual(opened.rumor.kind, Typing.kind)
         XCTAssertEqual(opened.rumor.id, typing.id)
-        // a 28572 that is not a typing rumor opens nothing as typing
+        // an 8572 (a message) is no typing event
         XCTAssertNil(enc.openTyping(out.events.first { $0.kind == Enc.msg }!))
     }
 

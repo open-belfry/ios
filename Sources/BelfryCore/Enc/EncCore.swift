@@ -395,6 +395,41 @@ public enum Enc {
         return EventTemplate(kind: kind, content: eventJSON(try sealFor(device, r, K, f, 0)), tags: receipt ? Receipts.outerTags(tags) : tags, createdAt: f?.at ?? now0())
     }
 
+    /// docs/typing.md §7: who types, read from a 28572 (vectors/typing-encrypted.json TypingSeen).
+    public struct TypingSeen: Equatable, Sendable {
+        public let from: String
+        public let at: Int
+        public let stop: Bool
+        /// people: the conversation's accounts but me, sorted; nil in a group
+        public let peers: [String]?
+        public let h: String?
+        public let root: String?
+    }
+
+    /// A 28572 opened with K's secret K_SECRET (a key already held) and accepted exactly as a message:
+    /// KEY_PEOPLE for a people conversation, GROUP for a private group; a 20100 not by ME, at most
+    /// `skew` s from NOW. Anything else: nil (dropped without a trace).
+    public static func readTyping(_ m: NostrEvent, k: String, keyPeople: String? = nil, group: String? = nil,
+                                  devices: (String) -> Devices, me: String, now: Int) -> TypingSeen? {
+        guard m.kind == typing else { return nil }
+        let o: (seal: NostrEvent, rumor: NostrEvent)
+        if let group {
+            guard let x = try? openGroupMessage(k: k, m) else { return nil }
+            o = x
+            guard acceptGroupMessage(outer: m, seal: o.seal, rumor: o.rumor, group: group, devices: devices(o.rumor.pubkey)) == .ok else { return nil }
+        } else {
+            guard let keyPeople, let x = try? openPeopleMessage(k: k, m) else { return nil }
+            o = x
+            guard acceptPeopleMessage(outer: m, seal: o.seal, rumor: o.rumor, keyPeople: keyPeople, devices: devices(o.rumor.pubkey)) == .ok else { return nil }
+        }
+        let r = o.rumor
+        guard r.kind == Typing.kind, r.pubkey != me, abs(r.createdAt - now) <= Int(Typing.skew) else { return nil }
+        let stop = Typing.isStop(r.tags)
+        if let group { return TypingSeen(from: r.pubkey, at: r.createdAt, stop: stop, peers: nil, h: group, root: one(r.tags, "e")) }
+        let peers = Array(Set([r.pubkey] + values(r.tags, "p").filter { isKey($0) })).filter { $0 != me }.sorted()
+        return TypingSeen(from: r.pubkey, at: r.createdAt, stop: stop, peers: peers, h: nil, root: nil)
+    }
+
     /// The key a message names (its d: an alias for people, K for a group).
     public static func named(_ e: NostrEvent) -> String? { one(e.tags, "d") }
 

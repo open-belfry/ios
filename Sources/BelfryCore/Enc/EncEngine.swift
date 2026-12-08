@@ -474,18 +474,17 @@ public final class EncEngine: @unchecked Sendable {
 
     /// A 28572: the typing rumor and where, when it opens and is accepted with a key this device
     /// already holds. Anything else: nil, without a trace (no envelope fetched, nothing kept).
-    public func openTyping(_ e: NostrEvent) -> (rumor: NostrEvent, conv: String)? {
+    public func openTyping(_ e: NostrEvent) -> (seen: Enc.TypingSeen, conv: String)? {
         guard e.kind == Enc.typing, let d = Enc.named(e) else { return nil }
+        let now = Int(Date().timeIntervalSince1970)
         if let h = e.tag("h") {
             guard let k = lock.withLock({ keys[d] }), k.held.conv == "g:" + h,
-                  let o = try? Enc.openGroupMessage(k: k.held.k, e), o.rumor.kind == Typing.kind,
-                  Enc.acceptGroupMessage(outer: e, seal: o.seal, rumor: o.rumor, group: h, devices: devices(o.rumor.pubkey)) == .ok else { return nil }
-            return (o.rumor, "g:" + h)
+                  let seen = Enc.readTyping(e, k: k.held.k, group: h, devices: devices, me: me, now: now) else { return nil }
+            return (seen, "g:" + h)
         }
         guard let K = lock.withLock({ byAlias[d] }), let key = lock.withLock({ keys[K] }),
-              let o = try? Enc.openPeopleMessage(k: key.held.k, e), o.rumor.kind == Typing.kind,
-              Enc.acceptPeopleMessage(outer: e, seal: o.seal, rumor: o.rumor, keyPeople: key.held.conv, devices: devices(o.rumor.pubkey)) == .ok else { return nil }
-        return (o.rumor, key.held.conv)
+              let seen = Enc.readTyping(e, k: key.held.k, keyPeople: key.held.conv, devices: devices, me: me, now: now) else { return nil }
+        return (seen, key.held.conv)
     }
 
     /// The outbox took one of my envelopes out: confirmed.
