@@ -9,6 +9,16 @@ import SwiftUI
 
 struct ThreadRoute: Hashable { let group: String; let root: String; var reply = false; /** A reply to centre and flash (a message link). */ var focus: String? = nil }
 
+extension ChannelView {
+    /// CH-100: where a public channel or group is public, short ("riversidecommons.org/garden"):
+    /// the belfry's primary name and the page's slug (the web's ChannelMenu, chat 1327039). Nil when
+    /// it is members only or has no slug.
+    static func publicAddress(_ model: AppModel, _ g: BelfryCore.Group?) -> String? {
+        guard let g, model.derive.isPublic(g), let w = model.derive.webPage(g), !w.slug.isEmpty else { return nil }
+        return (model.config.primary ?? model.config.domain) + "/" + w.slug
+    }
+}
+
 struct ChannelView: View {
     @EnvironmentObject var model: AppModel
     @Environment(\.openChannel) private var openChannel
@@ -297,7 +307,8 @@ struct ChannelView: View {
             ToolbarItem(placement: .principal) {
                 HStack(spacing: 6) {
                 // one shape: the title, then the icon row (people, pinned, to-dos, files, events)
-                Button { togglePull() } label: {
+                // not a Button: the public address inside it is a link of its own (CH-100)
+                SwiftUI.Group {
                     // everything from the left, the caret at the right end (Xavier, 2026-12-08)
                     HStack(spacing: 6) {
                     VStack(alignment: .leading, spacing: 1) {
@@ -309,21 +320,30 @@ struct ChannelView: View {
                         if g != nil {
                             // who writes here, in place of the icon row (board messages/writing-channel)
                             WritingSwitch(center: model.typing, place: Typing.place(group: id, root: nil)) {
-                                let items = ChannelHeaderItems.items(model, id)
-                                if !items.isEmpty { IconRow(items: items, font: .caption2) }
+                                ChannelHeaderLine(id: id, group: g, line: OneHeader.gap(leading: 1, trailing: 2) - 24 - (failedSettings.isEmpty ? 0 : 30))
                             }
                         }
                     }
+                    // the title and its line take their width first; the spacer only gets what is left
+                    // (sharing it evenly gave the title ~88 pt: '#Repair c…')
+                    .layoutPriority(1)
                     Spacer(minLength: 0)
                     Image(systemName: "chevron.down").font(.caption.weight(.bold)).foregroundStyle(.secondary)
                         .rotationEffect(.degrees(pull == .closed ? 0 : 180))
                     }
                     .contentShape(Rectangle())
+                    .onTapGesture { togglePull() }
                 }
                 .frame(width: OneHeader.gap(leading: 1, trailing: 2) - (failedSettings.isEmpty ? 0 : 30), alignment: .leading)
+                .accessibilityElement(children: .combine)
+                .accessibilityAddTraits(.isButton)
                 .accessibilityIdentifier("channel-header")
                 .accessibilityLabel(headerLabel)
                 .accessibilityHint("Shows more about this conversation")
+                .accessibilityAction { togglePull() }
+                .accessibilityAction(named: "Open the public page") {
+                    if let page = ChannelView.publicAddress(model, g), let u = URL(string: "https://" + page) { UIApplication.shared.open(u) }
+                }
                 // a settings change refused for good (SPEC 19.37): tap for what failed
                 if !failedSettings.isEmpty {
                     Button { settingsIssue = true } label: {
@@ -851,6 +871,50 @@ extension View {
             onScrollPhaseChange { _, phase in if phase == .interacting { action() } }
         } else {
             self
+        }
+    }
+}
+
+/// The channel header's second line (CH-100): a public channel's globe and address (a link of its
+/// own, opening the page), then the icon row with what fits in LINE points.
+struct ChannelHeaderLine: View {
+    @EnvironmentObject var model: AppModel
+    let id: String
+    let group: BelfryCore.Group?
+    let line: CGFloat
+
+    /// A toolbar lays its content out at its natural width, so nothing here may count on SwiftUI
+    /// truncating: the address is shortened by hand to the room the icons leave.
+    static let charW: CGFloat = 6.4
+
+    static func fitted(_ page: String, room: CGFloat) -> String {
+        let n = Int((room - 16) / charW)
+        if page.count <= n { return page }
+        return n < 6 ? "" : String(page.prefix(n - 1)) + "…"
+    }
+
+    var body: some View {
+        let items = ChannelHeaderItems.items(model, id)
+        let page = ChannelView.publicAddress(model, group)
+        let need: CGFloat = page.map { CGFloat($0.count) * Self.charW + 16 } ?? 0
+        // the icons get what the whole address leaves, at least 40 % of the line
+        let iconBudget: CGFloat = page == nil ? line : max(line * 0.4, line - need - 6)
+        let keep = Set(HeaderRow.fit(items.map { (key: $0.key, width: IconRow.width($0)) }, budget: Double(iconBudget), gap: 8))
+        let iconsW: CGFloat = CGFloat(items.filter { keep.contains($0.key) }.map(IconRow.width).reduce(0, +)) + CGFloat(max(0, keep.count - 1)) * 8
+        let shown = page.map { Self.fitted($0, room: line - iconsW - (iconsW > 0 ? 6 : 0)) } ?? ""
+        HStack(spacing: 6) {
+            if let page, !shown.isEmpty, let url = URL(string: "https://" + page) {
+                Link(destination: url) {
+                    HStack(spacing: 3) {
+                        Image(systemName: "globe").font(.caption2)
+                        Text(shown).font(.caption2).lineLimit(1).fixedSize()
+                    }
+                }
+                .foregroundStyle(.secondary)
+                .accessibilityLabel(page)
+                .accessibilityIdentifier("channel-public-address")
+            }
+            if !items.isEmpty { IconRow(items: items, font: .caption2, budget: iconBudget) }
         }
     }
 }
