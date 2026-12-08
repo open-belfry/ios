@@ -126,21 +126,3 @@ struct OneHeader: View {
         .accessibilityHint("Shows more")
     }
 }
-
-/// A header in the bar's leading slot (after ☰ or the back button), without the iOS 26 glass
-/// that bar items get: it reads as the bar's title, not as a button.
-struct LeadingTitle<Content: View>: ToolbarContent {
-    @ViewBuilder let content: () -> Content
-
-    var body: some ToolbarContent {
-        #if compiler(>=6.2)
-        if #available(iOS 26.0, *) {
-            ToolbarItem(placement: .topBarLeading) { content() }.sharedBackgroundVisibility(.hidden)
-        } else {
-            ToolbarItem(placement: .topBarLeading) { content() }
-        }
-        #else
-        ToolbarItem(placement: .topBarLeading) { content() }
-        #endif
-    }
-}

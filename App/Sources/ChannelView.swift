@@ -294,11 +294,7 @@ struct ChannelView: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             if !embedded {
-            if !pushed { ToolbarItem(placement: .topBarLeading) { DrawerButton() } }
-            // in the leading slot, after ☰ or the back button: a centred title view is capped at
-            // the width it can keep centred (≈130 pt with the bell and search on the right), so
-            // the caret could not reach the right side (run 47994387822)
-            LeadingTitle {
+            ToolbarItem(placement: .principal) {
                 HStack(spacing: 6) {
                 // one shape: the title, then the icon row (people, pinned, to-dos, files, events)
                 Button { togglePull() } label: {
@@ -338,6 +334,7 @@ struct ChannelView: View {
                 }
                 }
             }
+            if !pushed { ToolbarItem(placement: .topBarLeading) { DrawerButton() } }
             ToolbarItemGroup(placement: .topBarTrailing) {
                 // the bell (one-shape/anatomy, Xavier 2026-11-22): off by default; on = every message
                 if let g, g.type == .channel || g.isPod, !locked, !model.guestReading, !model.derive.amGuest { BellButton(id: id) }
