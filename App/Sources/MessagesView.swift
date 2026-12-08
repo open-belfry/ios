@@ -899,6 +899,8 @@ struct NewConversation: View {
     @State private var error: String?
     /// The belfry's member directory (kept from the last answer, refreshed on open)
     @State private var directory: [DirMember]?
+    /// Next is checking the address (NIP-05, /whois: up to ~6 s): locked, with progress
+    @State private var checking = false
 
     /// Someone in the list: a name (never a key) and a second line.
     struct Pick: Identifiable, Hashable {
@@ -921,6 +923,7 @@ struct NewConversation: View {
                     TextField("A name, name@\(model.config.domain) or an e-mail address", text: $to)
                         .textInputAutocapitalization(.never).autocorrectionDisabled().keyboardType(.emailAddress)
                         .onSubmit(go)
+                        .disabled(checking)
                         .accessibilityIdentifier("new-message-to")
                     if let error { Text(error).font(.caption).foregroundStyle(.red) }
                 }
@@ -934,7 +937,11 @@ struct NewConversation: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
-                ToolbarItem(placement: .confirmationAction) { Button("Next", action: go).disabled(to.isEmpty) }
+                // buttons lock and show progress (Xavier's rule)
+                ToolbarItem(placement: .confirmationAction) {
+                    if checking { ProgressView().accessibilityLabel("Checking the address") }
+                    else { Button("Next", action: go).disabled(to.isEmpty) }
+                }
             }
             .task {
                 guard !model.isDemo, model.engine != nil else { return }
@@ -1017,14 +1024,18 @@ struct NewConversation: View {
     }
 
     func go() {
+        guard !checking, !to.isEmpty else { return }
         let gone = model.derive.removed
         let people = model.profiles.filter { !gone.contains($0.key) }.map { (pubkey: $0.key, name: $0.value.name ?? "", nip05: $0.value.nip05) }
+        checking = true
+        error = nil
         Task {
+            defer { checking = false }
             do {
                 if let c = try await model.dms?.conv(for: to, people: people) { open(c) } else { error = "That's not a member nor an e-mail address." }
             } catch {
-                // a name at this belfry whose lookup failed: never opened as e-mail; what was typed stays
-                self.error = DirectMessages.cantLookUp
+                // its own words (outside this belfry, can't check); what was typed stays
+                self.error = (error as? BelfryError)?.errorDescription ?? DirectMessages.cantLookUp
             }
         }
     }
