@@ -571,8 +571,10 @@ struct ChannelView: View {
                 if let root = model.derive.threadsInOrder(id).max(by: { $0.info.count < $1.info.count })?.root { thread = ThreadRoute(group: id, root: root) }
             }
         case "reflink":
-            DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
-                if let root = model.derive.messages(id).last(where: { $0.text.hasPrefix("Who waters the garden") }) { thread = ThreadRoute(group: id, root: root.id) }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 2.5) {
+                if let root = model.derive.messages("general").last(where: { $0.text.hasPrefix("Who waters the garden") }) {
+                    model.openThread = ThreadRoute(group: "general", root: root.id)
+                }
             }
         case "threadlong":
             DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {

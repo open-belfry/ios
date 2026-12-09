@@ -355,14 +355,15 @@ final class MenuShots: XCTestCase {
     /// Xavier 2026-12-09: the thread stayed on top), and its box shows the words without marks.
     func testRefInThread() {
         let app = launch("reflink")
-        let box = app.buttons["ref-box"].firstMatch
-        XCTAssertTrue(box.waitForExistence(timeout: 10), "no message box in the thread")
+        XCTAssertTrue(app.staticTexts["Who waters the garden this week?"].waitForExistence(timeout: 12), "the thread did not open")
+        let box = app.buttons.matching(NSPredicate(format: "identifier == 'ref-box' AND label CONTAINS 'Watering this week'")).firstMatch
+        XCTAssertTrue(box.waitForExistence(timeout: 5), "no box of the #Garden message in the thread")
         XCTAssertFalse(box.label.contains("**"), "the box shows the markdown's marks: \(box.label)")
         shot("200a-reflink-thread")
         box.tap()
         let garden = app.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", "The basil did not survive")).firstMatch
         XCTAssertTrue(garden.waitForExistence(timeout: 8), "the tap did not open #Garden")
-        XCTAssertFalse(app.buttons["ref-box"].firstMatch.isHittable && app.staticTexts["Who waters the garden this week?"].isHittable, "the thread is still on top")
+        XCTAssertFalse(app.staticTexts["Who waters the garden this week?"].isHittable, "the thread is still on top")
         shot("200b-reflink-opened")
     }
 
