@@ -356,6 +356,11 @@ enum Demo {
         msg(ps["dev"]!, "garden-3f2a", now - 2 * day + 200, "The rota is still this one \(chat)c/garden-3f2a/m/\(rota.id)")
         msg(ps["ana"]!, "garden-3f2a", now - 2 * day + 300, "Who can help Chloé with this? \(chat)c/general/todo/\(compost.id)")
         msg(ps["chloe"]!, "garden-3f2a", now - 2 * day + 400, "Thanks, the compost comes on Friday.")
+        // a thread in #general whose reply links a message of #Garden written in markdown (the box's
+        // two lines without marks; a tap opens it, 2026-12-09)
+        let plan = msg(ps["chloe"]!, "general", now - 3 * 3600, "Who waters the garden this week?")
+        msg(ps["ben"]!, "garden-3f2a", now - 3 * day, "**Watering this week** _Mon_ Ana, _Wed_ me, _Fri_ Chloé. `Ask` if you swap.")
+        reply(ps["dev"]!, plan, now - 3 * 3600 + 300, "Here it is \(chat)c/garden-3f2a/m/\(evs.last { $0.content.hasPrefix("**Watering this week**") }!.id)")
         msg(ps["dev"]!, "repair-cafe-91bc", now - 3 * day, "Who can fix a **sewing machine**? Asking for Mrs. Dupont.")
         msg(ps["emma"]!, "kitchen-7d10", now - 6 * 3600, "Soup on Thursday, I need two helpers to chop.")
         // 2026-11-16 (bottom bar): #proposals (under its default name: shown as is since 2026-11-17), a group Sam is in

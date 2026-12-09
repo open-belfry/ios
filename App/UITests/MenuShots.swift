@@ -351,6 +351,26 @@ final class MenuShots: XCTestCase {
         shot("55h-request-open-test")
     }
 
+    /// A message link in a thread reply opens the message in its channel (it "didn't do anything",
+    /// Xavier 2026-12-09: the thread stayed on top), and its box shows the words without marks.
+    func testRefInThread() {
+        for (screen, name) in [("reflink", "200a"), ("reflinkhome", "200c")] {
+            let app = launch(screen)
+            XCTAssertTrue(app.staticTexts["Who waters the garden this week?"].waitForExistence(timeout: 12), "\(screen): the thread did not open")
+            sleep(1)
+            shot("\(name)-reflink-thread")
+            let boxes = app.buttons.matching(identifier: "ref-box")
+            let box = (0..<boxes.count).map { boxes.element(boundBy: $0) }.last { $0.isHittable }
+            XCTAssertNotNil(box, "\(screen): no box in the thread")
+            XCTAssertFalse(box?.label.contains("**") ?? false, "the box shows the markdown's marks: \(box?.label ?? "")")
+            box?.tap()
+            let garden = app.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", "The basil did not survive")).firstMatch
+            XCTAssertTrue(garden.waitForExistence(timeout: 8), "\(screen): the tap did not open #Garden")
+            shot("\(name)-reflink-opened")
+            app.terminate()
+        }
+    }
+
     /// MSG-23: a long press on a reaction chip opens its own menu (who reacted, All reactions), never
     /// the message's; All reactions opens the sheet.
     func testReactorsLongPress() {

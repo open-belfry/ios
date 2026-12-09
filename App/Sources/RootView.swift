@@ -612,7 +612,7 @@ struct RootView: View {
         case "meplace", "typingsetting", "enconlydevice":
             selection = .channel(generalId)
             DispatchQueue.main.asyncAfter(deadline: .now() + 2) { path.append(PlaceRoute.me) }
-        case "feed", "bellsheet", "belleverything", "reactors", "thread", "details", "invite", "invitesearch", "inviteexternal", "actions", "pulldown", "pullfull", "menu", "delete", "edit", "threadscreen", "threadlong", "chsearch", "add", "composer", "composermention", "encelsewhere", "encelsewheredone", "typing", "typingtwo", "typingmany": selection = .channel(generalId)
+        case "feed", "bellsheet", "belleverything", "reactors", "thread", "details", "invite", "invitesearch", "inviteexternal", "actions", "pulldown", "pullfull", "menu", "delete", "edit", "threadscreen", "threadlong", "reflink", "chsearch", "add", "composer", "composermention", "encelsewhere", "encelsewheredone", "typing", "typingtwo", "typingmany": selection = .channel(generalId)
         case "drawer", "channels":
             selection = .channel(generalId)
             DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { openDrawer() }
@@ -682,6 +682,15 @@ struct RootView: View {
             if model.launch.screen == "receiptsoff" { model.receiptSettings.readReceipts = false }
             selection = .channel("repair-cafe-91bc")
         case "channelpin": selection = .channel("repair-cafe-91bc")
+        case "reflinkhome":
+            // a thread of #general opened over the chat pushed on Home (the message-link fix's test)
+            model.tab = .home
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { homePath.append(ChatRoute(id: generalId)) }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 3.5) {
+                if let root = model.derive.messages(generalId).last(where: { $0.text.hasPrefix("Who waters the garden") }) {
+                    model.openThread = ThreadRoute(group: generalId, root: root.id)
+                }
+            }
         case "homemessages":
             // Home's Messages tile: Messages pushed on Home (‹ only, no ☰)
             model.tab = .home

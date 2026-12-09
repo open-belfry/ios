@@ -172,6 +172,8 @@ struct ChannelView: View {
             }
             .onChange(of: focus) { _, next in
                 guard let next else { return }
+                // a message link opened from a thread here: the thread goes, the message shows
+                thread = nil
                 pendingFocus = next
                 tryJump(rows: rows, proxy)
             }
@@ -369,7 +371,17 @@ struct ChannelView: View {
         } message: {
             Text(failedSettings.map(SettingsQueue.message).first ?? "")
         }
-        .navigationDestination(item: $thread) { r in ThreadView(group: r.group, rootId: r.root, focusReply: r.reply, focusId: r.focus).overRoot() }
+        .navigationDestination(item: $thread) { r in
+            ThreadView(group: r.group, rootId: r.root, focusReply: r.reply, focusId: r.focus).overRoot()
+                // a link tapped in the thread (a message box, a channel) closes the thread first, then
+                // opens it: pushed over a thread shown by this item, the chat never showed (Home,
+                // Calendar, Groups: "Tapping on the preview of the message linked doesn't do
+                // anything", Xavier 2026-12-09)
+                .environment(\.openChannel) { gid, mid in
+                    thread = nil
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) { openChannel(gid, mid) }
+                }
+        }
         .navigationDestination(item: $place) { p in
             ChannelPlaceView(id: id, place: p, go: { g in back(to: g) }, filter: { t in place = nil; withAnimation { topic = t } }).overRoot()
         }
@@ -564,6 +576,12 @@ struct ChannelView: View {
         case "threadscreen":
             DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
                 if let root = model.derive.threadsInOrder(id).max(by: { $0.info.count < $1.info.count })?.root { thread = ThreadRoute(group: id, root: root) }
+            }
+        case "reflink":
+            DispatchQueue.main.asyncAfter(deadline: .now() + 2.5) {
+                if let root = model.derive.messages("general").last(where: { $0.text.hasPrefix("Who waters the garden") }) {
+                    model.openThread = ThreadRoute(group: "general", root: root.id)
+                }
             }
         case "threadlong":
             DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
