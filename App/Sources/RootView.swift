@@ -744,7 +744,7 @@ struct RootView: View {
             selection = .channel(generalId)
             DispatchQueue.main.asyncAfter(deadline: .now() + 2) { push(PlaceRoute.linked) }
         case "mentions": selection = .mentions
-        case "requests", "requestopen", "requestundo", "requestaccepted", "requestfailed", "vouchwho", "requestthread": selection = .requests
+        case "requests", "requestopen", "requestundo", "requestaccepted", "requestfailed", "vouchwho", "requestthread", "requestlist": selection = .requests
         case "directory", "membersagents", "memberssearch": selection = .members
         case "settings":
             selection = .channel(generalId)

@@ -253,7 +253,9 @@ public extension Derive {
     func groupRequestsFor(_ g: Group) -> [Application] {
         guard g.closed, !g.applications.isEmpty else { return [] }
         if decidesRequests(g) { return g.applications }
-        if g.vouches > 0 && g.members.contains(me) && !isGuest(me) && !isAgent(me) { return g.applications.filter { $0.pubkey != me } }
+        // every member sees them, reacts and replies (ONB-89, the lead 2026-12-09); only its own
+        // stewards decide
+        if g.members.contains(me) && !isGuest(me) && !isAgent(me) { return g.applications.filter { $0.pubkey != me } }
         return []
     }
 

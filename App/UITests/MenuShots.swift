@@ -329,6 +329,11 @@ final class MenuShots: XCTestCase {
     /// at once, Undo puts it back); a tap opens the request, where Accept / Decline are.
     func testRequestSwipe() {
         let app = launch("requests")
+        // Members: one line with the count; it opens the pending requests (Xavier, 2026-12-09)
+        let line = app.buttons["requests-pending"]
+        XCTAssertTrue(line.waitForExistence(timeout: 10), "no pending requests line on Members")
+        XCTAssertFalse(app.descendants(matching: .any)["request-row"].exists, "the request rows are still on Members")
+        line.tap()
         let rows = app.descendants(matching: .any).matching(identifier: "request-row")
         XCTAssertNotNil(hittable(rows, timeout: 10), "no request rows on Members")
         XCTAssertFalse(app.buttons["Accept"].exists, "Accept is still a button in the list")
@@ -337,7 +342,8 @@ final class MenuShots: XCTestCase {
         sleep(1)
         let accept = app.buttons.matching(identifier: "request-swipe-accept").firstMatch
         if accept.exists && accept.isHittable { accept.tap() }
-        let undo = app.buttons["request-undo"]
+        shot("55l-request-after-swipe-test")
+        let undo = app.descendants(matching: .any).matching(identifier: "request-undo").firstMatch
         XCTAssertTrue(undo.waitForExistence(timeout: 5), "no Undo after the swipe")
         XCTAssertEqual(rows.count, before - 1, "the accepted request is still in the list")
         shot("55g-request-undo-test")

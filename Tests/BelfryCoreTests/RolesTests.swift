@@ -124,8 +124,8 @@ final class RequestsTests: XCTestCase {
         guard let g = b.group(gid) else { return XCTFail("no group") }
         XCTAssertEqual(g.ownStewards, [maker, cohost])
         XCTAssertFalse(b.decidesRequests(g), "a belfry admin in the 39001 is not this group's steward")
-        XCTAssertEqual(b.groupRequestsFor(g).count, 0)
-        XCTAssertEqual(b.groupRequestCount(), 0)
+        // a member like any other (ONB-89): sees the request to chat about it, never decides it
+        XCTAssertEqual(b.groupRequestsFor(g).map(\.pubkey), [lou])
         for me in [maker, cohost] {
             let d = world(me)
             XCTAssertTrue(d.decidesRequests(d.group(gid)!))
