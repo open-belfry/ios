@@ -394,8 +394,17 @@ struct AddRequestReaction: View {
             }
             Button { hideKeyboard(); picking = true } label: { Label("More reactions", systemImage: "face.smiling") }
         } label: {
+            // the boards' "Add a reaction" chip: a smiley with a small + (the reaction chips' size)
             Image(systemName: "face.smiling").font(.body)
-                .frame(width: 44, height: 32)
+                .overlay(alignment: .topTrailing) {
+                    Image(systemName: "plus").font(.system(size: 8, weight: .heavy))
+                        .padding(1.5)
+                        .background(Color(.systemBackground), in: Circle())
+                        .offset(x: 4, y: -3)
+                }
+                .foregroundStyle(.secondary)
+                .padding(.horizontal, 12).padding(.vertical, 5)
+                .frame(minHeight: 32)
                 .background(Color.secondary.opacity(0.12), in: Capsule())
         }
         .accessibilityLabel("Add a reaction")
