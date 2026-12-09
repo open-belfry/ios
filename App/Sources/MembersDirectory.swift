@@ -225,6 +225,7 @@ struct MembersDirectory: View {
             query = "nor"
         case "requestfailed":
             model.refusedDecisions = ["p:1": true, "a:7": false]
+        case "vouchwho": model.vouchersFor = JoinRequestKey(key: nora.key)
         default: break
         }
     }

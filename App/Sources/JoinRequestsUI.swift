@@ -119,7 +119,6 @@ struct VouchChip: View {
     @EnvironmentObject var model: AppModel
     let r: JoinRequest
     let v: JoinRequest.Vouches
-    @MainActor static var launched = false
 
     var body: some View {
         Button { if v.canVouch { model.toggleVouch(r) } else { show() } } label: {
@@ -144,13 +143,6 @@ struct VouchChip: View {
         .accessibilityAddTraits(v.mine ? .isSelected : [])
         .accessibilityAction(named: "Who vouched") { show() }
         .accessibilityIdentifier("vouch-chip")
-        // screenshots: who vouched for the first request (demo)
-        .task {
-            guard model.launch.screen == "vouchwho", r.key == "p:1", !VouchChip.launched else { return }
-            VouchChip.launched = true
-            try? await Task.sleep(nanoseconds: 1_500_000_000)
-            show()
-        }
     }
 
     private func show() { hideKeyboard(); model.vouchersFor = JoinRequestKey(key: r.key) }
