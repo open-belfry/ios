@@ -451,6 +451,9 @@ struct WayInFlow: View {
         case "wayin-code": digits = "427"; step = .code
         case "wayin-unknown": step = .unknown
         case "wayin-declined": step = .declined
+        case "wayin-threadempty":
+            thread = ApplyThread(id: "demo", comments: [], reactions: [])
+            step = .pending
         case "wayin-thread":
             let now = Int(Date().timeIntervalSince1970)
             thread = ApplyThread(id: "demo", comments: [

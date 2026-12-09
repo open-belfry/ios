@@ -435,6 +435,7 @@ shot 174b-wayin-pending-dark signin-wayin-pending dark
 shot 175-wayin-declined signin-wayin-declined light
 # 2026-12-09 the person asking reads and answers members' replies (ONB-85 §4)
 shot 174c-wayin-thread signin-wayin-thread light
+shot 174d-wayin-thread-empty signin-wayin-threadempty light
 python3 "$(dirname "$0")/shots.py" "$UDID" "$BUNDLE" "$OUT" "$LIST"
 
 # native menus only a touch opens: UI tests (App/UITests) write their own PNGs.
