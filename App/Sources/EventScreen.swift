@@ -1331,6 +1331,8 @@ struct CohostBanner: View {
     /// Screenshot cohostaccepted: Accept tapped by itself.
     private func demoAccept() async {
         guard model.engine?.localOnly == true, model.launch.screen == "cohostaccepted" else { return }
+        // after the push has settled: a change in the middle of it took the event off the stack
+        try? await Task.sleep(nanoseconds: 500_000_000)
         await go(accept: true)
     }
 }
