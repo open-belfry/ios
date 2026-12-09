@@ -718,7 +718,7 @@ struct RootView: View {
         case "eventform":
             selection = .channel(generalId)
             DispatchQueue.main.asyncAfter(deadline: .now() + 2) { model.launchEventForm = true }
-        case "event", "eventup", "eventtiny", "eventfull", "eventaddress", "eventqr", "eventinvite", "eventphotos", "eventpeople", "ticket", "checkin", "eventrole", "eventonline":
+        case "event", "eventup", "eventtiny", "eventfull", "eventaddress", "eventqr", "eventinvite", "eventphotos", "eventpeople", "ticket", "checkin", "eventrole", "eventonline", "cohostbanner", "cohostaccepted":
             selection = .channel(generalId)
             // eventonline: the demo's online event (0.8.0, one-shape/event-default-online)
             let soon = ["eventaddress", "eventqr"].contains(model.launch.screen ?? "") ? 1.0 : 2.0

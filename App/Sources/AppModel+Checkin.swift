@@ -1,5 +1,6 @@
 import BelfryCore
 import Foundation
+import UIKit
 
 // Tickets, check-in and roles in a group (SPEC 19.29, the belfry's contract of 2026-11-15):
 // what the belfry says about me per event (`viewer`, kept on the phone so my ticket's QR shows
@@ -48,14 +49,55 @@ extension AppModel {
         engine?.db.set("event-viewer:" + e.d, v)
     }
 
+    // ---- a co-host invitation, the invitee's side (boards events/cohost-banner, -accepted) ----
+
+    /// The invitation the banner shows: pending, not ignored on this device, not answered here.
+    func cohostInvite(_ e: CalEvent) -> CohostInvite? {
+        guard !cohostAccepted.contains(e.d), let i = viewer(e)?.cohostInvite else { return nil }
+        return cohostIgnored.contains(i.id) ? nil : i
+    }
+
+    /// Ignore: nothing is sent; this device stops showing that invitation.
+    var cohostIgnored: Set<String> { Set(UserDefaults.standard.stringArray(forKey: "cohost-ignored") ?? []) }
+    func ignoreCohost(_ i: CohostInvite) {
+        var s = cohostIgnored; s.insert(i.id)
+        UserDefaults.standard.set(Array(s.suffix(200)), forKey: "cohost-ignored")
+        objectWillChange.send()
+    }
+
+    /// Accept or decline: the belfry answers at once (Accept makes me a host on the relay), so it is
+    /// a call with its error shown, not the outbox. Nil when it went through.
+    func answerCohost(_ e: CalEvent, accept: Bool) async -> String? {
+        if isDemo || engine?.localOnly == true {
+            try? await Task.sleep(nanoseconds: 600_000_000)
+        } else {
+            do { _ = try await api.answerCohost(d: e.d, accept: accept) } catch let x as ApiError {
+                // nothing to answer any more: the banner goes, with the reason
+                if x.code == "no_invite" { eventViewers[e.d]?.cohostInvite = nil }
+                return x.message
+            } catch { return BelfryAPI.network }
+        }
+        eventViewers[e.d]?.cohostInvite = nil
+        if let v = eventViewers[e.d] { engine?.db.set("event-viewer:" + e.d, v) }
+        if accept {
+            cohostAccepted.insert(e.d)
+            UINotificationFeedbackGenerator().notificationOccurred(.success)
+            if !isDemo && engine?.localOnly != true { Task { await loadViewer(e) } }
+        }
+        return nil
+    }
+
     private func demoViewer(_ e: CalEvent) -> EventViewer {
         let d = derive
         let ticket = heldTickets(e)[me]
         let code = ticket.map { _ in AppModel.demoTicketCode(e.d, me) }
         let role = d.eventRole(e, me)
         let roles = role == .attendee ? [] : [role.rawValue]
+        // screenshots: Sam Rivera invited me to co-host (cohostbanner, cohostaccepted)
+        let invited = ["cohostbanner", "cohostaccepted"].contains(launch.screen ?? "") && role == .attendee
         return EventViewer(ticket: ticket, ticketCode: code, ticketURL: code.map { ticketURL(e, code: $0) },
-                           checkedIn: d.checkIns(e.groupId)[me], roles: roles, mayCheckIn: d.mayCheckIn(e), at: .now)
+                           checkedIn: d.checkIns(e.groupId)[me], roles: roles, mayCheckIn: d.mayCheckIn(e), at: .now,
+                           cohostInvite: invited ? CohostInvite(id: "demo-" + e.d, by: "Sam Rivera", at: .now) : nil)
     }
 
     /// The check-in list: the last answer with the relay's newer check-ins laid over it, else the

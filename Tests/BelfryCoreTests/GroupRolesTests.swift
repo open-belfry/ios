@@ -204,6 +204,25 @@ final class GroupRolesTests: XCTestCase {
         let o = try XCTUnwrap(BelfryAPI.parseEvent(try XCTUnwrap(JSON.parse(old) as? [String: Any]))?.me)
         XCTAssertNil(o.ticketCode)
         XCTAssertFalse(o.mayCheckIn)
+        XCTAssertNil(o.cohostInvite)
+    }
+
+    /// The invitee's pending co-host invitation (docs/checkin.md): the inviter's name, never a key;
+    /// stored with the viewer block; an older stored block has none.
+    func testCohostInviteInMe() throws {
+        let json = """
+        {"d":"2026-ab12cd","coord":"31923:\(ME):2026-ab12cd","group":"ev-2026-ab12cd",
+         "me":{"host":false,"cohost_invite":{"id":"ci-7","by":{"name":"Sam Rivera","slug":"sam","picture":null},"at":1800000000}}}
+        """
+        let m = try XCTUnwrap(BelfryAPI.parseEvent(try XCTUnwrap(JSON.parse(json) as? [String: Any]))?.me)
+        XCTAssertEqual(m.cohostInvite, CohostInvite(id: "ci-7", by: "Sam Rivera", at: 1_800_000_000))
+        let v = EventViewer(m, at: 1)
+        let back = try JSONDecoder().decode(EventViewer.self, from: try JSONEncoder().encode(v))
+        XCTAssertEqual(back.cohostInvite?.by, "Sam Rivera")
+        let older = #"{"roles":[],"mayCheckIn":false,"at":1}"#
+        XCTAssertNil(try JSONDecoder().decode(EventViewer.self, from: Data(older.utf8)).cohostInvite)
+        let none = json.replacingOccurrences(of: #""cohost_invite":{"id":"ci-7","#, with: #""cohost_invite":null,"x":{"id":"ci-7","#)
+        XCTAssertNil(BelfryAPI.parseEvent(try XCTUnwrap(JSON.parse(none) as? [String: Any]))?.me?.cohostInvite)
     }
 
     func testCheckInCalls() async throws {

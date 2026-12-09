@@ -1262,6 +1262,8 @@ final class AppModel: ObservableObject {
     var openEventTicket: String?
     /// What the belfry said about me per event (`viewer`), kept on the phone (SPEC 19.29).
     @Published var eventViewers = [String: EventViewer]()
+    /// Events whose co-host invitation I accepted in this run (the banner reads "You're a co-host").
+    @Published var cohostAccepted = Set<String>()
     /// The check-in list per event (its d), from the last answer.
     @Published var attendeeLists = [String: AttendeeList]()
     /// Screenshots: the event screen's level / tab / sheet to show.
