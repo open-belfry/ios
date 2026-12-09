@@ -223,6 +223,15 @@ public extension BelfryAPI {
 
 // ---- requests to join the belfry, agents asking to join (docs/membership.md, docs/agents.md) ---
 
+/// One vouch on a request to join (ONB-84): who, their name as the belfry knows it, when (unix
+/// seconds; 0 = before the belfry kept the time).
+public struct Voucher: Hashable, Sendable, Codable {
+    public let pubkey: String
+    public let name: String
+    public let at: Int
+    public init(pubkey: String, name: String, at: Int) { self.pubkey = pubkey; self.name = name; self.at = at }
+}
+
 public struct BelfryRequest: Hashable, Sendable, Identifiable, Codable {
     public let id: Int
     public let name: String
@@ -244,6 +253,9 @@ public struct BelfryRequest: Hashable, Sendable, Identifiable, Codable {
     public var verified = false
     /// The work behind an earlier decision failed five times (SRV-67): it waits again, with a mark.
     public var failed = false
+    /// Who vouched and when (POST /applications `vouches_by`, ONB-84; nil from an older belfry or
+    /// a list kept before it said).
+    public var vouchesBy: [Voucher]?
 
     /// With my vouch ON (or taken back): the count follows when my vouch changes.
     public func vouching(_ on: Bool) -> BelfryRequest {
@@ -251,6 +263,15 @@ public struct BelfryRequest: Hashable, Sendable, Identifiable, Codable {
         var r = self
         r.vouched = on
         r.vouches = max(0, vouches + (on ? 1 : -1))
+        return r
+    }
+
+    /// The same, with ME in (or out of) who vouched, at AT.
+    public func vouching(_ on: Bool, me: String, at: Int) -> BelfryRequest {
+        var r = vouching(on)
+        var by = (vouchesBy ?? []).filter { $0.pubkey != me }
+        if on { by.append(Voucher(pubkey: me, name: "", at: at)) }
+        r.vouchesBy = by
         return r
     }
 
@@ -304,6 +325,13 @@ public extension BelfryAPI {
             b.username = (r["username"] as? String).flatMap { LoginLink.isUsername($0) ? $0 : nil } ?? ""
             b.verified = r["verified"] as? Bool ?? false
             b.failed = r["failed"] as? Bool ?? false
+            if let by = r["vouches_by"] as? [[String: Any]] {
+                b.vouchesBy = by.compactMap { v in
+                    guard let pk = v["pubkey"] as? String, isHex64(pk) else { return nil }
+                    let at = int(v["at"]) ?? 0
+                    return Voucher(pubkey: pk, name: (v["name"] as? String ?? "").sliceUnits(100), at: at > 0 ? at : 0)
+                }
+            }
             return b
         }
     }

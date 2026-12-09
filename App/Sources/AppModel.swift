@@ -94,6 +94,17 @@ final class AppModel: ObservableObject {
     /// Requests decided on this device (UI-71): kept out of a refreshed list until the server
     /// lists them again with "failed": true.
     var decidedApplications = Set<Int>()
+    /// UI-78: decisions shown at once and held 8 s for Undo before they go to the outbox (key → it).
+    @Published var heldDecisions = [String: HeldDecision]()
+    var holdTasks = [String: Task<Void, Never>]()
+    /// UI-71: decisions the belfry refused for good (key → whether it was an accept): the row is back
+    /// with a red mark ("Could not be accepted").
+    @Published var refusedDecisions = [String: Bool]()
+    /// UI-71: people I accepted here lately, in the list at once ("Accepted by you"), kept a day.
+    @Published var acceptedHere = [AcceptedHere]()
+    /// Who vouched for this request (its key): the sheet, shown by the screen around the list
+    /// (a sheet inside a list row never showed)
+    @Published var vouchersFor: JoinRequestKey?
     /// Until when a channel's feed must not move to its end by itself (a row was just swiped).
     var quietFeedUntil = Date.distantPast
     /// The notification settings as last read or set in this run: what a channel's bell draws from, so
@@ -593,7 +604,10 @@ final class AppModel: ObservableObject {
         typing.model = self
         e.onTyping = { ev in tc.receive(ev) }
         d.onMessage = { conv, author in Task { @MainActor in tc.message(place: Typing.place(conv: conv), author: author) } }
-        e.onFailed = { [weak d] item in d?.outboxFailed(item) }
+        e.onFailed = { [weak d, weak self] item in
+            d?.outboxFailed(item)
+            DispatchQueue.main.async { self?.decisionRefused(item) }
+        }
         // a receipt opened in a people conversation (receipts.md §3): into the book the ticks read
         d.onReceipt = { [weak self, weak e] conv, author, r, at in
             if e?.receipts.take(conv: conv, author: author, receipt: r, at: at) == true { DispatchQueue.main.async { self?.changed() } }
@@ -850,6 +864,11 @@ final class AppModel: ObservableObject {
         liveNotifications = nil
         decidedApplications = []
         decidedAgentRequests = []
+        for t in holdTasks.values { t.cancel() }
+        holdTasks = [:]
+        heldDecisions = [:]
+        refusedDecisions = [:]
+        acceptedHere = []
         demoRequestsSeeded = false
         requestsAt = nil
         groupsAbsent = [:]

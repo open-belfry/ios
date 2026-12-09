@@ -14,6 +14,7 @@ struct GroupPage: View {
     let id: String
     @State private var asking = false
     @State private var shownProfile: ProfileKey?
+    @State private var openRequest: JoinRequestKey?
 
     var body: some View {
         let _ = model.version
@@ -61,9 +62,12 @@ struct GroupPage: View {
                             Text("Also run by \(names).").font(.footnote).foregroundStyle(.secondary)
                         }
                     } header: { Text("Who’s in · \(g.members.count)") }
-                    if !archived, model.derive.canAdmin(g), !g.applications.isEmpty {
-                        Section("Asking to join · \(g.applications.count)") {
-                            ForEach(g.applications, id: \.pubkey) { a in GroupRequestRow(group: g, pubkey: a.pubkey, answer: a.answer) }
+                    let reqs = archived ? [] : model.groupJoinRequests(g)
+                    let accepted = archived ? [] : model.acceptedShown(group: g.id, members: g.members)
+                    if !reqs.isEmpty || !accepted.isEmpty {
+                        Section("Asking to join · \(reqs.count)") {
+                            ForEach(reqs) { r in JoinRequestRow(r: r) { openRequest = JoinRequestKey(key: r.key) } }
+                            ForEach(accepted) { a in AcceptedRow(a: a) }
                         }
                     }
                 } else {
@@ -76,6 +80,9 @@ struct GroupPage: View {
             .navigationBarTitleDisplayMode(.inline)
             .sheet(isPresented: $asking) { if let g { PodApplySheet(group: g) } }
             .navigationDestination(item: $shownProfile) { ProfileView(pubkey: $0.pubkey, pushed: true, group: $0.group).overRoot() }
+            .navigationDestination(item: $openRequest) { k in JoinRequestScreen(key: k.key) }
+        .modifier(VouchersSheetHost())
+            .safeAreaInset(edge: .bottom) { DecisionUndoBar().animation(.snappy, value: model.heldDecisions.count) }
             .onAppear { model.lookFor(id) }
     }
 
@@ -131,39 +138,3 @@ struct GroupPage: View {
     }
 }
 
-/// Someone asking to join a group I run: their answer (plain text), Accept / Decline.
-struct GroupRequestRow: View {
-    @EnvironmentObject var model: AppModel
-    let group: Channel
-    let pubkey: String
-    let answer: String
-    /// "Asks to join Garden crew": on Members, where requests of several groups share a section.
-    var asks: String?
-    @State private var error: String?
-    var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            HStack(spacing: 8) {
-                Avatar(pubkey: pubkey, size: asks == nil ? 28 : 32)
-                VStack(alignment: .leading, spacing: 1) {
-                    HStack(spacing: 6) {
-                        Text(model.name(pubkey)).font(asks == nil ? .subheadline.weight(.semibold) : .body.weight(.semibold))
-                        if let k = model.derive.kindLabel(pubkey) { Text(k).font(.caption).foregroundStyle(.secondary) }
-                    }
-                    if let asks { Text(asks).font(.footnote).foregroundStyle(.secondary) }
-                }
-            }
-            if !answer.isEmpty { Text(verbatim: answer).font(.subheadline).foregroundStyle(.secondary) }
-            // every admin of it (the relay's list, its creator, by role, a belfry admin) answers
-            // through the belfry (board channels/closed-requests; docs/membership.md)
-            if model.derive.canAdmin(group) {
-                HStack {
-                    BusyButton("Accept") { error = await model.decideGroupRequest(group, pubkey, approve: true) }.buttonStyle(.brand)
-                    BusyButton("Decline", role: .destructive) { error = await model.decideGroupRequest(group, pubkey, approve: false) }.buttonStyle(.bordered)
-                }
-                .controlSize(.small)
-                if let error { Text(error).font(.footnote).foregroundStyle(.red) }
-            }
-        }
-        .padding(.vertical, 2)
-    }
-}

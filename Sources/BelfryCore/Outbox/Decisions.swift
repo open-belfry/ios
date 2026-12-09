@@ -64,4 +64,32 @@ public enum Decisions {
         let o = ids(items, path: path)
         return o.queued.union(decided.subtracting(o.failed))
     }
+
+    /// The request a decision in the outbox answers, as the app keys it (UI-71 / UI-78): "p:<id>"
+    /// someone asking to join the belfry, "a:<id>" an agent, "g:<group>:<pubkey>" a group's
+    /// request (the belfry's /group-requests/decide, or a 9000 / 9001 a moderator signs), and
+    /// whether it accepts. Nil: not a decision.
+    /// An event's request (a 9021 in its ev- group) is decided as the event's: POST /events/<d>/decide
+    /// gives the group back by EVENTGROUP (d → its group id).
+    public static func key(_ item: OutboxItem, eventGroup: (String) -> String? = { _ in nil }) -> (key: String, approve: Bool)? {
+        if let c = item.http, let path = URL(string: c.url)?.path {
+            let parts = path.split(separator: "/").map(String.init)
+            if parts.count >= 3, parts[parts.count - 1] == "decide", parts[parts.count - 3] == "events",
+               let pk = c.json["pubkey"] as? String, let g = eventGroup(parts[parts.count - 2]) {
+                return ("g:\(g):\(pk)", (c.json["action"] as? String) == "approve")
+            }
+            if path.hasSuffix("/group-requests/decide"), let g = c.json["channel"] as? String, let pk = c.json["pubkey"] as? String {
+                return ("g:\(g):\(pk)", (c.json["action"] as? String) == "approve")
+            }
+            guard let n = c.json["decide"] as? NSNumber else { return nil }
+            let approve = c.json["approve"] as? Bool ?? false
+            if path.hasSuffix(applications) { return ("p:\(n.intValue)", approve) }
+            if path.hasSuffix(agentRequests) { return ("a:\(n.intValue)", approve) }
+            return nil
+        }
+        guard item.kind == 9000 || item.kind == 9001,
+              let h = item.tags.first(where: { $0.first == "h" && $0.count > 1 })?[1],
+              let p = item.tags.first(where: { $0.first == "p" && $0.count > 1 })?[1] else { return nil }
+        return ("g:\(h):\(p)", item.kind == 9000)
+    }
 }

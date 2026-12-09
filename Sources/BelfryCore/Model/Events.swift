@@ -394,6 +394,14 @@ extension Derive {
     public func eventByKey(_ key: String) -> CalEvent? { calEvent(key) ?? eventByLink(key) }
     /// The event whose chat this group is.
     public func eventOfGroup(_ groupId: String) -> CalEvent? { calendar.first { $0.groupId == groupId } }
+
+    /// A request to an event's group (a 9021 in its ev- group) is the event's: decided as the event
+    /// decides (POST /events/<d>/decide or its 9000 with the ticket), never as a plain group's,
+    /// since a co-host by role can't sign a 9000 there. Nil: not an event's group.
+    public func eventRequest(group: String, applicant: String) -> (event: CalEvent, application: EventApplication?)? {
+        guard group.hasPrefix("ev-"), let e = eventOfGroup(group) else { return nil }
+        return (e, eventPeople(e).applications.first { $0.pubkey == applicant })
+    }
     public func eventURL(_ e: CalEvent) -> String { EventLinks.url(domain: ctx.domain, link: e.link) }
 
     /// Upcoming events (not over at NOW: one going on stays), of one channel or of all.

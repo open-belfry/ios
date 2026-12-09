@@ -236,6 +236,13 @@ shot 48b-invite-external-dark inviteexternal dark
 shot 49-mentions mentions light
 shot 54-group group light
 shot 55-members-requests requests light
+# 2026-12-09 requests as messages (UI-78, ONB-84; boards home/members-request-*, -accepted, -failed, -vouch-who)
+shot 55a-request-open requestopen light
+shot 55b-request-undo requestundo light
+shot 55c-request-accepted requestaccepted light
+shot 55d-request-failed requestfailed light
+shot 55e-request-failed-dark requestfailed dark
+shot 55f-vouch-who vouchwho light
 shot 56-log log light
 shot 57-settings settings light
 shot 58-members directory light

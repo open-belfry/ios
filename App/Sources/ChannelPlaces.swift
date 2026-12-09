@@ -238,6 +238,7 @@ struct ChannelMembersScreen: View {
     let id: String
     @State private var invite = false
     @State private var asking = false
+    @State private var openRequest: JoinRequestKey?
     @State private var profile: ProfileKey?
 
     var body: some View {
@@ -250,11 +251,15 @@ struct ChannelMembersScreen: View {
             // people asking to join a closed channel or group: at the top, for its stewards (and,
             // while it accepts by vouches, its members)
             if let g, !g.archived, g.isPod || g.closed {
-                let reqs = d.canAdmin(g) ? g.applications : d.groupRequestsFor(g)
-                if !reqs.isEmpty {
+                // each request a message row: a tap opens it, a swipe decides (UI-78, groups/request-post)
+                let reqs = model.groupJoinRequests(g)
+                let accepted = model.acceptedShown(group: g.id, members: g.members)
+                if !reqs.isEmpty || !accepted.isEmpty {
                     Section {
-                        ForEach(reqs, id: \.id) { a in GroupRequestRow(group: g, pubkey: a.pubkey, answer: a.answer) }
-                    } header: { Text((model.group(id)?.followsIt == true ? "Asking to follow · " : "Asking to join · ") + "\(reqs.count)") }
+                        ForEach(reqs) { r in JoinRequestRow(r: r) { openRequest = JoinRequestKey(key: r.key) } }
+                        // accepted just now, before the relay lists them (groups/requests-accepted)
+                        ForEach(accepted) { a in AcceptedRow(a: a) }
+                    } header: { Text((g.followsIt ? "Asking to follow · " : "Asking to join · ") + "\(reqs.count)") }
                     .accessibilityIdentifier("members-requests")
                 }
             }
@@ -299,6 +304,9 @@ struct ChannelMembersScreen: View {
             }
         }
         .navigationDestination(item: $profile) { ProfileView(pubkey: $0.pubkey, pushed: true, group: $0.group).overRoot() }
+        .navigationDestination(item: $openRequest) { k in JoinRequestScreen(key: k.key) }
+        .modifier(VouchersSheetHost())
+        .safeAreaInset(edge: .bottom) { DecisionUndoBar().animation(.snappy, value: model.heldDecisions.count) }
         .sheet(isPresented: $invite) { InviteSheet(id: id) }
         .sheet(isPresented: $asking) { if let g { PodApplySheet(group: g) } }
         .task {

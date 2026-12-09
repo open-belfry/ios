@@ -97,6 +97,39 @@ final class RequestsTests: XCTestCase {
         XCTAssertEqual(d.vouchesFor(g, d.groupRequestsFor(g)[0]), [ben])
         XCTAssertEqual(d.groupRequestCount(), 1)
     }
+
+    /// An event's group request (Xavier's screenshot, 2026-12-09: "Somebody · Asks to join Open
+    /// Source Kids Village" on Members) is listed with the group requests and decided as the
+    /// event's (its d, its ticket, its 9021), and a refused /events/<d>/decide finds its row again.
+    func testEventGroupRequestIsTheEvents() {
+        let me = String(repeating: "a", count: 64), lou = String(repeating: "c", count: 64)
+        var form = EventForm(title: "Open Source Kids Village")
+        form.start = 2_000_000_000
+        form.end = form.start + 3600
+        form.applicationPrompt = "Why?"
+        var n = 0
+        func ev(_ pk: String, _ kind: Int, _ at: Int, _ tags: [Tag], _ c: String = "") -> NostrEvent {
+            n += 1
+            return NostrEvent(id: String(format: "%064x", 9000 + n), pubkey: pk, createdAt: at, kind: kind, tags: tags, content: c)
+        }
+        var events = EventActions.create(form, d: "kids1", me: me, groupsRelay: "wss://g", mainRelay: "wss://m", ticketId: "free").enumerated()
+            .map { ev(me, $0.element.kind, 100 + $0.offset, $0.element.tags, $0.element.content) }
+        let gid = "ev-kids1"
+        events.append(ev(me, 9002, 150, [["h", gid], ["closed"]]))
+        events.append(ev(lou, 9021, 300, [["h", gid], ["ticket", "kids1:free"]], "My two kids"))
+        let d = Derive(events: events, me: me)
+        guard let g = d.group(gid) else { return XCTFail("no event group") }
+        XCTAssertEqual(d.groupRequestsFor(g).map(\.pubkey), [lou], "the event's request is in the group requests")
+        let x = d.eventRequest(group: gid, applicant: lou)
+        XCTAssertEqual(x?.event.d, "kids1")
+        XCTAssertEqual(x?.application?.ticket, "kids1:free")
+        XCTAssertNil(d.eventRequest(group: "pod-x-1234", applicant: lou))
+        let call = OutboxItem(target: .api, kind: 27235, content: "", tags: [], createdAt: 1, status: .failed,
+                              http: Decisions.eventCall(base: "https://x/api", d: "kids1", pubkey: lou, approve: true, ticket: "kids1:free"))
+        let k = Decisions.key(call) { $0 == "kids1" ? gid : nil }
+        XCTAssertEqual(k?.key, "g:\(gid):\(lou)"); XCTAssertEqual(k?.approve, true)
+        XCTAssertNil(Decisions.key(call))
+    }
 }
 
 final class TodoWorkingTests: XCTestCase {
