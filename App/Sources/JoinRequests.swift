@@ -134,7 +134,7 @@ extension AppModel {
         let labels = d.vouchLabels()[a.id] ?? [:]
         let at = Dictionary(who.compactMap { pk in labels[pk].map { (pk, $0.at) } }, uniquingKeysWith: { x, _ in x })
         let verb = g.followsIt ? "follow" : "join"
-        let label = g.followsIt ? "#" + g.name : g.name
+        let label = d.eventOfGroup(g.id)?.title ?? (g.followsIt ? "#" + g.name : g.name)
         let admin = d.canAdmin(g)
         let v: JoinRequest.Vouches? = g.vouches > 0 || !who.isEmpty
             ? JoinRequest.Vouches(who: who, at: at, count: who.count, mine: who.contains(me), canVouch: !g.admins.contains(me) && g.vouches > 0,
@@ -166,7 +166,13 @@ extension AppModel {
             go = { [weak self] in Task { _ = await self?.decideAgentRequest(a.id, approve: approve) } }
         case .group(let g, let a):
             local = AcceptedHere(key: r.key, name: r.name, pubkey: a.pubkey, group: g.id, at: Date())
-            go = { [weak self] in Task { _ = await self?.decideGroupRequest(g, a.pubkey, approve: approve) } }
+            if let x = derive.eventRequest(group: g.id, applicant: a.pubkey) {
+                // an event's request: as the event decides (POST /events/<d>/decide, its ticket), never a
+                // member-signed 9000 a co-host by role can't sign (the lead, 2026-12-09)
+                go = { [weak self] in Task { _ = await self?.decide(x.event, a.pubkey, approve: approve, ticket: x.application?.ticket, application: x.application?.ev) } }
+            } else {
+                go = { [weak self] in Task { _ = await self?.decideGroupRequest(g, a.pubkey, approve: approve) } }
+            }
         }
         hold(r.key, label: label, approve: approve, local: approve ? local : nil, go: go)
     }
@@ -204,7 +210,8 @@ extension AppModel {
     /// The belfry (or the relay) refused a decision for good: the row is back with a red mark,
     /// nothing stays stuck in the outbox.
     func decisionRefused(_ item: OutboxItem) {
-        guard let k = Decisions.key(item) else { return }
+        let cal = derive.calendar
+        guard let k = Decisions.key(item, eventGroup: { d in cal.first { $0.d == d }?.groupId }) else { return }
         refusedDecisions[k.key] = k.approve
         dropAccepted(k.key)
         engine?.cancel(item.localId)
@@ -256,7 +263,8 @@ extension AppModel {
     /// while it waits; one tick once the belfry has it.
     func acceptedMark(_ a: AcceptedHere) -> SendMark? {
         if heldDecisions[a.key] != nil { return nil }
-        let waiting = (engine?.outboxItems() ?? []).first { Decisions.key($0)?.key == a.key && $0.status != .failed }
+        let cal = derive.calendar
+        let waiting = (engine?.outboxItems() ?? []).first { Decisions.key($0, eventGroup: { d in cal.first { $0.d == d }?.groupId })?.key == a.key && $0.status != .failed }
         guard let waiting else { return .one }
         if online && Date().timeIntervalSince1970 - TimeInterval(waiting.createdAt) < 2 { return nil }
         return .clock

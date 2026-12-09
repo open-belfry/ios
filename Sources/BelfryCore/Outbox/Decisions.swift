@@ -69,8 +69,15 @@ public enum Decisions {
     /// someone asking to join the belfry, "a:<id>" an agent, "g:<group>:<pubkey>" a group's
     /// request (the belfry's /group-requests/decide, or a 9000 / 9001 a moderator signs), and
     /// whether it accepts. Nil: not a decision.
-    public static func key(_ item: OutboxItem) -> (key: String, approve: Bool)? {
+    /// An event's request (a 9021 in its ev- group) is decided as the event's: POST /events/<d>/decide
+    /// gives the group back by EVENTGROUP (d → its group id).
+    public static func key(_ item: OutboxItem, eventGroup: (String) -> String? = { _ in nil }) -> (key: String, approve: Bool)? {
         if let c = item.http, let path = URL(string: c.url)?.path {
+            let parts = path.split(separator: "/").map(String.init)
+            if parts.count >= 3, parts[parts.count - 1] == "decide", parts[parts.count - 3] == "events",
+               let pk = c.json["pubkey"] as? String, let g = eventGroup(parts[parts.count - 2]) {
+                return ("g:\(g):\(pk)", (c.json["action"] as? String) == "approve")
+            }
             if path.hasSuffix("/group-requests/decide"), let g = c.json["channel"] as? String, let pk = c.json["pubkey"] as? String {
                 return ("g:\(g):\(pk)", (c.json["action"] as? String) == "approve")
             }
