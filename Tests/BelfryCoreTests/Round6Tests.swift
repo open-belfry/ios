@@ -88,9 +88,12 @@ final class VisibilityTests: XCTestCase {
         XCTAssertFalse(emma.readOnlyClosed(ge))
         XCTAssertEqual(ge.applications.map(\.pubkey), [BEN])
         XCTAssertEqual(emma.groupRequests().map(\.group.id), [id])
-        // a belfry admin is no outsider either
+        // a belfry admin who is not its steward asks to join like anyone (two-part stewards,
+        // docs/checkin.md "Who runs a closed group"); they keep the safety actions
         let admin = Derive(events: evs, me: ME, communityAdmins: [ME])
-        XCTAssertFalse(admin.needsJoinBar(try XCTUnwrap(admin.group(id))))
+        let ga = try XCTUnwrap(admin.group(id))
+        XCTAssertTrue(admin.needsJoinBar(ga))
+        XCTAssertTrue(admin.stewardOutside(ga) && admin.keepsSafe(ga))
         // Ben asked: still read only, his request is pending; accepted (9000): in
         var mine = evs
         let ben = Derive(events: mine, me: BEN)

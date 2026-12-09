@@ -68,7 +68,9 @@ struct GroupRoleSection: View {
             let isCreator = e?.creator == pubkey
             // the creator, the belfry's admins and the relay's keys administer it whatever the role
             let fixed = isCreator || (g.admins.contains(pubkey) && d.everywhere(groupId).contains(pubkey))
-            let editable = d.canAdmin(g) && !fixed && !d.isAgent(pubkey) && !g.archived // archived: read only
+            let editable = d.runsGroup(g) && !fixed && !d.isAgent(pubkey) && !g.archived // archived: read only
+            // removing someone is a safety action: a belfry steward outside a closed group too
+            let removable = d.keepsSafe(g) && !fixed && !d.isAgent(pubkey) && !g.archived
             let inGroup = g.members.contains(pubkey) || g.admins.contains(pubkey) || (e.map { d.eventPeople($0).holders[pubkey] != nil } ?? false)
             Section {
                 if editable {
@@ -76,7 +78,7 @@ struct GroupRoleSection: View {
                 } else {
                     LabeledContent("Role", value: fixed && !isCreator ? (d.isBelfryAdmin(pubkey) ? "Steward of the belfry" : "Admin") : label(current, event: e != nil))
                 }
-                if editable && pubkey != model.me && inGroup {
+                if removable && pubkey != model.me && inGroup {
                     Button(role: .destructive) { confirmRemove = true } label: {
                         Label("Remove from \(title)", systemImage: "person.badge.minus")
                     }

@@ -1235,7 +1235,7 @@ final class AppModel: ObservableObject {
         }
         var asked = false
         if let g, g.closed {
-            if d.canAdmin(g) { engine?.enqueue(Actions.admit(groupId, pubkey: pk)) } else { asked = true }
+            if d.runsGroup(g) { engine?.enqueue(Actions.admit(groupId, pubkey: pk)) } else { asked = true }
         }
         guard let dms else { return "Not signed in." }
         do {
@@ -1262,6 +1262,8 @@ final class AppModel: ObservableObject {
     var openEventTicket: String?
     /// What the belfry said about me per event (`viewer`), kept on the phone (SPEC 19.29).
     @Published var eventViewers = [String: EventViewer]()
+    /// The belfry's word on a group I look at as a belfry steward from outside (`/group-powers`).
+    @Published var groupPowers = [String: GroupPowers]()
     /// Events whose co-host invitation I accepted in this run (the banner reads "You're a co-host").
     @Published var cohostAccepted = Set<String>()
     /// The check-in list per event (its d), from the last answer.
@@ -1309,7 +1311,17 @@ final class AppModel: ObservableObject {
 
     func delete(_ m: Message, in group: String) {
         if let p = engine?.pending(m.id) { engine?.cancel(p.localId); return }
+        if m.pubkey != me && derive.mayDeleteOthers(m, in: group) { deleteForEveryone(m, in: group); return }
         engine?.enqueue(Actions.deleteMessage(group, id: m.id))
+    }
+
+    /// A steward deletes someone else's message (docs/moderation.md): POST /message-delete through
+    /// the outbox, shown gone at once (the belfry's 9005 follows); the demo keeps it on the phone.
+    func deleteForEveryone(_ m: Message, in group: String) {
+        guard let engine else { return }
+        let display = Draft(kind: 9005, tags: [["h", group], ["e", m.id]])
+        if engine.localOnly { engine.enqueue(display); return }
+        _ = engine.enqueueCall(HttpCall(url: config.apiBase + "/message-delete", json: ["channel": group, "id": m.id]), display: display)
     }
 
     func retry(_ localId: String) { engine?.retry(localId) }

@@ -134,17 +134,18 @@ public extension Derive {
     /// The bar that asks to join (web Chat.tsx JoinBar): a group I'm not in; a closed channel I'm
     /// not in and don't run (never #general, events, proposals).
     func needsJoinBar(_ g: Group) -> Bool {
-        if g.members.contains(me) || g.admins.contains(me) { return false }
+        // a closed group's 39001 names every belfry admin: only its own stewards count (MOD-9)
+        if g.members.contains(me) || (isClosedGroup(g) ? runsGroup(g) : g.admins.contains(me)) { return false }
         if g.isPod { return true }
-        return g.type == .channel && g.closed && g.id != generalId && !canAdmin(g)
+        return g.type == .channel && g.closed && g.id != generalId && !runsGroup(g)
     }
 
     /// Read only (web Conversation readOnly): a closed group or closed channel I'm not in (a
     /// channel's stewards and the belfry's admins still write in it).
     func readOnlyClosed(_ g: Group) -> Bool {
-        guard g.closed, !g.members.contains(me), !g.admins.contains(me) else { return false }
+        guard g.closed, !g.members.contains(me), !(isClosedGroup(g) ? runsGroup(g) : g.admins.contains(me)) else { return false }
         if g.isPod { return true }
-        return g.type == .channel && g.id != generalId && !canAdmin(g)
+        return g.type == .channel && g.id != generalId && !runsGroup(g)
     }
 
     /// May it be closed (SPEC 19.38)? Channels and groups, never #general.

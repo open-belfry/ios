@@ -21,12 +21,38 @@ struct MessageActions: View {
         let d = model.derive
         let pending = model.pending(m.id) != nil
         let isReply = m.ev.kind == 1111
+        let outside = model.group(group).map { d.readOnlyClosed($0) } ?? false
         VStack(spacing: 0) {
             if confirmDelete {
                 DeleteConfirm(m: m, group: group, cancel: { withAnimation { confirmDelete = false } }) { dismiss() }
             } else {
                 List {
-                    if !pending {
+                    if outside {
+                        // a closed group I'm not in (board groups/steward-outside-hold)
+                        Section {
+                            if m.pubkey != model.me, !d.isAgent(m.pubkey), m.pubkey != d.ctx.groupsKey {
+                                Button { dismiss(); model.messageAuthor = m.pubkey } label: { ActionRow(icon: "message", title: "Message \(d.nameOver(m))") }
+                            }
+                            if !m.text.isEmpty {
+                                Button {
+                                    UIPasteboard.general.string = d.plainRefs(m.text, npub: "@…", links: false)
+                                    copied = true
+                                    dismiss()
+                                } label: { ActionRow(icon: "doc.on.doc", title: "Copy text") }
+                            }
+                            Button {
+                                UIPasteboard.general.string = d.messageURL(group, m.id)
+                                dismiss()
+                            } label: { ActionRow(icon: "link", title: "Copy link") }
+                        }
+                        if d.mayDeleteOthers(m, in: group) {
+                            Section {
+                                Button { withAnimation { confirmDelete = true } } label: { ActionRow(icon: "trash", title: "Delete", destructive: true) }
+                                    .accessibilityIdentifier("steward-delete")
+                            }
+                        }
+                    }
+                    if !pending && !outside {
                         Section {
                             HStack(spacing: 0) {
                                 ForEach(EmojiUsage.top(6), id: \.self) { e in
@@ -45,6 +71,7 @@ struct MessageActions: View {
                             }
                         }
                     }
+                    if !outside {
                     // the same order as the held menu (one shape): Reply, Make a to-do, Copy text,
                     // Copy link, Pin; then Edit, Message …
                     Section {
@@ -81,12 +108,13 @@ struct MessageActions: View {
                             Button { dismiss(); onEdit() } label: { ActionRow(icon: "pencil", title: "Edit message") }
                         }
                     }
-                    if d.canDelete(m) || pending && m.pubkey == model.me {
+                    if d.canDelete(m) || pending && m.pubkey == model.me || d.mayDeleteOthers(m, in: group) {
                         Section {
                             Button { withAnimation { confirmDelete = true } } label: {
                                 ActionRow(icon: "trash", title: pending ? "Discard" : "Delete message", destructive: true)
                             }
                         }
+                    }
                     }
                 }
                 .listStyle(.insetGrouped)
@@ -125,8 +153,9 @@ struct DeleteConfirm: View {
 
     var body: some View {
         let pending = model.pending(m.id)
+        let others = pending == nil && m.pubkey != model.me
         VStack(alignment: .leading, spacing: 14) {
-            Text(pending == nil ? "Delete this message?" : "Discard this message?").font(.title3.bold())
+            Text(pending != nil ? "Discard this message?" : others ? "Delete \(model.derive.nameOver(m))'s message for everyone?" : "Delete this message?").font(.title3.bold())
             HStack(alignment: .top, spacing: 10) {
                 Avatar(pubkey: m.pubkey, size: 32)
                 VStack(alignment: .leading, spacing: 2) {
@@ -137,7 +166,7 @@ struct DeleteConfirm: View {
             .padding(12)
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(.quaternary.opacity(0.4), in: RoundedRectangle(cornerRadius: 12))
-            Text(pending == nil ? "It disappears for everyone, with its reactions. This can't be undone." : "It was never sent: it disappears from this phone.")
+            Text(pending != nil ? "It was never sent: it disappears from this phone." : others ? stewardLine : "It disappears for everyone, with its reactions. This can't be undone.")
                 .font(.footnote).foregroundStyle(.secondary)
             HStack {
                 Button("Cancel", action: cancel).buttonStyle(.bordered).frame(maxWidth: .infinity)
@@ -149,6 +178,18 @@ struct DeleteConfirm: View {
             }
         }
         .padding(20)
+    }
+}
+
+extension DeleteConfirm {
+    /// boards channels/del-ask-steward, groups/steward-outside-delete: whose steward I am, and
+    /// that the author is not told but the group's Activity log shows it.
+    var stewardLine: String {
+        let d = model.derive
+        let g = model.group(group)
+        let whose = d.runsGroup(g) ? (g?.label ?? d.label(group)) : d.ctx.communityName
+        let first = d.nameOver(m).split(separator: " ").first.map(String.init) ?? d.nameOver(m)
+        return "You're a steward of \(whose). \(first) is not told; \(g?.label ?? d.label(group))'s Activity log shows that you deleted it."
     }
 }
 
@@ -275,6 +316,36 @@ struct MessageMenu: View {
         let d = model.derive
         let pending = model.pending(m.id) != nil
         let isReply = m.ev.kind == 1111
+        // a closed group I'm not in (a belfry steward reading it): no reactions, Reply, to-do or
+        // Pin; Message <name>, Copy text, Copy link, then Delete (board groups/steward-outside-hold)
+        let outside = model.group(group).map { d.readOnlyClosed($0) } ?? false
+        if outside {
+            Section {
+                if m.pubkey != model.me, !d.isAgent(m.pubkey), m.pubkey != d.ctx.groupsKey {
+                    Button { model.messageAuthor = m.pubkey } label: { Label("Message \(d.nameOver(m))", systemImage: "message") }
+                }
+                if !m.text.isEmpty {
+                    Button {
+                        UIPasteboard.general.string = d.plainRefs(m.text, npub: "@…", links: false)
+                        UINotificationFeedbackGenerator().notificationOccurred(.success)
+                    } label: { Label("Copy text", systemImage: "doc.on.doc") }
+                }
+                Button {
+                    UIPasteboard.general.string = d.messageURL(group, m.id)
+                    UINotificationFeedbackGenerator().notificationOccurred(.success)
+                } label: { Label("Copy link", systemImage: "link") }
+            }
+            if d.mayDeleteOthers(m, in: group) {
+                Section {
+                    Button(role: .destructive) { h.sheet(m, true) } label: { Label("Delete", systemImage: "trash") }
+                }
+            }
+        } else {
+            menu(d, pending: pending, isReply: isReply)
+        }
+    }
+
+    @ViewBuilder private func menu(_ d: Derive, pending: Bool, isReply: Bool) -> some View {
         if !pending {
             ControlGroup {
                 ForEach(EmojiUsage.top(4), id: \.self) { e in
@@ -326,7 +397,7 @@ struct MessageMenu: View {
                 Button { propose(m) } label: { Label("Propose as the website", systemImage: "globe") }
             }
         }
-        if d.canDelete(m) || pending && m.pubkey == model.me {
+        if d.canDelete(m) || pending && m.pubkey == model.me || d.mayDeleteOthers(m, in: group) {
             Section {
                 Button(role: .destructive) { h.sheet(m, true) } label: { Label(pending ? "Discard" : "Delete message", systemImage: "trash") }
             }

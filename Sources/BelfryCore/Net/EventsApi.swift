@@ -340,6 +340,16 @@ public extension BelfryAPI {
 
     /// Change PUBKEY's role in a channel, group or event. Codes: `not_allowed`, `not_in_group`,
     /// `last_admin`, `guest_not_saved`, `agent`, `events_only`.
+    /// What I may do in a group, in the belfry's words (docs/checkin.md "Who runs a closed group"):
+    /// the one thing the device can't know is whether its stewards still hold a pass (`appoint`).
+    func groupPowers(channel: String) async throws -> GroupPowers {
+        let a = try await signed(base + "/group-powers", method: "POST", json: ["channel": channel])
+        guard a.ok, let b = a.body else { throw BelfryAPI.checkinFail(a, "That could not be checked.", known: ["not_allowed", "not_found", "invalid"]) }
+        return GroupPowers(closed: b["closed"] as? Bool ?? false, runs: b["runs"] as? Bool ?? false, safety: b["safety"] as? Bool ?? false,
+                           appoint: b["appoint"] as? Bool ?? false,
+                           stewards: (b["stewards"] as? [Any] ?? []).compactMap { ($0 as? String).flatMap { isHex64($0) ? $0 : nil } })
+    }
+
     func setGroupRole(channel: String, pubkey: String, role: GroupRole) async throws -> GroupRole {
         let a = try await signed(base + "/group-roles", method: "POST", json: ["channel": channel, "pubkey": pubkey, "role": role.rawValue])
         guard a.ok else {
@@ -442,4 +452,13 @@ public extension BelfryAPI {
         "no_pass": "Only members can do this.",
         "network": "No connection to the belfry.",
     ]
+}
+
+/// `POST /group-powers`: who runs a group and what the caller may do there.
+public struct GroupPowers: Hashable, Sendable {
+    public let closed, runs, safety, appoint: Bool
+    public let stewards: [String]
+    public init(closed: Bool, runs: Bool, safety: Bool, appoint: Bool, stewards: [String]) {
+        self.closed = closed; self.runs = runs; self.safety = safety; self.appoint = appoint; self.stewards = stewards
+    }
 }

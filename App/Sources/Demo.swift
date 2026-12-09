@@ -62,6 +62,8 @@ enum Demo {
     /// and an archived one.
     static let deletedGroup = "pod-canal-clean-up-41ec"
     static let archivedGroup = "pod-winter-market-2c9e"
+    /// A closed group nobody runs any more (made by the belfry's key, its maker gone): "No steward left".
+    static let orphanGroup = "pod-bike-workshop-7f3a"
     static let people: [(String, String)] = [
         ("ana", "Ana Silva"), ("ben", "Ben Okafor"), ("chloe", "Chloé Martin"), ("dev", "Dev Patel"), ("emma", "Emma Lind"),
     ]
@@ -229,6 +231,12 @@ enum Demo {
         msg(ps["ben"]!, "general", now - 6 * day, "⬡ New group: Seed swap · Saving and swapping seeds")
         evs[evs.count - 1] = ev(ps["ben"]!, 9, now - 6 * day, [["h", "general"], ["pod", pod]], "⬡ New group: Seed swap · Saving and swapping seeds")
         msg(ps["chloe"]!, pod, now - 5 * day, "I have three kinds of beans to share 🫘")
+        msg(ps["emma"]!, pod, now - 4 * day, "Selling my old bike, DM me 🚲🚲🚲 cheap!!!")
+        // two-part stewards: a closed group with no steward left (no 9007 kept, nobody by role)
+        let bikes = Demo.orphanGroup
+        evs.append(ev(groupsKey, 9002, now - 12 * day, [["h", bikes], ["name", "Bike workshop"], ["about", "Fixing bikes on Wednesday evenings"], ["closed"], ["prompt", "What would you like to fix?"]]))
+        channel(bikes, "Bike workshop", "Fixing bikes on Wednesday evenings", admins: [], members: [ps["ana"]!.pubkey, ps["ben"]!.pubkey, ps["chloe"]!.pubkey, ps["dev"]!.pubkey], at: now - 12 * day)
+        msg(ps["dev"]!, bikes, now - 6 * day, "Who has the spoke key?")
         // SPEC 19.30: a group that was deleted (its card stays; the relay has nothing about it:
         // `AppModel.startDemo` marks it absent) and an archived one (read only, in no list)
         evs.append(ev(ps["ana"]!, 9, now - 4 * day, [["h", "general"], ["pod", Demo.deletedGroup]], "⬡ New group: Canal clean-up · Saturday mornings along the water"))

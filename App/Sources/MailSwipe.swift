@@ -210,7 +210,7 @@ struct MailFeedRow: View {
             model.quietFeedUntil = Date().addingTimeInterval(3)
             model.setCard(root, in: group, closed: !closed)
         }]
-        if model.derive.canAdmin(group) {
+        if model.derive.keepsSafe(group) {
             out.append(SwipeAction(title: "Delete", icon: "trash", tint: .red, id: "mail-swipe-delete") { delete() })
         }
         return out

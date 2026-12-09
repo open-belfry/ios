@@ -11,7 +11,7 @@ import SwiftUI
 
 extension AppModel {
     /// An unverified e-mail of GROUP is hidden from me (I am not one of its stewards).
-    func hidesUnverified(_ group: String) -> Bool { derive.ctx.hideUnverifiedMail && !derive.canAdmin(group) }
+    func hidesUnverified(_ group: String) -> Bool { derive.ctx.hideUnverifiedMail && !derive.runsGroup(group) }
 }
 
 struct UnverifiedKey: Hashable, Identifiable {
@@ -109,7 +109,7 @@ struct UnverifiedThreadView: View {
         let _ = model.version
         let d = model.derive
         SwiftUI.Group {
-            if let t = d.mailThread(group, of: threadId), d.canAdmin(group) {
+            if let t = d.mailThread(group, of: threadId), d.runsGroup(group) {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 14) {
                         why(t)

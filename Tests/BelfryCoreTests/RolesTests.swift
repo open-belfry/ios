@@ -134,6 +134,54 @@ final class RequestsTests: XCTestCase {
         }
     }
 
+    /// Two-part stewards (docs/checkin.md "Who runs a closed group"): a belfry steward who is not
+    /// one of a closed group's own stewards keeps the safety actions only; its own stewards run it;
+    /// open groups are unchanged; a closed group with no steward may get one appointed.
+    func testTwoPartStewards() {
+        let boss = String(repeating: "a", count: 64), maker = String(repeating: "b", count: 64), lou = String(repeating: "c", count: 64)
+        let gk = String(repeating: "f", count: 64)
+        var n = 0
+        func ev(_ pk: String, _ kind: Int, _ at: Int, _ tags: [Tag], _ c: String = "") -> NostrEvent {
+            n += 1
+            return NostrEvent(id: String(format: "%064x", 9000 + n), pubkey: pk, createdAt: at, kind: kind, tags: tags, content: c)
+        }
+        let closed = "pod-garden-crew-1234", open = "pod-open-5678", orphan = "pod-bikes-9abc", ev1 = "ev-2026-ab12cd"
+        let events = [
+            ev(maker, 9007, 100, [["h", closed]]), ev(gk, 9002, 101, [["h", closed], ["closed"]]),
+            ev(gk, 39001, 102, [["d", closed], ["p", boss, "admin"], ["p", maker, "admin"]]),
+            ev(gk, 9000, 103, [["h", closed], ["p", lou]]),
+            ev(lou, 9, 104, [["h", closed]], "Bike for sale"),
+            ev(maker, 9007, 110, [["h", open]]), ev(gk, 9002, 111, [["h", open], ["open"]]),
+            ev(gk, 9002, 120, [["h", orphan], ["closed"]]), ev(gk, 9000, 121, [["h", orphan], ["p", lou]]),
+            ev(maker, 9007, 130, [["h", ev1]]), ev(gk, 9002, 131, [["h", ev1], ["closed"]]),
+        ]
+        func world(_ me: String) -> Derive { Derive(events: events, context: WorldContext(me: me, communityAdmins: [boss], groupsKey: gk)) }
+        let b = world(boss)
+        let c = b.group(closed)!, o = b.group(open)!
+        XCTAssertTrue(b.isClosedGroup(c))
+        XCTAssertFalse(b.runsGroup(c), "a belfry steward does not run a closed group")
+        XCTAssertTrue(b.stewardOutside(c))
+        XCTAssertTrue(b.keepsSafe(c), "they keep the safety actions")
+        XCTAssertTrue(b.canAdmin(c), "the 39001 still names them")
+        XCTAssertTrue(b.needsJoinBar(c), "Ask to join stays as for anyone")
+        XCTAssertTrue(b.readOnlyClosed(c))
+        let m = b.messages(closed).first { $0.text == "Bike for sale" }!
+        XCTAssertTrue(b.mayDeleteOthers(m, in: closed))
+        XCTAssertFalse(b.noStewardLeft(c))
+        XCTAssertTrue(b.runsGroup(o) && !b.stewardOutside(o), "an open group: unchanged")
+        XCTAssertFalse(b.stewardOutside(b.group(ev1)), "events: unchanged")
+        let orphanGroup = b.group(orphan)!
+        XCTAssertTrue(b.noStewardLeft(orphanGroup))
+        XCTAssertEqual(b.appointable(orphanGroup), [lou])
+        // its maker runs it; a member neither runs it nor deletes others' messages
+        let mk = world(maker)
+        XCTAssertTrue(mk.runsGroup(mk.group(closed)) && !mk.stewardOutside(mk.group(closed)))
+        XCTAssertTrue(mk.mayDeleteOthers(mk.messages(closed).first { $0.text == "Bike for sale" }!, in: closed))
+        let l = world(lou)
+        XCTAssertFalse(l.runsGroup(l.group(closed)) || l.keepsSafe(l.group(closed)))
+        XCTAssertFalse(l.mayDeleteOthers(l.messages(closed).first { $0.text == "Bike for sale" }!, in: closed), "own messages only")
+    }
+
     /// An event's group request (Xavier's screenshot, 2026-12-09: "Somebody · Asks to join Open
     /// Source Kids Village" on Members) is listed with the group requests and decided as the
     /// event's (its d, its ticket, its 9021), and a refused /events/<d>/decide finds its row again.
