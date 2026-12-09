@@ -95,7 +95,7 @@ extension NoLinkStep {
         case "login": return [.welcome(.shot), .login(.shot)]
         case "wayin-login", "wayin-code", "wayin-unknown": return [.welcome(.shot), .wayIn(.shot, .login)]
         case "wayin-apply": return [.welcome(.shot), .wayIn(.shot, .apply)]
-        case "wayin-pending", "wayin-declined": return [.welcome(.shot), .wayIn(.shot, .pending)]
+        case "wayin-pending", "wayin-declined", "wayin-thread": return [.welcome(.shot), .wayIn(.shot, .pending)]
         default: return nil
         }
     }

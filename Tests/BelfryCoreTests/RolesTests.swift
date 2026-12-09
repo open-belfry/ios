@@ -98,6 +98,42 @@ final class RequestsTests: XCTestCase {
         XCTAssertEqual(d.groupRequestCount(), 1)
     }
 
+    /// MOD-9…11 (Xavier, 2026-12-09): a closed group's requests belong to its own stewards only,
+    /// the creator (its `by` key when the groups key signed the 9007) and admins by role; a belfry
+    /// admin listed in the relay's 39001 who is neither sees and decides none of them.
+    func testClosedGroupRequestsOnlyForItsOwnStewards() {
+        let boss = String(repeating: "a", count: 64), maker = String(repeating: "b", count: 64), lou = String(repeating: "c", count: 64)
+        let cohost = String(repeating: "d", count: 64), gk = String(repeating: "f", count: 64)
+        var n = 0
+        func ev(_ pk: String, _ kind: Int, _ at: Int, _ tags: [Tag], _ c: String = "") -> NostrEvent {
+            n += 1
+            return NostrEvent(id: String(format: "%064x", 8000 + n), pubkey: pk, createdAt: at, kind: kind, tags: tags, content: c)
+        }
+        let gid = "garden-crew-1234"
+        let events = [
+            ev(gk, 9007, 100, [["h", gid], ["by", maker]]),
+            ev(gk, 9002, 110, [["h", gid], ["closed"]]),
+            ev(gk, 39001, 111, [["d", gid], ["p", boss, "admin"], ["p", maker, "admin"], ["p", gk, "admin"]]),
+            ev(gk, 9000, 120, [["h", gid], ["p", maker]]),
+            ev(gk, 9000, 121, [["h", gid], ["p", boss]]),
+            ev(gk, 9000, 122, [["h", gid], ["p", cohost, "admin"]]),
+            ev(lou, 9021, 300, [["h", gid]], "I grow beans"),
+        ]
+        func world(_ me: String) -> Derive { Derive(events: events, context: WorldContext(me: me, communityAdmins: [boss], groupsKey: gk)) }
+        let b = world(boss)
+        guard let g = b.group(gid) else { return XCTFail("no group") }
+        XCTAssertEqual(g.ownStewards, [maker, cohost])
+        XCTAssertFalse(b.decidesRequests(g), "a belfry admin in the 39001 is not this group's steward")
+        XCTAssertEqual(b.groupRequestsFor(g).count, 0)
+        XCTAssertEqual(b.groupRequestCount(), 0)
+        for me in [maker, cohost] {
+            let d = world(me)
+            XCTAssertTrue(d.decidesRequests(d.group(gid)!))
+            XCTAssertEqual(d.groupRequestsFor(d.group(gid)!).map(\.pubkey), [lou])
+            XCTAssertEqual(d.groupRequestCount(), 1)
+        }
+    }
+
     /// An event's group request (Xavier's screenshot, 2026-12-09: "Somebody · Asks to join Open
     /// Source Kids Village" on Members) is listed with the group requests and decided as the
     /// event's (its d, its ticket, its 9021), and a refused /events/<d>/decide finds its row again.

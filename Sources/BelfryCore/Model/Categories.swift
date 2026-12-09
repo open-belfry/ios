@@ -230,7 +230,7 @@ public extension Derive {
 
     /// The town's channels (listed, not groups, not the charter) in their natural order.
     func townChannels() -> [Group] {
-        groups().filter { $0.type == .channel && $0.id != Derive.charterId }
+        groups().filter { $0.type == .channel && !Derive.hiddenPlace($0.id) }
     }
 
     /// The town's channels I can read (SPEC 19.42, web invite.ts inChannel): a member reads every

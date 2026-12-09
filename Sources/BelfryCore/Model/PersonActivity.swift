@@ -104,7 +104,7 @@ extension Derive {
         var ticked = Set<String>()
         for e in ofKind(2101) where authorOf(e) == pk && e.tag("action") == "done" { if let t = e.tag("e") { ticked.insert(t) } }
         let since = now - Derive.doneLatelyDays * 86400
-        for g in groups() where g.id != Derive.charterId && (!(g.closed || g.isPrivate) || g.members.contains(me)) {
+        for g in groups() where !Derive.hiddenPlace(g.id) && (!(g.closed || g.isPrivate) || g.members.contains(me)) {
             for t in tasks(g.id) {
                 if !t.done, t.assignee == pk {
                     if t.isWorking(now: now) { out.working.append(PersonTodo(group: g.id, task: t)) } else { out.onIt.append(PersonTodo(group: g.id, task: t)) }

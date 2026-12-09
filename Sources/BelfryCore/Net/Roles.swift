@@ -256,6 +256,9 @@ public struct BelfryRequest: Hashable, Sendable, Identifiable, Codable {
     /// Who vouched and when (POST /applications `vouches_by`, ONB-84; nil from an older belfry or
     /// a list kept before it said).
     public var vouchesBy: [Voucher]?
+    /// The request's message in `joining` (docs/join-requests.md §5 `event`, ONB-85); nil for a
+    /// request made before, or an old form's.
+    public var event: String?
 
     /// With my vouch ON (or taken back): the count follows when my vouch changes.
     public func vouching(_ on: Bool) -> BelfryRequest {
@@ -325,6 +328,7 @@ public extension BelfryAPI {
             b.username = (r["username"] as? String).flatMap { LoginLink.isUsername($0) ? $0 : nil } ?? ""
             b.verified = r["verified"] as? Bool ?? false
             b.failed = r["failed"] as? Bool ?? false
+            b.event = (r["event"] as? String).flatMap { isHex64($0) ? $0 : nil }
             if let by = r["vouches_by"] as? [[String: Any]] {
                 b.vouchesBy = by.compactMap { v in
                     guard let pk = v["pubkey"] as? String, isHex64(pk) else { return nil }

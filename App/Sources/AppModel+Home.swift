@@ -30,7 +30,7 @@ extension AppModel {
     var myTodos: (onMe: [TodoRef], open: [TodoRef]) {
         let d = derive
         var onMe = [TodoRef](), open = [TodoRef]()
-        for g in d.groups() where g.id != Derive.charterId && d.inChannel(g, me) {
+        for g in d.groups() where !Derive.hiddenPlace(g.id) && d.inChannel(g, me) {
             for t in d.tasks(g.id) where !t.done {
                 if t.assignee == me { onMe.append(TodoRef(group: g.id, task: t)) } else if t.assignee == nil { open.append(TodoRef(group: g.id, task: t)) }
             }
@@ -40,13 +40,13 @@ extension AppModel {
 
     /// The listed channels and groups with something unread, newest activity first.
     func unreadPlaces() -> [Channel] {
-        derive.groups().filter { $0.id != Derive.charterId && !$0.isEvent && unread($0.id) > 0 }
+        derive.groups().filter { !Derive.hiddenPlace($0.id) && !$0.isEvent && unread($0.id) > 0 }
             .sorted { $0.lastActivity > $1.lastActivity }
     }
 
     /// The town's channels with something unread (☰'s count in Town).
     var townUnread: Int {
-        derive.groups().filter { $0.type == .channel && $0.id != Derive.charterId && unread($0.id) > 0 }.count
+        derive.groups().filter { $0.type == .channel && !Derive.hiddenPlace($0.id) && unread($0.id) > 0 }.count
     }
 
     /// The red dot on Home: something waits for me.
@@ -153,7 +153,7 @@ extension AppModel {
 
     /// The channels a guest was let into.
     var guestChannels: [Channel] {
-        derive.groups().filter { ($0.members.contains(me) || $0.reading.contains(me)) && !$0.isEvent && $0.id != Derive.charterId }
+        derive.groups().filter { ($0.members.contains(me) || $0.reading.contains(me)) && !$0.isEvent && !Derive.hiddenPlace($0.id) }
     }
 
     /// The belfry's public places a guest can read here (public channels they aren't in).

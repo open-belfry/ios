@@ -213,11 +213,11 @@ struct MembersDirectory: View {
     private func demoRequestScreen() async {
         guard model.engine?.localOnly == true else { return }
         let s = model.launch.screen
-        guard ["requestopen", "requestundo", "requestaccepted", "requestfailed", "vouchwho"].contains(s) else { return }
+        guard ["requestopen", "requestundo", "requestaccepted", "requestfailed", "vouchwho", "requestthread"].contains(s) else { return }
         try? await Task.sleep(nanoseconds: 900_000_000)
         guard let nora = model.waitingRequests().first(where: { $0.key == "p:1" }) else { return }
         switch s {
-        case "requestopen": openRequest = JoinRequestKey(key: nora.key)
+        case "requestopen", "requestthread": openRequest = JoinRequestKey(key: nora.key)
         case "requestundo": withAnimation { model.decide(nora, approve: true) }
         case "requestaccepted":
             model.decide(nora, approve: true)

@@ -770,6 +770,10 @@ public final class SyncEngine: @unchecked Sendable {
         ["kinds": [2101], "#h": [Derive.charterId], "limit": 5000],
     ]
 
+    /// Requests to join and what was said on them (docs/join-requests.md): asked whole, so an old
+    /// request keeps its thread.
+    public static let joiningFilter: [String: Any] = ["kinds": [9, 7, 1111, 5, 9005, 1985], "#h": [Derive.joiningId], "limit": 2000]
+
     /// Ask everything again on the next subscription to T (no `since`), until its EOSE: after this
     /// key's access changed (a guest became a member, SPEC 19.43).
     public func catchUpFromStart() {
@@ -800,7 +804,7 @@ public final class SyncEngine: @unchecked Sendable {
     func filters(_ t: Target, fromStart: Bool = false) -> [[String: Any]] {
         let kinds = t == .groups ? SyncEngine.kindsGroups : SyncEngine.kindsMain
         let since = fromStart ? 0 : sinceFor(t, kinds, back: 3600)
-        if t == .groups { return [["kinds": kinds, "since": since, "limit": 2000], SyncEngine.metadataFilter] + SyncEngine.charterFilters }
+        if t == .groups { return [["kinds": kinds, "since": since, "limit": 2000], SyncEngine.metadataFilter] + SyncEngine.charterFilters + [SyncEngine.joiningFilter] }
         let wraps = max(0, latest([1059]) - 3 * 86400)
         let old = max(0, latest([4]) - 3600)
         let extras = since == 0 ? 0 : max(0, latestProfileExtras() - 3600)
