@@ -1329,7 +1329,7 @@ struct CohostBanner: View {
     /// Screenshot cohostaccepted: Accept tapped by itself.
     private func demoAccept() async {
         guard model.engine?.localOnly == true, model.launch.screen == "cohostaccepted" else { return }
-        try? await Task.sleep(nanoseconds: 1_200_000_000)
+        try? await Task.sleep(nanoseconds: 800_000_000)
         await go(accept: true)
     }
 }

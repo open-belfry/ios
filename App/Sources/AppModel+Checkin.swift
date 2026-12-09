@@ -94,7 +94,7 @@ extension AppModel {
         let role = d.eventRole(e, me)
         let roles = role == .attendee ? [] : [role.rawValue]
         // screenshots: Sam Rivera invited me to co-host (cohostbanner, cohostaccepted)
-        let invited = ["cohostbanner", "cohostaccepted"].contains(launch.screen ?? "") && role == .attendee
+        let invited = ["cohostbanner", "cohostaccepted"].contains(launch.screen ?? "") && !e.hosts.contains(me)
         return EventViewer(ticket: ticket, ticketCode: code, ticketURL: code.map { ticketURL(e, code: $0) },
                            checkedIn: d.checkIns(e.groupId)[me], roles: roles, mayCheckIn: d.mayCheckIn(e), at: .now,
                            cohostInvite: invited ? CohostInvite(id: "demo-" + e.d, by: "Sam Rivera", at: .now) : nil)
