@@ -357,6 +357,26 @@ final class MenuShots: XCTestCase {
         shot("55h-request-open-test")
     }
 
+    /// Two-part stewards (SPEC 19.74): a belfry steward outside the closed Seed swap gets only the
+    /// safety rows in its pull-down, Ask to join at the bottom, and the delete question with the note.
+    func testStewardOutside() {
+        let app = launch("stewardoutside")
+        XCTAssertTrue(app.staticTexts["Remove someone"].waitForExistence(timeout: 10), "no Remove someone in the pull-down")
+        XCTAssertTrue(app.staticTexts["Archive this group"].exists, "no Archive this group")
+        XCTAssertTrue(app.staticTexts["Delete this group"].exists, "no Delete this group")
+        XCTAssertFalse(app.descendants(matching: .any)["pd-settings"].exists, "Settings is offered to a steward outside")
+        XCTAssertTrue(app.buttons["ask-to-join"].exists, "no Ask to join")
+        shot("210e-steward-outside-test")
+        app.terminate()
+        let hold = launch("stewardhold")
+        let delete = hold.buttons["steward-delete"]
+        XCTAssertTrue(delete.waitForExistence(timeout: 10), "no Delete in Emma's message actions")
+        delete.tap()
+        let note = hold.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", "is not told")).firstMatch
+        XCTAssertTrue(note.waitForExistence(timeout: 5), "the delete question has no steward note")
+        shot("210f-steward-delete-test")
+    }
+
     /// A message link in a thread reply opens the message in its channel (it "didn't do anything",
     /// Xavier 2026-12-09: the thread stayed on top), and its box shows the words without marks.
     func testRefInThread() {
