@@ -649,8 +649,10 @@ struct StewardOutsideRows: View {
                 VStack(alignment: .leading, spacing: 6) {
                     Label("No steward left", systemImage: "person.crop.circle.badge.exclamationmark").font(.body.weight(.semibold))
                     Text("\(g.label) has nobody to run it. Pick one of its members.").font(.subheadline).foregroundStyle(.secondary)
-                    Button { appointing = true } label: { Text("Appoint a steward").frame(maxWidth: .infinity) }
+                    // appointing needs the belfry's fresh word (/group-powers): never queued offline
+                    Button { appointing = true } label: { Text(model.online ? "Appoint a steward" : "Appoint a steward needs a connection").frame(maxWidth: .infinity) }
                         .buttonStyle(.brand).controlSize(.large).padding(.top, 6)
+                        .disabled(!model.online)
                         .accessibilityIdentifier("steward-appoint")
                 }
                 .padding(14)

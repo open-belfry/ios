@@ -111,6 +111,8 @@ public struct Group: Identifiable, Hashable, Sendable {
     /// key when the groups key signed it) and admins by role (latest 9000 / 9001). Never the
     /// relay's 39001, which on a real belfry lists every belfry admin.
     public var ownStewards: Set<String> = []
+    /// Who made it (its 9007's author, or the `by` key when the groups key signed).
+    public var creator: String?
     public var closed = false
     /// Private (one-shape.md, 2026-11-22): `closed` + `private` on its metadata. Only invited
     /// people: nobody asks to join, and someone who is not in it sees no card and no list entry.
@@ -832,7 +834,7 @@ public final class Derive {
             g.relayAdmins = g.admins
             map[id] = g
         }
-        for id in order { if let c = creatorOf[id] { map[id]?.ownStewards.insert(c) } }
+        for id in order { if let c = creatorOf[id] { map[id]?.ownStewards.insert(c); map[id]?.creator = c } }
         for (k, on) in byRole where on && k.count > 64 {
             let id = String(k.dropLast(64))
             map[id]?.admins.insert(String(k.suffix(64)))
@@ -1537,6 +1539,8 @@ public final class Derive {
     /// Who may pin in a channel: its admins and the community's.
     public func mayPin(_ g: Group?, _ pubkey: String) -> Bool {
         guard let g else { return false }
+        // a closed group's pins are its own stewards' (running it, not keeping the belfry safe)
+        if isClosedGroup(g) { return g.ownStewards.contains(pubkey) }
         return g.admins.contains(pubkey) || isBelfryAdmin(pubkey)
     }
 

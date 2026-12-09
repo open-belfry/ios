@@ -70,7 +70,7 @@ struct GroupRoleSection: View {
             let fixed = isCreator || (g.admins.contains(pubkey) && d.everywhere(groupId).contains(pubkey))
             let editable = d.runsGroup(g) && !fixed && !d.isAgent(pubkey) && !g.archived // archived: read only
             // removing someone is a safety action: a belfry steward outside a closed group too
-            let removable = d.keepsSafe(g) && !fixed && !d.isAgent(pubkey) && !g.archived
+            let removable = d.keepsSafe(g) && !fixed && !d.isAgent(pubkey) && !g.archived && d.mayBeRemoved(pubkey, from: g)
             let inGroup = g.members.contains(pubkey) || g.admins.contains(pubkey) || (e.map { d.eventPeople($0).holders[pubkey] != nil } ?? false)
             Section {
                 if editable {
