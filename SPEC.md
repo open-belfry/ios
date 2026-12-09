@@ -3005,3 +3005,35 @@ Tests: `DmReceiptsTests`, `EncVectorTests` (a receipt's 8572s differ from a mess
   format-3 or sealed conversation (the lead, 2026-12-07).
 - **The channel's bell** always draws the stored level: filled = Everything, outline = When it's
   for me (`default` and `mentions`), struck through = Nothing; it changes with the sheet's tap.
+
+### 19.74 Who runs a closed group: two-part stewards (iOS, 2026-12-09; contract open-belfry docs/checkin.md "Who runs a closed group" (MOD-9…11); boards groups/steward-outside, -none, -outside-hold, -outside-delete; the lead's rulings of 2026-12-09)
+
+- **Two parts.** RUNNING a closed group (settings, requests to join, roles, invites, mail, its
+  card, pins) belongs to its own stewards: its creator (the 9007's author, or the `by` key when the
+  groups key signed) and its admins by role (latest 9000 `p … admin`). Never the 39001 list.
+  KEEPING THE BELFRY SAFE (delete a message for everyone, remove a person, archive, delete the group)
+  stays with the belfry's stewards too. Open channels, open groups and events are unchanged.
+  `Derive.isClosedGroup / runsGroup / stewardOutside / keepsSafe` (Stewards.swift).
+- **A belfry steward outside it** (not one of its own stewards): the pull-down shows Members, the
+  Activity log, then "As a steward of <belfry>": Remove someone, Archive this group, Delete this group,
+  and a line naming the group's stewards. No Settings, requests, Invite. Ask to join as anyone.
+  Reading follows the group's own rule. `/group-powers` (`{closed, runs, safety, appoint, stewards}`)
+  is read when online; offline the cached roster answers.
+- **Requests to join** a closed group go to its own stewards (decide) and its members (see, react,
+  reply; ONB-89). A belfry steward who is not in it gets none (`groupRequestsFor`).
+- **Delete for everyone** (`POST /message-delete`, through the outbox): the author, the group's own
+  stewards, the belfry's stewards. The question "Delete <name>'s message for everyone?"; only a
+  belfry steward acting from outside reads the note "You're a steward of <belfry>. <first name> is not
+  told; <group>'s Activity log shows that you deleted it." On iPhone the hold menu is the actions sheet
+  (UI-79): Message <name>, Copy text, Copy link, Delete last.
+- **Remove someone** never offers the group's creator or its last own steward (`mayBeRemoved`; the
+  server answers 409 anyway).
+- **No steward left** (MOD-11): a closed group with no own steward shows a belfry steward the card
+  "No steward left" with "Appoint a steward" (`POST /group-roles` admin), choosing among its members
+  (no guests, no agents). The server's `/group-powers appoint` wins when known; offline the card
+  comes from the cached roster, and the button is disabled ("Appoint a steward needs a connection"):
+  appointing is never queued.
+- **Ask to join** (and Join, Follow) sits where the composer would be, one full-width button, as on
+  the boards, the web and Android ce1146f2; once asked, "Pending" with who answers.
+- Tests: `RolesTests.testTwoPartStewards`, `testOutsideStewardGetsNoClosedGroupRequest`,
+  `testClosedChannel`. Screenshots 210a–d, 163.
