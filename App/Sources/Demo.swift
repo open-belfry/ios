@@ -198,6 +198,13 @@ enum Demo {
             }
             let r = Actions.postThreadReply(j, rootId: ask.id, rootPubkey: ask.pubkey, text: "Could you fix the café's kiln too?")
             evs.append(ev(ps["ben"]!, 1111, now - 2 * 3600, r.tags, r.content))
+            // Lou's request too (a guest asking to become a member), Emma's 👍 on it
+            let lou = signer("guest")
+            let louAsk = ev(lou, 9, now - 4 * 3600, [["h", j], ["request", "join"], ["application", "2"], ["name", "Lou (neighbour)"], ["client", "belfry-join"]],
+                            "I live on Mill Street and I fix sewing machines and bikes.")
+            evs.append(louAsk)
+            let lr = Actions.react(j, messageId: louAsk.id, author: louAsk.pubkey, emoji: "👍")
+            evs.append(ev(ps["emma"]!, 7, now - 3 * 3600, lr.tags, "👍"))
         }
         // a guest joins
         evs.append(ev(groupsKey, 9000, now - 2000, [["h", "general"], ["p", signer("guest").pubkey, "member"], ["guest", "2026-12-09"], ["invited-by", ps["ana"]!.pubkey], ["name", "Lou (neighbour)"]]))

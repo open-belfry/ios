@@ -123,12 +123,16 @@ extension AppModel {
         if engine?.localOnly == true {
             if admin && !demoRequestsSeeded {
                 demoRequestsSeeded = true
-                var lou = BelfryRequest(id: 2, name: "Lou (neighbour)", motivation: "I live on Mill Street and I fix sewing machines and bikes.", created: "", vouches: 1, vouched: false, email: "lou@example.org")
+                // when they asked, the belfry's "2026-12-05 09:40:00" (UTC), so every row ends with its time
+                let f = DateFormatter(); f.locale = Locale(identifier: "en_US_POSIX"); f.timeZone = TimeZone(identifier: "UTC")
+                f.dateFormat = "yyyy-MM-dd HH:mm:ss"
+                let askedAgo = { (h: Double) in f.string(from: Date().addingTimeInterval(-h * 3600)) }
+                var lou = BelfryRequest(id: 2, name: "Lou (neighbour)", motivation: "I live on Mill Street and I fix sewing machines and bikes.", created: askedAgo(4), vouches: 1, vouched: false, email: "lou@example.org")
                 lou.kind = "guest"; lou.channels = ["general"]; lou.inviter = "Ana Silva"; lou.pubkey = Demo.signer("guest").pubkey; lou.since = "2026-11-15"
-                var nora = BelfryRequest(id: 1, name: "Nora Lindqvist", motivation: "I run the repair café on Thursdays and would like to bring it here. <b>not bold</b>", created: "", vouches: 1, vouched: false, email: "nora@example.org")
+                var nora = BelfryRequest(id: 1, name: "Nora Lindqvist", motivation: "I run the repair café on Thursdays and would like to bring it here. <b>not bold</b>", created: askedAgo(5), vouches: 1, vouched: false, email: "nora@example.org")
                 nora.vouchesBy = [Voucher(pubkey: Demo.signer("ana").pubkey, name: "Ana Silva", at: Int(Date().timeIntervalSince1970) - 3 * 3600)]
                 belfryRequests = [lou, nora]
-                agentRequests = [AgentRequest(id: 7, pubkey: String(repeating: "b", count: 64), name: "Scout", about: "Sorts the bug reports in #issues.", created: "", forMe: true)]
+                agentRequests = [AgentRequest(id: 7, pubkey: String(repeating: "b", count: 64), name: "Scout", about: "Sorts the bug reports in #issues.", created: askedAgo(1), forMe: true)]
             }
             return
         }
