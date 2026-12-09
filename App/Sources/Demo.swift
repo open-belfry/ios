@@ -232,6 +232,8 @@ enum Demo {
         evs[evs.count - 1] = ev(ps["ben"]!, 9, now - 6 * day, [["h", "general"], ["pod", pod]], "⬡ New group: Seed swap · Saving and swapping seeds")
         msg(ps["chloe"]!, pod, now - 5 * day, "I have three kinds of beans to share 🫘")
         msg(ps["emma"]!, pod, now - 4 * day, "Selling my old bike, DM me 🚲🚲🚲 cheap!!!")
+        // Lina asks to join Seed swap: its stewards and members see it; I (a belfry steward, not in it) don't
+        evs.append(ev(signer("lina"), 9021, now - 3 * 3600, [["h", pod]], "I keep tomato seeds from my grandmother's garden."))
         // two-part stewards: a closed group with no steward left (no 9007 kept, nobody by role)
         let bikes = Demo.orphanGroup
         evs.append(ev(groupsKey, 9002, now - 12 * day, [["h", bikes], ["name", "Bike workshop"], ["about", "Fixing bikes on Wednesday evenings"], ["closed"], ["prompt", "What would you like to fix?"]]))
