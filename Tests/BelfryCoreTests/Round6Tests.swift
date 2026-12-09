@@ -72,6 +72,8 @@ final class VisibilityTests: XCTestCase {
     func testClosedChannel() throws {
         let id = "board-5d1e"
         var evs = channel(id, "Board", admins: [EMMA], members: [EMMA], closed: true) + channel("general", "general", admins: [EMMA], members: [ME, EMMA, BEN])
+        // its steward is its creator (9007): the relay's 39001 alone never counts (MOD-9…11)
+        evs.append(ev(EMMA, 9007, 90, [["h", id]]))
         evs.append(ev(BEN, 9021, 200, [["h", id]], "I can help with the budget"))
         let me = Derive(events: evs, me: ME)
         let g = try XCTUnwrap(me.group(id))
