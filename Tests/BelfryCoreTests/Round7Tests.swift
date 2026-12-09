@@ -99,7 +99,9 @@ final class ChannelNamesTests: XCTestCase {
         let signed = try me.signNow(EventTemplate(kind: 9, content: "hi", tags: [["h", "general"]], createdAt: 1_800_000_000))
         _ = e.add([ev(RELAY, 39000, 100, [["d", "general"], ["name", "general"]]), signed], verify: false)
         let f = e.filters(.groups)
-        XCTAssertEqual(f.count, 4)
+        XCTAssertEqual(f.count, 5)
+        // requests to join and their threads (docs/join-requests.md): asked whole
+        XCTAssertEqual(f[4]["#h"] as? [String], [Derive.joiningId]); XCTAssertNil(f[4]["since"])
         XCTAssertEqual(f[0]["since"] as? Int, 1_800_000_000 - 3600)
         XCTAssertNil(f[1]["since"], "metadata: no since")
         XCTAssertEqual(f[1]["kinds"] as? [Int], [39000, 39001, 39002, 39003])

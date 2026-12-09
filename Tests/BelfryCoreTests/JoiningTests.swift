@@ -30,7 +30,7 @@ final class JoiningTests: XCTestCase {
             ev(other, 1985, 400, [["h", j], ["L", Derive.requestOutcomeNS], ["l", "accepted", Derive.requestOutcomeNS], ["e", ask.id], ["p", lina]]),
             ev(gk, 1985, 401, [["h", j], ["L", Derive.requestOutcomeNS], ["l", "declined", Derive.requestOutcomeNS], ["e", ask.id], ["p", lina], ["by", ana]]),
         ]
-        let d = Derive(events: events, context: WorldContext(me: me, groupsKey: gk))
+        let d = Derive(events: events, context: WorldContext(me: me, groupsKey: gk, kinds: [guest: "guest"]))
         guard let t = d.requestThread(ask.id) else { return XCTFail("no thread") }
         XCTAssertEqual(Set(t.vouchers.keys), [ana, me], "members' 👍 (a skin tone, a +) count; the asker's, a guest's and a deleted one don't")
         XCTAssertEqual(t.vouchers[ana], 200)
