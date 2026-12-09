@@ -342,6 +342,7 @@ final class MenuShots: XCTestCase {
         sleep(1)
         let accept = app.buttons.matching(identifier: "request-swipe-accept").firstMatch
         if accept.exists && accept.isHittable { accept.tap() }
+        shot("55l-request-after-swipe-test")
         let undo = app.buttons["request-undo"]
         XCTAssertTrue(undo.waitForExistence(timeout: 5), "no Undo after the swipe")
         XCTAssertEqual(rows.count, before - 1, "the accepted request is still in the list")
