@@ -657,7 +657,7 @@ struct ApplicantThread: View {
             Text(t.comments.isEmpty ? "Replies" : "\(t.comments.count) \(t.comments.count == 1 ? "reply" : "replies")")
                 .font(.subheadline.weight(.semibold))
             if t.comments.isEmpty {
-                Text("Members can ask you questions here.").font(.subheadline).foregroundStyle(.secondary)
+                Text("Members can ask you questions here. You can reply.").font(.subheadline).foregroundStyle(.secondary)
             }
             ForEach(t.comments) { c in
                 HStack(alignment: .top, spacing: 10) {
