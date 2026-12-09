@@ -153,15 +153,7 @@ extension AppModel {
         let labels = d.vouchLabels()[a.id] ?? [:]
         let at = Dictionary(who.compactMap { pk in labels[pk].map { (pk, $0.at) } }, uniquingKeysWith: { x, _ in x })
         let verb = g.followsIt ? "follow" : "join"
-        let ev = d.eventOfGroup(g.id)
-        let label = ev?.title ?? (g.followsIt ? "#" + g.name : g.name)
-        // an event's request names the event and its date (board home/members-pending-event):
-        // "Asks to join Winter retreat at the mill · Sat 17 Jan"
-        let when = ev.map { e -> String in
-            let f = DateFormatter(); f.setLocalizedDateFormatFromTemplate("EEE d MMM")
-            if !e.allDay { f.timeZone = .current } else { f.timeZone = TimeZone(identifier: "UTC") }
-            return " · " + f.string(from: Date(timeIntervalSince1970: TimeInterval(e.start)))
-        } ?? ""
+        let label = d.eventOfGroup(g.id)?.title ?? (g.followsIt ? "#" + g.name : g.name)
         let admin = d.decidesRequests(g)
         let v: JoinRequest.Vouches? = g.vouches > 0 || !who.isEmpty
             ? JoinRequest.Vouches(who: who, at: at, count: who.count, mine: who.contains(me), canVouch: !admin && g.vouches > 0,
@@ -170,7 +162,7 @@ extension AppModel {
         // a group's request is the person's own 9021: anyone in the group chats about it there
         // (Xavier, 2026-12-09: "When opening a request anyone should be able to chat about it")
         return JoinRequest(kind: .group(g, a), key: "g:\(g.id):\(a.pubkey)", name: name(a.pubkey), pubkey: a.pubkey,
-                           asks: "Asks to \(verb) \(label)" + when, to: "to \(verb) \(label)",
+                           asks: "Asks to \(verb) \(label)", to: "to \(verb) \(label)",
                            question: g.prompt.flatMap { $0.isEmpty ? nil : $0 }, text: a.answer,
                            at: a.at > 0 ? Date(timeIntervalSince1970: TimeInterval(a.at)) : nil, guestLine: nil,
                            tag: d.kindLabel(a.pubkey), canDecide: admin, isAgent: false, vouch: v,
