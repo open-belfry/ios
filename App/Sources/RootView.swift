@@ -723,6 +723,13 @@ struct RootView: View {
             // eventonline: the demo's online event (0.8.0, one-shape/event-default-online)
             let soon = ["eventaddress", "eventqr"].contains(model.launch.screen ?? "") ? 1.0 : 2.0
             DispatchQueue.main.asyncAfter(deadline: .now() + soon) { model.openEvent = model.launch.screen == "eventonline" ? "garden-planning" : "repair-cafe" }
+        case "cohostbanner", "cohostaccepted":
+            // the garden planning event, as soon as the demo has it (the shot is taken at ~6 s)
+            selection = .channel(generalId)
+            Task { @MainActor in
+                for _ in 0..<40 where model.derive.eventByLink("garden-planning") == nil { try? await Task.sleep(nanoseconds: 100_000_000) }
+                model.openEvent = "garden-planning"
+            }
         case "checkincard":
             // a ticket link opened by Sam (the café's steward): the check-in card for Chloé's ticket
             selection = .channel(generalId)
