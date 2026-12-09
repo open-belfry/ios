@@ -1539,6 +1539,8 @@ public final class Derive {
     /// Who may pin in a channel: its admins and the community's.
     public func mayPin(_ g: Group?, _ pubkey: String) -> Bool {
         guard let g else { return false }
+        // a closed group's pins are its own stewards' (running it, not keeping the belfry safe)
+        if isClosedGroup(g) { return g.ownStewards.contains(pubkey) }
         return g.admins.contains(pubkey) || isBelfryAdmin(pubkey)
     }
 

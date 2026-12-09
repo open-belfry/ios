@@ -178,6 +178,7 @@ final class RequestsTests: XCTestCase {
         XCTAssertEqual(c.ownStewards, [maker], "own stewards: the creator and roles, never the 39001 list")
         XCTAssertFalse(b.mayBeRemoved(maker, from: c))
         XCTAssertTrue(b.mayBeRemoved(lou, from: c))
+        XCTAssertFalse(b.canPin(closed), "pins stay with those who run it")
         // its maker runs it; a member neither runs it nor deletes others' messages
         let mk = world(maker)
         XCTAssertTrue(mk.runsGroup(mk.group(closed)) && !mk.stewardOutside(mk.group(closed)))
