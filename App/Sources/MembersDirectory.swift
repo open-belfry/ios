@@ -42,8 +42,6 @@ struct MembersDirectory: View {
         .listStyle(.plain)
         .sectionIndex()
         .navigationDestination(isPresented: $pendingList) { PendingRequestsScreen() }
-        // the decision just made, with Undo for 8 s (board home/members-request-undo)
-        .safeAreaInset(edge: .bottom) { DecisionUndoBar().animation(.snappy, value: model.heldDecisions.count) }
         .navigationTitle(PlaceNames.members)
         .navigationBarTitleDisplayMode(.large)
         .scrollDismissesKeyboard(.immediately)
