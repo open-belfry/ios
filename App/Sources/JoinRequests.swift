@@ -59,6 +59,8 @@ struct JoinRequest: Identifiable {
     let isAgent: Bool
     /// The 👍 chip: who vouched and when; nil: no vouching here
     let vouch: Vouches?
+    /// ONB-85: the request is a message (its other emoji, its replies, the outcome); nil without one here
+    var thread: RequestThread? = nil
     var id: String { key }
 
     struct Vouches {
@@ -122,10 +124,27 @@ extension AppModel {
         let at = Dictionary(by.filter { $0.at > 0 }.map { ($0.pubkey, $0.at) }, uniquingKeysWith: { a, _ in a })
         let v = JoinRequest.Vouches(who: who, at: at, count: max(p.vouches, who.count), mine: p.vouched,
                                     canVouch: vouching || !admin, needed: vouching ? membership.vouches : nil)
-        return JoinRequest(kind: .belfry(p), key: "p:\(p.id)", name: p.name.isEmpty ? "Someone" : p.name, pubkey: p.pubkey,
-                           asks: "Asks to join \(config.name)", to: "to join \(config.name)", question: nil, text: p.motivation,
-                           at: JoinRequestTime.parse(p.created), guestLine: p.isGuest ? BelfryCore_guestLine(p) : nil,
-                           tag: p.isGuest ? "guest" : nil, canDecide: admin, isAgent: false, vouch: v)
+        var r = JoinRequest(kind: .belfry(p), key: "p:\(p.id)", name: p.name.isEmpty ? "Someone" : p.name, pubkey: p.pubkey,
+                            asks: "Asks to join \(config.name)", to: "to join \(config.name)", question: nil, text: p.motivation,
+                            at: JoinRequestTime.parse(p.created), guestLine: p.isGuest ? BelfryCore_guestLine(p) : nil,
+                            tag: p.isGuest ? "guest" : nil, canDecide: admin, isAgent: false, vouch: v)
+        // ONB-85 (docs/join-requests.md §3; Android withThread): with its message here, the 👍 chip
+        // counts members' 👍 still there, never below the list's count adjusted for my own change
+        let ev = p.event ?? (engine?.localOnly == true ? derive.requestMessage(application: p.id) : nil)
+        if let ev, let t = derive.requestThread(ev) {
+            let mine = t.mineThumb != nil
+            let adjusted = p.vouches + (mine == p.vouched ? 0 : mine ? 1 : -1)
+            var who = t.vouchers.sorted { $0.value < $1.value }.map(\.key)
+            for x in by where !who.contains(x.pubkey) && x.pubkey != me { who.append(x.pubkey) }
+            var when = at
+            for (pk, t) in t.vouchers where t > 0 { when[pk] = t }
+            r = JoinRequest(kind: r.kind, key: r.key, name: r.name, pubkey: p.pubkey ?? t.author, asks: r.asks, to: r.to, question: nil,
+                            text: r.text, at: r.at, guestLine: r.guestLine, tag: r.tag, canDecide: admin, isAgent: false,
+                            vouch: JoinRequest.Vouches(who: who, at: when, count: max(t.vouchers.count, adjusted), mine: mine,
+                                                       canVouch: v.canVouch && !derive.isGuest(me) && !derive.isAgent(me), needed: v.needed),
+                            thread: t)
+        }
+        return r
     }
 
     private func joinRequest(_ g: Channel, _ a: BelfryCore.Application) -> JoinRequest {
@@ -140,11 +159,13 @@ extension AppModel {
             ? JoinRequest.Vouches(who: who, at: at, count: who.count, mine: who.contains(me), canVouch: !admin && g.vouches > 0,
                                   needed: g.vouches > 0 ? g.vouches : nil)
             : nil
+        // a group's request is the person's own 9021 (§7): reactions and replies on it in the group
         return JoinRequest(kind: .group(g, a), key: "g:\(g.id):\(a.pubkey)", name: name(a.pubkey), pubkey: a.pubkey,
                            asks: "Asks to \(verb) \(label)", to: "to \(verb) \(label)",
                            question: g.prompt.flatMap { $0.isEmpty ? nil : $0 }, text: a.answer,
                            at: a.at > 0 ? Date(timeIntervalSince1970: TimeInterval(a.at)) : nil, guestLine: nil,
-                           tag: d.kindLabel(a.pubkey), canDecide: admin, isAgent: false, vouch: v)
+                           tag: d.kindLabel(a.pubkey), canDecide: admin, isAgent: false, vouch: v,
+                           thread: a.id.isEmpty ? nil : d.requestThread(a.id, in: g.id))
     }
 
     // ---- deciding ------------------------------------------------------------------------------
@@ -277,6 +298,11 @@ extension AppModel {
         guard let v = r.vouch, v.canVouch else { return }
         switch r.kind {
         case .belfry(let p):
+            // with its message here, my vouch is my own 👍 on it (kind 7 / 5, the outbox; §3)
+            if r.thread != nil {
+                reactOnRequest(r, "👍")
+                return
+            }
             let now = Int(Date().timeIntervalSince1970)
             belfryRequests = belfryRequests.map { $0.id == p.id ? $0.vouching(!v.mine, me: me, at: now) : $0 }
             if let engine, !engine.localOnly {
@@ -288,6 +314,30 @@ extension AppModel {
             break
         }
         UIImpactFeedbackGenerator(style: .light).impactOccurred()
+    }
+}
+
+extension AppModel {
+    /// Any emoji on a request's message, or taking mine back (a 👍 on a belfry request is a vouch).
+    func reactOnRequest(_ r: JoinRequest, _ emoji: String) {
+        guard let t = r.thread, let engine else { return }
+        let mine = emoji == "👍" ? t.mineThumb : t.others.first { $0.emoji == emoji }?.mine
+        if let mine {
+            if engine.pending(mine) != nil { engine.cancel(mine) } else { engine.enqueue(Actions.unreact(t.group, reactionId: mine)) }
+        } else {
+            EmojiUsage.used(emoji)
+            engine.enqueue(Actions.react(t.group, messageId: t.id, author: t.author, emoji: emoji, kind: t.kind))
+        }
+        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+    }
+
+    /// A reply in the request's thread (a 1111, the outbox); the person asking reads it on their
+    /// waiting screen and by e-mail (§4).
+    func replyOnRequest(_ r: JoinRequest, _ text: String) {
+        guard let t = r.thread else { return }
+        let clean = String(text.jsTrim().prefix(2000))
+        guard !clean.isEmpty else { return }
+        engine?.enqueue(Actions.postThreadReply(t.group, rootId: t.id, rootPubkey: t.author, rootKind: t.kind, text: clean))
     }
 }
 

@@ -181,6 +181,22 @@ enum Demo {
         react(you, welcome, "❤️", y - 6900)
         react(ps["dev"]!, welcome, "❤️", y - 6800)
         react(ps["emma"]!, budget, "👀", now - 2900)
+        // requests to join as messages (docs/join-requests.md, ONB-85): the belfry's `joining`, Nora's
+        // request signed as her, Ana's 👍 and Ben's ☕, a reply from Ben (never listed as a channel)
+        do {
+            let j = Derive.joiningId, nora = signer("applicant nora")
+            channel(j, "Requests to join", "Requests to join the belfry.", admins: [me], members: all, at: now - 30 * day)
+            evs.append(ev(nora, 0, now - 6 * 3600, [], "{\"name\":\"Nora Lindqvist\"}"))
+            let ask = ev(nora, 9, now - 5 * 3600, [["h", j], ["request", "join"], ["application", "1"], ["name", "Nora Lindqvist"], ["client", "belfry-join"]],
+                         "I run the repair café on Thursdays and would like to bring it here. <b>not bold</b>")
+            evs.append(ask)
+            for (who, e, at) in [(ps["ana"]!, "👍", now - 3 * 3600), (ps["ben"]!, "☕", now - 3 * 3600 + 60)] {
+                let d = Actions.react(j, messageId: ask.id, author: ask.pubkey, emoji: e)
+                evs.append(ev(who, 7, at, d.tags, e))
+            }
+            let r = Actions.postThreadReply(j, rootId: ask.id, rootPubkey: ask.pubkey, text: "Could you fix the café's kiln too?")
+            evs.append(ev(ps["ben"]!, 1111, now - 2 * 3600, r.tags, r.content))
+        }
         // a guest joins
         evs.append(ev(groupsKey, 9000, now - 2000, [["h", "general"], ["p", signer("guest").pubkey, "member"], ["guest", "2026-12-09"], ["invited-by", ps["ana"]!.pubkey], ["name", "Lou (neighbour)"]]))
         // board one-shape/townsquare-join: "Lina Moreau joined Riverside Commons" (the belfry's own line)

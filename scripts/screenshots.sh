@@ -243,6 +243,9 @@ shot 55c-request-accepted requestaccepted light
 shot 55d-request-failed requestfailed light
 shot 55e-request-failed-dark requestfailed dark
 shot 55f-vouch-who vouchwho light
+# ONB-85/86: a request as a message (other emoji, replies, the thread, Reply to …)
+shot 55i-request-thread requestthread light
+shot 55j-request-thread-dark requestthread dark
 shot 56-log log light
 shot 57-settings settings light
 shot 58-members directory light
@@ -430,6 +433,8 @@ shot 173b-wayin-apply-dark signin-wayin-apply dark
 shot 174-wayin-pending signin-wayin-pending light
 shot 174b-wayin-pending-dark signin-wayin-pending dark
 shot 175-wayin-declined signin-wayin-declined light
+# 2026-12-09 the person asking reads and answers members' replies (ONB-85 §4)
+shot 174c-wayin-thread signin-wayin-thread light
 python3 "$(dirname "$0")/shots.py" "$UDID" "$BUNDLE" "$OUT" "$LIST"
 
 # native menus only a touch opens: UI tests (App/UITests) write their own PNGs.

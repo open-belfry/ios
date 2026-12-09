@@ -36,6 +36,10 @@ struct WayInFlow: View {
     @State private var ticked: Set<String> = []
     @State private var proof: String?
     @State private var waiting = WayInAnswer.Pending()
+    /// What members said on the request (§4), and my reply being written
+    @State private var thread: ApplyThread?
+    @State private var reply = ""
+    @State private var replyError: String?
     @State private var error: String?
     @State private var busy = false
     @State private var resendAt = Date()
@@ -316,6 +320,7 @@ struct WayInFlow: View {
                         .background(.quaternary.opacity(0.5), in: RoundedRectangle(cornerRadius: 12))
                 }
             }
+            if let t = thread { ApplicantThread(t: t, reply: $reply, error: replyError) { await sendReply() } }
             Text("Once approved, you will be logged in to \(community.name) on this phone. To log in on another device, just enter your e-mail\(address.isEmpty ? "" : " " + address) there to receive a new 6-digit code.")
                 .font(.subheadline).foregroundStyle(.secondary)
                 .accessibilityIdentifier("wayin-pending")
@@ -326,7 +331,7 @@ struct WayInFlow: View {
     @MainActor private func askStatus() async {
         let a = await model.wayIn(.applyStatus, community, [:])
         switch a.screen {
-        case .pending: if let p = a.pending { waiting = p }; error = nil
+        case .pending: if let p = a.pending { waiting = p }; thread = a.thread; error = nil
         case .stay: break // no connection just now: asked again in 5 s
         case .older: break
         default: take(a)
@@ -345,6 +350,26 @@ struct WayInFlow: View {
             .buttonStyle(.bordered)
             .buttonBorderShape(.capsule)
             Button("Back to \(community.name)") { model.wayInPending(nil); leave() }.font(.body.weight(.medium)).frame(maxWidth: .infinity)
+            // the thread stays readable 7 days after a decline (§5); no more replies
+            if let t = thread, !t.comments.isEmpty { ApplicantThread(t: t, reply: .constant(""), error: nil, canReply: false) {} }
+        }
+    }
+
+    /// `POST /apply/comment` with the applicant key; the reply shows at once from the answer.
+    @MainActor private func sendReply() async {
+        let text = reply.jsTrim()
+        guard !text.isEmpty else { return }
+        if shot {
+            thread?.comments.append(ApplyThread.Comment(id: UUID().uuidString, name: waiting.name, text: text, at: Int(Date().timeIntervalSince1970), mine: true))
+            reply = ""
+            return
+        }
+        let a = await model.wayIn(.applyComment, community, WayIn.commentBody(text: text, clientId: UUID().uuidString.lowercased()))
+        if let c = a.comment {
+            if thread?.comments.contains(where: { $0.id == c.id }) != true { thread?.comments.append(c) }
+            reply = ""; replyError = nil
+        } else {
+            replyError = a.message ?? WayIn.words["other"]
         }
     }
 
@@ -357,10 +382,11 @@ struct WayInFlow: View {
             if let s = a.session { model.wayInSignedIn(s, community, said: mail) } else { error = WayIn.words["other"] }
         case .pending:
             if let p = a.pending { waiting = p }
+            thread = a.thread
             model.wayInPending(community)
             step = .pending
         case .unknown: proof = a.proof; step = .unknown
-        case .declined: model.wayInPending(nil); step = .declined
+        case .declined: model.wayInPending(nil); thread = a.thread; step = .declined
         case .start:
             // a state we don't know keeps the request's mark: asked again on the next open
             if !a.asksAgain { model.wayInPending(nil) }
@@ -425,6 +451,13 @@ struct WayInFlow: View {
         case "wayin-code": digits = "427"; step = .code
         case "wayin-unknown": step = .unknown
         case "wayin-declined": step = .declined
+        case "wayin-thread":
+            let now = Int(Date().timeIntervalSince1970)
+            thread = ApplyThread(id: "demo", comments: [
+                .init(id: "1", name: "Ben Okafor", text: "Welcome! Could you fix the café's kiln too?", at: now - 2 * 3600, mine: false),
+                .init(id: "2", name: "Lina Moreau", text: "Happy to have a look at it on Saturday.", at: now - 3600, mine: true),
+            ], reactions: [("👍", 2), ("☕", 1)])
+            step = .pending
         default: break
         }
     }
@@ -595,4 +628,68 @@ struct WelcomeNameScreen: View {
 struct NameAsked: Identifiable, Equatable {
     let email: String
     var id: String { email }
+}
+
+/// The request's thread on the waiting screen (docs/join-requests.md §4): members' reactions as
+/// counts, the replies with names only, and a reply box (1 to 2000 characters).
+struct ApplicantThread: View {
+    let t: ApplyThread
+    @Binding var reply: String
+    let error: String?
+    var canReply = true
+    let send: () async -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            if !t.reactions.isEmpty {
+                HStack(spacing: 6) {
+                    ForEach(t.reactions, id: \.emoji) { r in
+                        HStack(spacing: 4) {
+                            Text(r.emoji)
+                            Text("\(r.count)").font(.subheadline.weight(.semibold)).monospacedDigit()
+                        }
+                        .padding(.horizontal, 10).padding(.vertical, 5)
+                        .background(Color.secondary.opacity(0.12), in: Capsule())
+                    }
+                }
+                .accessibilityElement(children: .combine)
+            }
+            Text(t.comments.isEmpty ? "Replies" : "\(t.comments.count) \(t.comments.count == 1 ? "reply" : "replies")")
+                .font(.subheadline.weight(.semibold))
+            if t.comments.isEmpty {
+                Text("Members can ask you questions here.").font(.subheadline).foregroundStyle(.secondary)
+            }
+            ForEach(t.comments) { c in
+                HStack(alignment: .top, spacing: 10) {
+                    LetterFace(name: c.name, size: 30)
+                    VStack(alignment: .leading, spacing: 2) {
+                        HStack(spacing: 6) {
+                            Text(verbatim: c.mine ? "You" : c.name).font(.subheadline.weight(.semibold))
+                            if c.at > 0 { Text(Format.short(c.at)).font(.caption).foregroundStyle(.secondary) }
+                        }
+                        Text(verbatim: c.text).font(.body).textSelection(.enabled)
+                    }
+                    Spacer(minLength: 0)
+                }
+                .accessibilityElement(children: .combine)
+                .accessibilityIdentifier("applicant-reply")
+            }
+            if canReply {
+                HStack(alignment: .bottom, spacing: 8) {
+                    TextField("Reply", text: $reply, axis: .vertical)
+                        .font(.body)
+                        .lineLimit(1...5)
+                        .padding(.horizontal, 14).padding(.vertical, 8)
+                        .background(Color.secondary.opacity(0.12), in: RoundedRectangle(cornerRadius: 19, style: .continuous))
+                        .accessibilityIdentifier("applicant-reply-field")
+                    BusyButton { await send() } label: { Text("Send") }
+                        .buttonStyle(.brand)
+                        .disabled(reply.jsTrim().isEmpty || reply.count > 2000)
+                        .accessibilityIdentifier("applicant-reply-send")
+                }
+                Text(error ?? " ").font(.footnote).foregroundStyle(.red)
+            }
+        }
+        .accessibilityIdentifier("applicant-thread")
+    }
 }

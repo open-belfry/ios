@@ -50,6 +50,10 @@ public struct WayInAnswer: Equatable, Sendable {
     /// `/apply/status` gave a state we don't know: the start screen, but the request is not
     /// forgotten (asked again on the next open; dropped only on none, declined or approved).
     public var asksAgain = false
+    /// What members said on the request (docs/join-requests.md §4): on pending and declined.
+    public var thread: ApplyThread?
+    /// `/apply/comment`: the reply as posted.
+    public var comment: ApplyThread.Comment?
 
     public struct Pending: Equatable, Sendable, Codable {
         public var name = "", username = "", email = "", motivation = ""
@@ -65,6 +69,7 @@ public enum WayIn {
     public enum Call: String, Sendable {
         case loginStart = "login/start", loginVerify = "login/verify"
         case applyStart = "apply/start", applyVerify = "apply/verify", applyStatus = "apply/status"
+        case applyComment = "apply/comment"
         case welcome
     }
 
@@ -119,6 +124,7 @@ public enum WayIn {
     /// refusal in fixed words.
     public static func answer(_ call: Call, status: Int, body b: [String: Any]?, domain: String) -> WayInAnswer {
         let error = b?["error"] as? String ?? ""
+        if call == .applyComment { return commentAnswer(status: status, body: b) }
         if (200...299).contains(status) {
             switch call {
             case .loginStart: return WayInAnswer(.code)
@@ -134,6 +140,7 @@ public enum WayIn {
             case "pending":
                 var a = WayInAnswer(.pending)
                 a.pending = pending(b)
+                a.thread = ApplyThread.parse(b?["thread"])
                 return a
             case "unknown" where call == .loginVerify:
                 guard let p = b?["proof"] as? String, !p.isEmpty, p.count <= 400 else { return WayInAnswer(.stay, message: words["other"]) }
@@ -141,7 +148,10 @@ public enum WayIn {
                 a.proof = p
                 return a
             case "none" where call == .applyStatus: return WayInAnswer(.start)
-            case "declined" where call == .applyStatus: return WayInAnswer(.declined)
+            case "declined" where call == .applyStatus:
+                var a = WayInAnswer(.declined)
+                a.thread = ApplyThread.parse(b?["thread"])
+                return a
             case "approved" where call == .applyStatus:
                 if b?["signed_in"] as? Bool == true { return signedIn(b, domain) }
                 var a = WayInAnswer(.logIn)
@@ -204,6 +214,34 @@ public enum WayIn {
                                    email: s("email", 200), motivation: s("motivation", 4000))
     }
 
+    // ---- the person asking replies (docs/join-requests.md §4) ------------------------------------
+
+    public static let commentWords: [String: String] = [
+        "too_many": "Too many replies for now. Try again in an hour.",
+        "decided": "Your request has been answered.",
+        "no_thread": "Replies can’t reach this request.",
+        "not_found": "Your request is not here any more.",
+        "invalid": "Write 1 to 2000 characters.",
+        "relay": "The belfry can’t post just now. Try again.",
+        "signer": "The belfry can’t post just now. Try again.",
+    ]
+
+    /// `POST /apply/comment {"text", "client_id"?}`.
+    public static func commentBody(text: String, clientId: String) -> [String: Any] {
+        ["text": String(text.jsTrim().prefix(2000)), "client_id": clientId]
+    }
+
+    static func commentAnswer(status: Int, body b: [String: Any]?) -> WayInAnswer {
+        if (200...299).contains(status), let c = ApplyThread.Comment.parse(b?["comment"]) {
+            var a = WayInAnswer(.stay)
+            a.comment = c
+            return a
+        }
+        let error = b?["error"] as? String ?? ""
+        if error == "unsupported" || ((status == 404 || status == 405) && error.isEmpty) { return WayInAnswer(.older) }
+        return WayInAnswer(.stay, message: commentWords[error] ?? words["other"])
+    }
+
     static func suggestions(_ v: Any?) -> [String] {
         Array((v as? [Any] ?? []).compactMap { $0 as? String }.filter(LoginLink.isUsername).prefix(3))
     }
@@ -247,5 +285,51 @@ public struct UsernameCheck: Equatable, Sendable {
             if reason == "reserved" { return WayIn.words["username_reserved"]! + (suggestions.isEmpty ? "" : " Try " + UsernameCheck.either(suggestions)) }
             return WayIn.words["username_invalid"]!
         }
+    }
+}
+
+/// A request's thread as the person asking sees it (`/apply/status` `thread`): names only, never keys.
+public struct ApplyThread: Equatable, Sendable {
+    public var id: String
+    public var comments: [Comment]
+    public var reactions: [(emoji: String, count: Int)]
+
+    public struct Comment: Equatable, Sendable, Identifiable {
+        public var id: String
+        public var name: String
+        public var text: String
+        public var at: Int
+        public var mine: Bool
+        public var editedAt: Int?
+
+        public init(id: String, name: String, text: String, at: Int, mine: Bool, editedAt: Int? = nil) {
+            self.id = id; self.name = name; self.text = text; self.at = at; self.mine = mine; self.editedAt = editedAt
+        }
+
+        static func parse(_ v: Any?) -> Comment? {
+            guard let o = v as? [String: Any], let id = o["id"] as? String, !id.isEmpty, id.count <= 100,
+                  let text = o["text"] as? String else { return nil }
+            let name = String((o["name"] as? String ?? "").prefix(100))
+            return Comment(id: id, name: name.isEmpty ? "Somebody" : name, text: String(text.prefix(4000)),
+                           at: BelfryAPI.int(o["at"]) ?? 0, mine: o["mine"] as? Bool ?? false, editedAt: BelfryAPI.int(o["edited_at"]))
+        }
+    }
+
+    public static func == (a: ApplyThread, b: ApplyThread) -> Bool {
+        a.id == b.id && a.comments == b.comments && a.reactions.map(\.emoji) == b.reactions.map(\.emoji) && a.reactions.map(\.count) == b.reactions.map(\.count)
+    }
+
+    public init(id: String, comments: [Comment], reactions: [(emoji: String, count: Int)]) {
+        self.id = id; self.comments = comments; self.reactions = reactions
+    }
+
+    static func parse(_ v: Any?) -> ApplyThread? {
+        guard let o = v as? [String: Any], let id = o["id"] as? String, !id.isEmpty else { return nil }
+        let comments = (o["comments"] as? [Any] ?? []).compactMap(Comment.parse).prefix(500)
+        let reactions: [(emoji: String, count: Int)] = (o["reactions"] as? [[String: Any]] ?? []).compactMap { r in
+            guard let e = r["emoji"] as? String, !e.isEmpty, e.utf16.count <= 16, let n = BelfryAPI.int(r["count"]), n > 0 else { return nil }
+            return (e, n)
+        }
+        return ApplyThread(id: id, comments: Array(comments), reactions: reactions)
     }
 }

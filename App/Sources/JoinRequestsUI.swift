@@ -36,13 +36,8 @@ struct JoinRequestRow: View {
                 if let g = r.guestLine { Text(g).font(.footnote).foregroundStyle(.secondary) }
                 if let q = r.question { Text(verbatim: q).font(.subheadline).foregroundStyle(.secondary) }
                 if !r.text.isEmpty { Text(verbatim: r.text).font(.subheadline).foregroundStyle(.primary).lineLimit(4) }
-                if let v = r.vouch, v.count > 0 || v.canVouch {
-                    HStack(spacing: 8) {
-                        VouchChip(r: r, v: v)
-                        if let n = v.needed, v.count < n { Text("Needs \(n) to join").font(.footnote).foregroundStyle(.secondary) }
-                    }
-                    .padding(.top, 2)
-                }
+                RequestChips(r: r)
+                if let t = r.thread { RepliesLine(t: t, open: open) }
                 if let why = model.refusal(r) { RefusedLine(text: why) }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -51,6 +46,55 @@ struct JoinRequestRow: View {
         }
         .padding(.vertical, 4)
         .contentShape(Rectangle())
+    }
+}
+
+/// The 👍 chip with "Needs N to join", then the message's other emoji (ONB-85: reactions only).
+struct RequestChips: View {
+    @EnvironmentObject var model: AppModel
+    let r: JoinRequest
+    var body: some View {
+        let others = r.thread?.others ?? []
+        if let v = r.vouch, v.count > 0 || v.canVouch {
+            HStack(alignment: .top, spacing: 8) {
+                VouchChip(r: r, v: v)
+                if let n = v.needed, v.count < n { Text("Needs \(n) to join").font(.footnote).foregroundStyle(.secondary).padding(.top, 7) }
+                if !others.isEmpty { ReactionBar(reactions: others) { model.reactOnRequest(r, $0) } }
+            }
+            .padding(.top, 2)
+        } else if !others.isEmpty {
+            ReactionBar(reactions: others) { model.reactOnRequest(r, $0) }.padding(.top, 2)
+        }
+    }
+}
+
+/// "3 replies" (the latest repliers' faces) or "💬 Reply" while nobody replied (board
+/// groups/request-empty); a tap opens the request.
+struct RepliesLine: View {
+    @EnvironmentObject var model: AppModel
+    let t: RequestThread
+    let open: () -> Void
+    var body: some View {
+        Button(action: open) {
+            HStack(spacing: 6) {
+                if t.replies.isEmpty {
+                    Text("💬 Reply").font(.footnote.weight(.semibold))
+                } else {
+                    HStack(spacing: -6) {
+                        ForEach(Array(Set(t.replies.suffix(3).map(\.pubkey))).sorted(), id: \.self) { pk in
+                            Avatar(pubkey: pk, size: 18).overlay(Circle().stroke(Color(.systemBackground), lineWidth: 1.5))
+                        }
+                    }
+                    Text("\(t.replies.count) \(t.replies.count == 1 ? "reply" : "replies")").font(.footnote.weight(.semibold))
+                }
+            }
+            .foregroundStyle(Color.brand)
+            .padding(.vertical, 4)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(t.replies.isEmpty ? "Reply. Open the request" : "\(t.replies.count) \(t.replies.count == 1 ? "reply" : "replies"). Open the request")
+        .accessibilityIdentifier("request-replies")
     }
 }
 
@@ -273,12 +317,13 @@ struct JoinRequestScreen: View {
                                 Text(verbatim: r.text.isEmpty ? "(no message)" : r.text).font(.body)
                                     .foregroundStyle(r.text.isEmpty ? .secondary : .primary)
                                     .textSelection(.enabled)
-                                if let v = r.vouch, v.count > 0 || v.canVouch {
-                                    HStack(spacing: 8) {
-                                        VouchChip(r: r, v: v)
-                                        if let n = v.needed, v.count < n { Text("Needs \(n) to join").font(.footnote).foregroundStyle(.secondary) }
-                                    }
-                                    .padding(.top, 2)
+                                HStack(alignment: .top, spacing: 8) {
+                                    RequestChips(r: r)
+                                    if r.thread != nil { AddRequestReaction(r: r) }
+                                }
+                                if let o = r.thread?.outcome {
+                                    Text(o == "accepted" ? "Accepted" : "Declined").font(.footnote.weight(.semibold))
+                                        .foregroundStyle(o == "accepted" ? .green : .secondary)
                                 }
                             }
                         }
@@ -308,6 +353,13 @@ struct JoinRequestScreen: View {
                         }
                     }
                     .padding()
+                    if let t = r.thread, !t.replies.isEmpty {
+                        RequestReplies(t: t)
+                    }
+                }
+                .scrollDismissesKeyboard(.interactively)
+                .safeAreaInset(edge: .bottom) {
+                    if r.thread != nil { RequestReplyBar(r: r) }
                 }
                 .toolbar {
                     ToolbarItem(placement: .principal) {
@@ -325,6 +377,101 @@ struct JoinRequestScreen: View {
         .navigationBarTitleDisplayMode(.inline)
         // its who-vouched sheet: the host of the list under it (one host per stack)
         .accessibilityIdentifier("request-screen")
+    }
+}
+
+/// ＋ on an opened request: the usual quick emoji, then all of them.
+struct AddRequestReaction: View {
+    @EnvironmentObject var model: AppModel
+    let r: JoinRequest
+    @State private var picking = false
+    var body: some View {
+        Menu {
+            ControlGroup {
+                ForEach(EmojiUsage.top(4).filter { $0 != "👍" }.prefix(3), id: \.self) { e in
+                    Button(e) { model.reactOnRequest(r, e) }
+                }
+            }
+            Button { hideKeyboard(); picking = true } label: { Label("More reactions", systemImage: "face.smiling") }
+        } label: {
+            Image(systemName: "face.smiling").font(.body)
+                .frame(width: 44, height: 32)
+                .background(Color.secondary.opacity(0.12), in: Capsule())
+        }
+        .accessibilityLabel("Add a reaction")
+        .accessibilityIdentifier("request-add-reaction")
+        .sheet(isPresented: $picking) {
+            EmojiPicker { e in picking = false; model.reactOnRequest(r, e) }
+                .presentationDetents([.medium, .large])
+        }
+    }
+}
+
+/// The request's thread: replies in order, lined up with the request (board groups/request-thread).
+struct RequestReplies: View {
+    @EnvironmentObject var model: AppModel
+    let t: RequestThread
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            Text("\(t.replies.count) \(t.replies.count == 1 ? "reply" : "replies")").font(.footnote.weight(.semibold)).foregroundStyle(.secondary)
+            ForEach(t.replies, id: \.id) { m in
+                HStack(alignment: .top, spacing: 10) {
+                    Avatar(pubkey: m.pubkey, size: 32)
+                        .onTapGesture { model.openProfile = m.pubkey }
+                    VStack(alignment: .leading, spacing: 2) {
+                        HStack(spacing: 6) {
+                            Text(model.name(m.pubkey)).font(.subheadline.weight(.semibold))
+                            if m.pubkey == t.author { Chip(text: "asking") }
+                            Text(Format.short(m.ev.createdAt)).font(.caption).foregroundStyle(.secondary)
+                            if model.derive.isPending(m.id) { SendMarkGlyph(mark: .clock) }
+                        }
+                        Text(verbatim: m.text).font(.body).textSelection(.enabled)
+                    }
+                    Spacer(minLength: 0)
+                }
+                .accessibilityElement(children: .combine)
+                .accessibilityIdentifier("request-reply")
+            }
+        }
+        .padding(.horizontal)
+        .padding(.bottom, 16)
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+}
+
+/// "Reply to Lina": the reply box under an opened request (a 1111 in its thread, the outbox).
+struct RequestReplyBar: View {
+    @EnvironmentObject var model: AppModel
+    let r: JoinRequest
+    @State private var text = ""
+    @FocusState private var focused: Bool
+    var body: some View {
+        HStack(alignment: .bottom, spacing: 8) {
+            TextField(placeholder, text: $text, axis: .vertical)
+                .font(.body)
+                .lineLimit(1...5)
+                .focused($focused)
+                .padding(.horizontal, 14).padding(.vertical, 8)
+                .background(Color.secondary.opacity(0.12), in: RoundedRectangle(cornerRadius: 19, style: .continuous))
+                .accessibilityIdentifier("request-reply-field")
+            Button {
+                model.replyOnRequest(r, text)
+                text = ""
+            } label: {
+                Image(systemName: "arrow.up.circle.fill").font(.system(size: 32))
+            }
+            .disabled(text.jsTrim().isEmpty)
+            .accessibilityLabel("Send")
+            .accessibilityIdentifier("request-reply-send")
+        }
+        .padding(.horizontal, 12).padding(.vertical, 8)
+        .background(.bar)
+    }
+
+    /// "Reply to Lina" (the first name)
+    private var placeholder: String {
+        let first = r.name.split(whereSeparator: { $0.isWhitespace }).first.map(String.init) ?? r.name
+        return "Reply to " + first
     }
 }
 
