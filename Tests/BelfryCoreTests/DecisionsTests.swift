@@ -67,4 +67,26 @@ final class DecisionsTests: XCTestCase {
         XCTAssertEqual(r.vouching(false).vouches, 1)
         XCTAssertFalse(Decisions.isDecision(Decisions.vouchCall(base: base, id: 1, on: true)))
     }
+
+    func testVouchesByAndDecisionKeys() {
+        let pk = String(repeating: "a", count: 64)
+        let r = BelfryAPI.parseRequests([["id": 1, "name": "Nora", "vouches": 1, "vouches_by": [["pubkey": pk, "name": "Ana", "at": 1700], ["pubkey": "bad"], ["pubkey": pk, "at": -3]]], ["id": 2, "name": "Omar"]])
+        XCTAssertEqual(r[0].vouchesBy, [Voucher(pubkey: pk, name: "Ana", at: 1700), Voucher(pubkey: pk, name: "", at: 0)])
+        XCTAssertNil(r[1].vouchesBy)
+        let me = String(repeating: "c", count: 64)
+        let on = r[0].vouching(true, me: me, at: 1800)
+        XCTAssertEqual(on.vouches, 2)
+        XCTAssertEqual(on.vouchesBy?.last, Voucher(pubkey: me, name: "", at: 1800))
+        XCTAssertEqual(on.vouching(false, me: me, at: 1900).vouchesBy?.contains { $0.pubkey == me }, false)
+
+        let base = "https://x/api"
+        func item(_ c: HttpCall) -> OutboxItem { OutboxItem(target: .api, kind: 27235, content: "", tags: [], createdAt: 1, status: .queued, http: c) }
+        XCTAssertEqual(Decisions.key(item(Decisions.call(base: base, path: Decisions.applications, id: 4, approve: true)))?.key, "p:4")
+        XCTAssertEqual(Decisions.key(item(Decisions.call(base: base, path: Decisions.agentRequests, id: 7, approve: false)))?.approve, false)
+        let g = Decisions.key(item(HttpCall(url: base + "/group-requests/decide", json: ["channel": "tools", "pubkey": pk, "action": "approve"])))
+        XCTAssertEqual(g?.key, "g:tools:\(pk)"); XCTAssertEqual(g?.approve, true)
+        let ev = OutboxItem(target: .groups, kind: 9001, content: "", tags: [["h", "tools"], ["p", pk]], createdAt: 1, status: .queued)
+        XCTAssertEqual(Decisions.key(ev)?.key, "g:tools:\(pk)"); XCTAssertEqual(Decisions.key(ev)?.approve, false)
+        XCTAssertNil(Decisions.key(item(Decisions.vouchCall(base: base, id: 1, on: true))))
+    }
 }

@@ -325,6 +325,32 @@ final class MenuShots: XCTestCase {
         shot("120g-unverified-thread-test")
     }
 
+    /// UI-78: no Accept / Decline in the list; a swipe right accepts with Undo 8 s (the row leaves
+    /// at once, Undo puts it back); a tap opens the request, where Accept / Decline are.
+    func testRequestSwipe() {
+        let app = launch("requests")
+        let rows = app.buttons.matching(identifier: "request-row")
+        XCTAssertNotNil(hittable(rows, timeout: 10), "no request rows on Members")
+        XCTAssertFalse(app.buttons["Accept"].exists, "Accept is still a button in the list")
+        let before = rows.count
+        rows.element(boundBy: 0).swipeRight()
+        sleep(1)
+        let accept = app.buttons.matching(identifier: "request-swipe-accept").firstMatch
+        if accept.exists && accept.isHittable { accept.tap() }
+        let undo = app.buttons["request-undo"]
+        XCTAssertTrue(undo.waitForExistence(timeout: 5), "no Undo after the swipe")
+        XCTAssertEqual(rows.count, before - 1, "the accepted request is still in the list")
+        shot("55g-request-undo-test")
+        undo.tap()
+        let end = Date().addingTimeInterval(5)
+        while rows.count < before && Date() < end { usleep(300_000) }
+        XCTAssertEqual(rows.count, before, "Undo did not put the request back")
+        rows.element(boundBy: 0).tap()
+        XCTAssertTrue(app.buttons["request-accept"].waitForExistence(timeout: 5), "the opened request has no Accept")
+        XCTAssertTrue(app.buttons["request-decline"].exists, "the opened request has no Decline")
+        shot("55h-request-open-test")
+    }
+
     /// MSG-23: a long press on a reaction chip opens its own menu (who reacted, All reactions), never
     /// the message's; All reactions opens the sheet.
     func testReactorsLongPress() {

@@ -13,6 +13,8 @@ struct MembersDirectory: View {
     @State private var demo = false
     @State private var error: String?
     @State private var inviting = false
+    /// A request opened from "Waiting for you" (pushed)
+    @State private var openRequest: JoinRequestKey?
 
     var body: some View {
         let _ = model.version
@@ -27,7 +29,7 @@ struct MembersDirectory: View {
                 .listRowInsets(EdgeInsets(top: 4, leading: 16, bottom: 4, trailing: 16))
             if query.isEmpty {
                 // what waits for me, only when something does (web 98c33fc)
-                RequestSections(error: $error)
+                RequestSections(error: $error) { openRequest = JoinRequestKey(key: $0) }
             }
             if !shown.isEmpty {
                 Text(shown.count == 1 ? "1 person" : "\(shown.count) people").font(.footnote.weight(.semibold)).foregroundStyle(.secondary)
@@ -39,6 +41,9 @@ struct MembersDirectory: View {
         }
         .listStyle(.plain)
         .sectionIndex()
+        .navigationDestination(item: $openRequest) { k in JoinRequestScreen(key: k.key) }
+        // the decision just made, with Undo for 8 s (board home/members-request-undo)
+        .safeAreaInset(edge: .bottom) { DecisionUndoBar().animation(.snappy, value: model.heldDecisions.count) }
         .navigationTitle(PlaceNames.members)
         .navigationBarTitleDisplayMode(.large)
         .scrollDismissesKeyboard(.immediately)
@@ -65,6 +70,8 @@ struct MembersDirectory: View {
             if model.launch.screen == "memberssearch" { query = "minutes" }
         }
         .onAppear { if model.launch.screen == "membersinvite" { DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { inviting = true } } }
+        // screenshots of the request boards (demo data only)
+        .task { await demoRequestScreen() }
         .task { await load() }
         .refreshable { await load() }
     }
@@ -90,8 +97,12 @@ struct MembersDirectory: View {
             // a member's agents have no row of their own: a grey second line on the member's row
             // (their profile lists them); an agent that belongs to nobody here is in the list itself
             ForEach(people) { m in
-                Button { model.openProfile = m.pubkey } label: { row(m.pubkey, m.name, size: 40, detail: agentsLine(m), role: roleLine(m)) }
-                    .buttonStyle(.plain)
+                if let a = accepted[m.pubkey] {
+                    AcceptedRow(a: a)
+                } else {
+                    Button { model.openProfile = m.pubkey } label: { row(m.pubkey, m.name, size: 40, detail: agentsLine(m), role: roleLine(m)) }
+                        .buttonStyle(.plain)
+                }
             }
         } header: { Text(l) }
         .indexLabel(l)
@@ -155,9 +166,17 @@ struct MembersDirectory: View {
         return !n.isEmpty ? n : (!fallback.isEmpty ? fallback : model.name(pk))
     }
 
+    /// People I accepted just now (UI-71: in the list at once), by the key of their row.
+    private var accepted: [String: AcceptedHere] {
+        let members = Set((demo ? localList() : (list ?? stored ?? localList())).map(\.pubkey))
+        return Dictionary(model.acceptedShown(group: nil, members: members).map { ("accepted:" + $0.key, $0) }, uniquingKeysWith: { a, _ in a })
+    }
+
     private func filtered() -> [DirMember] {
         let q = query.jsTrim().lowercased()
-        return (demo ? localList() : (list ?? stored ?? localList())).filter { m in
+        let base = demo ? localList() : (list ?? stored ?? localList())
+        let extra = accepted.map { DirMember(pubkey: $0.key, name: $0.value.name, role: nil, agents: []) }
+        return (base + extra).filter { m in
             q.isEmpty || name(m.pubkey, m.name).lowercased().contains(q) || m.agents.contains { name($0.pubkey, $0.name).lowercased().contains(q) }
         }.sorted { name($0.pubkey, $0.name).localizedStandardCompare(name($1.pubkey, $1.name)) == .orderedAscending }
     }
@@ -185,6 +204,27 @@ struct MembersDirectory: View {
             if let role { Text(role).font(.subheadline).foregroundStyle(.secondary).lineLimit(1) }
         }
         .contentShape(Rectangle())
+    }
+
+    /// requestopen: Nora's request opened; requestundo: Nora accepted (the Undo bar); requestaccepted:
+    /// the same once sent (her row, its mark); requestfailed: Nora's accept and Scout's decline
+    /// refused; vouchwho: who vouched for Nora.
+    private func demoRequestScreen() async {
+        guard model.engine?.localOnly == true else { return }
+        let s = model.launch.screen
+        guard ["requestopen", "requestundo", "requestaccepted", "requestfailed", "vouchwho"].contains(s) else { return }
+        try? await Task.sleep(nanoseconds: 900_000_000)
+        guard let nora = model.waitingRequests().first(where: { $0.key == "p:1" }) else { return }
+        switch s {
+        case "requestopen": openRequest = JoinRequestKey(key: nora.key)
+        case "requestundo": withAnimation { model.decide(nora, approve: true) }
+        case "requestaccepted":
+            model.decide(nora, approve: true)
+            model.flushHeldDecisions()
+        case "requestfailed":
+            model.refusedDecisions = ["p:1": true, "a:7": false]
+        default: break
+        }
     }
 
     private func load() async {
