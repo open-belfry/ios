@@ -1259,7 +1259,7 @@ struct EventAddressRow: View {
     }
 }
 
-/// The invitee's side of a co-host invitation (boards events/cohost-banner, -accepted): "Sam Rivera
+/// The invitee's side of a co-host invitation (boards events/cohost-banner, -accepted): "Ben Okafor
 /// invited you to co-host this event" with Accept · Decline · Ignore (Ignore hides it on this phone,
 /// nothing is sent); the three lock while one works. After Accept: "You're a co-host".
 struct CohostBanner: View {
@@ -1331,7 +1331,8 @@ struct CohostBanner: View {
     /// Screenshot cohostaccepted: Accept tapped by itself.
     private func demoAccept() async {
         guard model.engine?.localOnly == true, model.launch.screen == "cohostaccepted" else { return }
-        try? await Task.sleep(nanoseconds: 800_000_000)
+        // after the push has settled: a change in the middle of it took the event off the stack
+        try? await Task.sleep(nanoseconds: 500_000_000)
         await go(accept: true)
     }
 }
