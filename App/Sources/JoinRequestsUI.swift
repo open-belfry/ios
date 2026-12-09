@@ -12,9 +12,13 @@ struct JoinRequestRow: View {
     let open: () -> Void
 
     var body: some View {
-        Button(action: open) { content }
-            .buttonStyle(.plain)
-            .accessibilityElement(children: .combine)
+        // not a Button: the 👍 chip inside is a button of its own (and its sheet would never show
+        // from inside another button's label); their words are plain text, no links to eat
+        content
+            .onTapGesture(perform: open)
+            .accessibilityElement(children: .contain)
+            .accessibilityAddTraits(.isButton)
+            .accessibilityAction(named: "Open the request", open)
             .accessibilityLabel("\(r.name), \(r.asks.lowercased()). Open the request")
             .accessibilityIdentifier("request-row")
             .modifier(RequestSwipes(r: r))

@@ -221,6 +221,7 @@ struct MembersDirectory: View {
         case "requestaccepted":
             model.decide(nora, approve: true)
             model.flushHeldDecisions()
+            query = "nor"
         case "requestfailed":
             model.refusedDecisions = ["p:1": true, "a:7": false]
         default: break
