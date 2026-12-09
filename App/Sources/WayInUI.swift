@@ -451,6 +451,9 @@ struct WayInFlow: View {
         case "wayin-code": digits = "427"; step = .code
         case "wayin-unknown": step = .unknown
         case "wayin-declined": step = .declined
+        case "wayin-threadempty":
+            thread = ApplyThread(id: "demo", comments: [], reactions: [])
+            step = .pending
         case "wayin-thread":
             let now = Int(Date().timeIntervalSince1970)
             thread = ApplyThread(id: "demo", comments: [
@@ -657,7 +660,7 @@ struct ApplicantThread: View {
             Text(t.comments.isEmpty ? "Replies" : "\(t.comments.count) \(t.comments.count == 1 ? "reply" : "replies")")
                 .font(.subheadline.weight(.semibold))
             if t.comments.isEmpty {
-                Text("Members can ask you questions here.").font(.subheadline).foregroundStyle(.secondary)
+                Text("Members can ask you questions here. You can reply.").font(.subheadline).foregroundStyle(.secondary)
             }
             ForEach(t.comments) { c in
                 HStack(alignment: .top, spacing: 10) {
