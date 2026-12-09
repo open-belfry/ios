@@ -37,7 +37,7 @@ struct JoinRequestRow: View {
                 if let q = r.question { Text(verbatim: q).font(.subheadline).foregroundStyle(.secondary) }
                 if !r.text.isEmpty { Text(verbatim: r.text).font(.subheadline).foregroundStyle(.primary).lineLimit(4) }
                 RequestChips(r: r)
-                if let t = r.thread { RepliesLine(t: t, open: open) }
+                if let t = r.thread { RequestRepliesLine(t: t, open: open) }
                 if let why = model.refusal(r) { RefusedLine(text: why) }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -70,7 +70,7 @@ struct RequestChips: View {
 
 /// "3 replies" (the latest repliers' faces) or "💬 Reply" while nobody replied (board
 /// groups/request-empty); a tap opens the request.
-struct RepliesLine: View {
+struct RequestRepliesLine: View {
     @EnvironmentObject var model: AppModel
     let t: RequestThread
     let open: () -> Void
