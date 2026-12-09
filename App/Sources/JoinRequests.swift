@@ -166,7 +166,7 @@ extension AppModel {
                            question: g.prompt.flatMap { $0.isEmpty ? nil : $0 }, text: a.answer,
                            at: a.at > 0 ? Date(timeIntervalSince1970: TimeInterval(a.at)) : nil, guestLine: nil,
                            tag: d.kindLabel(a.pubkey), canDecide: admin, isAgent: false, vouch: v,
-                           thread: a.id.isEmpty ? nil : d.requestThread(a.id, in: g.id))
+                           thread: a.id.isEmpty ? nil : d.requestThread(a.id, in: g.id, thumbIsVouch: g.vouches > 0))
     }
 
     // ---- deciding ------------------------------------------------------------------------------

@@ -39,6 +39,11 @@ final class JoiningTests: XCTestCase {
         XCTAssertNotNil(t.others[0].mine)
         XCTAssertEqual(t.replies.map(\.text), ["Kiln too?"])
         XCTAssertEqual(t.outcome, "declined", "only the groups key writes the outcome")
+        // a group that asks no vouches (ONB-89, as Android's requestThreadOf): 👍 is a reaction chip
+        let plain = d.requestThread(ask.id, thumbIsVouch: false)
+        XCTAssertEqual(plain?.vouchers.count, 0)
+        XCTAssertNil(plain?.mineThumb)
+        XCTAssertEqual(Set(plain?.others.map(\.emoji) ?? []), ["👍", "☕", "❤️"])
         XCTAssertEqual(d.requestMessage(application: 13), ask.id)
         XCTAssertNil(d.requestThread(String(repeating: "9", count: 64)))
         XCTAssertTrue(Derive.hiddenPlace(j))

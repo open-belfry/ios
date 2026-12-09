@@ -22,7 +22,8 @@ public extension Derive {
 
     /// The request message ID in GROUP (`joining`, or a group's own 9021) and what was said and done
     /// on it; nil when it isn't here (yet).
-    func requestThread(_ id: String, in group: String = Derive.joiningId) -> RequestThread? {
+    /// THUMB_IS_VOUCH false (a group that asks no vouches, ONB-89): a 👍 is a reaction like any other.
+    func requestThread(_ id: String, in group: String = Derive.joiningId, thumbIsVouch: Bool = true) -> RequestThread? {
         guard let root = inGroupSorted(group).first(where: { $0.id == id && ($0.kind == 9 || $0.kind == 9021) }),
               !deleted().contains(id) else { return nil }
         var per = [(emoji: String, who: [String: Int], mine: String?)]()
@@ -37,9 +38,9 @@ public extension Derive {
                 per.append((em, who, r.mine))
             }
         }
-        let thumbs = per.first { $0.emoji == "👍" }
+        let thumbs = thumbIsVouch ? per.first { $0.emoji == "👍" } : nil
         let vouchers = (thumbs?.who ?? [:]).filter { p, _ in p != root.pubkey && !isGuest(p) && !isAgent(p) }
-        let others = per.filter { $0.emoji != "👍" }
+        let others = per.filter { !thumbIsVouch || $0.emoji != "👍" }
             .map { x in Reaction(emoji: x.emoji, who: x.who.sorted { $0.value < $1.value }.map(\.key), mine: x.mine, at: x.who) }
             .sorted { $0.who.count > $1.who.count }
         var outcome: String?
