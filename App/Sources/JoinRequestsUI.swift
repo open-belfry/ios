@@ -134,6 +134,8 @@ enum JoinRequestUI {
     /// "Asks to join Riverside Commons · 9:40"
     static func asksLine(_ r: JoinRequest) -> String {
         guard let at = r.at else { return r.asks }
+        // an event's request carries the event's date instead of when it was asked
+        if case .group(let g, _) = r.kind, g.isEvent { return r.asks }
         return r.asks + " · " + Format.short(Int(at.timeIntervalSince1970))
     }
 }
