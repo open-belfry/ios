@@ -84,7 +84,6 @@ struct PendingRequestsScreen: View {
         .modifier(VouchersSheetHost())
         .safeAreaInset(edge: .bottom) { DecisionUndoBar().animation(.snappy, value: model.heldDecisions.count) }
         .task { await demo(list) }
-        .accessibilityIdentifier("requests-list")
     }
 
     /// Screenshots (demo data only): requestopen / requestthread open Nora's request; requestundo
