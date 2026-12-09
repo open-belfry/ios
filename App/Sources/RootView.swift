@@ -682,6 +682,15 @@ struct RootView: View {
             if model.launch.screen == "receiptsoff" { model.receiptSettings.readReceipts = false }
             selection = .channel("repair-cafe-91bc")
         case "channelpin": selection = .channel("repair-cafe-91bc")
+        case "reflinkhome":
+            // a thread of #general opened over the chat pushed on Home (the message-link fix's test)
+            model.tab = .home
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { homePath.append(ChatRoute(id: generalId)) }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 3.5) {
+                if let root = model.derive.messages(generalId).last(where: { $0.text.hasPrefix("Who waters the garden") }) {
+                    model.openThread = ThreadRoute(group: generalId, root: root.id)
+                }
+            }
         case "homemessages":
             // Home's Messages tile: Messages pushed on Home (‹ only, no ☰)
             model.tab = .home

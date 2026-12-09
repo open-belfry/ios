@@ -371,10 +371,17 @@ struct ChannelView: View {
         } message: {
             Text(failedSettings.map(SettingsQueue.message).first ?? "")
         }
-        .navigationDestination(item: $thread) { r in ThreadView(group: r.group, rootId: r.root, focusReply: r.reply, focusId: r.focus).overRoot() }
-        // Town keeps one ChannelView across channels: a thread opened in the last one must not stay
-        // on top of the next (a message link tapped in a thread "didn't do anything", 2026-12-09)
-        .onChange(of: id) { _, _ in thread = nil }
+        .navigationDestination(item: $thread) { r in
+            ThreadView(group: r.group, rootId: r.root, focusReply: r.reply, focusId: r.focus).overRoot()
+                // a link tapped in the thread (a message box, a channel) closes the thread first, then
+                // opens it: pushed over a thread shown by this item, the chat never showed (Home,
+                // Calendar, Groups: "Tapping on the preview of the message linked doesn't do
+                // anything", Xavier 2026-12-09)
+                .environment(\.openChannel) { gid, mid in
+                    thread = nil
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) { openChannel(gid, mid) }
+                }
+        }
         .navigationDestination(item: $place) { p in
             ChannelPlaceView(id: id, place: p, go: { g in back(to: g) }, filter: { t in place = nil; withAnimation { topic = t } }).overRoot()
         }

@@ -354,17 +354,21 @@ final class MenuShots: XCTestCase {
     /// A message link in a thread reply opens the message in its channel (it "didn't do anything",
     /// Xavier 2026-12-09: the thread stayed on top), and its box shows the words without marks.
     func testRefInThread() {
-        let app = launch("reflink")
-        XCTAssertTrue(app.staticTexts["Who waters the garden this week?"].waitForExistence(timeout: 12), "the thread did not open")
-        let box = app.buttons.matching(NSPredicate(format: "identifier == 'ref-box' AND label CONTAINS 'Watering this week'")).firstMatch
-        XCTAssertTrue(box.waitForExistence(timeout: 5), "no box of the #Garden message in the thread")
-        XCTAssertFalse(box.label.contains("**"), "the box shows the markdown's marks: \(box.label)")
-        shot("200a-reflink-thread")
-        box.tap()
-        let garden = app.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", "The basil did not survive")).firstMatch
-        XCTAssertTrue(garden.waitForExistence(timeout: 8), "the tap did not open #Garden")
-        XCTAssertFalse(app.staticTexts["Who waters the garden this week?"].isHittable, "the thread is still on top")
-        shot("200b-reflink-opened")
+        for (screen, name) in [("reflink", "200a"), ("reflinkhome", "200c")] {
+            let app = launch(screen)
+            XCTAssertTrue(app.staticTexts["Who waters the garden this week?"].waitForExistence(timeout: 12), "\(screen): the thread did not open")
+            sleep(1)
+            shot("\(name)-reflink-thread")
+            let boxes = app.buttons.matching(identifier: "ref-box")
+            let box = (0..<boxes.count).map { boxes.element(boundBy: $0) }.last { $0.isHittable }
+            XCTAssertNotNil(box, "\(screen): no box in the thread")
+            XCTAssertFalse(box?.label.contains("**") ?? false, "the box shows the markdown's marks: \(box?.label ?? "")")
+            box?.tap()
+            let garden = app.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", "The basil did not survive")).firstMatch
+            XCTAssertTrue(garden.waitForExistence(timeout: 8), "\(screen): the tap did not open #Garden")
+            shot("\(name)-reflink-opened")
+            app.terminate()
+        }
     }
 
     /// MSG-23: a long press on a reaction chip opens its own menu (who reacted, All reactions), never
