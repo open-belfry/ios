@@ -24,14 +24,16 @@ struct RequestSections: View {
             if !list.isEmpty {
                 Section {
                     Button(action: openList) {
+                        // board home/members-pending-line: person-add, the words, a red count, ›
                         HStack(spacing: 12) {
-                            HStack(spacing: -8) {
-                                ForEach(list.prefix(3)) { r in
-                                    JoinRequestFace(r: r, size: 28).overlay(Circle().stroke(Color(.systemBackground), lineWidth: 2))
-                                }
-                            }
+                            Image(systemName: "person.badge.plus").font(.body).foregroundStyle(.primary)
+                                .frame(width: 28)
                             Text("\(list.count) pending \(list.count == 1 ? "request" : "requests")").font(.body)
                             Spacer(minLength: 8)
+                            Text("\(list.count)").font(.footnote.weight(.semibold)).monospacedDigit().foregroundStyle(.white)
+                                .padding(.horizontal, 7).frame(minWidth: 22, minHeight: 22)
+                                .background(Color.red, in: Capsule())
+                                .accessibilityHidden(true)
                             Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(.tertiary)
                         }
                         .contentShape(Rectangle())
