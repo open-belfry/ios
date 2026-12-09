@@ -158,6 +158,28 @@ public enum Markdown {
         return "<div style=\"font-family:-apple-system,Segoe UI,Roboto,sans-serif;font-size:15px;line-height:1.5\">\(out.joined(separator: "\n"))</div>"
     }
 
+    /// TEXT without its marks (**, _, `, ~~, #, >, list bullets; a link's label): a preview's words
+    /// (a message reference's two lines, Xavier 2026-12-09: "render markdown or remove its marks").
+    public static func unmarked(_ text: String) -> String {
+        func words(_ nodes: [MDInline]) -> String {
+            nodes.map { n -> String in
+                switch n {
+                case .text(let s), .code(let s): return s
+                case .bold(let c), .italic(let c), .strike(let c), .link(_, let c): return words(c)
+                case .mention(let npub): return "nostr:" + npub
+                case .topic(let t): return "#" + t
+                }
+            }.joined()
+        }
+        return parse(text, plain: asIs).map { b -> String in
+            switch b {
+            case .paragraph(let lines), .quote(let lines), .list(_, let lines): return lines.map(words).joined(separator: " ")
+            case .heading(_, let l): return words(l)
+            case .code(let s): return s
+            }
+        }.joined(separator: " ")
+    }
+
     /// The source text back from inline nodes (for HTML rendering and previews).
     public static func plainText(_ nodes: [MDInline]) -> String {
         nodes.map { n -> String in

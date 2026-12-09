@@ -315,7 +315,7 @@ public extension Derive {
             let e = ev ?? eventOfGroup(g.id)
             let who = m.pubkey == me ? "you" : displayName(m.pubkey)
             return RefShown(kind: .message, name: "a message from " + who, title: displayName(m.pubkey),
-                            line: "Message in " + (e?.title ?? g.label), about: excerpt ? References.excerpt(plainRefs(m.text)) : "",
+                            line: "Message in " + (e?.title ?? g.label), about: excerpt ? References.excerpt(Markdown.unmarked(plainRefs(m.text))) : "",
                             open: .message(group: g.id, id: id), face: m.pubkey)
         case .event(let link, let coord):
             let ref = EventRef(coord: coord, link: link)

@@ -172,6 +172,8 @@ struct ChannelView: View {
             }
             .onChange(of: focus) { _, next in
                 guard let next else { return }
+                // a message link opened from a thread here: the thread goes, the message shows
+                thread = nil
                 pendingFocus = next
                 tryJump(rows: rows, proxy)
             }
@@ -370,6 +372,9 @@ struct ChannelView: View {
             Text(failedSettings.map(SettingsQueue.message).first ?? "")
         }
         .navigationDestination(item: $thread) { r in ThreadView(group: r.group, rootId: r.root, focusReply: r.reply, focusId: r.focus).overRoot() }
+        // Town keeps one ChannelView across channels: a thread opened in the last one must not stay
+        // on top of the next (a message link tapped in a thread "didn't do anything", 2026-12-09)
+        .onChange(of: id) { _, _ in thread = nil }
         .navigationDestination(item: $place) { p in
             ChannelPlaceView(id: id, place: p, go: { g in back(to: g) }, filter: { t in place = nil; withAnimation { topic = t } }).overRoot()
         }
@@ -564,6 +569,10 @@ struct ChannelView: View {
         case "threadscreen":
             DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
                 if let root = model.derive.threadsInOrder(id).max(by: { $0.info.count < $1.info.count })?.root { thread = ThreadRoute(group: id, root: root) }
+            }
+        case "reflink":
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
+                if let root = model.derive.messages(id).last(where: { $0.text.hasPrefix("Who waters the garden") }) { thread = ThreadRoute(group: id, root: root.id) }
             }
         case "threadlong":
             DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
