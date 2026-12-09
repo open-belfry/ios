@@ -315,7 +315,7 @@ struct PullDownList: View {
                     PDDivider()
                 }
                 if let p = own { ProposalBlock(p: p); PDDivider() }
-                if let g, g.isPod, !g.archived, d.canAdmin(g), !g.applications.isEmpty {
+                if let g, g.isPod, !g.archived, d.runsGroup(g), !g.applications.isEmpty {
                     PDRow(symbol: "person.crop.circle.badge.questionmark", title: "Asking to join", value: "\(g.applications.count)") { dismiss(); model.openGroup = id }
                     PDDivider()
                 }
@@ -347,6 +347,10 @@ struct PullDownList: View {
                         .accessibilityIdentifier("pd-" + item.place.rawValue)
                     PDDivider()
                 }
+                // a belfry steward outside a closed group: the safety actions only (two-part stewards)
+                if let g, d.stewardOutside(g), !model.guestReading {
+                    StewardOutsideRows(g: g) { openPlace(.members) }
+                }
             }
             .padding(.bottom, 4)
             .background(GeometryReader { g in Color.clear.preference(key: PDHeightKey.self, value: g.size.height) })
@@ -363,7 +367,7 @@ struct PullDownList: View {
             out.append(PDPlace(place: .emails, value: open > 0 ? "\(open) open" : nil))
             // CH-96: what never showed in the channel (canvas email/unverified-menu)
             let unverified = model.derive.unverifiedMail(id).count
-            if unverified > 0, !model.guestReading, model.derive.canAdmin(id) { out.append(PDPlace(place: .unverified, value: "\(unverified)")) }
+            if unverified > 0, !model.guestReading, model.derive.runsGroup(id) { out.append(PDPlace(place: .unverified, value: "\(unverified)")) }
         }
         if c.pins > 0 { out.append(PDPlace(place: .pinned, value: "\(c.pins)")) }
         if c.events > 0 { out.append(PDPlace(place: .events, value: "\(c.events)")) }
@@ -378,11 +382,12 @@ struct PullDownList: View {
         if c.groups > 0 { out.append(PDPlace(place: .groups, value: "\(c.groups)")) }
         if c.topics > 0 { out.append(PDPlace(place: .topics, value: "\(c.topics)")) }
         out.append(PDPlace(place: .members, value: "\(c.members)"))
-        if !model.guestReading && !model.derive.amGuest && !locked { out.append(PDPlace(place: .notifications, value: nil)) }
+        let outsider = model.derive.stewardOutside(g) && g?.members.contains(model.me) != true
+        if !model.guestReading && !model.derive.amGuest && !locked && !outsider { out.append(PDPlace(place: .notifications, value: nil)) }
         if !model.guestReading { out.append(PDPlace(place: .log, value: nil)) }
         // Settings for every member (Pin for me, the bell; the channel's own settings for admins):
         // not in a group I'm not in
-        if !model.derive.amGuest && !locked && !model.guestReading && (g?.isPod != true || model.derive.canAdmin(g) || g?.members.contains(model.me) == true) {
+        if !model.derive.amGuest && !locked && !model.guestReading && (g?.isPod != true || model.derive.runsGroup(g) || g?.members.contains(model.me) == true) && !(model.derive.stewardOutside(g) && g?.members.contains(model.me) != true) {
             out.append(PDPlace(place: .settings, value: nil))
         }
         return out
@@ -618,5 +623,139 @@ struct TopicsSection: View {
                 .buttonStyle(.plain)
             BusyButton(pinned ? "Unpin" : "Pin") { model.pinTopic(t, in: id, !pinned) }.font(.caption).buttonStyle(.borderless)
         }
+    }
+}
+
+/// A belfry steward looking at a closed group they don't run (boards groups/steward-outside,
+/// groups/steward-none): "No steward left" with Appoint a steward when nobody runs it, then "As a
+/// steward of <community>": Remove someone, Archive this group, Delete this group; a quiet line
+/// says who runs it.
+struct StewardOutsideRows: View {
+    @EnvironmentObject var model: AppModel
+    let g: Channel
+    let openMembers: () -> Void
+    @State private var askArchive = false
+    @State private var askDelete = false
+    @State private var appointing = false
+    @State private var busy = false
+    @State private var error: String?
+
+    var body: some View {
+        let d = model.derive
+        let none = model.mayAppoint(g)
+        let word = g.isPod ? "group" : "channel"
+        VStack(alignment: .leading, spacing: 0) {
+            if none {
+                VStack(alignment: .leading, spacing: 6) {
+                    Label("No steward left", systemImage: "person.crop.circle.badge.exclamationmark").font(.body.weight(.semibold))
+                    Text("\(g.label) has nobody to run it. Pick one of its members.").font(.subheadline).foregroundStyle(.secondary)
+                    Button { appointing = true } label: { Text("Appoint a steward").frame(maxWidth: .infinity) }
+                        .buttonStyle(.brand).controlSize(.large).padding(.top, 6)
+                        .accessibilityIdentifier("steward-appoint")
+                }
+                .padding(14)
+                .background(Color(.secondarySystemBackground), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+                .padding(.horizontal, 16).padding(.top, 12)
+                .accessibilityElement(children: .contain)
+            }
+            PDHeader(text: "As a steward of \(d.ctx.communityName.isEmpty ? "the belfry" : d.ctx.communityName)")
+            PDRow(symbol: "person.badge.minus", title: "Remove someone") { openMembers() }
+                .accessibilityIdentifier("steward-remove")
+            PDDivider()
+            if d.mayArchive(g) {
+                PDRow(symbol: g.archived ? "tray.and.arrow.up" : "archivebox", title: g.archived ? "Unarchive this \(word)" : "Archive this \(word)", chevron: false) { askArchive = true }
+                    .disabled(busy)
+                    .accessibilityIdentifier("steward-archive")
+                PDDivider()
+            }
+            Button(role: .destructive) { askDelete = true } label: {
+                HStack(spacing: 12) {
+                    Image(systemName: "trash").font(.body).frame(width: 28)
+                    Text("Delete this \(word)").font(.body)
+                    Spacer(minLength: 8)
+                    if busy { ProgressView().controlSize(.small) }
+                }
+                .foregroundStyle(.red)
+                .padding(.horizontal, 16).frame(minHeight: 44).contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .disabled(busy)
+            .accessibilityIdentifier("steward-delete-group")
+            if let error { Text(error).font(.footnote).foregroundStyle(.red).padding(.horizontal, 16).padding(.top, 4) }
+            Text(footer(d, none: none)).font(.footnote).foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(.horizontal, 16).padding(.top, 8).padding(.bottom, 8)
+        }
+        .task(id: g.id) { await model.loadGroupPowers(g.id) }
+        .alert(g.archived ? "Unarchive \(g.label)?" : "Archive \(g.label)?", isPresented: $askArchive) {
+            Button(g.archived ? "Unarchive" : "Archive") { run { await model.setArchived(g.id, !g.archived) } }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text(g.archived ? "It comes back to the lists and people can post again." : "It leaves the lists and nobody can post in it. You can unarchive it later.")
+        }
+        .alert("Delete \(g.label)?", isPresented: $askDelete) {
+            Button("Delete", role: .destructive) { run { await model.deleteChannel(g.id) } }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("Only while nobody wrote in it. It goes for everyone, with its settings. This can’t be undone.")
+        }
+        .sheet(isPresented: $appointing) { AppointStewardSheet(g: g) }
+    }
+
+    private func footer(_ d: Derive, none: Bool) -> String {
+        if none { return "Once appointed, the new steward runs the \(g.isPod ? "group" : "channel"): settings, requests to join and invites." }
+        let names = (model.groupPowers[g.id]?.stewards ?? Array(g.ownStewards)).map { model.name($0) }.sorted()
+        let who = names.isEmpty ? "" : ": " + ListFormatter.localizedString(byJoining: names)
+        return "Settings, requests to join and invites are up to the \(g.isPod ? "group" : "channel")'s stewards\(who)."
+    }
+
+    private func run(_ work: @escaping () async -> String?) {
+        guard !busy else { return }
+        busy = true; error = nil
+        Task { @MainActor in
+            let e = await work()
+            busy = false
+            withAnimation { error = e == ChannelEnd.notEmpty ? "People wrote in this \(g.isPod ? "group" : "channel"): archive it instead." : e }
+        }
+    }
+}
+
+/// Appoint a steward: one of the group's members (POST /group-roles admin, MOD-11).
+struct AppointStewardSheet: View {
+    @EnvironmentObject var model: AppModel
+    @Environment(\.dismiss) private var dismiss
+    let g: Channel
+    @State private var error: String?
+
+    var body: some View {
+        let d = model.derive
+        let people = d.appointable(g)
+        NavigationStack {
+            List {
+                if let error { Section { Label(error, systemImage: "exclamationmark.circle").foregroundStyle(.red) } }
+                Section {
+                    ForEach(people, id: \.self) { pk in
+                        BusyButton {
+                            if let e = await model.appointSteward(g.id, pk) { withAnimation { error = e } } else { dismiss() }
+                        } label: {
+                            HStack(spacing: 12) {
+                                Avatar(pubkey: pk, size: 36)
+                                Text(model.name(pk)).foregroundStyle(.primary)
+                                Spacer()
+                            }
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                    }
+                    if people.isEmpty { Text("Nobody is in \(g.label) yet.").foregroundStyle(.secondary) }
+                } footer: {
+                    Text("They run \(g.label) from then on: settings, requests to join and invites.")
+                }
+            }
+            .navigationTitle("Appoint a steward")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } } }
+        }
+        .presentationDragIndicator(.visible)
     }
 }

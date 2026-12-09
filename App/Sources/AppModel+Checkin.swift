@@ -148,12 +148,42 @@ extension AppModel {
         } catch let x as ApiError { return x.message } catch { return BelfryAPI.network }
     }
 
+    /// The belfry's word on a closed group I don't run (whether a steward may be appointed now).
+    func loadGroupPowers(_ groupId: String) async {
+        guard !isDemo, engine?.localOnly != true else { return }
+        if let p = try? await api.groupPowers(channel: groupId) { groupPowers[groupId] = p }
+    }
+
+    /// "No steward left" (MOD-11): may I appoint one of its members now. The belfry's answer when
+    /// it came, else what the device sees (no own steward at all).
+    func mayAppoint(_ g: Channel) -> Bool {
+        guard derive.stewardOutside(g), !g.archived else { return false }
+        return groupPowers[g.id]?.appoint ?? derive.noStewardLeft(g)
+    }
+
+    /// Appoint PK steward of the closed group (POST /group-roles admin). Nil when it went through.
+    func appointSteward(_ groupId: String, _ pk: String) async -> String? {
+        if isDemo || engine?.localOnly == true {
+            if let x = try? Demo.signer("groups").signNow(EventTemplate(kind: 9000, tags: [["h", groupId], ["p", pk, "admin"], ["role", "admin"], ["by", me]], createdAt: .now)) {
+                engine?.add([x], verify: false)
+            }
+            version += 1
+            return nil
+        }
+        do {
+            _ = try await api.setGroupRole(channel: groupId, pubkey: pk, role: .admin)
+            groupPowers[groupId] = nil
+            await refresh()
+            return nil
+        } catch let x as ApiError { return x.message } catch { return BelfryAPI.network }
+    }
+
     /// Take PK out of GROUP: my own 9001 when the relay lets me, else POST /group-roles queued
     /// through the outbox with an optimistic 9001 display so the removal is immediate and offline-first.
     func removeFromGroup(_ groupId: String, _ pk: String) async -> String? {
         guard let engine else { return "That did not work. Try again." }
         let display = Actions.decline(groupId, pubkey: pk)
-        if isDemo || engine.localOnly || derive.mayModerate(group(groupId)) {
+        if isDemo || engine.localOnly || (derive.mayModerate(group(groupId)) && !derive.stewardOutside(group(groupId))) {
             engine.enqueue(display)
             return nil
         }

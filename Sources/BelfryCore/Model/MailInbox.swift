@@ -236,7 +236,7 @@ extension Derive {
     /// CH-96: the threads kept out of the channel, newest first; only its stewards and the belfry's
     /// admins see them (none while the rule is off).
     public func unverifiedMail(_ groupId: String) -> [InboxThread] {
-        guard ctx.hideUnverifiedMail, canAdmin(groupId) else { return [] }
+        guard ctx.hideUnverifiedMail, runsGroup(groupId) else { return [] }
         return mailThreads(groupId).list.filter(\.unverified).sorted { $0.last > $1.last }
     }
 

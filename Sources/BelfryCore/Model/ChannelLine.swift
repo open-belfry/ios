@@ -150,7 +150,7 @@ extension Derive {
                     line = ChannelLine(.proposal, cap(p.status.rawValue), " · version \(p.version) · by \(displayName(p.author))")
                 }
             }
-        } else if let g, g.isPod, canAdmin(g), !g.applications.isEmpty {
+        } else if let g, g.isPod, runsGroup(g), !g.applications.isEmpty {
             let k = g.applications.count
             line = ChannelLine(.pod, "\(k) \(k == 1 ? "person asks" : "people ask") to join", " · " + membersWord(g.members.count), pill: "Review", ask: true, action: .review, podMembers: g.members.count)
         } else if let p = toVote {
@@ -191,7 +191,7 @@ extension Derive {
         if g?.isProposal == true, let p = f.own, p.votingNow, p.poll?.votes[me] == nil {
             return ChannelLine(.proposal, "Voting", " · \(p.tally["yes"] ?? 0) yes · \(p.tally["no"] ?? 0) no", pill: "Vote", ask: true, action: .open)
         }
-        if let g, g.isPod, canAdmin(g), !g.applications.isEmpty {
+        if let g, g.isPod, runsGroup(g), !g.applications.isEmpty {
             let k = g.applications.count
             return ChannelLine(.pod, "\(k) \(k == 1 ? "person asks" : "people ask") to join", " · " + membersWord(g.members.count), pill: "Review", ask: true, action: .review, podMembers: g.members.count)
         }

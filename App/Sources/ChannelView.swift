@@ -236,7 +236,7 @@ struct ChannelView: View {
                     // Navigation v2 (nav2/channel-preview): a channel not in my menu
                     if model.previewing.contains(id) { PreviewBar(label: model.derive.label(id)) }
                     if takes.contains("message") {
-                        Composer(group: id, placeholder: composerPlaceholder(g), canAnnounce: d.canAdmin(g), topic: topic, draftKey: "c:" + id, kinds: takes) { text, attachments, announce in
+                        Composer(group: id, placeholder: composerPlaceholder(g), canAnnounce: d.runsGroup(g), topic: topic, draftKey: "c:" + id, kinds: takes) { text, attachments, announce in
                             model.post(text, in: id, attachments: attachments, announce: announce, topic: topic)
                             feedPos.toEnd(animated: true)
                         }
@@ -553,7 +553,13 @@ struct ChannelView: View {
         case "settingsfailedalert": DispatchQueue.main.asyncAfter(deadline: .now() + 2) { settingsIssue = true }
         case "pinned": DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { place = .pinned }
         case "notify": DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { notify = true }
-        case "pullempty": DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { openPull() }
+        case "pullempty", "stewardoutside", "stewardnone": DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { openPull() }
+        case "stewardhold", "stewarddelete":
+            // a belfry steward reading a closed group: Emma's message, its actions (and the question)
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
+                if model.launch.screen == "stewarddelete" { model.launchDelete = true }
+                actionsFor = model.derive.messages(id).last { $0.pubkey != model.me && $0.text.contains("bike") }
+            }
         case "invite", "invitesearch", "inviteexternal": invite = true
         case "pulldown", "proposal": DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { openPull() }
         case "inboxpull": DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { openPull() }

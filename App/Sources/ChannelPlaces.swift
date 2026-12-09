@@ -111,7 +111,7 @@ struct ChannelPlaceView: View {
             case .log: LogTab(id: id) { g in go(g) }
             // the order (Xavier, 2026-11-22): what its admins set, then Pin for everyone who is here
             // (an admin's Settings hold the Pin section themselves, before Save and Archive)
-            case .settings: if model.derive.canAdmin(model.group(id)) { SettingsTab(id: id) } else { PinSection(id: id) }
+            case .settings: if model.derive.runsGroup(model.group(id)) { SettingsTab(id: id) } else { PinSection(id: id) }
             case .events, .members, .emails, .unverified: EmptyView()
             }
         }
@@ -147,7 +147,7 @@ struct PinnedSection: View {
                 }
                 .buttonStyle(.plain)
                 .swipeActions {
-                    if d.canAdmin(model.group(id)) && !model.locked(id) {
+                    if d.runsGroup(model.group(id)) && !model.locked(id) {
                         Button("Unpin") { model.pin(m, in: id, false) }.tint(.orange)
                     }
                 }
@@ -245,7 +245,9 @@ struct ChannelMembersScreen: View {
         let _ = model.version
         let d = model.derive
         let g = model.group(id)
-        let mayInvite = !model.guestReading && g?.archived != true
+        // a closed group: its own stewards and its members invite (docs/checkin.md), not a belfry
+        // steward from outside
+        let mayInvite = !model.guestReading && g?.archived != true && !(model.derive.isClosedGroup(g) && g?.members.contains(model.me) != true && !model.derive.runsGroup(g))
         let active = d.recentlyActive(id)
         List {
             // people asking to join a closed channel or group: at the top, for its stewards (and,

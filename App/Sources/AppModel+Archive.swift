@@ -57,7 +57,8 @@ extension AppModel {
         guard let engine, let g = group(id) else { return "That did not work. Try again." }
         guard derive.mayArchive(g) else { return "Only the admins can change this." }
         let display = Actions.archive(g, on)
-        if derive.mayModerate(g) || engine.localOnly {
+        // a belfry steward outside a closed group sends `archived` alone through the belfry
+        if (derive.mayModerate(g) && !derive.stewardOutside(g)) || engine.localOnly {
             engine.enqueue(display)
         } else {
             engine.enqueueCall(HttpCall(url: config.apiBase + "/group-meta", json: ["channel": id, "archived": on]), display: display)
@@ -84,7 +85,7 @@ extension AppModel {
     /// `ChannelEnd.notEmpty` when someone wrote meanwhile (archive is offered then).
     func deleteChannel(_ id: String) async -> String? {
         guard let engine, let g = group(id) else { return "That did not work. Try again." }
-        guard derive.mayEndChannel(g) else { return "Only the admins can change this." }
+        guard derive.mayEndChannel(g) || (derive.stewardOutside(g) && derive.mayArchive(g)) else { return "Only the admins can change this." }
         if engine.localOnly {
             engine.enqueue(Actions.deleteGroup(id))
             version += 1
@@ -95,7 +96,7 @@ extension AppModel {
             await refresh()
             return nil
         } catch let x as ApiError where x.code == "update_needed" {
-            guard derive.mayModerate(g) else { return "Only the admins can change this." }
+            guard derive.mayModerate(g), !derive.stewardOutside(g) else { return "Only the admins can change this." }
             engine.enqueue(Actions.deleteGroup(id))
             version += 1
             return nil

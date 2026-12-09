@@ -307,7 +307,7 @@ struct MailThreadView: View {
     /// Who may answer by e-mail: the channel's admins, while it takes e-mail from anyone, when
     /// there is an e-mail to answer.
     private func canMail(_ t: InboxThread, _ d: Derive) -> Bool {
-        d.canAdmin(group) && d.isInbox(d.group(group)) && t.lastIn != nil && !model.locked(group)
+        d.runsGroup(group) && d.isInbox(d.group(group)) && t.lastIn != nil && !model.locked(group)
     }
 
     private func togglePull() {
@@ -317,7 +317,7 @@ struct MailThreadView: View {
 
     private func content(_ t: InboxThread, _ d: Derive) -> some View {
         let may = canMail(t, d)
-        let act = d.canAdmin(group) && !model.locked(group)
+        let act = d.runsGroup(group) && !model.locked(group)
         return ScrollViewReader { proxy in
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 12) {
