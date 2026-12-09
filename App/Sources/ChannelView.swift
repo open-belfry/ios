@@ -225,8 +225,11 @@ struct ChannelView: View {
                 if model.unsavedGuest && d.messages(id).contains(where: { $0.pubkey == model.me }) {
                     SaveAccountCard(compact: true).padding(.horizontal).padding(.vertical, 8).background(.bar)
                 }
-                if let g, d.readOnlyClosed(g) {
-                    // a closed channel or group I'm not in: read only, the bar above asks to join
+                if let g, d.needsJoinBar(g) {
+                    // not in it: Ask to join (or Join) where the composer would be, as on the
+                    // boards, the web and Android (ce1146f2)
+                    PodJoinBar(group: g, asked: g.applications.contains { $0.pubkey == model.me }) { podAsk = true }
+                } else if let g, d.readOnlyClosed(g) {
                     EmptyView()
                 } else {
                     // which kinds of post the channel takes (its Settings' four switches; the rule
@@ -287,9 +290,6 @@ struct ChannelView: View {
                             .floatingBar()
                         }
                         .buttonStyle(.plain)
-                    }
-                    if let g, !locked, d.needsJoinBar(g) {
-                        PodJoinBar(group: g, asked: g.applications.contains { $0.pubkey == model.me }) { podAsk = true }
                     }
                 }
                 }
@@ -553,11 +553,19 @@ struct ChannelView: View {
         case "settingsfailedalert": DispatchQueue.main.asyncAfter(deadline: .now() + 2) { settingsIssue = true }
         case "pinned": DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { place = .pinned }
         case "notify": DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { notify = true }
-        case "pullempty", "stewardoutside", "stewardnone": DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { openPull() }
-        case "stewardhold", "stewarddelete":
-            // a belfry steward reading a closed group: Emma's message, its actions (and the question)
-            DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
-                if model.launch.screen == "stewarddelete" { model.launchDelete = true }
+        case "pullempty": DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { openPull() }
+        case "stewardoutside", "stewardnone", "stewardhold", "stewarddelete":
+            // a belfry steward and a closed group: once the demo has the group and its messages (a busy
+            // simulator had them late and the shot caught "This group is new"), the pull-down, or
+            // Emma's message with its actions (and the question)
+            let screen = model.launch.screen
+            Task { @MainActor in
+                for _ in 0..<50 where model.group(id) == nil || model.derive.messages(id).isEmpty && screen != "stewardnone" {
+                    try? await Task.sleep(nanoseconds: 100_000_000)
+                }
+                try? await Task.sleep(nanoseconds: 400_000_000)
+                if screen == "stewardoutside" || screen == "stewardnone" { openPull(); return }
+                if screen == "stewarddelete" { model.launchDelete = true }
                 actionsFor = model.derive.messages(id).last { $0.pubkey != model.me && $0.text.contains("bike") }
             }
         case "invite", "invitesearch", "inviteexternal": invite = true
@@ -805,7 +813,8 @@ struct NewThreadSheet: View {
     }
 }
 
-/// Under a pod's name for someone not in it: Join (open) or Ask to join (closed).
+/// In place of the composer for someone not in a group: Join (open) or Ask to join (closed), one
+/// full-width button (boards groups/steward-outside, web, Android ce1146f2); once asked, Pending.
 struct PodJoinBar: View {
     @EnvironmentObject var model: AppModel
     let group: Channel
@@ -813,26 +822,26 @@ struct PodJoinBar: View {
     let ask: () -> Void
     var body: some View {
         let what = group.isPod ? "group" : "channel"
-        HStack {
-            VStack(alignment: .leading, spacing: 1) {
-                if asked { Text("Pending").font(.footnote.weight(.semibold)) }
-                Text(asked ? (group.vouches > 0 ? "Its members vouch, or its stewards answer." : "The \(what)'s stewards will answer.")
-                     : group.closed ? "People ask to join this \(what)." : "You're not in this group.")
-                    .font(.footnote).foregroundStyle(.secondary)
-            }
-            Spacer()
-            if !asked {
-                if group.closed {
-                    Button(group.followsIt ? "Ask to follow" : "Ask to join", action: ask).buttonStyle(.brand).controlSize(.small).accessibilityIdentifier("ask-to-join")
-                } else {
-                    BusyButton(group.followsIt ? "Follow" : "Join") { model.join(group.id) }.buttonStyle(.brand).controlSize(.small)
+        SwiftUI.Group {
+            if asked {
+                HStack(spacing: 10) {
+                    Image(systemName: "clock").foregroundStyle(.secondary).accessibilityHidden(true)
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text("Pending").font(.subheadline.weight(.semibold))
+                        Text(group.vouches > 0 ? "Its members vouch, or its stewards answer." : "The \(what)'s stewards will answer.")
+                            .font(.footnote).foregroundStyle(.secondary)
+                    }
+                    Spacer()
                 }
+            } else if group.closed {
+                Button(action: ask) { Text(group.followsIt ? "Ask to follow" : "Ask to join").frame(maxWidth: .infinity) }
+                    .buttonStyle(.brand).controlSize(.large).accessibilityIdentifier("ask-to-join")
             } else {
-                Image(systemName: "clock").foregroundStyle(.secondary).accessibilityHidden(true)
+                BusyButton { model.join(group.id) } label: { Text(group.followsIt ? "Follow" : "Join").frame(maxWidth: .infinity) }
+                    .buttonStyle(.brand).controlSize(.large)
             }
         }
         .padding(.horizontal).padding(.vertical, 8)
-        .floatingBar()
         .accessibilityIdentifier("join-bar")
     }
 }

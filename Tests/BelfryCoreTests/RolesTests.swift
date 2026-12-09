@@ -191,6 +191,28 @@ final class RequestsTests: XCTestCase {
     /// An event's group request (Xavier's screenshot, 2026-12-09: "Somebody · Asks to join Open
     /// Source Kids Village" on Members) is listed with the group requests and decided as the
     /// event's (its d, its ticket, its 9021), and a refused /events/<d>/decide finds its row again.
+    /// A belfry steward who is not in a closed group gets none of its requests; the belfry's own stay
+    /// theirs (board home/members-steward-waiting, MOD-9).
+    func testOutsideStewardGetsNoClosedGroupRequest() {
+        let boss = String(repeating: "a", count: 64), maker = String(repeating: "b", count: 64), lina = String(repeating: "c", count: 64)
+        let gk = String(repeating: "f", count: 64), gid = "pod-seed-swap-1234"
+        var n = 0
+        func ev(_ pk: String, _ kind: Int, _ tags: [Tag], _ c: String = "") -> NostrEvent {
+            n += 1
+            return NostrEvent(id: String(format: "%064x", 7000 + n), pubkey: pk, createdAt: 100 + n, kind: kind, tags: tags, content: c)
+        }
+        let events = [ev(maker, 9007, [["h", gid]]), ev(gk, 9002, [["h", gid], ["closed"]]),
+                      ev(gk, 39001, [["d", gid], ["p", boss, "admin"], ["p", maker, "admin"]]),
+                      ev(gk, 9000, [["h", gid], ["p", maker]]), ev(lina, 9021, [["h", gid]], "Tomato seeds")]
+        let b = Derive(events: events, context: WorldContext(me: boss, communityAdmins: [boss], groupsKey: gk))
+        let g = b.group(gid)!
+        XCTAssertTrue(b.stewardOutside(g))
+        XCTAssertEqual(b.groupRequestsFor(g).count, 0)
+        XCTAssertEqual(b.groupRequestCount(), 0)
+        let m = Derive(events: events, context: WorldContext(me: maker, communityAdmins: [boss], groupsKey: gk))
+        XCTAssertEqual(m.groupRequestsFor(m.group(gid)!).map(\.pubkey), [lina], "its own steward gets it")
+    }
+
     func testEventGroupRequestIsTheEvents() {
         let me = String(repeating: "a", count: 64), lou = String(repeating: "c", count: 64)
         var form = EventForm(title: "Open Source Kids Village")
