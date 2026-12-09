@@ -241,11 +241,18 @@ public extension Derive {
         return m.filter { pk, x in x.v == "vouch" && pk != a.pubkey && g.members.contains(pk) && !isGuest(pk) && !isAgent(pk) }.map(\.key).sorted()
     }
 
+    /// May I see and decide requests to join closed group G? Only its own stewards (creator, admins
+    /// by role; MOD-9…11, Xavier 2026-12-09), never a belfry steward listed in its 39001 who is
+    /// neither (the server answers 403 not_allowed). An event's group keeps its rules (its hosts).
+    func decidesRequests(_ g: Group) -> Bool {
+        Group.typeOf(g.id) == .event ? (g.admins.contains(me) || isCommunityAdmin) : g.ownStewards.contains(me)
+    }
+
     /// Requests to group G I can act on: all when I'm one of its admins; while it accepts by
     /// vouches, its members see them to vouch (web groupRequestsFor).
     func groupRequestsFor(_ g: Group) -> [Application] {
         guard g.closed, !g.applications.isEmpty else { return [] }
-        if g.admins.contains(me) { return g.applications }
+        if decidesRequests(g) { return g.applications }
         if g.vouches > 0 && g.members.contains(me) && !isGuest(me) && !isAgent(me) { return g.applications.filter { $0.pubkey != me } }
         return []
     }
@@ -257,7 +264,7 @@ public extension Derive {
     /// Group requests waiting for me (admins: all; vouchers: the ones I haven't vouched for).
     func groupRequestCount() -> Int {
         groupRequests().reduce(0) { n, x in
-            n + (x.group.admins.contains(me) ? x.list.count : x.list.filter { !vouchesFor(x.group, $0).contains(me) }.count)
+            n + (decidesRequests(x.group) ? x.list.count : x.list.filter { !vouchesFor(x.group, $0).contains(me) }.count)
         }
     }
 }

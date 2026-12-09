@@ -95,7 +95,7 @@ extension AppModel {
     /// Requests to group G I can act on (its followers screen / page).
     func groupJoinRequests(_ g: Channel) -> [JoinRequest] {
         let d = derive
-        let list = d.canAdmin(g) ? g.applications : d.groupRequestsFor(g)
+        let list = d.groupRequestsFor(g)
         return list.map { joinRequest(g, $0) }.filter { heldDecisions[$0.key] == nil }
     }
 
@@ -135,9 +135,9 @@ extension AppModel {
         let at = Dictionary(who.compactMap { pk in labels[pk].map { (pk, $0.at) } }, uniquingKeysWith: { x, _ in x })
         let verb = g.followsIt ? "follow" : "join"
         let label = d.eventOfGroup(g.id)?.title ?? (g.followsIt ? "#" + g.name : g.name)
-        let admin = d.canAdmin(g)
+        let admin = d.decidesRequests(g)
         let v: JoinRequest.Vouches? = g.vouches > 0 || !who.isEmpty
-            ? JoinRequest.Vouches(who: who, at: at, count: who.count, mine: who.contains(me), canVouch: !g.admins.contains(me) && g.vouches > 0,
+            ? JoinRequest.Vouches(who: who, at: at, count: who.count, mine: who.contains(me), canVouch: !admin && g.vouches > 0,
                                   needed: g.vouches > 0 ? g.vouches : nil)
             : nil
         return JoinRequest(kind: .group(g, a), key: "g:\(g.id):\(a.pubkey)", name: name(a.pubkey), pubkey: a.pubkey,

@@ -107,6 +107,10 @@ public struct Group: Identifiable, Hashable, Sendable {
     /// Admins the relay itself lets moderate and edit the group: its latest 39001 and the creator
     /// (an admin by role is not one: the belfry acts for them, SPEC 19.29).
     public var relayAdmins: Set<String> = []
+    /// Its own stewards (MOD-9…11, Xavier 2026-12-09): the creator (the 9007's author, or its `by`
+    /// key when the groups key signed it) and admins by role (latest 9000 / 9001). Never the
+    /// relay's 39001, which on a real belfry lists every belfry admin.
+    public var ownStewards: Set<String> = []
     public var closed = false
     /// Private (one-shape.md, 2026-11-22): `closed` + `private` on its metadata. Only invited
     /// people: nobody asks to join, and someone who is not in it sees no card and no list entry.
@@ -828,9 +832,11 @@ public final class Derive {
             g.relayAdmins = g.admins
             map[id] = g
         }
+        for id in order { if let c = creatorOf[id] { map[id]?.ownStewards.insert(c) } }
         for (k, on) in byRole where on && k.count > 64 {
             let id = String(k.dropLast(64))
             map[id]?.admins.insert(String(k.suffix(64)))
+            map[id]?.ownStewards.insert(String(k.suffix(64)))
         }
         // a pod or proposal lives where it was announced: the first post carrying its tag
         for e in sortedEvents where e.kind == 9 {
