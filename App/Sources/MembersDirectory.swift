@@ -42,6 +42,7 @@ struct MembersDirectory: View {
         .listStyle(.plain)
         .sectionIndex()
         .navigationDestination(item: $openRequest) { k in JoinRequestScreen(key: k.key) }
+        .modifier(VouchersSheetHost())
         // the decision just made, with Undo for 8 s (board home/members-request-undo)
         .safeAreaInset(edge: .bottom) { DecisionUndoBar().animation(.snappy, value: model.heldDecisions.count) }
         .navigationTitle(PlaceNames.members)

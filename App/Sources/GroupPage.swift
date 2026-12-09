@@ -81,6 +81,7 @@ struct GroupPage: View {
             .sheet(isPresented: $asking) { if let g { PodApplySheet(group: g) } }
             .navigationDestination(item: $shownProfile) { ProfileView(pubkey: $0.pubkey, pushed: true, group: $0.group).overRoot() }
             .navigationDestination(item: $openRequest) { k in JoinRequestScreen(key: k.key) }
+        .modifier(VouchersSheetHost())
             .safeAreaInset(edge: .bottom) { DecisionUndoBar().animation(.snappy, value: model.heldDecisions.count) }
             .onAppear { model.lookFor(id) }
     }

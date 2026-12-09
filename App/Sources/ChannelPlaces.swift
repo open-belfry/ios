@@ -305,6 +305,7 @@ struct ChannelMembersScreen: View {
         }
         .navigationDestination(item: $profile) { ProfileView(pubkey: $0.pubkey, pushed: true, group: $0.group).overRoot() }
         .navigationDestination(item: $openRequest) { k in JoinRequestScreen(key: k.key) }
+        .modifier(VouchersSheetHost())
         .safeAreaInset(edge: .bottom) { DecisionUndoBar().animation(.snappy, value: model.heldDecisions.count) }
         .sheet(isPresented: $invite) { InviteSheet(id: id) }
         .sheet(isPresented: $asking) { if let g { PodApplySheet(group: g) } }

@@ -102,6 +102,9 @@ final class AppModel: ObservableObject {
     @Published var refusedDecisions = [String: Bool]()
     /// UI-71: people I accepted here lately, in the list at once ("Accepted by you"), kept a day.
     @Published var acceptedHere = [AcceptedHere]()
+    /// Who vouched for this request (its key): the sheet, shown by the screen around the list
+    /// (a sheet inside a list row never showed)
+    @Published var vouchersFor: JoinRequestKey?
     /// Until when a channel's feed must not move to its end by itself (a row was just swiped).
     var quietFeedUntil = Date.distantPast
     /// The notification settings as last read or set in this run: what a channel's bell draws from, so

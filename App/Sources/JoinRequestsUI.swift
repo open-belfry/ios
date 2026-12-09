@@ -119,11 +119,10 @@ struct VouchChip: View {
     @EnvironmentObject var model: AppModel
     let r: JoinRequest
     let v: JoinRequest.Vouches
-    @State private var showing = false
     @MainActor static var launched = false
 
     var body: some View {
-        Button { if v.canVouch { model.toggleVouch(r) } else { showing = true } } label: {
+        Button { if v.canVouch { model.toggleVouch(r) } else { show() } } label: {
             HStack(spacing: 5) {
                 Text("👍").font(.body)
                 if v.count > 0 { Text("\(v.count)").font(.subheadline.weight(.semibold)).monospacedDigit() }
@@ -139,25 +138,22 @@ struct VouchChip: View {
                 Button { model.openProfile = pk } label: { Text(pk == model.me ? "You" : model.name(pk)) }
             }
             if !v.who.isEmpty { Divider() }
-            Button { hideKeyboard(); showing = true } label: { Label("Who vouched", systemImage: "hand.thumbsup") }
+            Button { show() } label: { Label("Who vouched", systemImage: "hand.thumbsup") }
         }
         .accessibilityLabel(spoken)
         .accessibilityAddTraits(v.mine ? .isSelected : [])
-        .accessibilityAction(named: "Who vouched") { showing = true }
+        .accessibilityAction(named: "Who vouched") { show() }
         .accessibilityIdentifier("vouch-chip")
         // screenshots: who vouched for the first request (demo)
         .task {
             guard model.launch.screen == "vouchwho", r.key == "p:1", !VouchChip.launched else { return }
             VouchChip.launched = true
             try? await Task.sleep(nanoseconds: 1_500_000_000)
-            showing = true
-        }
-        .sheet(isPresented: $showing) {
-            VouchersSheet(r: r, v: v)
-                .presentationDetents([.medium, .large])
-                .presentationDragIndicator(.visible)
+            show()
         }
     }
+
+    private func show() { hideKeyboard(); model.vouchersFor = JoinRequestKey(key: r.key) }
 
     private var spoken: String {
         var s = "👍 \(v.count): " + (v.count == 1 ? "a vouch" : "vouches")
@@ -170,6 +166,29 @@ struct VouchChip: View {
 /// Who vouched, and when (board home/members-vouch-who): "👍 1 vouch", the request under it, one
 /// row per person newest first, then "👍 Vouch too" (or take it back).
 struct VouchersSheet: View {
+    @EnvironmentObject var model: AppModel
+    let key: String
+
+    var body: some View {
+        let _ = model.version
+        if let r = model.joinRequest(key), let v = r.vouch { VouchersList(r: r, v: v) }
+        else { ContentUnavailableView("This request is answered or gone.", systemImage: "hand.thumbsup") }
+    }
+}
+
+/// A modifier for the screens around a request list: the who-vouched sheet.
+struct VouchersSheetHost: ViewModifier {
+    @EnvironmentObject var model: AppModel
+    func body(content: Content) -> some View {
+        content.sheet(item: $model.vouchersFor) { k in
+            VouchersSheet(key: k.key)
+                .presentationDetents([.medium, .large])
+                .presentationDragIndicator(.visible)
+        }
+    }
+}
+
+struct VouchersList: View {
     @EnvironmentObject var model: AppModel
     @Environment(\.dismiss) private var dismiss
     let r: JoinRequest
@@ -312,6 +331,7 @@ struct JoinRequestScreen: View {
             }
         }
         .navigationBarTitleDisplayMode(.inline)
+        // its who-vouched sheet: the host of the list under it (one host per stack)
         .accessibilityIdentifier("request-screen")
     }
 }
