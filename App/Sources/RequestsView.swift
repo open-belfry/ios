@@ -11,26 +11,93 @@ import SwiftUI
 struct RequestSections: View {
     @EnvironmentObject var model: AppModel
     @Binding var error: String?
-    /// Opens a request (pushed: its screen has Accept / Decline)
-    let open: (String) -> Void
+    /// Opens the list of pending requests (pushed)
+    let openList: () -> Void
 
     var body: some View {
         let _ = model.version
         let list = model.waitingRequests()
         SwiftUI.Group {
             if let error { Section { Label(error, systemImage: "exclamationmark.circle").foregroundStyle(.red) } }
+            // one line with the count (Xavier, 2026-12-09: "just a one line with number of pending
+            // requests to avoid taking space. Then open the list of pending requests")
             if !list.isEmpty {
-                // one section for everything that waits for me (board home/members-request-post):
-                // each request a message row, no buttons; a tap opens it, a swipe decides (UI-78)
                 Section {
-                    ForEach(list) { r in JoinRequestRow(r: r) { open(r.key) } }
-                } header: {
-                    let count = model.requestCount
-                    Text(count > 0 ? "Waiting for you · \(count)" : "Waiting for you")
-                } footer: {
-                    Text("Stewards see every request to join the belfry. Everyone sees requests for groups they are in, and vouches when the group asks for vouches.")
+                    Button(action: openList) {
+                        HStack(spacing: 12) {
+                            HStack(spacing: -8) {
+                                ForEach(list.prefix(3)) { r in
+                                    JoinRequestFace(r: r, size: 28).overlay(Circle().stroke(Color(.systemBackground), lineWidth: 2))
+                                }
+                            }
+                            Text("\(list.count) pending \(list.count == 1 ? "request" : "requests")").font(.body)
+                            Spacer(minLength: 8)
+                            Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(.tertiary)
+                        }
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityIdentifier("requests-pending")
                 }
             }
+        }
+    }
+}
+
+/// The pending requests (pushed from Members' one line): the info bubble (dismissed for good),
+/// each request a message row, no buttons; a tap opens it, a swipe decides with Undo (UI-78).
+struct PendingRequestsScreen: View {
+    @EnvironmentObject var model: AppModel
+    @AppStorage("belfry-requests-info-dismissed") private var infoDismissed = false
+    @State private var openRequest: JoinRequestKey?
+
+    var body: some View {
+        let _ = model.version
+        let list = model.waitingRequests()
+        List {
+            if !infoDismissed {
+                Section {
+                    HStack(alignment: .top, spacing: 10) {
+                        Image(systemName: "info.circle").foregroundStyle(.secondary)
+                        Text("Stewards see every request to join the belfry. Everyone sees requests for groups they are in, and vouches when the group asks for vouches.")
+                            .font(.subheadline).foregroundStyle(.secondary)
+                        Spacer(minLength: 0)
+                        Button { withAnimation { infoDismissed = true } } label: {
+                            Image(systemName: "xmark").font(.footnote.weight(.semibold)).foregroundStyle(.secondary)
+                                .frame(width: 28, height: 28)
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel("Dismiss")
+                        .accessibilityIdentifier("requests-info-dismiss")
+                    }
+                }
+            }
+            Section {
+                ForEach(list) { r in JoinRequestRow(r: r) { openRequest = JoinRequestKey(key: r.key) } }
+                if list.isEmpty { Text("Nothing waits for you.").foregroundStyle(.secondary) }
+            }
+        }
+        .listStyle(.insetGrouped)
+        .navigationTitle("Pending requests")
+        .navigationBarTitleDisplayMode(.inline)
+        .navigationDestination(item: $openRequest) { k in JoinRequestScreen(key: k.key) }
+        .modifier(VouchersSheetHost())
+        .safeAreaInset(edge: .bottom) { DecisionUndoBar().animation(.snappy, value: model.heldDecisions.count) }
+        .task { await demo(list) }
+        .accessibilityIdentifier("requests-list")
+    }
+
+    /// Screenshots (demo data only): requestopen / requestthread open Nora's request; requestundo
+    /// accepts her (the Undo bar); requestfailed: Nora's accept and Scout's decline refused.
+    private func demo(_ list: [JoinRequest]) async {
+        guard model.engine?.localOnly == true, let nora = list.first(where: { $0.key == "p:1" }) else { return }
+        try? await Task.sleep(nanoseconds: 700_000_000)
+        switch model.launch.screen {
+        case "requestopen", "requestthread": openRequest = JoinRequestKey(key: nora.key)
+        case "requestundo": withAnimation { model.decide(nora, approve: true) }
+        case "requestfailed": model.refusedDecisions = ["p:1": true, "a:7": false]
+        case "vouchwho": model.vouchersFor = JoinRequestKey(key: nora.key)
+        default: break
         }
     }
 }

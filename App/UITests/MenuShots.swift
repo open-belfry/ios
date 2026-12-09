@@ -329,6 +329,11 @@ final class MenuShots: XCTestCase {
     /// at once, Undo puts it back); a tap opens the request, where Accept / Decline are.
     func testRequestSwipe() {
         let app = launch("requests")
+        // Members: one line with the count; it opens the pending requests (Xavier, 2026-12-09)
+        let line = app.buttons["requests-pending"]
+        XCTAssertTrue(line.waitForExistence(timeout: 10), "no pending requests line on Members")
+        XCTAssertFalse(app.descendants(matching: .any)["request-row"].exists, "the request rows are still on Members")
+        line.tap()
         let rows = app.descendants(matching: .any).matching(identifier: "request-row")
         XCTAssertNotNil(hittable(rows, timeout: 10), "no request rows on Members")
         XCTAssertFalse(app.buttons["Accept"].exists, "Accept is still a button in the list")

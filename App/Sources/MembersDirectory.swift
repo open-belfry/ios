@@ -14,7 +14,7 @@ struct MembersDirectory: View {
     @State private var error: String?
     @State private var inviting = false
     /// A request opened from "Waiting for you" (pushed)
-    @State private var openRequest: JoinRequestKey?
+    @State private var pendingList = false
 
     var body: some View {
         let _ = model.version
@@ -29,7 +29,7 @@ struct MembersDirectory: View {
                 .listRowInsets(EdgeInsets(top: 4, leading: 16, bottom: 4, trailing: 16))
             if query.isEmpty {
                 // what waits for me, only when something does (web 98c33fc)
-                RequestSections(error: $error) { openRequest = JoinRequestKey(key: $0) }
+                RequestSections(error: $error) { pendingList = true }
             }
             if !shown.isEmpty {
                 Text(shown.count == 1 ? "1 person" : "\(shown.count) people").font(.footnote.weight(.semibold)).foregroundStyle(.secondary)
@@ -41,8 +41,7 @@ struct MembersDirectory: View {
         }
         .listStyle(.plain)
         .sectionIndex()
-        .navigationDestination(item: $openRequest) { k in JoinRequestScreen(key: k.key) }
-        .modifier(VouchersSheetHost())
+        .navigationDestination(isPresented: $pendingList) { PendingRequestsScreen() }
         // the decision just made, with Undo for 8 s (board home/members-request-undo)
         .safeAreaInset(edge: .bottom) { DecisionUndoBar().animation(.snappy, value: model.heldDecisions.count) }
         .navigationTitle(PlaceNames.members)
@@ -213,20 +212,16 @@ struct MembersDirectory: View {
     private func demoRequestScreen() async {
         guard model.engine?.localOnly == true else { return }
         let s = model.launch.screen
-        guard ["requestopen", "requestundo", "requestaccepted", "requestfailed", "vouchwho", "requestthread"].contains(s) else { return }
+        guard ["requestlist", "requestopen", "requestundo", "requestaccepted", "requestfailed", "vouchwho", "requestthread"].contains(s) else { return }
         try? await Task.sleep(nanoseconds: 900_000_000)
         guard let nora = model.waitingRequests().first(where: { $0.key == "p:1" }) else { return }
-        switch s {
-        case "requestopen", "requestthread": openRequest = JoinRequestKey(key: nora.key)
-        case "requestundo": withAnimation { model.decide(nora, approve: true) }
-        case "requestaccepted":
+        if s == "requestaccepted" {
             model.decide(nora, approve: true)
             model.flushHeldDecisions()
             query = "nor"
-        case "requestfailed":
-            model.refusedDecisions = ["p:1": true, "a:7": false]
-        case "vouchwho": model.vouchersFor = JoinRequestKey(key: nora.key)
-        default: break
+        } else {
+            // the rest happen on the pending requests' own screen
+            pendingList = true
         }
     }
 

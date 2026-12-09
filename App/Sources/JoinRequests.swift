@@ -159,12 +159,14 @@ extension AppModel {
             ? JoinRequest.Vouches(who: who, at: at, count: who.count, mine: who.contains(me), canVouch: !admin && g.vouches > 0,
                                   needed: g.vouches > 0 ? g.vouches : nil)
             : nil
-        // a group's request stays a row that opens the request (join-requests.md §7 has no go yet)
+        // a group's request is the person's own 9021: anyone in the group chats about it there
+        // (Xavier, 2026-12-09: "When opening a request anyone should be able to chat about it")
         return JoinRequest(kind: .group(g, a), key: "g:\(g.id):\(a.pubkey)", name: name(a.pubkey), pubkey: a.pubkey,
                            asks: "Asks to \(verb) \(label)", to: "to \(verb) \(label)",
                            question: g.prompt.flatMap { $0.isEmpty ? nil : $0 }, text: a.answer,
                            at: a.at > 0 ? Date(timeIntervalSince1970: TimeInterval(a.at)) : nil, guestLine: nil,
-                           tag: d.kindLabel(a.pubkey), canDecide: admin, isAgent: false, vouch: v)
+                           tag: d.kindLabel(a.pubkey), canDecide: admin, isAgent: false, vouch: v,
+                           thread: a.id.isEmpty ? nil : d.requestThread(a.id, in: g.id))
     }
 
     // ---- deciding ------------------------------------------------------------------------------
