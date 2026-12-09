@@ -204,6 +204,15 @@ final class RequestsTests: XCTestCase {
         let d = Derive(events: events, me: me)
         guard let g = d.group(gid) else { return XCTFail("no event group") }
         XCTAssertEqual(d.groupRequestsFor(g).map(\.pubkey), [lou], "the event's request is in the group requests")
+        XCTAssertTrue(d.decidesRequests(g), "its creator decides")
+        // a belfry steward who doesn't host it: no row when not in it, never Accept / Decline (EV-14)
+        let steward = String(repeating: "d", count: 64)
+        let s = Derive(events: events,
+                       context: WorldContext(me: steward, communityAdmins: [steward]))
+        if let sg = s.group(gid) {
+            XCTAssertFalse(s.decidesRequests(sg))
+            XCTAssertEqual(s.groupRequestsFor(sg).count, 0)
+        }
         let x = d.eventRequest(group: gid, applicant: lou)
         XCTAssertEqual(x?.event.d, "kids1")
         XCTAssertEqual(x?.application?.ticket, "kids1:free")

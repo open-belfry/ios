@@ -326,6 +326,7 @@ struct EventScreenBody: View {
                         .accessibilityAddTraits(.isHeader)
                 }
                 EventInfoRows(e: e, api: api)
+                CohostBanner(e: e)
                 if let hosted = hostedLine(d) {
                     Text(hosted).font(.subheadline).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 }
@@ -1255,5 +1256,82 @@ struct EventAddressRow: View {
             }
             .presentationDetents([.medium])
         }
+    }
+}
+
+/// The invitee's side of a co-host invitation (boards events/cohost-banner, -accepted): "Sam Rivera
+/// invited you to co-host this event" with Accept · Decline · Ignore (Ignore hides it on this phone,
+/// nothing is sent); the three lock while one works. After Accept: "You're a co-host".
+struct CohostBanner: View {
+    @EnvironmentObject var model: AppModel
+    let e: CalEvent
+    @State private var working = false
+    @State private var error: String?
+    @Environment(\.colorScheme) private var scheme
+
+    var body: some View {
+        let _ = model.version
+        if model.cohostAccepted.contains(e.d) {
+            Label { Text("You're a co-host").font(.body.weight(.semibold)) } icon: { Image(systemName: "checkmark.circle.fill") }
+                .foregroundStyle(scheme == .dark ? Color(red: 0.55, green: 0.85, blue: 0.65) : Color(red: 0.09, green: 0.28, blue: 0.16))
+                .padding(14)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(Color.green.opacity(scheme == .dark ? 0.22 : 0.12), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+                .accessibilityIdentifier("cohost-accepted")
+        } else if let i = model.cohostInvite(e) {
+            VStack(alignment: .leading, spacing: 4) {
+                Text("\(i.by) invited you to co-host this event").font(.body.weight(.semibold))
+                Text("Co-hosts can edit the event, check people in and invite.").font(.subheadline).foregroundStyle(.secondary)
+                if let error { Text(error).font(.footnote).foregroundStyle(.red).padding(.top, 2) }
+                HStack(spacing: 8) {
+                    answer("Accept", prominent: true) { await go(accept: true) }
+                        .accessibilityIdentifier("cohost-accept")
+                    answer("Decline", prominent: false) { await go(accept: false) }
+                        .accessibilityIdentifier("cohost-decline")
+                    Button { withAnimation(.snappy) { model.ignoreCohost(i) } } label: {
+                        Text("Ignore").font(.subheadline.weight(.semibold)).frame(maxWidth: .infinity, minHeight: 44)
+                    }
+                    .buttonStyle(.bordered).buttonBorderShape(.capsule).tint(.primary)
+                    .disabled(working)
+                    .accessibilityIdentifier("cohost-ignore")
+                }
+                .padding(.top, 8)
+            }
+            .padding(14)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(Color.blue.opacity(scheme == .dark ? 0.22 : 0.10), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+            .accessibilityElement(children: .contain)
+            .accessibilityLabel("Co-host invitation")
+            .accessibilityIdentifier("cohost-banner")
+            .task { await demoAccept() }
+        }
+    }
+
+    @ViewBuilder
+    private func answer(_ title: String, prominent: Bool, _ action: @escaping () async -> Void) -> some View {
+        let b = BusyButton(action: action) {
+            // on the prominent one the word takes the page's colour (white on black, black on white)
+            Text(title).font(.subheadline.weight(.semibold)).frame(maxWidth: .infinity, minHeight: 44)
+                .foregroundStyle(prominent ? Color(.systemBackground) : Color.primary)
+        }
+        if prominent {
+            b.buttonStyle(.borderedProminent).buttonBorderShape(.capsule).tint(.primary).disabled(working)
+        } else {
+            b.buttonStyle(.bordered).buttonBorderShape(.capsule).tint(.primary).disabled(working)
+        }
+    }
+
+    private func go(accept: Bool) async {
+        working = true; error = nil
+        let failed = await model.answerCohost(e, accept: accept)
+        working = false
+        withAnimation(.snappy) { error = failed }
+    }
+
+    /// Screenshot cohostaccepted: Accept tapped by itself.
+    private func demoAccept() async {
+        guard model.engine?.localOnly == true, model.launch.screen == "cohostaccepted" else { return }
+        try? await Task.sleep(nanoseconds: 800_000_000)
+        await go(accept: true)
     }
 }

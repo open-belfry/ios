@@ -211,8 +211,14 @@ struct MembersDirectory: View {
         guard model.engine?.localOnly == true else { return }
         let s = model.launch.screen
         guard ["requestlist", "requestopen", "requestundo", "requestaccepted", "requestfailed", "vouchwho", "requestthread"].contains(s) else { return }
-        try? await Task.sleep(nanoseconds: 900_000_000)
-        guard let nora = model.waitingRequests().first(where: { $0.key == "p:1" }) else { return }
+        // the demo's requests arrive a moment after launch: wait for Nora's (up to 4 s)
+        var found: JoinRequest?
+        for _ in 0..<20 {
+            try? await Task.sleep(nanoseconds: 200_000_000)
+            found = model.waitingRequests().first(where: { $0.key == "p:1" })
+            if found != nil { break }
+        }
+        guard let nora = found else { if s == "requestlist" { pendingList = true }; return }
         if s == "requestaccepted" {
             model.decide(nora, approve: true)
             model.flushHeldDecisions()

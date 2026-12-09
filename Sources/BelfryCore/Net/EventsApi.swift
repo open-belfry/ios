@@ -35,6 +35,21 @@ public struct ApiMe: Hashable, Sendable {
     /// Subset of host, cohost, steward.
     public var roles: [String] = []
     public var mayCheckIn = false
+    /// My pending invitation to co-host (docs/checkin.md "Inviting a member to co-host"), else nil.
+    public var cohostInvite: CohostInvite? = nil
+}
+
+/// `me.cohost_invite`: who invited me to co-host and when. The inviter's name only (never a key).
+public struct CohostInvite: Codable, Hashable, Sendable {
+    public let id: String
+    public let by: String
+    public let at: Int
+    public init(id: String, by: String, at: Int) { self.id = id; self.by = by; self.at = at }
+    static func parse(_ o: Any?) -> CohostInvite? {
+        guard let o = o as? [String: Any], let id = o["id"] as? String, !id.isEmpty, (id as NSString).length <= 100 else { return nil }
+        let name = ((o["by"] as? [String: Any])?["name"] as? String ?? "").sliceUnits(100)
+        return CohostInvite(id: id, by: name.isEmpty ? "A host" : name, at: BelfryAPI.int(o["at"]) ?? 0)
+    }
 }
 
 /// What the belfry told me about myself at one event, kept on the phone per event (offline
@@ -47,12 +62,14 @@ public struct EventViewer: Codable, Hashable, Sendable {
     public var roles: [String]
     public var mayCheckIn: Bool
     public var at: Int
-    public init(ticket: String?, ticketCode: String?, ticketURL: String?, checkedIn: Int?, roles: [String], mayCheckIn: Bool, at: Int) {
+    /// My pending co-host invitation (absent in what an older app stored: nil).
+    public var cohostInvite: CohostInvite? = nil
+    public init(ticket: String?, ticketCode: String?, ticketURL: String?, checkedIn: Int?, roles: [String], mayCheckIn: Bool, at: Int, cohostInvite: CohostInvite? = nil) {
         self.ticket = ticket; self.ticketCode = ticketCode; self.ticketURL = ticketURL; self.checkedIn = checkedIn
-        self.roles = roles; self.mayCheckIn = mayCheckIn; self.at = at
+        self.roles = roles; self.mayCheckIn = mayCheckIn; self.at = at; self.cohostInvite = cohostInvite
     }
     public init(_ m: ApiMe, at: Int) {
-        self.init(ticket: m.ticket, ticketCode: m.ticketCode, ticketURL: m.ticketURL, checkedIn: m.checkedIn, roles: m.roles, mayCheckIn: m.mayCheckIn, at: at)
+        self.init(ticket: m.ticket, ticketCode: m.ticketCode, ticketURL: m.ticketURL, checkedIn: m.checkedIn, roles: m.roles, mayCheckIn: m.mayCheckIn, at: at, cohostInvite: m.cohostInvite)
     }
 }
 
@@ -211,6 +228,19 @@ public extension BelfryAPI {
         if !a.ok { throw BelfryAPI.eventFail(a, "That did not work.") }
     }
 
+    /// The invitee answers a co-host invitation; true when they are a host now. Codes: `no_invite`,
+    /// `event_over`, `cancelled`, `archived`, `not_member`, `relay`.
+    func answerCohost(d: String, accept: Bool) async throws -> Bool {
+        let a = try await signed(eventsBase + "/" + d + "/cohost-invites/answer", method: "POST", json: ["accept": accept])
+        guard a.ok, let b = a.body else {
+            throw BelfryAPI.eventFail(a, "That did not work. Try again.", [
+                "no_invite": "This invitation is no longer open.", "event_over": "This event is over.",
+                "cancelled": "This event was cancelled.", "archived": "This event was archived.",
+                "not_member": "Only members of the belfry can co-host.", "relay": "The event could not be reached just now. Try again."])
+        }
+        return b["host"] as? Bool ?? (b["state"] as? String == "accepted")
+    }
+
     /// A co-host invitation link: for one person, for a day. Whoever opens it becomes a host.
     func coHostLink(group: String) async throws -> String {
         let a = try await signed(config.channelInvites, method: "POST", json: ["channel": group, "role": "host", "people": 1, "link_days": 1])
@@ -241,6 +271,7 @@ public extension BelfryAPI {
             x.checkedIn = int(m["checked_in"])
             x.roles = (m["roles"] as? [Any] ?? []).compactMap { $0 as? String }.filter { ["host", "cohost", "steward"].contains($0) }
             x.mayCheckIn = m["may_check_in"] as? Bool ?? false
+            x.cohostInvite = CohostInvite.parse(m["cohost_invite"])
             me = x
         }
         let tickets: [ApiTicket] = (o["tickets"] as? [[String: Any]] ?? []).compactMap { x in

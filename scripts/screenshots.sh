@@ -282,6 +282,9 @@ shot 210a-steward-outside stewardoutside light
 shot 210b-steward-none stewardnone light
 shot 210c-steward-hold stewardhold light
 shot 210d-steward-delete stewarddelete light
+shot 65e-cohost-banner cohostbanner light
+shot 65f-cohost-banner-dark cohostbanner dark
+shot 65g-cohost-accepted cohostaccepted light
 shot 65d-event-invite eventinvite light
 shot 66-event-photos eventphotos light
 shot 67-event-people eventpeople light

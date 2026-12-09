@@ -1264,6 +1264,8 @@ final class AppModel: ObservableObject {
     @Published var eventViewers = [String: EventViewer]()
     /// The belfry's word on a group I look at as a belfry steward from outside (`/group-powers`).
     @Published var groupPowers = [String: GroupPowers]()
+    /// Events whose co-host invitation I accepted in this run (the banner reads "You're a co-host").
+    @Published var cohostAccepted = Set<String>()
     /// The check-in list per event (its d), from the last answer.
     @Published var attendeeLists = [String: AttendeeList]()
     /// Screenshots: the event screen's level / tab / sheet to show.

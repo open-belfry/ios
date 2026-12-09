@@ -725,6 +725,13 @@ struct RootView: View {
             DispatchQueue.main.asyncAfter(deadline: .now() + soon) { model.openEvent = model.launch.screen == "eventonline" ? "garden-planning" : "repair-cafe" }
         case "stewardoutside", "stewardhold", "stewarddelete": selection = .channel("pod-seed-swap-5e1d")
         case "stewardnone": selection = .channel(Demo.orphanGroup)
+        case "cohostbanner", "cohostaccepted":
+            // the garden planning event, as soon as the demo has it (the shot is taken at ~6 s)
+            selection = .channel(generalId)
+            Task { @MainActor in
+                for _ in 0..<40 where model.derive.eventByLink("garden-planning") == nil { try? await Task.sleep(nanoseconds: 100_000_000) }
+                model.openEvent = "garden-planning"
+            }
         case "checkincard":
             // a ticket link opened by Sam (the café's steward): the check-in card for Chloé's ticket
             selection = .channel(generalId)
