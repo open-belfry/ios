@@ -166,7 +166,7 @@ struct DeleteConfirm: View {
             .padding(12)
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(.quaternary.opacity(0.4), in: RoundedRectangle(cornerRadius: 12))
-            Text(pending != nil ? "It was never sent: it disappears from this phone." : others ? stewardLine : "It disappears for everyone, with its reactions. This can't be undone.")
+            Text(pending != nil ? "It was never sent: it disappears from this phone." : others && model.derive.stewardOutside(model.group(group)) ? stewardLine : "It disappears for everyone, with its reactions. This can't be undone.")
                 .font(.footnote).foregroundStyle(.secondary)
             HStack {
                 Button("Cancel", action: cancel).buttonStyle(.bordered).frame(maxWidth: .infinity)

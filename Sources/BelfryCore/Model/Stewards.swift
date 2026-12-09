@@ -49,6 +49,13 @@ public extension Derive {
         return g.ownStewards.isEmpty
     }
 
+    /// May PK be taken out of G: never its creator, never its last own steward (the belfry answers
+    /// 409 anyway; the lead, 2026-12-09).
+    func mayBeRemoved(_ pk: String, from g: Group) -> Bool {
+        if g.creator == pk { return false }
+        return !(g.ownStewards.contains(pk) && g.ownStewards.count <= 1)
+    }
+
     /// The members a steward can be appointed from: people in the group, not guests, not agents.
     func appointable(_ g: Group) -> [String] {
         g.members.filter { !isGuest($0) && !isAgent($0) }.sorted { displayName($0).localizedCaseInsensitiveCompare(displayName($1)) == .orderedAscending }

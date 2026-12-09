@@ -173,6 +173,11 @@ final class RequestsTests: XCTestCase {
         let orphanGroup = b.group(orphan)!
         XCTAssertTrue(b.noStewardLeft(orphanGroup))
         XCTAssertEqual(b.appointable(orphanGroup), [lou])
+        // Remove someone never offers the creator or the last own steward; the 39001 list is not a steward
+        XCTAssertEqual(c.creator, maker)
+        XCTAssertEqual(c.ownStewards, [maker], "own stewards: the creator and roles, never the 39001 list")
+        XCTAssertFalse(b.mayBeRemoved(maker, from: c))
+        XCTAssertTrue(b.mayBeRemoved(lou, from: c))
         // its maker runs it; a member neither runs it nor deletes others' messages
         let mk = world(maker)
         XCTAssertTrue(mk.runsGroup(mk.group(closed)) && !mk.stewardOutside(mk.group(closed)))
