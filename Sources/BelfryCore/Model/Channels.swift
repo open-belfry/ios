@@ -245,7 +245,9 @@ public extension Derive {
     /// by role; MOD-9…11, Xavier 2026-12-09), never a belfry steward listed in its 39001 who is
     /// neither (the server answers 403 not_allowed). An event's group keeps its rules (its hosts).
     func decidesRequests(_ g: Group) -> Bool {
-        Group.typeOf(g.id) == .event ? (g.admins.contains(me) || isCommunityAdmin) : g.ownStewards.contains(me)
+        // an event's: only its hosts, the creator and co-hosts (EV-14; the belfry answers not_host
+        // to anyone else); a closed group's: its own stewards (MOD-9)
+        Group.typeOf(g.id) == .event ? (eventOfGroup(g.id).map { $0.creator == me || $0.hosts.contains(me) } ?? g.admins.contains(me)) : g.ownStewards.contains(me)
     }
 
     /// Requests to group G I can act on: all when I'm one of its admins; while it accepts by

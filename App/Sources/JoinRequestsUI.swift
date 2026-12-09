@@ -36,7 +36,11 @@ struct JoinRequestRow: View {
                 if let g = r.guestLine { Text(g).font(.footnote).foregroundStyle(.secondary) }
                 if let q = r.question { Text(verbatim: q).font(.subheadline).foregroundStyle(.secondary) }
                 if !r.text.isEmpty { Text(verbatim: r.text).font(.subheadline).foregroundStyle(.primary).lineLimit(4) }
-                RequestChips(r: r)
+                // the add-reaction chip after the reactions, as on the opened request (home/members-request-post)
+                HStack(alignment: .top, spacing: 8) {
+                    RequestChips(r: r)
+                    if r.thread != nil { AddRequestReaction(r: r) }
+                }
                 if let t = r.thread { RequestRepliesLine(t: t, open: open) }
                 if let why = model.refusal(r) { RefusedLine(text: why) }
             }
