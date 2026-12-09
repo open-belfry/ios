@@ -69,12 +69,17 @@ def blank(path, name):
     print(f"WARNING {name}: STILL blank after 15 s", flush=True)
 
 
-def settle(path):
+# screens whose demo waits for data a busy simulator loads late (the closed group, the event): a few
+# seconds more before the picture (210a caught its pull-down still opening, run 48410396062)
+EXTRA = {"stewardoutside": 3, "stewardnone": 3, "stewardhold": 3, "stewarddelete": 3, "cohostaccepted": 3}
+
+
+def settle(path, screen=""):
     """The demo's scripted steps (a sheet opened, a screen pushed) run for several seconds after a
     launch, and a cold launch is slower still: a fixed wait, as before. (Ending the wait when two
     frames were the same was tried on run 44396079158: it took a blank launch screen and a screen
     before its scripted push for finished ones.)"""
-    time.sleep(float(os.environ.get("WAIT", "6")))
+    time.sleep(float(os.environ.get("WAIT", "6")) + EXTRA.get(screen, 0))
     frame(path)
 
 
@@ -125,7 +130,7 @@ for s in mine:
             if before and got == before: print(f"WARNING {name}: the same frame as the other appearance", flush=True)
             before = got
         elif not settled:
-            settle(path)
+            settle(path, s)
             settled = True
             before = open(path, "rb").read() if os.path.exists(path) else b""
         else:
