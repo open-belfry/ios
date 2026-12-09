@@ -153,7 +153,8 @@ extension AppModel {
         let labels = d.vouchLabels()[a.id] ?? [:]
         let at = Dictionary(who.compactMap { pk in labels[pk].map { (pk, $0.at) } }, uniquingKeysWith: { x, _ in x })
         let verb = g.followsIt ? "follow" : "join"
-        let label = d.eventOfGroup(g.id)?.title ?? (g.followsIt ? "#" + g.name : g.name)
+        // an event's request names its group ("<title> · <day>", the lead 2026-12-09, home/members-pending-event)
+        let label = g.isEvent && g.named ? g.name : d.eventOfGroup(g.id)?.title ?? (g.followsIt ? "#" + g.name : g.name)
         let admin = d.decidesRequests(g)
         let v: JoinRequest.Vouches? = g.vouches > 0 || !who.isEmpty
             ? JoinRequest.Vouches(who: who, at: at, count: who.count, mine: who.contains(me), canVouch: !admin && g.vouches > 0,
