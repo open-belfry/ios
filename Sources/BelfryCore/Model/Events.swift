@@ -400,7 +400,7 @@ extension Derive {
     /// since a co-host by role can't sign a 9000 there. Nil: not an event's group.
     public func eventRequest(group: String, applicant: String) -> (event: CalEvent, application: EventApplication?)? {
         guard group.hasPrefix("ev-"), let e = eventOfGroup(group) else { return nil }
-        return (e, e.applications.first { $0.pubkey == applicant })
+        return (e, eventPeople(e).applications.first { $0.pubkey == applicant })
     }
     public func eventURL(_ e: CalEvent) -> String { EventLinks.url(domain: ctx.domain, link: e.link) }
 
