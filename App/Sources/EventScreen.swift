@@ -1310,7 +1310,9 @@ struct CohostBanner: View {
     @ViewBuilder
     private func answer(_ title: String, prominent: Bool, _ action: @escaping () async -> Void) -> some View {
         let b = BusyButton(action: action) {
+            // on the prominent one the word takes the page's colour (white on black, black on white)
             Text(title).font(.subheadline.weight(.semibold)).frame(maxWidth: .infinity, minHeight: 44)
+                .foregroundStyle(prominent ? Color(.systemBackground) : Color.primary)
         }
         if prominent {
             b.buttonStyle(.borderedProminent).buttonBorderShape(.capsule).tint(.primary).disabled(working)
