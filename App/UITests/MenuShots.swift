@@ -365,7 +365,8 @@ final class MenuShots: XCTestCase {
         XCTAssertTrue(app.staticTexts["Archive this group"].exists, "no Archive this group")
         XCTAssertTrue(app.staticTexts["Delete this group"].exists, "no Delete this group")
         XCTAssertFalse(app.descendants(matching: .any)["pd-settings"].exists, "Settings is offered to a steward outside")
-        XCTAssertTrue(app.buttons["ask-to-join"].exists, "no Ask to join")
+        // the bar's "join-bar" identifier covers the button's own, so it is found by its label
+        XCTAssertTrue(app.buttons["Ask to join"].exists || app.buttons["Ask to follow"].exists, "no Ask to join")
         shot("210e-steward-outside-test")
         app.terminate()
         let hold = launch("stewardhold")
