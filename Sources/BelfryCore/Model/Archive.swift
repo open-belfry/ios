@@ -56,10 +56,12 @@ public extension Derive {
         return canAdmin(g)
     }
 
+    private static let cardNameRx = Rx("^⬡ New (pod|group): ")
+
     /// The name on a group's card when the group itself is gone: taken from the card's own text
     /// ("⬡ New pod: Canal · about"), else nil ("A group").
     static func cardName(_ text: String) -> String? {
-        guard let r = text.range(of: #"^⬡ New (pod|group): "#, options: .regularExpression) else { return nil }
+        guard let m = Derive.cardNameRx.first(text), let r = Range(m.range, in: text) else { return nil }
         var rest = String(text[r.upperBound...])
         if let nl = rest.firstIndex(where: \.isNewline) { rest = String(rest[..<nl]) }
         if let dot = rest.range(of: " · ") { rest = String(rest[..<dot.lowerBound]) }
@@ -92,7 +94,7 @@ public extension Derive {
             out.append(id)
         }
         for id in ctx.groupsAbsent.keys.sorted() { add(id) }
-        for e in events where e.kind == 9 && !isPending(e.id) {
+        for e in ofKind(9) where !isPending(e.id) {
             if let p = Derive.podOf(e) { add(p) }
         }
         for g in groupIndex.all { add(g.id) }
@@ -169,6 +171,7 @@ public extension Actions {
 /// and reactions don't count.
 public enum ChannelContent {
     public static let kinds = [9, 10, 11, 12, 20, 1063, 1068, 1111, 9802, 30023, 31922, 31923]
+    public static let kindSet = Set(kinds)
 
     /// The question to the groups relay: one content event of ID, plus #general's metadata as the
     /// proof that the relay answered at all (an empty answer proves nothing, as in 19.30).
@@ -186,7 +189,7 @@ public enum ChannelContent {
 public extension Derive {
     /// Whether this device holds anything posted in group ID (SPEC 19.35).
     func hasContent(_ id: String) -> Bool {
-        events.contains { ChannelContent.kinds.contains($0.kind) && $0.tag("h") == id }
+        inGroup(id).contains { ChannelContent.kindSet.contains($0.kind) }
     }
 
     /// Whether I may end G from Belfry settings → Channels (delete when empty, else archive): a

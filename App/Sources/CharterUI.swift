@@ -169,12 +169,13 @@ struct AgreementForm: View {
     @State private var title = ""
     @State private var about = ""
     @State private var loaded = false
+    @FocusState private var titleFocused: Bool
 
     var body: some View {
         NavigationStack {
             Form {
                 Section {
-                    TextField("A short rule", text: $title, axis: .vertical).lineLimit(1...3).font(.body)
+                    TextField("A short rule", text: $title, axis: .vertical).lineLimit(1...3).font(.body).focused($titleFocused)
                     TextField("One line to explain it (optional)", text: $about, axis: .vertical).lineLimit(1...3).font(.body)
                 } footer: {
                     Text(editing == nil ? "Everyone ticks it for themselves; members see it on Home until they do."
@@ -203,6 +204,7 @@ struct AgreementForm: View {
                 loaded = true
                 title = editing?.title ?? ""
                 about = editing?.about ?? ""
+                focusSoon(model, when: editing == nil) { titleFocused = true }
             }
         }
         .presentationDetents([.medium, .large])

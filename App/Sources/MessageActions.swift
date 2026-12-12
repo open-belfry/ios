@@ -15,7 +15,6 @@ struct MessageActions: View {
     let onEdit: () -> Void
     @State private var confirmDelete = false
     @State private var moreEmoji = false
-    @State private var copied = false
 
     var body: some View {
         let d = model.derive
@@ -36,7 +35,6 @@ struct MessageActions: View {
                             if !m.text.isEmpty {
                                 Button {
                                     UIPasteboard.general.string = d.plainRefs(m.text, npub: "@…", links: false)
-                                    copied = true
                                     dismiss()
                                 } label: { ActionRow(icon: "doc.on.doc", title: "Copy text") }
                             }
@@ -87,7 +85,6 @@ struct MessageActions: View {
                         if !m.text.isEmpty {
                             Button {
                                 UIPasteboard.general.string = d.plainRefs(m.text, npub: "@…", links: false)
-                                copied = true
                                 dismiss()
                             } label: { ActionRow(icon: "doc.on.doc", title: "Copy text") }
                         }

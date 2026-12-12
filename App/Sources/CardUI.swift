@@ -156,6 +156,7 @@ struct CardStartForm: View {
     @State private var taken: (group: String, invite: String)?
     @FocusState private var codeFocused: Bool
     @FocusState private var tagFocused: Bool
+    @FocusState private var titleFocused: Bool
 
     private var signedIn: Bool { model.phase == .ready }
     private var word: String { kind.word }
@@ -175,6 +176,7 @@ struct CardStartForm: View {
             if let k = model.keptCardForm(card) { f = k }
             if model.launch.screen == "cardcode" { f = CardForm(title: "Sourdough starters", about: "", name: "Lou", email: "lou@example.org"); step = .code }
             if model.launch.screen == "cardtaken" { taken = (generalId, AppModel.demoCardInvite("CXAWMS")); step = .taken }
+            if step == .form { focusSoon(model) { if kind == .topic { tagFocused = true } else { titleFocused = true } } }
         }
         .onChange(of: f) { _, v in model.keepCardForm(card, v) }
     }
@@ -217,6 +219,7 @@ struct CardStartForm: View {
             } else {
                 Section("Group name") {
                     TextField("What you wrote on the card", text: Binding(get: { f.title }, set: { f.title = String($0.prefix(80)) }))
+                        .focused($titleFocused)
                         .font(.body)
                         .accessibilityIdentifier("card-title")
                 }
@@ -593,23 +596,18 @@ struct CardQRScreen: View {
 
     var body: some View {
         let url = CardLink.url(domain: domain, id: card.id)
+        let img = QR.image(url)
         List {
             Section {
                 VStack(spacing: 10) {
-                    if let img = QR.image(url) {
-                        Image(uiImage: img).interpolation(.none).resizable().scaledToFit()
-                            .frame(width: 240, height: 240)
-                            .padding(12)
-                            .background(Color.white, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-                            .accessibilityLabel("The QR of card \(card.id)")
-                    }
+                    QRCodeImage(text: url, size: 240, padding: 12, cornerRadius: 14, accessibilityLabel: "The QR of card \(card.id)")
                     Text("Card \(card.id)").font(.subheadline).foregroundStyle(.secondary)
                 }
                 .frame(maxWidth: .infinity)
                 .padding(.vertical, 6)
             }
             Section {
-                if let img = QR.image(url) {
+                if let img {
                     ShareLink(item: Image(uiImage: img), preview: SharePreview("Card \(card.id)", image: Image(uiImage: img))) {
                         Label("Share or print", systemImage: "square.and.arrow.up")
                     }

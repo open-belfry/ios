@@ -163,15 +163,6 @@ public final class SendTrace: @unchecked Sendable {
         if had { onChange?() }
     }
 
-    /// Keeps only the sends in IDS (what is left in the outbox).
-    public func keepOnly(_ ids: Set<String>) {
-        lock.lock()
-        let gone = current.keys.filter { !ids.contains($0) }
-        for k in gone { current[k] = nil }
-        lock.unlock()
-        if !gone.isEmpty { onChange?() }
-    }
-
     /// Everything that waits starts counting again (Retry, back online): a fresh 30 s.
     public func restart() {
         lock.lock()

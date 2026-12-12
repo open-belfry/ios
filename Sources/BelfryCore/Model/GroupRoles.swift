@@ -64,14 +64,17 @@ public extension Derive {
     /// Stewards of GROUP (an event's): the groups key's latest label for them says "steward".
     func stewards(_ groupId: String) -> Set<String> {
         guard Group.typeOf(groupId) == .event else { return [] }
-        return Set(latestGroupsKeyLabels(groupId, Derive.groupRoleNS).filter { $0.value.0 == "steward" }.keys)
+        if let c = stewardsCache[groupId] { return c }
+        let out = Set(latestGroupsKeyLabels(groupId, Derive.groupRoleNS).filter { $0.value.0 == "steward" }.keys)
+        stewardsCache[groupId] = out
+        return out
     }
 
     /// Keys that administer every group: the belfry's admins, the relay's key (the author of the
     /// group's 39000), the groups key. Never shown as a group's "Admin" or an event's "Co-host".
     func everywhere(_ groupId: String) -> Set<String> {
         var out = communityAdmins
-        if let r = ofKind(39000).first(where: { $0.tag("d") == groupId })?.pubkey { out.insert(r) }
+        if let r = metaAuthors[groupId] { out.insert(r) }
         if let k = ctx.groupsKey, !k.isEmpty { out.insert(k) }
         return out
     }

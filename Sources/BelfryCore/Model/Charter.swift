@@ -74,8 +74,6 @@ public struct Agreement: Hashable, Sendable, Identifiable {
     /// People who had agreed before the text changed (they are asked again).
     public var stale: Set<String> = []
     public var pending = false
-
-    public func hasAgreed(_ pubkey: String) -> Bool { agreed[pubkey] != nil }
 }
 
 public extension Derive {
@@ -88,7 +86,7 @@ public extension Derive {
     /// The agreements, in the stewards' order (then oldest first).
     func charter() -> [Agreement] {
         if let c = charterCache { return c }
-        let out = Derive.parseCharter(events.filter { $0.kind == 2100 || $0.kind == 2101 }, admins: communityAdmins, pending: ctx.pending)
+        let out = Derive.parseCharter(inGroup(Derive.charterId).filter { $0.kind == 2100 || $0.kind == 2101 }, admins: communityAdmins, pending: ctx.pending)
         charterCache = out
         return out
     }

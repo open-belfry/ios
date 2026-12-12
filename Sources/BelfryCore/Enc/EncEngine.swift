@@ -113,7 +113,6 @@ public final class EncEngine: @unchecked Sendable {
         return .plain
     }
     func isGuest(_ a: String) -> Bool { lock.withLock { world.guests.contains(a) } }
-    func membersOf(_ h: String) -> Set<String>? { lock.withLock { world.members[h] } }
     func privateGroups() -> [String] { lock.withLock { world.privateIds.filter { world.members[$0]?.contains(me) == true }.sorted() } }
     public var onKeys: (() -> Void)?
     public var onV1Secrets: (([(lb: String, secret: String)]) -> Void)?

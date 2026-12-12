@@ -298,14 +298,10 @@ struct InviteSheet: View {
     private var qr: some View {
         VStack(spacing: 10) {
             ZStack {
-                if let img = QR.image(link?.url ?? "https://chat.example.org/join/" + String(repeating: "0", count: 32)) {
-                    Image(uiImage: img).interpolation(.none).resizable().scaledToFit()
-                        .frame(width: 200, height: 200)
-                        .padding(12)
-                        .background(Color.white, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-                        .opacity(link == nil ? 0.15 : 1)
-                        .accessibilityLabel(link == nil ? "" : "QR code of the invite link")
-                }
+                QRCodeImage(text: link?.url ?? "https://chat.example.org/join/" + String(repeating: "0", count: 32),
+                            size: 200, padding: 12, cornerRadius: 16,
+                            accessibilityLabel: link == nil ? "" : "QR code of the invite link")
+                    .opacity(link == nil ? 0.15 : 1)
                 if link == nil && busy {
                     ProgressView().controlSize(.large).accessibilityLabel("Making the link")
                 } else if link == nil, let error {
@@ -338,130 +334,6 @@ struct InviteSheet: View {
         case .success(let l): link = l
         case .failure(let e): error = e.message
         }
-    }
-}
-
-/// "Joins as": a guest for a day, a week or a month; my own agent; a member with a role.
-struct JoinsAsPicker: View {
-    @EnvironmentObject var model: AppModel
-    @Environment(\.dismiss) private var dismiss
-    let id: String
-    let label: String
-    @Binding var who: JoinsAs
-    @Binding var membership: String
-    let agents: MyAgents?
-
-    var body: some View {
-        let g = model.group(id)
-        let admin = model.derive.isCommunityAdmin
-        List {
-            Section(g?.isPod == true ? "Into \(label) only, as a guest" : "Guest of \(label)") {
-                ForEach([1, 7, 30], id: \.self) { d in
-                    choice(.guest(days: d), title: "For \(JoinsAs.daysWord(d))")
-                }
-            }
-            if let agents, agents.limit > 0 {
-                Section {
-                    choice(.agent, title: "My own agent", detail: agentLine(agents))
-                        .disabled(agents.room <= 0 && who != .agent)
-                }
-            }
-            if model.mayInviteMembers {
-                Section {
-                    Picker("Membership", selection: $membership) {
-                        Text("One month").tag("month"); Text("One year").tag("year"); Text("Permanent").tag("permanent")
-                    }
-                    .pickerStyle(.segmented)
-                    .onChange(of: membership) { _, m in if case .member(let r, _) = who { who = .member(role: r, membership: m) } }
-                    let roles = admin ? model.roles.roles : model.roles.roles.filter { $0.id == model.roles.defaultRole }
-                    ForEach(roles) { r in
-                        choice(.member(role: r.id, membership: membership), title: r.label,
-                               detail: r.description.isEmpty ? (r.powers ? "Everything, plus settings and roles." : nil) : r.description,
-                               badge: r.isDefault ? "Default" : nil)
-                    }
-                    if admin {
-                        NavigationLink { RolesSettings() } label: { Label("Edit roles…", systemImage: "pencil") }
-                    }
-                } header: { Text("Member of \(model.config.name)") }
-            } else if g?.isPod == true {
-                Section {} footer: { Text("This brings people into \(label) only. Only admins of \(model.config.name) make someone a member of \(model.config.name).") }
-            }
-        }
-        .navigationTitle("Joins as")
-        .navigationBarTitleDisplayMode(.inline)
-    }
-
-    private func agentLine(_ agents: MyAgents) -> String {
-        if agents.room > 0 || who == .agent {
-            return "For your AI agent: it joins as a member and stays for as long as you are one. Everyone sees it is yours."
-        }
-        let have = agents.limit == 1 ? "your agent" : "your \(agents.limit) agents"
-        return "You have \(have) already. Remove one from its profile to bring another."
-    }
-
-    private func choice(_ w: JoinsAs, title: String, detail: String? = nil, badge: String? = nil) -> some View {
-        Button {
-            who = w
-            dismiss()
-        } label: {
-            HStack(alignment: .firstTextBaseline) {
-                VStack(alignment: .leading, spacing: 2) {
-                    HStack(spacing: 6) {
-                        Text(title).foregroundStyle(.primary)
-                        if let badge { Text(badge).font(.caption2.weight(.semibold)).foregroundStyle(.secondary).padding(.horizontal, 6).padding(.vertical, 1).background(Color.secondary.opacity(0.12), in: Capsule()) }
-                    }
-                    if let detail { Text(detail).font(.footnote).foregroundStyle(.secondary) }
-                }
-                Spacer()
-                if same(w, who) { Image(systemName: "checkmark").font(.body.weight(.semibold)).foregroundStyle(Color.brand) }
-            }
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .accessibilityAddTraits(same(w, who) ? .isSelected : [])
-    }
-
-    /// A member choice is the same role whatever the length (the length is the picker above).
-    private func same(_ a: JoinsAs, _ b: JoinsAs) -> Bool {
-        if case .member(let r1, _) = a, case .member(let r2, _) = b { return r1 == r2 }
-        return a == b
-    }
-}
-
-/// "Link": for one person or up to 50, and how long it can be opened.
-struct LinkPicker: View {
-    @Environment(\.dismiss) private var dismiss
-    @Binding var people: Int
-    @Binding var linkDays: Int
-    /// Why the link is for one person only (a Steward's or an agent's link), or nil.
-    let onlyOne: String?
-    var body: some View {
-        List {
-            Section {
-                row("One person", people == 1 || onlyOne != nil) { people = 1 }
-                row("Up to 50 people", people == 50 && onlyOne == nil) { people = 50 }.disabled(onlyOne != nil)
-            } header: { Text("How many people") } footer: { if let onlyOne { Text(onlyOne) } }
-            Section {
-                row("1 day", linkDays == 1) { linkDays = 1 }
-                row("1 week", linkDays == 7) { linkDays = 7 }
-                row("1 month", linkDays == 30) { linkDays = 30 }
-            } header: { Text("The link can be opened for") } footer: { Text("How long they stay is chosen under “Joins as”. Picking a row goes back and makes a new link.") }
-        }
-        .navigationTitle("Link")
-        .navigationBarTitleDisplayMode(.inline)
-    }
-
-    private func row(_ t: String, _ on: Bool, _ pick: @escaping () -> Void) -> some View {
-        Button { pick(); dismiss() } label: {
-            HStack {
-                Text(t).foregroundStyle(.primary)
-                Spacer()
-                if on { Image(systemName: "checkmark").font(.body.weight(.semibold)).foregroundStyle(Color.brand) }
-            }
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .accessibilityAddTraits(on ? .isSelected : [])
     }
 }
 

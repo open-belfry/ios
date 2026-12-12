@@ -93,6 +93,7 @@ struct FindScreen: View {
             }
             Text("Got an invitation link? Open it on this phone.").font(.footnote).foregroundStyle(.secondary)
         }
+        .onAppear { focusSoon(model, when: address.isEmpty) { focused = true } }
         .sheet(isPresented: $scanning) {
             InviteScanner { url in
                 scanning = false
@@ -164,6 +165,7 @@ struct InviteCodeScreen: View {
     @State private var text = ""
     @State private var error: String?
     @State private var scanning = false
+    @FocusState private var focused: Bool
 
     var body: some View {
         VStack(alignment: .leading, spacing: 20) {
@@ -178,6 +180,8 @@ struct InviteCodeScreen: View {
                     .keyboardType(.URL)
                     .textInputAutocapitalization(.never)
                     .autocorrectionDisabled()
+                    .submitLabel(.go)
+                    .focused($focused)
                     .padding(12)
                     .background(.quaternary.opacity(0.5), in: RoundedRectangle(cornerRadius: 10))
                     .accessibilityLabel("Invitation link or code")
@@ -195,6 +199,7 @@ struct InviteCodeScreen: View {
             Button { hideKeyboard(); scanning = true } label: { ActionRow(icon: "qrcode.viewfinder", title: "Scan its QR code") }
                 .buttonStyle(.plain)
         }
+        .onAppear { focusSoon(model, when: text.isEmpty) { focused = true } }
         .sheet(isPresented: $scanning) {
             InviteScanner { url in
                 scanning = false

@@ -138,15 +138,7 @@ struct EventQuickMenu: View {
         .padding(.vertical, 20)
         .frame(maxWidth: .infinity)
         .navigationDestination(isPresented: $inviting) { EventInviteScreen(e: e) }
-        .sheet(isPresented: $qr) {
-            NavigationStack {
-                List { QRRow(url: url).listRowBackground(Color.clear) }
-                    .navigationTitle(e.title)
-                    .navigationBarTitleDisplayMode(.inline)
-                    .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { qr = false } } }
-            }
-            .presentationDetents([.medium])
-        }
+        .sheet(isPresented: $qr) { EventQRSheet(url: url, title: e.title) }
     }
 
     private func label(_ symbol: String, _ title: String) -> some View {

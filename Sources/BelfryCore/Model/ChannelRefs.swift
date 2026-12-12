@@ -96,16 +96,14 @@ extension Derive {
         return References.plain(text, domain: ctx.domain, npub: npub) { self.plainName($0) }
     }
 
-    /// What a channel reference shows: the channel when it is known here.
-    public func channelOfRef(_ naddr: String) -> Group? { ChannelRefs.groupOf(naddr).flatMap { group($0) } }
+    private static let channelWordsRx = Rx("[\\s_-]+")
 
     /// The # picker: channels (not events' chats) whose id starts with the query or whose name has
     /// a word that does; most recently active first; at most 6.
     public func channelCandidates(_ query: String, limit: Int = 6) -> [ChannelPick] {
         let q = query.lowercased()
-        let words = Rx("[\\s_-]+")
         return groups()
-            .filter { g in !g.isEvent && (g.id.lowercased().hasPrefix(q) || words.replace(g.name.lowercased(), with: " ").split(separator: " ").contains { $0.hasPrefix(q) }) }
+            .filter { g in !g.isEvent && (g.id.lowercased().hasPrefix(q) || Derive.channelWordsRx.replace(g.name.lowercased(), with: " ").split(separator: " ").contains { $0.hasPrefix(q) }) }
             .compactMap { g in channelRef(g.id).map { ChannelPick(group: g, ref: $0) } }
             .enumerated().sorted { $0.element.group.lastActivity != $1.element.group.lastActivity ? $0.element.group.lastActivity > $1.element.group.lastActivity : $0.offset < $1.offset }
             .prefix(limit).map(\.element)
@@ -121,11 +119,5 @@ extension Derive {
             return label
         }
         return (out, picked)
-    }
-
-    /// A bare naddr as previews name it: "#name", "#channel" for a channel whose name is unknown, else as written.
-    public func refLabel(_ naddr: String) -> String {
-        if let id = ChannelRefs.groupOf(naddr) { return "#" + ((group(id)?.named == true ? group(id)!.name : nil) ?? ChannelRefs.unknownLabel(id)) }
-        return "nostr:" + naddr
     }
 }

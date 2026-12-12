@@ -69,9 +69,6 @@ extension AppModel {
         return publicCharter.map(\.agreement).sorted { a, b in a.order != b.order ? a.order < b.order : a.addedAt < b.addedAt }
     }
 
-    /// Whether the belfry has a charter (the group here, or belfry.json says so).
-    var hasCharter: Bool { !charterRules.isEmpty || config.charter == true }
-
     func loadPublicCharter() async {
         let d = derive
         guard d.charterGroup == nil, config.charter != false, engine?.localOnly == false else { return }
@@ -98,9 +95,6 @@ extension AppModel {
     }
 
     // ---- a new member's first minutes ----------------------------------------------------------
-
-    /// This device made the account through a link: the welcome may come once they are a member.
-    func markNewAccount() { UserDefaults.standard.set("new", forKey: AppModel.perAccount("belfry-welcome")) }
 
     /// Web welcomeDue: on a device that saw the account made through a link or saw its guest become
     /// a member, a charter exists, the person never ticked an agreement; not an agent, not a steward.

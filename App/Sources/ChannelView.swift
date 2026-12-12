@@ -788,15 +788,26 @@ struct NewThreadSheet: View {
     let group: String
     @State private var title = ""
     @State private var text = ""
+    @FocusState private var field: Field?
+    private enum Field { case title, details }
     var body: some View {
         NavigationStack {
             Form {
-                Section("Title") { TextField("In a few words", text: $title).font(.body) }
-                Section { TextField("Details", text: $text, axis: .vertical).lineLimit(4...12).font(.body) } header: { Text("Details") } footer: { Text("Markdown works. Talk goes in its thread.") }
+                Section("Title") {
+                    TextField("In a few words", text: $title).font(.body)
+                        .focused($field, equals: .title)
+                        .submitLabel(.next)
+                        .onSubmit { field = .details }
+                }
+                Section {
+                    TextField("Details", text: $text, axis: .vertical).lineLimit(4...12).font(.body)
+                        .focused($field, equals: .details)
+                } header: { Text("Details") } footer: { Text("Markdown works. Talk goes in its thread.") }
             }
             .onAppear {
                 let f = Drafts.getForm("thread:" + group)
                 if title.isEmpty { title = f["title"] ?? ""; text = f["text"] ?? "" }
+                focusSoon(model) { field = .title }
             }
             .onChange(of: [title, text]) { _, v in Drafts.setForm("thread:" + group, ["title": v[0], "text": v[1]]) }
             .navigationTitle("New thread")
@@ -852,14 +863,17 @@ struct PodApplySheet: View {
     @Environment(\.dismiss) private var dismiss
     let group: Channel
     @State private var answer = ""
+    @FocusState private var focused: Bool
     var body: some View {
         NavigationStack {
             Form {
                 Section {
                     Text(group.prompt ?? Actions.defaultPrompt).font(.headline)
                     TextField("Your answer", text: $answer, axis: .vertical).lineLimit(3...8).font(.body)
+                        .focused($focused)
                 } footer: { Text(group.vouches > 0 ? "Its members see your answer and vouch for you, or a steward lets you in." : "The \(group.isPod ? "group" : "channel")'s stewards see your answer and let you in, or not.") }
             }
+            .onAppear { focusSoon(model) { focused = true } }
             .navigationTitle((group.followsIt ? "Ask to follow " : "Ask to join ") + group.label)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {

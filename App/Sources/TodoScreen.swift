@@ -254,6 +254,7 @@ struct TodoScreen: View {
         HStack(alignment: .bottom, spacing: 8) {
             TextField("Comment", text: $comment, axis: .vertical).font(.body).lineLimit(1...5)
                 .focused($commentFocused)
+                .fixedSize(horizontal: false, vertical: true)
                 .padding(.horizontal, 12).padding(.vertical, 8)
                 .background(Color(uiColor: .secondarySystemBackground), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
                 .accessibilityIdentifier("todo-comment")
@@ -379,11 +380,15 @@ enum TodoLevel {
 
 /// "Due Sat 28 Nov, 9 AM", "Done Sat 28 Nov", the feed's day titles.
 enum TodoFormat {
-    static func day(_ at: Int) -> String {
+    private static let dayFmt: DateFormatter = {
         let f = DateFormatter()
         f.locale = Locale(identifier: "en_GB")
         f.setLocalizedDateFormatFromTemplate("EEEdMMM")
-        return f.string(from: Date(timeIntervalSince1970: TimeInterval(at))).replacingOccurrences(of: ",", with: "")
+        return f
+    }()
+
+    static func day(_ at: Int) -> String {
+        dayFmt.string(from: Date(timeIntervalSince1970: TimeInterval(at))).replacingOccurrences(of: ",", with: "")
     }
 
     static func time(_ at: Int) -> String {
@@ -676,6 +681,7 @@ struct TodoEditScreen: View {
     let key: TodoKey
     @State private var text = ""
     @State private var loaded = false
+    @FocusState private var focused: Bool
 
     var body: some View {
         let t = model.derive.tasks(key.group).first { $0.id == key.task }
@@ -684,6 +690,7 @@ struct TodoEditScreen: View {
             Section {
                 TextField("What needs doing, where, with what", text: $text, axis: .vertical)
                     .font(.body).lineLimit(6...20)
+                    .focused($focused)
                     .accessibilityIdentifier("todo-edit-field")
             } header: { Text("Description") } footer: {
                 Text(over > 0 ? "\(over) character\(over == 1 ? "" : "s") too long." : "Markdown works: **bold**, lists, links.")
@@ -706,6 +713,7 @@ struct TodoEditScreen: View {
             guard !loaded else { return }
             loaded = true
             text = t?.about ?? ""
+            focusSoon(model) { focused = true }
         }
     }
 }
@@ -756,74 +764,5 @@ struct TodoDueScreen: View {
                 date = cal.date(bySettingHour: 9, minute: 0, second: 0, of: tomorrow) ?? tomorrow
             }
         }
-    }
-}
-
-/// "Assign to…": the people who can read the channel (me first), a search; a tap puts the to-do on
-/// that person and goes back. The one it is on now has a checkmark; "Nobody" unassigns.
-struct AssignPicker: View {
-    @EnvironmentObject var model: AppModel
-    @Environment(\.dismiss) private var dismiss
-    let key: TodoKey
-    @State private var query = ""
-
-    var body: some View {
-        let _ = model.version
-        let d = model.derive
-        let t = d.tasks(key.group).first { $0.id == key.task }
-        let g = model.group(key.group)
-        let q = query.jsTrim().lowercased()
-        let people = d.people.filter { p in
-            d.inChannel(g, p.pubkey) || p.pubkey == t?.assignee
-        }.filter { p in q.isEmpty || p.name.lowercased().split(separator: " ").contains { $0.hasPrefix(q) } }
-        List {
-            if let t {
-                Section {
-                    if q.isEmpty || "me you".contains(q) {
-                        row(t, model.me, title: "Me (" + model.name(model.me) + ")")
-                    }
-                    if t.assignee != nil && q.isEmpty {
-                        BusyButton {
-                            model.assignTodo(t, in: key.group, to: nil)
-                            dismiss()
-                        } label: {
-                            HStack(spacing: 12) {
-                                Image(systemName: "person.crop.circle.badge.minus").font(.title2).foregroundStyle(.secondary).frame(width: 36, height: 36)
-                                Text("Nobody").foregroundStyle(.primary)
-                                Spacer()
-                            }
-                            .contentShape(Rectangle())
-                        }
-                        .buttonStyle(.plain)
-                        .accessibilityIdentifier("assign-nobody")
-                    }
-                }
-                Section(g.map { "People in " + $0.label } ?? "People") {
-                    if people.isEmpty { Text(q.isEmpty ? "Nobody else here yet." : "Nobody by that name here.").foregroundStyle(.secondary) }
-                    ForEach(people, id: \.pubkey) { p in row(t, p.pubkey, title: p.name) }
-                }
-            }
-        }
-        .listStyle(.insetGrouped)
-        .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: "Search people")
-        .navigationTitle("Assign to")
-        .navigationBarTitleDisplayMode(.inline)
-    }
-
-    private func row(_ t: TodoTask, _ pk: String, title: String) -> some View {
-        BusyButton {
-            if t.assignee != pk { model.assignTodo(t, in: key.group, to: pk) }
-            dismiss()
-        } label: {
-            HStack(spacing: 12) {
-                Avatar(pubkey: pk, size: 36)
-                Text(title).foregroundStyle(.primary).lineLimit(1)
-                Spacer()
-                if t.assignee == pk { Image(systemName: "checkmark").foregroundStyle(Color.brand).accessibilityLabel("On it now") }
-            }
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .accessibilityIdentifier("assign-person")
     }
 }

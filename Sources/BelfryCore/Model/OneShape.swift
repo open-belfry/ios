@@ -92,9 +92,7 @@ public enum HeaderRow {
 public extension Derive {
     /// Pinned for everyone: "pinned" in the admins' latest channel-order event.
     func pinnedForEveryone() -> [String] {
-        let own = events.filter { $0.kind == 30078 && $0.tag("d") == Derive.orderD && communityAdmins.contains($0.pubkey) }
-            .sorted(by: Derive.byTime)
-        return Pins.pinnedForEveryone(own.last?.content)
+        Pins.pinnedForEveryone(latestChannelOrderEvent?.content)
     }
 
     /// The menu's channels (MenuChannels.list over this snapshot).
@@ -114,9 +112,8 @@ public extension Derive {
     /// The admins' latest channel-order content as an object (empty when none), so a writer can
     /// keep every key it doesn't change.
     func channelOrderObject() -> [String: Any] {
-        let own = events.filter { $0.kind == 30078 && $0.tag("d") == Derive.orderD && communityAdmins.contains($0.pubkey) }
-            .sorted(by: Derive.byTime)
-        guard let c = own.last?.content, let obj = (try? JSONSerialization.jsonObject(with: Data(c.utf8))) as? [String: Any] else { return [:] }
+        guard let c = latestChannelOrderEvent?.content,
+              let obj = (try? JSONSerialization.jsonObject(with: Data(c.utf8))) as? [String: Any] else { return [:] }
         return obj
     }
 }

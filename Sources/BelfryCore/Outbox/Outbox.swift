@@ -158,14 +158,6 @@ public struct OutboxItem: Codable, Hashable, Sendable, Identifiable {
     public func asEvent(me: String) -> NostrEvent {
         NostrEvent(id: localId, pubkey: me, createdAt: createdAt, kind: kind, tags: tags, content: content)
     }
-
-    /// The line under a pending message.
-    public var stateText: String {
-        switch status {
-        case .failed: return "Not sent"
-        case .queued: return tries > 0 ? "Waiting for connection…" : "Sending…"
-        }
-    }
 }
 
 public enum Outbox {

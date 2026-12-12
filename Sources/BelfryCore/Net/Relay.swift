@@ -316,8 +316,7 @@ public final class Relay: NSObject, @unchecked Sendable, URLSessionWebSocketDele
         switch type {
         case "EVENT":
             guard arr.count >= 3, let sub = arr[1] as? String, let obj = arr[2] as? [String: Any],
-                  let data = try? JSONSerialization.data(withJSONObject: obj),
-                  let ev = try? JSONDecoder().decode(NostrEvent.self, from: data) else { return }
+                  let ev = NostrEvent.from(object: obj) else { return }
             lock.lock(); let q = queries[sub]; lock.unlock()
             if let q { q.add(ev) } else { onEvent?(sub, ev) }
         case "EOSE":

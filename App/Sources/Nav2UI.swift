@@ -11,7 +11,6 @@ struct AddChannelScreen: View {
     @EnvironmentObject var model: AppModel
     @Environment(\.openChannel) private var openChannel
     @State private var name = ""
-    @State private var creating = false
     @FocusState private var focused: Bool
 
     private var query: String { Derive.slugify(name.trimmingCharacters(in: .whitespaces)) }

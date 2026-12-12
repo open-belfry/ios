@@ -28,6 +28,8 @@ enum CalendarList: String, CaseIterable, Hashable {
 extension AppModel {
     /// To-dos in the channels and groups I'm in: on me first, then open ones nobody took.
     var myTodos: (onMe: [TodoRef], open: [TodoRef]) {
+        let ev = engine?.outboxVersion ?? -1
+        if let c = myTodosCache, c.version == version, c.outbox == ev { return c.value }
         let d = derive
         var onMe = [TodoRef](), open = [TodoRef]()
         for g in d.groups() where !Derive.hiddenPlace(g.id) && d.inChannel(g, me) {
@@ -35,6 +37,7 @@ extension AppModel {
                 if t.assignee == me { onMe.append(TodoRef(group: g.id, task: t)) } else if t.assignee == nil { open.append(TodoRef(group: g.id, task: t)) }
             }
         }
+        myTodosCache = (version, ev, (onMe, open))
         return (onMe, open)
     }
 
@@ -42,17 +45,6 @@ extension AppModel {
     func unreadPlaces() -> [Channel] {
         derive.groups().filter { !Derive.hiddenPlace($0.id) && !$0.isEvent && unread($0.id) > 0 }
             .sorted { $0.lastActivity > $1.lastActivity }
-    }
-
-    /// The town's channels with something unread (☰'s count in Town).
-    var townUnread: Int {
-        derive.groups().filter { $0.type == .channel && !Derive.hiddenPlace($0.id) && unread($0.id) > 0 }.count
-    }
-
-    /// The red dot on Home: something waits for me.
-    var homeCount: Int {
-        if derive.amGuest { return 0 }
-        return requestCount + newMentions + unreadDMs + myTodos.onMe.count + derive.charterToAgree().count
     }
 
     /// Events I'm part of in the next 7 days (hosting, going, maybe, applied, invited and not answered).
@@ -124,17 +116,25 @@ extension AppModel {
         return nil
     }
 
-    /// A guest's last day (the `guest` tag of the newest 9000 that let me in), nil if unknown.
-    var guestUntil: Date? {
-        let d = derive
-        let mine = d.events.filter { $0.kind == 9000 && $0.tag("p") == me && ($0.tag("guest") ?? "").count == 10 }
-            .sorted(by: Derive.byTime)
-        guard let s = mine.last?.tag("guest") else { return nil }
+    /// Shared gregorian yyyy-MM-dd formatter (main actor only).
+    static let ymdFormatter: DateFormatter = {
         let f = DateFormatter()
         f.calendar = Calendar(identifier: .gregorian)
         f.locale = Locale(identifier: "en_US_POSIX")
         f.dateFormat = "yyyy-MM-dd"
-        return f.date(from: s)
+        return f
+    }()
+
+    /// A guest's last day (the `guest` tag of the newest 9000 that let me in), nil if unknown.
+    var guestUntil: Date? {
+        let ev = engine?.outboxVersion ?? -1
+        if let c = guestUntilCache, c.version == version, c.outbox == ev { return c.date }
+        let d = derive
+        let newest = d.events.filter { $0.kind == 9000 && $0.tag("p") == me && ($0.tag("guest") ?? "").count == 10 }
+            .max(by: Derive.byTime)
+        let date = newest?.tag("guest").flatMap { AppModel.ymdFormatter.date(from: $0) }
+        guestUntilCache = (version, ev, date)
+        return date
     }
 
     /// "Guest until Mon 23 November" / "Guest".

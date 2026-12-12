@@ -25,9 +25,11 @@ struct MessageText: View {
 enum SeenLong {
     private static let key = "seen-long-messages"
     private static let keep = 3000
+    private static let forceSeen = ProcessInfo.processInfo.arguments.contains("longfeedseen")
     private static var fresh = Set<String>()
     private static var seen: [String] = UserDefaults.standard.stringArray(forKey: key) ?? []
     private static var seenSet = Set(seen)
+    private static var saveWork: DispatchWorkItem?
 
     /// Longer than a screen's worth: about 600 characters or 12 lines.
     static func isLong(_ text: String) -> Bool {
@@ -39,14 +41,17 @@ enum SeenLong {
 
     /// Whether ID is drawn whole: its first time on this phone (and the rest of this run).
     @MainActor static func whole(_ id: String) -> Bool {
-        if ProcessInfo.processInfo.arguments.contains("longfeedseen") { return false } // the screenshot of a seen one
+        if forceSeen { return false } // the screenshot of a seen one
         if fresh.contains(id) { return true }
         if seenSet.contains(id) { return false }
         fresh.insert(id)
         seen.append(id)
         seenSet.insert(id)
         if seen.count > keep { let cut = seen.count - keep; seenSet.subtract(seen.prefix(cut)); seen.removeFirst(cut) }
-        UserDefaults.standard.set(seen, forKey: key)
+        saveWork?.cancel()
+        let work = DispatchWorkItem { UserDefaults.standard.set(seen, forKey: key) }
+        saveWork = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1, execute: work)
         return true
     }
 }

@@ -1,5 +1,4 @@
 import BelfryCore
-import CoreImage
 import SwiftUI
 
 // The pieces of the channel's screens (ChannelPlaces.swift; Channel info, the tabbed sheet, is
@@ -143,9 +142,9 @@ struct TodosTab: View {
         let locked = model.locked(id) || model.guestReading
         if !locked {
         Section {
-            HStack {
+            HStack(alignment: .bottom) {
                 TextField("Add a to-do", text: $newTodo, axis: .vertical).lineLimit(1...6).font(.body)
-                    .submitLabel(.done)
+                    .frame(maxWidth: .infinity, alignment: .leading)
                     .accessibilityIdentifier("todo-new")
                 BusyButton { model.addTodo(newTodo, in: id); newTodo = "" } label: { Image(systemName: "plus.circle.fill").font(.title2) }
                     .buttonStyle(.borderless)
@@ -508,44 +507,12 @@ struct LinkBlock: View {
     }
 }
 
-/// Two buttons side by side under a link (Copy link · Share…): equal widths, the system's
-/// bordered style at its large size (at least 44 pt tall). Xavier 2026-11-21: they were short and
-/// uneven (the label alone took the bordered capsule's width).
-struct LinkButtons: View {
-    let url: String
-    var copyTitle = "Copy link"
-    var subject = ""
-    var message = ""
-    var body: some View {
-        HStack(spacing: 10) {
-            CopyRow(text: url, title: copyTitle, wide: true)
-                .disabled(url.isEmpty)
-            if let u = URL(string: url), !url.isEmpty {
-                ShareLink(item: u, subject: Text(subject), message: Text(message)) {
-                    Label("Share…", systemImage: "square.and.arrow.up").frame(maxWidth: .infinity, minHeight: 34)
-                }
-            } else {
-                Button {} label: { Label("Share…", systemImage: "square.and.arrow.up").frame(maxWidth: .infinity, minHeight: 34) }
-                    .disabled(true)
-            }
-        }
-        .buttonStyle(.bordered)
-        .controlSize(.large)
-    }
-}
-
 /// A QR code on white (scannable in dark mode too) and its text.
 struct QRRow: View {
     let url: String
     var body: some View {
         VStack(spacing: 10) {
-            if let img = QR.image(url) {
-                Image(uiImage: img).interpolation(.none).resizable().scaledToFit()
-                    .frame(width: 184, height: 184)
-                    .padding(10)
-                    .background(Color.white, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-                    .accessibilityLabel("QR code of the link")
-            }
+            QRCodeImage(text: url, size: 184, padding: 10, cornerRadius: 14, accessibilityLabel: "QR code of the link")
             Text(url).font(.footnote.monospaced()).foregroundStyle(.secondary)
                 .textSelection(.enabled).multilineTextAlignment(.center).lineLimit(3)
         }

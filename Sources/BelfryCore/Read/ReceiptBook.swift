@@ -28,7 +28,6 @@ public final class ReceiptBook: @unchecked Sendable {
     private let lock = NSLock()
     private var book: [String: [String: Entry]]
     private var sent: [String: Receipt]
-    private var dirty = false
     /// Told with the group whose receipts changed (any thread).
     public var onChange: ((String) -> Void)?
 

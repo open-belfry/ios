@@ -545,13 +545,20 @@ struct CreateSheet: View {
     @State private var closed = false
     @State private var prompt = ""
     @State private var status: ProposalStatus = .draft
+    @FocusState private var field: Field?
+    private enum Field { case title, about }
 
     var body: some View {
         NavigationStack {
             Form {
                 switch kind {
                 case .todo:
-                    Section { TextField("What needs doing?", text: $title, axis: .vertical).lineLimit(1...8).font(.body) }
+                    Section {
+                        TextField("What needs doing?", text: $title, axis: .vertical)
+                            .lineLimit(3...8)
+                            .font(.body)
+                            .focused($field, equals: .title)
+                    }
                     footer: {
                         if let line = Actions.taskLimitLine(title) {
                             Text(line).foregroundStyle(Actions.taskOver(title) > 0 ? Color.red : Color.secondary)
@@ -561,7 +568,11 @@ struct CreateSheet: View {
                 case .pod:
                     Section {
                         TextField("Name", text: $title).font(.body)
+                            .focused($field, equals: .title)
+                            .submitLabel(.next)
+                            .onSubmit { field = .about }
                         TextField("What is it for?", text: $about, axis: .vertical).lineLimit(2...5).font(.body)
+                            .focused($field, equals: .about)
                     }
                     Section {
                         Picker("Who can join", selection: $closed) {
@@ -573,7 +584,11 @@ struct CreateSheet: View {
                 case .proposal:
                     Section {
                         TextField("Title", text: $title).font(.body)
+                            .focused($field, equals: .title)
+                            .submitLabel(.next)
+                            .onSubmit { field = .about }
                         TextField("In one line", text: $about).font(.body)
+                            .focused($field, equals: .about)
                         TextField("The proposal (Markdown)", text: $text, axis: .vertical).lineLimit(4...12).font(.body)
                     }
                     Section {
@@ -585,6 +600,7 @@ struct CreateSheet: View {
                 }
             }
             .onAppear {
+                focusSoon(model) { field = .title }
                 if let t = todoFrom, title.isEmpty { title = t.text; return }
                 if let w = website, title.isEmpty {
                     title = "A new version of the website"

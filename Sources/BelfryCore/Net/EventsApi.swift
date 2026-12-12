@@ -220,14 +220,6 @@ public extension BelfryAPI {
         if !a.ok { throw BelfryAPI.eventFail(a, "Your application did not go through. Try again.") }
     }
 
-    /// A host who can't moderate on the relay (a guest co-host): the belfry decides for them.
-    func decideEvent(d: String, pubkey: String, approve: Bool, ticket: String?) async throws {
-        var body: [String: Any] = ["pubkey": pubkey, "action": approve ? "approve" : "decline"]
-        if let ticket { body["ticket"] = ticket }
-        let a = try await signed(eventsBase + "/" + d + "/decide", method: "POST", json: body)
-        if !a.ok { throw BelfryAPI.eventFail(a, "That did not work.") }
-    }
-
     /// The invitee answers a co-host invitation; true when they are a host now. Codes: `no_invite`,
     /// `event_over`, `cancelled`, `archived`, `not_member`, `relay`.
     func answerCohost(d: String, accept: Bool) async throws -> Bool {

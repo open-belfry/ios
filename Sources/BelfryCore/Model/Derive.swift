@@ -301,7 +301,6 @@ public struct Message: Identifiable, Hashable, Sendable {
         }
     }
 
-    public var isCard: Bool { created != nil }
     public var isMail: Bool {
         switch special {
         case .memberMail, .inboxCard, .sentAsChannel: return true
@@ -499,9 +498,11 @@ public final class Derive {
     /// count again (OSV's #hello, 2026-11-22). Ties: the lower id wins.
     static func current(_ events: [NostrEvent]) -> [NostrEvent] {
         var newest = [String: NostrEvent]()
+        var keys = [String?](repeating: nil, count: events.count)
         var replaced = false
-        for e in events {
+        for (i, e) in events.enumerated() {
             guard let k = replaceKey(e) else { continue }
+            keys[i] = k
             if let o = newest[k] {
                 replaced = true
                 if o.createdAt > e.createdAt || (o.createdAt == e.createdAt && o.id < e.id) { continue }
@@ -509,13 +510,18 @@ public final class Derive {
             newest[k] = e
         }
         guard replaced else { return events }
-        return events.filter { e in replaceKey(e).map { newest[$0]?.id == e.id } ?? true }
+        var out = [NostrEvent]()
+        out.reserveCapacity(events.count)
+        for (i, e) in events.enumerated() {
+            if let k = keys[i] { if newest[k]?.id == e.id { out.append(e) } } else { out.append(e) }
+        }
+        return out
     }
 
     static func replaceKey(_ e: NostrEvent) -> String? {
         let k = e.kind
         if k == 0 || k == 3 || (10000..<20000).contains(k) { return "\(k):\(e.pubkey)" }
-        if (30000..<40000).contains(k), !keepsVersions.contains(k) { return "\(k):\(e.pubkey):\(e.tag("d") ?? "")" }
+        if (30000..<40000).contains(k), k != 30023 && k != 31922 && k != 31923 { return "\(k):\(e.pubkey):\(e.tag("d") ?? "")" }
         return nil
     }
 
@@ -540,8 +546,36 @@ public final class Derive {
 
     /// Every calendar event, by start time (Events.swift).
     public private(set) lazy var calendar: [CalEvent] = computeCalendar()
+    lazy var calendarByCoord: [String: CalEvent] = Dictionary(calendar.map { ($0.coord, $0) }, uniquingKeysWith: { a, _ in a })
+    lazy var calendarByGroup: [String: CalEvent] = Dictionary(calendar.map { ($0.groupId, $0) }, uniquingKeysWith: { a, _ in a })
+    lazy var calendarByLink: [String: CalEvent] = {
+        var out = [String: CalEvent]()
+        for e in calendar {
+            if out[e.d] == nil { out[e.d] = e }
+            if let s = e.slug, out[s] == nil { out[s] = e }
+        }
+        return out
+    }()
     /// Every proposal (Proposals.swift).
     public private(set) lazy var proposals: [Proposal] = computeProposals()
+    lazy var proposalByGroup: [String: Proposal] = Dictionary(proposals.map { ($0.groupId, $0) }, uniquingKeysWith: { a, _ in a })
+    /// Latest channel-order event by a community admin (Channels.swift / Categories.swift / OneShape.swift).
+    lazy var latestChannelOrderEvent: NostrEvent? = ofKind(30078)
+        .filter { $0.tag("d") == Derive.orderD && communityAdmins.contains($0.pubkey) }
+        .max(by: Derive.byTime)
+    /// Per-group caches populated by extension files (Events.swift / GroupRoles.swift / Channels.swift).
+    var eventPeopleCache = [String: EventPeople]()
+    var stewardsCache = [String: Set<String>]()
+    var vouchLabelsCache: [String: [String: (v: String, at: Int)]]?
+    var belfryJoinsCache: [GuestJoin]?
+    /// Cached DateFormatters for ChannelLine.swift (Derive is single-actor).
+    lazy var lineDayFmt: DateFormatter = {
+        let f = DateFormatter(); f.locale = Locale(identifier: "en_GB"); f.timeZone = ctx.timeZone; f.dateFormat = "EEE d MMM"; return f
+    }()
+    lazy var lineTimeFmt: DateFormatter = {
+        let f = DateFormatter(); f.locale = Locale(identifier: "en_GB"); f.timeZone = ctx.timeZone; f.dateFormat = "HH:mm"; return f
+    }()
+    var tzCalendars = [String: Calendar]()
 
     // ---- indexes -------------------------------------------------------------------------------
 
@@ -607,10 +641,7 @@ public final class Derive {
     private lazy var profileMap: [String: Profile] = {
         var out = [String: Profile]()
         var profileIds = [String: String]()
-        var guests = [(String, String)]()
-        for e in events {
-            if e.kind == 9000, let name = e.tag("name"), !name.isEmpty, let p = e.tag("p"), !p.isEmpty { guests.append((p, name.sliceUnits(100))) }
-            guard e.kind == 0 else { continue }
+        for e in ofKind(0) {
             // the newest wins; a tie of the same second goes to the lower id, as relays keep it
             if let prev = out[e.pubkey], prev.at > e.createdAt || (prev.at == e.createdAt && (profileIds[e.pubkey] ?? "") <= e.id) { continue }
             guard let obj = JSON.parse(e.content) as? [String: Any] else { continue }
@@ -622,9 +653,10 @@ public final class Derive {
             prof.bot = obj["bot"] as? Bool ?? false
             out[e.pubkey] = prof
         }
-        for (pk, name) in guests where (out[pk]?.name ?? "").isEmpty {
+        for e in ofKind(9000) {
+            guard let name = e.tag("name"), !name.isEmpty, let pk = e.tag("p"), !pk.isEmpty, (out[pk]?.name ?? "").isEmpty else { continue }
             var p = out[pk] ?? Profile()
-            p.name = name
+            p.name = name.sliceUnits(100)
             out[pk] = p
         }
         return out
@@ -692,9 +724,12 @@ public final class Derive {
 
     /// People who can be mentioned or messaged: (pubkey, name) of everyone with a name, me left out.
     public lazy var people: [(pubkey: String, name: String)] = profileMap
-        .filter { $0.key != me && !($0.value.name ?? "").isEmpty && !onlyReading.contains($0.key) && !removed.contains($0.key) }
-        .map { (pubkey: $0.key, name: $0.value.name!) }
-        .sorted { $0.name.lowercased() != $1.name.lowercased() ? $0.name.lowercased() < $1.name.lowercased() : $0.pubkey < $1.pubkey }
+        .compactMap { k, v -> (pubkey: String, name: String, lower: String)? in
+            guard k != me, let name = v.name, !name.isEmpty, !onlyReading.contains(k), !removed.contains(k) else { return nil }
+            return (k, name, name.lowercased())
+        }
+        .sorted { $0.lower != $1.lower ? $0.lower < $1.lower : $0.pubkey < $1.pubkey }
+        .map { ($0.pubkey, $0.name) }
 
     // ---- groups --------------------------------------------------------------------------------
 
@@ -723,10 +758,14 @@ public final class Derive {
     /// Every group that is there, archived ones too.
     public func allGroups() -> [Group] { groupIndex.all }
 
+    private struct GroupMetaAt {
+        var archived = 0, name = 0, about = 0, picture = 0, closed = 0, isPrivate = 0, prompt = 0, vouches = 0, extra = 0
+    }
+
     private func computeGroups() -> GroupIndex {
-        var map = [String: Group]()
-        var order = [String]()
-        var metaAt = [String: [String: Int]]()
+        var groups = [Group]()
+        var idxById = [String: Int]()
+        var metas = [GroupMetaAt]()
         var applied = [String: NostrEvent]() // group + pubkey
         var appliedOrder = [String]()
         var decided = [String: Int]()
@@ -736,149 +775,143 @@ public final class Derive {
         var creatorOf = [String: String]()
         var listedAdmins = [String: Set<String>]()
         var byRole = [String: Bool]() // group id + pubkey → admin by role
+        var announces = [(sub: String, h: String)]()
         for e in sortedEvents {
             let gid = (39000...39003).contains(e.kind) ? e.tag("d") : e.tag("h")
             guard let id = gid, !id.isEmpty else { continue }
-            if map[id] == nil {
-                map[id] = Group(id: id, name: "", about: "", createdAt: e.createdAt, lastActivity: e.createdAt)
-                order.append(id)
+            let idx: Int
+            if let existing = idxById[id] {
+                idx = existing
+            } else {
+                idx = groups.count
+                idxById[id] = idx
+                groups.append(Group(id: id, name: "", about: "", createdAt: e.createdAt, lastActivity: e.createdAt))
+                metas.append(GroupMetaAt())
             }
-            var g = map[id]!
-            var m = metaAt[id] ?? [:]
-            if e.kind == 9008 { last9008[id] = max(last9008[id] ?? 0, e.createdAt) }
-            if e.kind == 9007 { last9007[id] = max(last9007[id] ?? 0, e.createdAt) }
-            if e.kind == 9007 {
-                g.createdAt = min(g.createdAt, e.createdAt)
-                if isPending(e.id) { g.pending = true }
-            }
-            // archived: the latest 9002 that says anything about it (never #general)
-            if e.kind == 9002, let a = e.tag("archived"), id != generalId, (m["archived"] ?? 0) <= e.createdAt {
-                g.archived = a == "1"
-                m["archived"] = e.createdAt
-            }
-            if e.kind == 9007 || e.kind == 9002 || e.kind == 39000 {
+            switch e.kind {
+            case 9:
+                if e.createdAt > groups[idx].lastActivity { groups[idx].lastActivity = e.createdAt }
+                groups[idx].members.insert(e.pubkey)
+                if let sub = Derive.podOf(e) ?? Derive.proposalOf(e), sub != id {
+                    announces.append((sub, id))
+                }
+            case 9007:
+                last9007[id] = max(last9007[id] ?? 0, e.createdAt)
+                if e.createdAt < groups[idx].createdAt { groups[idx].createdAt = e.createdAt }
+                if isPending(e.id) { groups[idx].pending = true }
+                if creatorOf[id] == nil { creatorOf[id] = authorOf(e) }
                 newestMeta[id] = max(newestMeta[id] ?? 0, e.createdAt)
-                for k in ["name", "about", "picture"] {
-                    guard let v = e.tag(k), (m[k] ?? 0) <= e.createdAt else { continue }
-                    switch k {
-                    case "name": g.name = v; g.rawName = v
-                    case "about": g.about = v
-                    default: g.picture = v
+                applyMeta(e, to: &groups[idx], at: &metas[idx])
+            case 9002:
+                if let a = e.tag("archived"), id != generalId, metas[idx].archived <= e.createdAt {
+                    groups[idx].archived = a == "1"
+                    metas[idx].archived = e.createdAt
+                }
+                newestMeta[id] = max(newestMeta[id] ?? 0, e.createdAt)
+                applyMeta(e, to: &groups[idx], at: &metas[idx])
+            case 39000:
+                newestMeta[id] = max(newestMeta[id] ?? 0, e.createdAt)
+                applyMeta(e, to: &groups[idx], at: &metas[idx])
+                if metas[idx].extra <= e.createdAt {
+                    groups[idx].metaExtra = e.tags.filter { !Derive.metaKnown.contains($0.first ?? "") && !($0.first ?? "").isEmpty }
+                    metas[idx].extra = e.createdAt
+                }
+            case 9008:
+                last9008[id] = max(last9008[id] ?? 0, e.createdAt)
+            case 39001:
+                listedAdmins[id] = Set(e.tags.filter { $0.first == "p" && $0.count > 1 }.map { $0[1] })
+            case 39002:
+                groups[idx].members = Set(e.tags.filter { $0.first == "p" && $0.count > 1 }.map { $0[1] })
+            case 9000, 9001:
+                if let p = e.tag("p"), !p.isEmpty {
+                    if e.kind == 9000 { groups[idx].members.insert(p) } else { groups[idx].members.remove(p) }
+                    decided[id + p] = e.createdAt
+                    if e.kind == 9000 && e.tag("reading") == "1" { groups[idx].reading.insert(p) } else { groups[idx].reading.remove(p) }
+                    if e.kind == 9000, e.tags.contains(where: { $0.count >= 3 && $0[0] == "p" && $0[1] == p && $0[2] == "admin" }) {
+                        byRole[id + p] = true
+                    } else if e.kind == 9001 || e.tag("role") == "member" {
+                        byRole[id + p] = false
                     }
-                    m[k] = e.createdAt
                 }
-                let access: Bool? = e.hasTag("closed") ? true : e.hasTag("open") ? false : nil
-                if let a = access, (m["closed"] ?? 0) <= e.createdAt { g.closed = a; m["closed"] = e.createdAt }
-                let hidden: Bool? = e.hasTag("private") ? true : e.hasTag("public") ? false : nil
-                if let h = hidden, (m["private"] ?? 0) <= e.createdAt { g.isPrivate = h; m["private"] = e.createdAt }
-                if let p = e.tag("prompt"), (m["prompt"] ?? 0) <= e.createdAt { g.prompt = p; m["prompt"] = e.createdAt }
-                // the vouches rule goes with the access tags: open / closed without it = admins accept
-                if (access != nil || e.tag("vouches") != nil) && (m["vouches"] ?? 0) <= e.createdAt {
-                    let n = Int(e.tag("vouches") ?? "0") ?? 0
-                    g.vouches = access == false ? 0 : max(0, min(n, 5))
-                    m["vouches"] = e.createdAt
+            case 1985:
+                if e.tag("L") == Derive.guestNS, let p = e.tag("p"), !p.isEmpty,
+                   e.tags.contains(where: { $0.count >= 2 && $0[0] == "l" && ($0[1] == "saved" || $0[1] == "member") }) {
+                    groups[idx].reading.remove(p)
                 }
-            }
-            if e.kind == 9007, creatorOf[id] == nil { creatorOf[id] = authorOf(e) }
-            // admins (SPEC 19.29, web checkin model.ts): the relay's latest 39001 (zooid lists only
-            // its own keys, the belfry's admins and the creator), the creator, and admins by role
-            if e.kind == 39000, (m["extra"] ?? 0) <= e.createdAt {
-                g.metaExtra = e.tags.filter { !Derive.metaKnown.contains($0.first ?? "") && !($0.first ?? "").isEmpty }
-                m["extra"] = e.createdAt
-            }
-            if e.kind == 39001 { listedAdmins[id] = Set(e.tags.filter { $0.first == "p" && $0.count > 1 }.map { $0[1] }) }
-            if e.kind == 39002 { g.members = Set(e.tags.filter { $0.first == "p" && $0.count > 1 }.map { $0[1] }) }
-            if e.kind == 9000 || e.kind == 9001, let p = e.tag("p"), !p.isEmpty {
-                if e.kind == 9000 { g.members.insert(p) } else { g.members.remove(p) }
-                decided[id + p] = e.createdAt
-                // guest mode: a 9000 tagged `reading` is someone who opened a guest link; a later
-                // 9000 without it (they joined), a `saved` / `member` label or a 9001 ends that
-                if e.kind == 9000 && e.tag("reading") == "1" { g.reading.insert(p) } else { g.reading.remove(p) }
-                // an admin by role (co-hosts, POST /group-roles): put in with ["p", k, "admin"]; a
-                // later 9000 tagged ["role", "member"] or a 9001 ends it (a ticket's 9000 does not)
-                if e.kind == 9000, e.tags.contains(where: { $0.count >= 3 && $0[0] == "p" && $0[1] == p && $0[2] == "admin" }) {
-                    byRole[id + p] = true
-                } else if e.kind == 9001 || e.tag("role") == "member" {
-                    byRole[id + p] = false
-                }
-            }
-            if e.kind == 1985, e.tag("L") == Derive.guestNS, let p = e.tag("p"), !p.isEmpty,
-               e.tags.contains(where: { $0.count >= 2 && $0[0] == "l" && ($0[1] == "saved" || $0[1] == "member") }) {
-                g.reading.remove(p)
-            }
-            if e.kind == 9 {
-                g.lastActivity = max(g.lastActivity, e.createdAt)
-                g.members.insert(e.pubkey)
-            }
-            if e.kind == 9021 {
-                // an event's application or waitlist place is not a join
-                if !g.closed && !e.hasTag("waitlist") && !e.hasTag("ticket") {
-                    g.members.insert(e.pubkey)
+            case 9021:
+                if !groups[idx].closed && !e.hasTag("waitlist") && !e.hasTag("ticket") {
+                    groups[idx].members.insert(e.pubkey)
                 } else {
                     let k = id + e.pubkey
                     if applied[k] == nil { appliedOrder.append(k) }
                     applied[k] = e
                 }
-            }
-            if e.kind == 9022 {
-                g.members.remove(e.pubkey)
+            case 9022:
+                groups[idx].members.remove(e.pubkey)
                 applied[id + e.pubkey] = nil
+            default: break
             }
-            map[id] = g
-            metaAt[id] = m
         }
-        for id in order {
-            guard var g = map[id] else { continue }
-            g.admins = listedAdmins[id] ?? []
-            if let c = creatorOf[id] { g.admins.insert(c) }
-            g.relayAdmins = g.admins
-            map[id] = g
+        for i in groups.indices {
+            let id = groups[i].id
+            var a = listedAdmins[id] ?? []
+            if let c = creatorOf[id] {
+                a.insert(c)
+                groups[i].ownStewards.insert(c)
+                groups[i].creator = c
+            }
+            groups[i].admins = a
+            groups[i].relayAdmins = a
         }
-        for id in order { if let c = creatorOf[id] { map[id]?.ownStewards.insert(c); map[id]?.creator = c } }
         for (k, on) in byRole where on && k.count > 64 {
             let id = String(k.dropLast(64))
-            map[id]?.admins.insert(String(k.suffix(64)))
-            map[id]?.ownStewards.insert(String(k.suffix(64)))
+            if let i = idxById[id] {
+                let pk = String(k.suffix(64))
+                groups[i].admins.insert(pk)
+                groups[i].ownStewards.insert(pk)
+            }
         }
         // a pod or proposal lives where it was announced: the first post carrying its tag
-        for e in sortedEvents where e.kind == 9 {
-            guard let sub = Derive.podOf(e) ?? Derive.proposalOf(e), let h = e.tag("h"), !h.isEmpty, h != sub, var g = map[sub], g.parent == nil else { continue }
-            g.parent = h
-            map[sub] = g
+        for (sub, h) in announces {
+            if let i = idxById[sub], groups[i].parent == nil { groups[i].parent = h }
         }
-        for id in order where (map[id]!.isPod || map[id]!.isProposal) && map[id]!.parent == nil { map[id]!.parent = generalId }
-        if ctx.placeNames {
-            for id in order { if let n = PlaceNames.display(id: id, name: map[id]!.name) { map[id]!.name = n } }
-        }
-        // reading guests are in no member list or count until they join (the relay's 39002 has them)
-        for id in order {
-            guard var g = map[id], !g.reading.isEmpty else { continue }
-            g.members.subtract(g.reading.subtracting([me]))
-            map[id] = g
+        for i in groups.indices {
+            if (groups[i].isPod || groups[i].isProposal) && groups[i].parent == nil { groups[i].parent = generalId }
+            if ctx.placeNames, let n = PlaceNames.display(id: groups[i].id, name: groups[i].name) { groups[i].name = n }
+            if !groups[i].reading.isEmpty { groups[i].members.subtract(groups[i].reading.subtracting([me])) }
         }
         for k in appliedOrder {
             guard let e = applied[k] else { continue }
             let gid = String(k.dropLast(e.pubkey.count))
-            guard var g = map[gid], !g.members.contains(e.pubkey), (decided[k] ?? 0) < e.createdAt else { continue }
-            // nobody asks to join a private group: a 9021 for one is not shown and not answered
-            if !g.isPrivate { g.applications.append(Application(pubkey: e.pubkey, answer: e.content, at: e.createdAt, id: e.id)) }
-            map[gid] = g
+            guard let i = idxById[gid], !groups[i].members.contains(e.pubkey), (decided[k] ?? 0) < e.createdAt else { continue }
+            if !groups[i].isPrivate { groups[i].applications.append(Application(pubkey: e.pubkey, answer: e.content, at: e.createdAt, id: e.id)) }
         }
-        // deleted (SPEC 19.30): a 9008, or the relay said it has no such group and nothing newer
-        // about it arrived since (never one I am still creating, never #general)
-        // (web groupstate.ts): a 9008 not older than its latest 9007; or, for a channel or group
-        // this device holds nothing of its own about (no 9007 / 9002 / 39000, my queued creation
-        // included), the relay's "nothing" answered to EOSE. Never #general, events, proposals.
         for (id, at) in last9008 where at >= (last9007[id] ?? 0) { gone.insert(id) }
-        for id in ctx.groupsAbsent.keys where Derive.deletableByAbsence(id) && newestMeta[id] == nil && map[id]?.pending != true {
+        for id in ctx.groupsAbsent.keys where Derive.deletableByAbsence(id) && newestMeta[id] == nil && (idxById[id].map { !groups[$0].pending } ?? true) {
             gone.insert(id)
         }
-        let all = order.compactMap { map[$0] }.filter { !gone.contains($0.id) }.enumerated().sorted { x, y in
+        let all = groups.filter { !gone.contains($0.id) }.enumerated().sorted { x, y in
             let a = x.element, b = y.element
             if a.id == generalId || b.id == generalId { return a.id == generalId && b.id != generalId }
             return a.lastActivity != b.lastActivity ? a.lastActivity > b.lastActivity : x.offset < y.offset
         }.map(\.element)
         return GroupIndex(all: all, deleted: gone, newestMeta: newestMeta)
+    }
+
+    private func applyMeta(_ e: NostrEvent, to g: inout Group, at m: inout GroupMetaAt) {
+        if let v = e.tag("name"), m.name <= e.createdAt { g.name = v; g.rawName = v; m.name = e.createdAt }
+        if let v = e.tag("about"), m.about <= e.createdAt { g.about = v; m.about = e.createdAt }
+        if let v = e.tag("picture"), m.picture <= e.createdAt { g.picture = v; m.picture = e.createdAt }
+        let access: Bool? = e.hasTag("closed") ? true : e.hasTag("open") ? false : nil
+        if let a = access, m.closed <= e.createdAt { g.closed = a; m.closed = e.createdAt }
+        let hidden: Bool? = e.hasTag("private") ? true : e.hasTag("public") ? false : nil
+        if let h = hidden, m.isPrivate <= e.createdAt { g.isPrivate = h; m.isPrivate = e.createdAt }
+        if let p = e.tag("prompt"), m.prompt <= e.createdAt { g.prompt = p; m.prompt = e.createdAt }
+        if (access != nil || e.tag("vouches") != nil) && m.vouches <= e.createdAt {
+            let n = Int(e.tag("vouches") ?? "0") ?? 0
+            g.vouches = access == false ? 0 : max(0, min(n, 5))
+            m.vouches = e.createdAt
+        }
     }
 
     /// Who signed each channel's metadata (kind 39000, the relay's key): the author of a channel reference.
@@ -1074,6 +1107,7 @@ public final class Derive {
     }
 
     private var messagesCache = [String: [Message]]()
+    private var messagesByIdCache = [String: [String: Message]]()
 
     /// A channel's messages: kind 9, not deleted, oldest first, each as its author last edited it.
     public func messages(_ groupId: String) -> [Message] {
@@ -1083,8 +1117,15 @@ public final class Derive {
         return out
     }
 
+    private func messagesById(_ groupId: String) -> [String: Message] {
+        if let c = messagesByIdCache[groupId] { return c }
+        let out = Dictionary(messages(groupId).map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
+        messagesByIdCache[groupId] = out
+        return out
+    }
+
     public func message(_ groupId: String, _ id: String) -> Message? {
-        messages(groupId).first { $0.id == id } ?? allReplies(groupId).first { $0.id == id }
+        messagesById(groupId)[id] ?? repliesById(groupId)[id]
     }
 
     /// My own plain message or reply, already sent, with text (SPEC 19.1).
@@ -1135,8 +1176,11 @@ public final class Derive {
     public static func rootOf(_ e: NostrEvent) -> String? { e.tags.first { $0.first == "E" && $0.count > 1 }?[1] }
 
     private var repliesCache = [String: [Message]]()
+    private var repliesByRootCache = [String: [String: [Message]]]()
+    private var repliesByIdCache = [String: [String: Message]]()
+
     /// A thread reply of the group by its id.
-    public func threadReply(_ groupId: String, _ id: String) -> Message? { allReplies(groupId).first { $0.id == id } }
+    public func threadReply(_ groupId: String, _ id: String) -> Message? { repliesById(groupId)[id] }
 
     private func allReplies(_ groupId: String) -> [Message] {
         if let c = repliesCache[groupId] { return c }
@@ -1145,8 +1189,21 @@ public final class Derive {
         return out
     }
 
+    private func repliesById(_ groupId: String) -> [String: Message] {
+        if let c = repliesByIdCache[groupId] { return c }
+        let out = Dictionary(allReplies(groupId).map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
+        repliesByIdCache[groupId] = out
+        return out
+    }
+
     public func threadReplies(_ groupId: String, _ rootId: String) -> [Message] {
-        allReplies(groupId).filter { Derive.rootOf($0.ev) == rootId }
+        if let byRoot = repliesByRootCache[groupId] { return byRoot[rootId] ?? [] }
+        var byRoot = [String: [Message]]()
+        for m in allReplies(groupId) {
+            if let root = Derive.rootOf(m.ev) { byRoot[root, default: []].append(m) }
+        }
+        repliesByRootCache[groupId] = byRoot
+        return byRoot[rootId] ?? []
     }
 
     /// The inline thread's window: the latest 3 replies and how many earlier ones are hidden.
@@ -1267,6 +1324,12 @@ public final class Derive {
     }()
 
     private lazy var allGuestJoins: [GuestJoin] = groupList.flatMap { guestJoins($0.id) }.filter { !$0.member }
+    private lazy var guestJoinsByPubkey: [String: [GuestJoin]] = Dictionary(grouping: allGuestJoins, by: \.pubkey)
+    lazy var agentGuestPubkeys: Set<String> = {
+        var out = Set<String>()
+        for g in groupList { for j in guestJoins(g.id) where j.agent { out.insert(j.pubkey) } }
+        return out
+    }()
 
     /// Someone's guest joins across all channels, members-since left out.
     /// "‹name› joined ‹the belfry›" lines of the main channel (one-shape.md, 2026-11-22; Xavier:
@@ -1274,25 +1337,27 @@ public final class Derive {
     /// `general` with ["joined", "belfry"], by the groups key, once per person. Someone removed
     /// since has no line. A 9000 without the tag draws none (older ones; guests keep their own).
     public func belfryJoins() -> [GuestJoin] {
-        guard let key = ctx.groupsKey, !key.isEmpty else { return [] }
+        if let c = belfryJoinsCache { return c }
+        guard let key = ctx.groupsKey, !key.isEmpty else { belfryJoinsCache = []; return [] }
         var out = [GuestJoin](), seen = Set<String>(), gone = [String: Int]()
         let list = inGroup(generalId)
         for e in list where e.kind == 9001 { if let p = e.tag("p"), !p.isEmpty { gone[p] = max(gone[p] ?? 0, e.createdAt) } }
-        for e in list.sorted(by: Derive.byTime) where e.kind == 9000 && e.pubkey == key && e.tag("joined") == "belfry" {
+        for e in inGroupSorted(generalId) where e.kind == 9000 && e.pubkey == key && e.tag("joined") == "belfry" {
             guard let p = e.tag("p"), !p.isEmpty, e.tag("reading") != "1", (gone[p] ?? 0) < e.createdAt, seen.insert(p).inserted else { continue }
             out.append(GuestJoin(id: e.id, pubkey: p, by: nil, at: e.createdAt, agent: e.tag("agent") == "1", member: true, belfry: true))
         }
+        belfryJoinsCache = out
         return out
     }
 
-    public func guestJoinsOf(_ pubkey: String) -> [GuestJoin] { allGuestJoins.filter { $0.pubkey == pubkey } }
+    public func guestJoinsOf(_ pubkey: String) -> [GuestJoin] { guestJoinsByPubkey[pubkey] ?? [] }
 
     /// Am I (still) a guest here, and not a member.
     /// The register's word wins (`/whois`, or the app's own after `/guest/save/verify` answered
     /// `member: true`, SPEC 19.43): a member is never a guest, whatever the 9000s still say.
     public var amGuest: Bool {
         if let k = ctx.kinds[me], k == "member" || k == "agent" { return false }
-        return allGuestJoins.contains { $0.pubkey == me } || groupList.contains { $0.reading.contains(me) }
+        return guestJoinsByPubkey[me] != nil || groupList.contains { $0.reading.contains(me) }
     }
 
     /// Why this person can't be made an admin of the belfry (fixed text), or nil when they can.
@@ -1302,9 +1367,6 @@ public final class Derive {
         if !joins.isEmpty && joins.allSatisfy(\.unsaved) { return "This guest has no e-mail yet. Once they save their account, you can make them an admin." }
         return nil
     }
-
-    /// The channels someone is in (not proposals), for their profile.
-    public func sharedGroups(_ pubkey: String) -> [Group] { groupList.filter { $0.members.contains(pubkey) && !$0.isProposal } }
 
     // ---- the feed ------------------------------------------------------------------------------
 
@@ -1326,10 +1388,16 @@ public final class Derive {
             items += guestJoins(groupId).map { .join($0) }
             if groupId == generalId { items += belfryJoins().map { .join($0) } }
             if actions { items += activities(groupId).map { .action($0) } }
-            let byId = Dictionary(list.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
+            let byId = messagesById(groupId)
             for (rootId, info) in threadsInOrder(groupId) {
                 guard mt.of[rootId] == nil, let root = byId[rootId] else { continue }
-                let later = list.contains { $0.ev.createdAt > root.ev.createdAt && $0.ev.createdAt < info.last }
+                var lo = 0, hi = list.count
+                let rt = root.ev.createdAt
+                while lo < hi {
+                    let mid = (lo + hi) >> 1
+                    if list[mid].ev.createdAt <= rt { lo = mid + 1 } else { hi = mid }
+                }
+                let later = lo < list.count && list[lo].ev.createdAt < info.last
                 guard later, let last = threadReplies(groupId, rootId).last else { continue }
                 items.append(.activity(root: root, last: last))
             }
@@ -1366,10 +1434,34 @@ public final class Derive {
 
     private func computeFeedRows(_ groupId: String, topic: String?, openThreads: Set<String>, actions: Bool) -> [FeedRow] {
         let g = group(groupId)
+        let feedItems = feed(groupId, topic: topic, actions: actions)
         var out = [FeedRow]()
+        out.reserveCapacity(feedItems.count)
         var prev: FeedItem?
-        for item in feed(groupId, topic: topic, actions: actions) {
-            let newDay = prev == nil || dayKey(prev!.at) != dayKey(item.at)
+        var dayStart = Int.max
+        var dayEnd = Int.min
+        let cal = calendarForDays
+        for item in feedItems {
+            let newDay: Bool
+            if prev == nil {
+                newDay = true
+                let start = cal.startOfDay(for: Date(timeIntervalSince1970: TimeInterval(item.at)))
+                dayStart = Int(start.timeIntervalSince1970)
+                dayEnd = cal.date(byAdding: .day, value: 1, to: start).map { Int($0.timeIntervalSince1970) } ?? dayStart
+            } else if item.at >= dayStart && item.at < dayEnd {
+                newDay = false
+            } else {
+                let start = cal.startOfDay(for: Date(timeIntervalSince1970: TimeInterval(item.at)))
+                let ns = Int(start.timeIntervalSince1970)
+                let ne = cal.date(byAdding: .day, value: 1, to: start).map { Int($0.timeIntervalSince1970) } ?? ns
+                if ne > ns {
+                    newDay = ns != dayStart
+                    dayStart = ns
+                    dayEnd = ne
+                } else {
+                    newDay = dayKey(prev!.at) != dayKey(item.at)
+                }
+            }
             if case .message(let m) = item {
                 var p: Message?
                 if case .message(let pm)? = prev, !openThreads.contains(pm.id) { p = pm }
@@ -1425,12 +1517,6 @@ public final class Derive {
     public func mySeen(_ groupId: String) -> Int {
         inGroup(groupId).filter { $0.kind == 30078 && $0.pubkey == me && $0.tag("d") == Derive.seenD(groupId) }
             .map(\.createdAt).max() ?? 0
-    }
-
-    /// A closed pod I'm not in is not marked as seen.
-    public func maySee(_ groupId: String) -> Bool {
-        guard let g = group(groupId) else { return false }
-        return !(g.isPod && g.closed && !g.members.contains(me))
     }
 
     // ---- shared inbox setting, announcements ----------------------------------------------------
@@ -1574,11 +1660,15 @@ public final class Derive {
 
     public func isPinned(_ groupId: String, _ messageId: String) -> Bool { pinned(groupId).contains { $0.id == messageId } }
 
+    private static let pinStripRx = Rx("[*_`>]")
+    private static let pinHashRx = Rx("(^|\\s)#(?=\\s|$)")
+    private static let spacesRx = Rx("\\s+")
+
     /// A pinned message as one plain line.
     public func pinLine(_ m: Message) -> String {
         var s = plainRefs(!m.text.isEmpty ? m.text : m.media.isEmpty ? "" : "A photo or file")
-        s = Rx("[*_`>]").replace(s, with: "")
-        s = Rx("(^|\\s)#(?=\\s|$)").replace(s, with: "$1")
+        s = Derive.pinStripRx.replace(s, with: "")
+        s = Derive.pinHashRx.replace(s, with: "$1")
         return s.components(separatedBy: "\n").first ?? ""
     }
 
@@ -1614,32 +1704,55 @@ public final class Derive {
         }
         func keep<V>(_ from: [String: V], _ into: inout [String: V]) { for (k, v) in from where !touched.contains(k) && into[k] == nil { into[k] = v } }
         keep(prev.messagesCache, &messagesCache)
+        keep(prev.messagesByIdCache, &messagesByIdCache)
         keep(prev.reactionsCache, &reactionsCache)
         keep(prev.repliesCache, &repliesCache)
+        keep(prev.repliesByRootCache, &repliesByRootCache)
+        keep(prev.repliesByIdCache, &repliesByIdCache)
         keep(prev.threadsCache, &threadsCache)
         keep(prev.joinsCache, &joinsCache)
         keep(prev.pinnedCache, &pinnedCache)
         keep(prev.tasksCache, &tasksCache)
         keep(prev.activitiesCache, &activitiesCache)
+        keep(prev.mailThreadsCache, &mailThreadsCache)
+        keep(prev.webCache, &webCache)
+        keep(prev.eventPeopleCache, &eventPeopleCache)
+        keep(prev.stewardsCache, &stewardsCache)
         keep(prev.sortedByH, &sortedByH)
+        if !touched.contains(Derive.charterId), let ch = prev.charterCache, charterCache == nil { charterCache = ch }
+        if !touched.contains(generalId), let bj = prev.belfryJoinsCache, belfryJoinsCache == nil { belfryJoinsCache = bj }
         for (k, v) in prev.feedRowsCache where !touched.contains(String(k.prefix { $0 != "|" })) && feedRowsCache[k] == nil { feedRowsCache[k] = v }
     }
     /// Channels.swift: each channel's web settings, worked out once per snapshot.
     var webCache = [String: WebPage?]()
     lazy var webEvents: [String: [NostrEvent]] = {
         var out = [String: [NostrEvent]]()
-        for e in events where e.kind == 30078 { if let d = e.tag("d"), d.hasPrefix("belfry:web:") { out[d, default: []].append(e) } }
+        for e in ofKind(30078) { if let d = e.tag("d"), d.hasPrefix("belfry:web:") { out[d, default: []].append(e) } }
         return out
+    }()
+
+    lazy var taskEventsByList: [String: [NostrEvent]] = {
+        var out = [String: [NostrEvent]]()
+        for k in 2100...2103 {
+            for e in ofKind(k) {
+                if let t = e.tag("t"), !t.isEmpty { out[t, default: []].append(e) }
+            }
+        }
+        return out.mapValues { $0.sorted(by: Derive.byTime) }
     }()
 
     public func tasks(_ groupId: String) -> [TodoTask] {
         if let c = tasksCache[groupId] { return c }
         let listId = Derive.listIdFor(groupId)
+        guard let listEvents = taskEventsByList[listId], !listEvents.isEmpty else {
+            tasksCache[groupId] = []
+            return []
+        }
         var tasks = [String: TodoTask]()
         var order = [String]()
         var beats = [String: (task: String, at: Int)]() // per person: their latest heartbeat
         var stretch = [String: (start: Int, last: Int)]() // per task + person: the current working stretch
-        for e in sortedEvents where (2100...2103).contains(e.kind) && e.tag("t") == listId {
+        for e in listEvents {
             if e.kind == 2100 {
                 let title = e.content.jsTrim().sliceUnits(300)
                 guard !title.isEmpty else { continue }
@@ -1714,7 +1827,7 @@ public final class Derive {
     /// The same, whole: when it is over the limit the form shows it and the person shortens it
     /// (SPEC 19.46: a to-do's text is never cut silently).
     public func todoText(_ m: Message) -> String {
-        Rx("\\s+").replace(plainRefs(m.text, npub: "", links: false), with: " ").jsTrim()
+        Derive.spacesRx.replace(plainRefs(m.text, npub: "", links: false), with: " ").jsTrim()
     }
 
     /// "Turn into a to-do" is offered: sent, with a title, and no to-do made from it yet.
@@ -1771,16 +1884,22 @@ public final class Derive {
         let g = group(groupId)
         let labels = memberLabels(groupId)
         var keys = Array(g?.members ?? []).sorted()
-        for k in labels.keys.sorted() where !keys.contains(k) && !(g?.reading.contains(k) ?? false) { keys.append(k) }
-        if g?.isPod != true, !keys.contains(me) { keys.append(me) }
+        var keySet = Set(keys)
+        for k in labels.keys.sorted() where !keySet.contains(k) && !(g?.reading.contains(k) ?? false) {
+            keys.append(k)
+            keySet.insert(k)
+        }
+        if g?.isPod != true, !keySet.contains(me) { keys.append(me) }
         var invited = [String: GuestJoin]()
         for j in guestJoins(groupId) where !j.member { invited[j.pubkey] = j }
-        return keys.filter { !$0.isEmpty }.map {
-            MemberRow(pubkey: $0, name: displayName($0), place: extras[$0]?.place, guest: invited[$0], labels: labels[$0] ?? [], isAdmin: g?.admins.contains($0) ?? false)
+        return keys.filter { !$0.isEmpty }.map { pk -> (row: MemberRow, lower: String) in
+            let name = displayName(pk)
+            let row = MemberRow(pubkey: pk, name: name, place: extras[pk]?.place, guest: invited[pk], labels: labels[pk] ?? [], isAdmin: g?.admins.contains(pk) ?? false)
+            return (row, name.lowercased())
         }.sorted { a, b in
-            if a.isAdmin != b.isAdmin { return a.isAdmin }
-            return a.name.lowercased() < b.name.lowercased()
-        }
+            if a.row.isAdmin != b.row.isAdmin { return a.row.isAdmin }
+            return a.lower < b.lower
+        }.map(\.row)
     }
 
     // ---- people: tags and places (SPEC 19.5) ----------------------------------------------------

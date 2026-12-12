@@ -34,15 +34,8 @@ struct MyTicketView: View {
         NavigationStack {
             ScrollView {
                 VStack(spacing: 24) {
-                    if let url, let img = QR.image(url) {
-                        Image(uiImage: img)
-                            .interpolation(.none)
-                            .resizable()
-                            .scaledToFit()
-                            .frame(maxWidth: 280)
-                            .padding(28)
-                            .background(Color.white, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
-                            .accessibilityLabel("Your ticket's QR code")
+                    if let url {
+                        QRCodeImage(text: url, size: nil, maxWidth: 280, padding: 28, cornerRadius: 22, accessibilityLabel: "Your ticket's QR code")
                             .accessibilityIdentifier("ticket-qr")
                     }
                     VStack(spacing: 4) {

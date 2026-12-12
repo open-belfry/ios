@@ -8,7 +8,6 @@ struct ConvRoute: Hashable { let conv: String }
 struct MessagesView: View {
     @EnvironmentObject var model: AppModel
     @State private var newOne = false
-    @State private var path = [ConvRoute]()
     @State private var didLaunch = false
     @State private var how = false
     /// All · Agents (boards messages/filter-*, Messages v32; Xavier, 2026-12-07). A hashtag chip
@@ -129,7 +128,7 @@ struct MessagesView: View {
                 }
             }
             ToolbarItem(placement: .topBarTrailing) {
-                Button { newOne = true } label: { Image(systemName: "square.and.pencil") }.accessibilityLabel("New message")
+                Button { hideKeyboard(); newOne = true } label: { Image(systemName: "square.and.pencil") }.accessibilityLabel("New message")
             }
         }
         .drawerItem()
@@ -389,8 +388,7 @@ struct ThreadRow: View {
 @MainActor func convName(_ model: AppModel, _ conv: String) -> String {
     if MailThreads.isMail(conv) {
         let a = MailThreads.address(conv)
-        let named = model.dms?.threads().flatMap { model.dms?.thread($0.conv) ?? [] }.first { !$0.mine && $0.fromName != nil && MailThreads.isMail($0.conv) && MailThreads.address($0.conv) == a }?.fromName
-        return named ?? a
+        return model.mailSenderName(for: a) ?? a
     }
     if Notes.isNotes(conv, me: model.me) { return Notes.title }
     return MailThreads.peers(conv).map(model.name).joined(separator: ", ")
@@ -685,6 +683,7 @@ struct ConversationView: View {
                     TextField("Subject", text: $subject).font(.body)
                         .padding(.horizontal, 14).frame(minHeight: 38)
                         .composerField()
+                .fixedSize(horizontal: false, vertical: true)
                 }
                 // the channel composer's shape: a capsule field with Send inside it
                 let can = !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
@@ -708,6 +707,7 @@ struct ConversationView: View {
                     .accessibilityLabel("Send")
                 }
                 .composerField()
+                .fixedSize(horizontal: false, vertical: true)
                 }
             }
             .padding(.horizontal, 12).padding(.top, 6).padding(.bottom, 8)
@@ -767,8 +767,6 @@ struct Bubble: View {
     /// Reply (one shape): opens the message's thread. Nil where there is no thread (e-mail).
     var reply: (() -> Void)? = nil
     @State private var moreEmoji = false
-    @State private var why = false
-    @State private var discardAsk = false
 
     /// A direct message that went out or came in (never an e-mail, never one still sending).
     private var canReact: Bool { dm.kind == 14 && dm.pending != true && dm.failed == nil && !model.guestReading }
@@ -777,15 +775,6 @@ struct Bubble: View {
         EmojiUsage.used(emoji)
         UIImpactFeedbackGenerator(style: .light).impactOccurred()
         Task { try? await model.dms?.react(emoji, on: dm) }
-    }
-
-    /// Mine and not sent: failed, held, past the time limit, or an e-mail the belfry didn't send / confirm.
-    private var notSent: Bool {
-        // the e-mail card has no "!" (board messages/send-email-failed)
-        if dm.kind == 1301 { return false }
-        if dm.failed != nil { return true }
-        if dm.pending == true { return model.sendLine(dm.rid, tries: model.dmTries(dm.rid)).retry }
-        return false
     }
 
     var body: some View {
@@ -874,7 +863,7 @@ struct Bubble: View {
                                    discard: { model.dms?.discard(dm.rid); model.version += 1 })
                 } else if dm.mine {
                     // its receipts (receipts.md §3): one tick until someone's app says more
-                    SendMarkButton(mark: dm.kind == 1301 ? .one : model.dmReceipts(dm).mark, id: dm.rid, tries: model.dmTries(dm.rid), openAtStart: TicksScreen.take(model.launch.screen))
+                    SendMarkButton(mark: dm.kind == 1301 ? .one : model.dmReceiptMark(dm), id: dm.rid, tries: model.dmTries(dm.rid), openAtStart: TicksScreen.take(model.launch.screen))
                 }
             }
             // an e-mail's pictures show in the message; its other files are rows (PicturesUI)
@@ -901,6 +890,8 @@ struct NewConversation: View {
     @State private var directory: [DirMember]?
     /// Next is checking the address (NIP-05, /whois: up to ~6 s): locked, with progress
     @State private var checking = false
+    @State private var cachedLists: (agents: [Pick], recent: [Pick], members: [Pick])?
+    @FocusState private var toFocused: Bool
 
     /// Someone in the list: a name (never a key) and a second line.
     struct Pick: Identifiable, Hashable {
@@ -911,8 +902,7 @@ struct NewConversation: View {
     }
 
     var body: some View {
-        let _ = model.version
-        let lists = NewConversation.lists(model, directory: directory ?? model.storedDirectory)
+        let lists = cachedLists ?? NewConversation.lists(model, directory: directory ?? model.storedDirectory)
         let q = to.lowercased().trimmingCharacters(in: .whitespaces)
         let agents = lists.agents.filter { NewConversation.hit($0, q) }
         let recent = q.isEmpty ? lists.recent : []
@@ -921,7 +911,10 @@ struct NewConversation: View {
             List {
                 Section {
                     TextField("A name, name@\(model.config.domain) or an e-mail address", text: $to)
+                        .font(.body)
                         .textInputAutocapitalization(.never).autocorrectionDisabled().keyboardType(.emailAddress)
+                        .submitLabel(.go)
+                        .focused($toFocused)
                         .onSubmit(go)
                         .disabled(checking)
                         .accessibilityIdentifier("new-message-to")
@@ -943,9 +936,22 @@ struct NewConversation: View {
                     else { Button("Next", action: go).disabled(to.isEmpty) }
                 }
             }
+            .onAppear {
+                cachedLists = NewConversation.lists(model, directory: directory ?? model.storedDirectory)
+                focusSoon(model) { toFocused = true }
+            }
+            .onChange(of: model.version) { _, _ in
+                cachedLists = NewConversation.lists(model, directory: directory ?? model.storedDirectory)
+            }
+            .onChange(of: directory?.count) { _, _ in
+                cachedLists = NewConversation.lists(model, directory: directory ?? model.storedDirectory)
+            }
             .task {
                 guard !model.isDemo, model.engine != nil else { return }
-                if let l = await model.fetchDirectory("New message") { directory = l }
+                if let l = await model.fetchDirectory("New message") {
+                    directory = l
+                    cachedLists = NewConversation.lists(model, directory: l)
+                }
             }
         }
     }

@@ -134,7 +134,7 @@ struct ChannelSearch: View {
     let open: (String, String) -> Void
     @State private var query = ""
     @State private var everywhere = false
-    @FocusState private var focused: Bool
+    @State private var searchPresented = false
 
     var body: some View {
         let hits = model.derive.search(query, channel: everywhere ? nil : channel)
@@ -170,11 +170,14 @@ struct ChannelSearch: View {
                     }
                 }
             }
-            .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: everywhere ? "Search all channels" : "Search this channel")
+            .searchable(text: $query, isPresented: $searchPresented, placement: .navigationBarDrawer(displayMode: .always), prompt: everywhere ? "Search all channels" : "Search this channel")
             .navigationTitle("Search")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
-            .onAppear { if model.launch.screen == "chsearch" && query.isEmpty { query = "ladder" } }
+            .onAppear {
+                if model.launch.screen == "chsearch" && query.isEmpty { query = "ladder" }
+                focusSoon(model) { searchPresented = true }
+            }
         }
     }
 

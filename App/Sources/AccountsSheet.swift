@@ -121,7 +121,7 @@ struct AccountsSheet: View {
 
     private func row(name: String, line: String, picture: String, open: Bool, initial: String, news: Bool) -> some View {
         HStack(spacing: 12) {
-            AccountFace(name: name, picture: picture, seed: initial)
+            FaceCircle(name: name, picture: picture, seed: initial, size: 40)
             VStack(alignment: .leading, spacing: 2) {
                 Text(name).font(.body.weight(.semibold)).foregroundStyle(.primary).lineLimit(1)
                 Text(line).font(.footnote).foregroundStyle(.secondary).lineLimit(1)
@@ -132,30 +132,6 @@ struct AccountsSheet: View {
         }
         .padding(.vertical, 2)
         .contentShape(Rectangle())
-    }
-}
-
-/// An account's face without its store: the saved picture, else its first letter.
-struct AccountFace: View {
-    let name: String
-    let picture: String
-    let seed: String
-    var body: some View {
-        ZStack {
-            Circle().fill(color)
-            Text(String((name.isEmpty ? "?" : name).prefix(1)).uppercased()).font(.system(size: 17, weight: .semibold)).foregroundStyle(.white)
-            if picture.hasPrefix("https://"), let u = URL(string: picture) {
-                CachedImage(url: u) { $0.resizable().scaledToFill() } placeholder: { Color.clear }.clipShape(Circle())
-            }
-        }
-        .frame(width: 40, height: 40)
-        .accessibilityHidden(true)
-    }
-
-    private var color: Color {
-        let palette: [Color] = [.blue, .teal, .indigo, .orange, .pink, .green, .purple, .brown]
-        let n = seed.utf8.prefix(6).reduce(0) { $0 &+ Int($1) }
-        return palette[n % palette.count]
     }
 }
 
@@ -231,13 +207,7 @@ struct LinkDeviceScreen: View {
         List {
             Section {
                 VStack(spacing: 12) {
-                    if let img = QR.image(link) {
-                        Image(uiImage: img).interpolation(.none).resizable().scaledToFit()
-                            .frame(width: 220, height: 220)
-                            .padding(12)
-                            .background(Color.white, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-                            .accessibilityLabel("QR code to log in as \(address.description)")
-                    }
+                    QRCodeImage(text: link, size: 220, padding: 12, cornerRadius: 16, accessibilityLabel: "QR code to log in as \(address.description)")
                     Text(LoginLink.link(address)).font(.footnote.monospaced()).foregroundStyle(.secondary).multilineTextAlignment(.center).textSelection(.enabled)
                 }
                 .frame(maxWidth: .infinity)

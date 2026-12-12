@@ -33,7 +33,7 @@ struct MessageRow: View {
             if p.status == .failed { FailedSendLine(id: p.localId, tries: p.tries) { model.discard(p.localId) } }
             else { SendLineView(id: p.localId, tries: p.tries) { model.discard(p.localId) } }
         } else {
-            SendMarkButton(mark: model.channelReceipts(group, m).mark, id: m.id, group: group,
+            SendMarkButton(mark: model.channelReceiptMark(group, m), id: m.id, group: group,
                            openAtStart: ReceiptsScreen.take(model.launch.screen, m))
         }
     }
@@ -530,7 +530,7 @@ struct ReplyRow: View {
                         else { SendLineView(id: p.localId, tries: p.tries, font: .caption2, icon: false) { model.discard(p.localId) } }
                     } else if r.ev.pubkey == model.me {
                         let g = group.isEmpty ? (r.ev.tag("h") ?? "") : group
-                        SendMarkButton(mark: model.channelReceipts(g, r).mark, id: r.id, group: g)
+                        SendMarkButton(mark: model.channelReceiptMark(g, r), id: r.id, group: g)
                     }
                 }
                 if !r.text.isEmpty {

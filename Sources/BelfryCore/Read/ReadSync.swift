@@ -21,7 +21,6 @@ public final class ReadSync: @unchecked Sendable {
     private var handled = Set<String>()
     private var timer: Task<Void, Never>?
     private var lastPublish = Date.distantPast
-    private var processing = false
     /// False keeps it on the device (guests, guest mode, the demo).
     public var shared: () -> Bool = { true }
     public var clock: () -> Int = { Int.now }
@@ -90,15 +89,17 @@ public final class ReadSync: @unchecked Sendable {
             guard let text = try? await engine.signer.nip44Decrypt(peer: engine.me, payload: e.content) else { continue }
             let got = ReadState.parse(text)
             lock.lock()
+            var remoteToSave: Remote?
             if e.createdAt >= remoteAt {
                 remoteAt = e.createdAt
                 remote = got
-                engine.db.set(ReadSync.kRemote, Remote(at: remoteAt, state: got.serialize()))
+                remoteToSave = Remote(at: remoteAt, state: got.serialize())
             }
             let next = ReadState.merge(local, got)
-            let changed = next.serialize() != local.serialize()
+            let changed = next != local
             if changed { local = next }
             lock.unlock()
+            if let remoteToSave { engine.db.set(ReadSync.kRemote, remoteToSave) }
             if changed { save(next) }
         }
         schedule()
@@ -150,13 +151,14 @@ public final class ReadSync: @unchecked Sendable {
         for item in engine.outboxItems() where item.kind == ReadState.kind && item.tags.contains(["d", ReadState.readD]) && item.signed == nil {
             engine.cancel(item.localId)
         }
-        engine.enqueueEncryptedToMe(Draft(.main, kind: ReadState.kind, content: out.serialize(), tags: [["d", ReadState.readD]]))
+        let serialized = out.serialize()
+        engine.enqueueEncryptedToMe(Draft(.main, kind: ReadState.kind, content: serialized, tags: [["d", ReadState.readD]]))
         lock.lock()
         lastPublish = Date()
         remote = out
         remoteAt = at
-        engine.db.set(ReadSync.kRemote, Remote(at: at, state: out.serialize()))
         lock.unlock()
+        engine.db.set(ReadSync.kRemote, Remote(at: at, state: serialized))
     }
 }
 
@@ -168,10 +170,10 @@ public extension Derive {
         let upTo = r.readUpTo("c", groupId, now: now)
         // CH-96: an e-mail kept out of the channel is no unread mark there (display only, the lead)
         let quiet = hiddenMailIds(groupId)
+        let del = deleted()
         var n = 0
-        for m in messages(groupId).reversed() {
-            if m.ev.createdAt <= upTo { break }
-            if m.ev.pubkey != me && !quiet.contains(m.id) { n += 1 }
+        for e in inGroup(groupId) where e.kind == 9 && e.createdAt > upTo && e.pubkey != me && !del.contains(e.id) && !quiet.contains(e.id) {
+            n += 1
         }
         return n
     }
@@ -187,7 +189,14 @@ public extension Derive {
     }
 
     /// What reading a channel marks: its newest kind 9 (mine included).
-    func channelMark(_ groupId: String) -> Int? { messages(groupId).map(\.ev.createdAt).max() }
+    func channelMark(_ groupId: String) -> Int? {
+        let del = deleted()
+        var best: Int?
+        for e in inGroup(groupId) where e.kind == 9 && !del.contains(e.id) {
+            if let b = best { if e.createdAt > b { best = e.createdAt } } else { best = e.createdAt }
+        }
+        return best
+    }
 
     /// What reading a thread marks: its newest reply, else the message itself.
     func threadMark(_ groupId: String, _ rootId: String) -> Int? {

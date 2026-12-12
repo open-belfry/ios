@@ -72,6 +72,7 @@ struct DmFilesBlock: View {
 /// and checked). FAILED: "This file can't be opened".
 @MainActor final class DmFileLoader: ObservableObject {
     @Published var data: Data?
+    @Published var image: UIImage?
     @Published var failed = false
     private var started = false
 
@@ -80,7 +81,9 @@ struct DmFilesBlock: View {
         started = true
         Task {
             let d = await model.dms?.plain(f)
+            let img: UIImage? = await Task.detached(priority: .userInitiated) { d.flatMap { UIImage(data: $0) } }.value
             data = d
+            image = img
             failed = d == nil
         }
     }
@@ -101,7 +104,7 @@ struct DmPicture: View {
         let ratio = file.size2.map { CGFloat($0.h) / CGFloat($0.w) } ?? 0.75
         let h = height ?? min(320, width * ratio)
         ZStack {
-            if let d = loader.data, let img = UIImage(data: d) {
+            if let img = loader.image {
                 Image(uiImage: img).resizable().scaledToFill()
             } else if loader.failed {
                 VStack(spacing: 6) {

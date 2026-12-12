@@ -58,6 +58,12 @@ public final class Database: @unchecked Sendable {
         return String(cString: c)
     }
 
+    private static func utf8Data(_ stmt: OpaquePointer, _ col: Int32) -> Data? {
+        guard let ptr = sqlite3_column_blob(stmt, col) else { return nil }
+        let len = Int(sqlite3_column_bytes(stmt, col))
+        return Data(bytesNoCopy: UnsafeMutableRawPointer(mutating: ptr), count: len, deallocator: .none)
+    }
+
     // ---- events ---------------------------------------------------------------------------------
 
     /// Stores the events it does not have yet; returns those that were new.
@@ -84,17 +90,11 @@ public final class Database: @unchecked Sendable {
 
     public func allEvents() -> [NostrEvent] {
         var out = [NostrEvent]()
-        run("SELECT json FROM events", []) { s in if let e = NostrEvent.from(json: Database.text(s, 0)) { out.append(e) } }
-        return out
-    }
-
-    public func latestCreatedAt(kinds: [Int]) -> Int {
-        guard !kinds.isEmpty else { return 0 }
-        var v = 0
-        run("SELECT MAX(created_at) FROM events WHERE kind IN (\(kinds.map(String.init).joined(separator: ",")))", []) { s in
-            v = Int(sqlite3_column_int64(s, 0))
+        let decoder = JSONDecoder()
+        run("SELECT json FROM events", []) { s in
+            if let data = Database.utf8Data(s, 0), let e = try? decoder.decode(NostrEvent.self, from: data) { out.append(e) }
         }
-        return v
+        return out
     }
 
     // ---- outbox ---------------------------------------------------------------------------------
@@ -105,12 +105,30 @@ public final class Database: @unchecked Sendable {
     }
 
     public func deleteEvent(_ id: String) { run("DELETE FROM events WHERE id = ?", [id]) }
+
+    public func deleteEvents(_ ids: [String]) {
+        guard !ids.isEmpty else { return }
+        lock.lock()
+        sqlite3_exec(db, "BEGIN", nil, nil, nil)
+        var stmt: OpaquePointer?
+        sqlite3_prepare_v2(db, "DELETE FROM events WHERE id = ?", -1, &stmt, nil)
+        for id in ids {
+            sqlite3_reset(stmt)
+            sqlite3_bind_text(stmt, 1, id, -1, Database.transient)
+            sqlite3_step(stmt)
+        }
+        sqlite3_finalize(stmt)
+        sqlite3_exec(db, "COMMIT", nil, nil, nil)
+        lock.unlock()
+    }
+
     public func dropOutbox(_ localId: String) { run("DELETE FROM outbox WHERE local_id = ?", [localId]) }
 
     public func outbox() -> [OutboxItem] {
         var out = [OutboxItem]()
+        let decoder = JSONDecoder()
         run("SELECT json FROM outbox ORDER BY created_at", []) { s in
-            if let item = try? JSONDecoder().decode(OutboxItem.self, from: Data(Database.text(s, 0).utf8)) { out.append(item) }
+            if let data = Database.utf8Data(s, 0), let item = try? decoder.decode(OutboxItem.self, from: data) { out.append(item) }
         }
         return out
     }
@@ -120,6 +138,24 @@ public final class Database: @unchecked Sendable {
     public func set<T: Encodable>(_ key: String, _ value: T) {
         guard let data = try? JSONEncoder().encode(value) else { return }
         run("INSERT OR REPLACE INTO kv (key, value) VALUES (?, ?)", [key, String(decoding: data, as: UTF8.self)])
+    }
+
+    public func setBatch(_ pairs: [(String, Data)]) {
+        guard !pairs.isEmpty else { return }
+        lock.lock()
+        sqlite3_exec(db, "BEGIN", nil, nil, nil)
+        var stmt: OpaquePointer?
+        sqlite3_prepare_v2(db, "INSERT OR REPLACE INTO kv (key, value) VALUES (?, ?)", -1, &stmt, nil)
+        for (key, data) in pairs {
+            sqlite3_reset(stmt)
+            sqlite3_bind_text(stmt, 1, key, -1, Database.transient)
+            let str = String(decoding: data, as: UTF8.self)
+            sqlite3_bind_text(stmt, 2, str, -1, Database.transient)
+            sqlite3_step(stmt)
+        }
+        sqlite3_finalize(stmt)
+        sqlite3_exec(db, "COMMIT", nil, nil, nil)
+        lock.unlock()
     }
 
     public func get<T: Decodable>(_ key: String, as type: T.Type = T.self) -> T? {

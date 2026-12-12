@@ -280,7 +280,7 @@ public extension Derive {
                             open: .person(pk), face: pk)
         case .drop(let token):
             let url = RefOpen.url(dropURL(token))
-            guard let e = events.first(where: { $0.kind == 30078 && $0.tag("d") == "drop:" + token }) else {
+            guard let e = ofKind(30078).first(where: { $0.tag("d") == "drop:" + token }) else {
                 return RefShown(kind: .drop, name: "a drop box", title: "Drop box", line: "Send files without an account", open: url)
             }
             let until = Int(Double(e.tag("expiration") ?? "") ?? 0)

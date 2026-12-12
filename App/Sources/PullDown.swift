@@ -213,6 +213,39 @@ struct PullPanel<Content: View>: View {
     private func close() { withAnimation(.snappy(duration: 0.25)) { level = .closed; drag = 0 } }
 }
 
+/// A pull-down row's look (system metrics: 44 pt, a 28 pt symbol column, body title, optional subtitle, value, chevron).
+struct PDRowLabel<Icon: View>: View {
+    @ViewBuilder let icon: () -> Icon
+    let title: String
+    var subtitle: String? = nil
+    var value: String? = nil
+    var chevron = false
+    var destructive = false
+
+    var body: some View {
+        HStack(spacing: 12) {
+            icon().font(.body).foregroundStyle(destructive ? Color.red : Color.secondary).frame(width: 28)
+            VStack(alignment: .leading, spacing: 1) {
+                Text(title).font(.body).foregroundStyle(destructive ? Color.red : Color.primary).lineLimit(2)
+                if let subtitle { Text(subtitle).font(.footnote).foregroundStyle(.secondary).lineLimit(2) }
+            }
+            Spacer(minLength: 8)
+            if let value { Text(value).font(.body).foregroundStyle(.secondary).monospacedDigit() }
+            if chevron { Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(.tertiary) }
+        }
+        .padding(.horizontal, 16)
+        .frame(minHeight: 44)
+        .padding(.vertical, subtitle == nil ? 0 : 4)
+        .contentShape(Rectangle())
+    }
+}
+
+extension PDRowLabel where Icon == Image {
+    init(symbol: String, title: String, subtitle: String? = nil, value: String? = nil, chevron: Bool = false, destructive: Bool = false) {
+        self.init(icon: { Image(systemName: symbol) }, title: title, subtitle: subtitle, value: value, chevron: chevron, destructive: destructive)
+    }
+}
+
 /// One plain row of the pull-down (system metrics: 44 pt, a 28 pt symbol column, body title,
 /// a secondary value, a chevron where it navigates).
 struct PDRow<Icon: View>: View {
@@ -225,20 +258,7 @@ struct PDRow<Icon: View>: View {
 
     var body: some View {
         Button(action: action) {
-            HStack(spacing: 12) {
-                icon().font(.body).foregroundStyle(.secondary).frame(width: 28)
-                VStack(alignment: .leading, spacing: 1) {
-                    Text(title).font(.body).foregroundStyle(.primary).lineLimit(2)
-                    if let subtitle { Text(subtitle).font(.footnote).foregroundStyle(.secondary).lineLimit(2) }
-                }
-                Spacer(minLength: 8)
-                if let value { Text(value).font(.body).foregroundStyle(.secondary).monospacedDigit() }
-                if chevron { Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(.tertiary) }
-            }
-            .padding(.horizontal, 16)
-            .frame(minHeight: 44)
-            .padding(.vertical, subtitle == nil ? 0 : 4)
-            .contentShape(Rectangle())
+            PDRowLabel(icon: icon, title: title, subtitle: subtitle, value: value, chevron: chevron)
         }
         .buttonStyle(.plain)
     }
@@ -291,7 +311,7 @@ struct PullDownList: View {
         let _ = model.version
         let d = model.derive
         let g = model.group(id)
-        let c = ChannelCounts(model, id)
+        let c = model.channelCounts(id)
         let own = g?.isProposal == true ? d.proposalFor(id) : nil
         let pin = d.pinned(id).first { !model.hiddenPins.contains($0.id) }
         ScrollView {
@@ -443,31 +463,6 @@ struct ProposalBlock: View {
     }
 }
 
-/// The channel's topics as rows (full level): tap filters the channel.
-struct TopicRows: View {
-    @EnvironmentObject var model: AppModel
-    let id: String
-    @Binding var topic: String?
-    let done: () -> Void
-    var body: some View {
-        let d = model.derive
-        let pinned = d.pinnedTopics(id).filter { $0 != Derive.announcement }
-        let counts = d.topicCounts(id)
-        let list = pinned.map { t in (t, counts.first { $0.topic == t }?.count ?? 0) } + counts.filter { !pinned.contains($0.topic) }.prefix(8).map { ($0.topic, $0.count) }
-        if !list.isEmpty || d.hasAnnouncements(id) {
-            PDHeader(text: "Topics")
-            if d.hasAnnouncements(id) {
-                PDRow(symbol: "megaphone", title: "Announcements") { topic = Derive.announcement; done() }
-                PDDivider()
-            }
-            ForEach(list, id: \.0) { t in
-                PDRow(symbol: pinned.contains(t.0) ? "pin" : "number", title: "#" + t.0, value: "\(t.1)") { topic = t.0; done() }
-                PDDivider()
-            }
-        }
-    }
-}
-
 /// A photo filling its cell; a tap opens the lightbox.
 struct MediaThumb: View {
     @EnvironmentObject var model: AppModel
@@ -503,60 +498,6 @@ struct WorkingRing: View {
     }
 }
 
-/// A proposal's own state: status, version, author, the vote while it is open, and its admins' status menu.
-struct ProposalSection: View {
-    @EnvironmentObject var model: AppModel
-    let p: Proposal
-    @State private var revise = false
-    var body: some View {
-        let d = model.derive
-        let mine = d.myVote(p)
-        Section("Proposal") {
-            VStack(alignment: .leading, spacing: 4) {
-                Text(p.title).font(.headline)
-                Text("\(p.status.label) · version \(p.version) · by \(model.name(p.author))").font(.caption).foregroundStyle(.secondary)
-                if !p.summary.isEmpty { Text(p.summary).font(.subheadline) }
-            }
-            if !p.text.isEmpty { MarkdownText(text: p.text).font(.subheadline) }
-            if let w = p.website {
-                VStack(alignment: .leading, spacing: 6) {
-                    if let link = websitePreviewLink(w, domain: model.config.domain), let u = URL(string: link) {
-                        Link(destination: u) { Label("Preview this version", systemImage: "safari") }
-                    }
-                    Text(p.websiteLine(domain: model.config.domain))
-                        .font(.footnote).foregroundStyle(.secondary)
-                }
-            }
-            if p.votingNow {
-                VStack(alignment: .leading, spacing: 8) {
-                    Text("\(p.tally["yes"] ?? 0) yes · \(p.tally["no"] ?? 0) no · \(p.tally["abstain"] ?? 0) abstain").font(.footnote).foregroundStyle(.secondary)
-                    HStack {
-                        ForEach(Proposal.voteOptions, id: \.id) { o in
-                            if mine == o.id {
-                                BusyButton(o.label) { model.vote(p, o.id) }.buttonStyle(.brand)
-                            } else {
-                                BusyButton(o.label) { model.vote(p, o.id) }.buttonStyle(.bordered)
-                            }
-                        }
-                    }
-                    .controlSize(.small)
-                }
-            }
-            if d.canDecide(p) {
-                Menu {
-                    ForEach(ProposalStatus.allCases.filter { $0 != p.status }, id: \.self) { s in
-                        Button(s.label) { model.setStatus(p, s) }
-                    }
-                } label: { ActionRow(icon: "flag", title: "Change the status", detail: p.status.label) }
-            }
-            if p.author == model.me {
-                Button { revise = true } label: { ActionRow(icon: "doc.badge.plus", title: "New version", detail: "Version \(p.version + 1)") }
-            }
-        }
-        .sheet(isPresented: $revise) { ReviseProposalSheet(p: p) }
-    }
-}
-
 /// A new version of my proposal: the text replaced, a note in its chat, a new vote while under vote.
 struct ReviseProposalSheet: View {
     @EnvironmentObject var model: AppModel
@@ -567,11 +508,12 @@ struct ReviseProposalSheet: View {
     @State private var text = ""
     @State private var note = ""
     @State private var loaded = false
+    @FocusState private var titleFocused: Bool
     var body: some View {
         NavigationStack {
             Form {
                 Section {
-                    TextField("Title", text: $title).font(.body)
+                    TextField("Title", text: $title).font(.body).focused($titleFocused)
                     TextField("In one line", text: $summary).font(.body)
                     TextField("The proposal (Markdown)", text: $text, axis: .vertical).lineLimit(4...14).font(.body)
                 }
@@ -590,6 +532,7 @@ struct ReviseProposalSheet: View {
                 guard !loaded else { return }
                 loaded = true
                 title = p.title; summary = p.summary; text = p.text
+                focusSoon(model) { titleFocused = true }
             }
         }
     }

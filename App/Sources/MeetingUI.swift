@@ -24,6 +24,7 @@ struct MeetingFormSheet: View {
     @State private var error: String?
     @State private var adding = false
     @State private var loaded = false
+    @FocusState private var topicFocused: Bool
 
     static func nextHour() -> Date {
         let c = Calendar.current
@@ -38,6 +39,7 @@ struct MeetingFormSheet: View {
             Form {
                 Section("Topic") {
                     TextField("e.g. Plan the garden day", text: $topic).font(.body)
+                        .focused($topicFocused)
                         .onChange(of: topic) { _, t in if t.count > 200 { topic = String(t.prefix(200)) } }
                 }
                 Section {
@@ -165,6 +167,7 @@ struct MeetingFormSheet: View {
     private func load() {
         guard !loaded else { return }
         loaded = true
+        focusSoon(model) { topicFocused = true }
         let f = Drafts.getForm(formKey)
         topic = f["topic"] ?? ""
         place = f["place"] ?? model.derive.lastMeetingPlace()
@@ -203,6 +206,8 @@ struct AddPersonSheet: View {
     @State private var who = ""
     @State private var more = ""
     @State private var second = false
+    @FocusState private var field: Field?
+    private enum Field { case who, more }
 
     var body: some View {
         let isEmail = Meetings.isEmail(who.jsTrim())
@@ -211,6 +216,9 @@ struct AddPersonSheet: View {
             Form {
                 Section {
                     TextField("Name or e-mail", text: $who).font(.body).textInputAutocapitalization(.words).autocorrectionDisabled()
+                        .focused($field, equals: .who)
+                        .submitLabel(.next)
+                        .onSubmit { if !who.jsTrim().isEmpty { second = true } }
                         .disabled(second)
                 }
                 if !second && !matches.isEmpty {
@@ -225,13 +233,17 @@ struct AddPersonSheet: View {
                 if second {
                     Section {
                         TextField(isEmail ? "Name (optional)" : "E-mail (optional)", text: $more).font(.body)
+                            .focused($field, equals: .more)
                             .keyboardType(isEmail ? .default : .emailAddress)
                             .textInputAutocapitalization(isEmail ? .words : .never)
+                            .submitLabel(.done)
                     } footer: {
                         Text(isEmail ? "Adding \(who.jsTrim()). Their name?" : "Adding \(who.jsTrim()), who isn't here yet: an account is made for them. Their e-mail?")
                     }
                 }
             }
+            .onAppear { focusSoon(model) { field = .who } }
+            .onChange(of: second) { _, on in if on { focusSoon(model) { field = .more } } }
             .navigationTitle("Add someone")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -351,14 +363,18 @@ struct HandOverSheet: View {
     let pubkey: String
     @State private var email = ""
     @State private var error: String?
+    @FocusState private var focused: Bool
     var body: some View {
         NavigationStack {
             Form {
                 Section {
                     TextField("Their e-mail", text: $email).font(.body).keyboardType(.emailAddress).textInputAutocapitalization(.never).autocorrectionDisabled()
+                        .focused($focused)
+                        .submitLabel(.done)
                 } footer: { Text("\(model.name(pubkey)) signs in with this address from then on; the account is no longer yours.") }
                 if let error { Section { Label(error, systemImage: "exclamationmark.circle").foregroundStyle(.red) } }
             }
+            .onAppear { focusSoon(model) { focused = true } }
             .navigationTitle("Hand over")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {

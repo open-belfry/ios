@@ -295,7 +295,7 @@ extension Derive {
         // its creator: the person behind a 9007 the groups key wrote for them (`by`), as for groups
         for e in ofKind(9007).sorted(by: Derive.byTime) { if let h = e.tag("h"), creators[h] == nil { creators[h] = authorOf(e) } }
         var byKey = [String: [NostrEvent]](), keyOrder = [String]()
-        for e in events where e.kind == 31922 || e.kind == 31923 {
+        for e in ofKind(31922) + ofKind(31923) {
             guard let d = e.tag("d"), !d.isEmpty else { continue }
             let key = EventLinks.isD(d) ? "d:" + d : "\(e.kind):\(e.pubkey):\(d)"
             if byKey[key] == nil { keyOrder.append(key) }
@@ -372,28 +372,31 @@ extension Derive {
             out.append(base)
         }
         // the channels showing each event's card: messages with its `a` tag or its URL, not deleted
-        var byLink = [String: Int](), byCoord = [String: Int]()
-        for (i, x) in out.enumerated() { byLink[x.d] = i; if let s = x.slug { byLink[s] = i }; byCoord[x.coord] = i }
-        var channels = [Int: [String]]()
-        for e in sortedEvents where e.kind == 9 && !del.contains(e.id) {
-            guard let h = e.tag("h") else { continue }
-            var found = [Int]()
-            for c in EventLinks.coordsOf(e) { if let i = byCoord[c], !found.contains(i) { found.append(i) } }
-            for l in EventLinks.linksIn(e.content, domain: ctx.domain) { if let i = byLink[l], !found.contains(i) { found.append(i) } }
-            for i in found where out[i].groupId != h {
-                if !(channels[i] ?? []).contains(h) { channels[i, default: []].append(h) }
+        if !out.isEmpty {
+            var byLink = [String: Int](), byCoord = [String: Int]()
+            for (i, x) in out.enumerated() { byLink[x.d] = i; if let s = x.slug { byLink[s] = i }; byCoord[x.coord] = i }
+            var channels = [Int: [String]]()
+            let candidates = ofKind(9).filter { !del.contains($0.id) && ($0.hasTag("a") || $0.content.contains("/events/")) }.sorted(by: Derive.byTime)
+            for e in candidates {
+                guard let h = e.tag("h") else { continue }
+                var found = [Int]()
+                for c in EventLinks.coordsOf(e) { if let i = byCoord[c], !found.contains(i) { found.append(i) } }
+                for l in EventLinks.linksIn(e.content, domain: ctx.domain) { if let i = byLink[l], !found.contains(i) { found.append(i) } }
+                for i in found where out[i].groupId != h {
+                    if !(channels[i] ?? []).contains(h) { channels[i, default: []].append(h) }
+                }
             }
+            for (i, list) in channels { out[i].channels = list }
         }
-        for (i, list) in channels { out[i].channels = list }
         return out.enumerated().sorted { $0.element.start != $1.element.start ? $0.element.start < $1.element.start : $0.offset < $1.offset }.map(\.element)
     }
 
-    public func calEvent(_ coord: String) -> CalEvent? { calendar.first { $0.coord == coord } }
-    public func eventByLink(_ link: String) -> CalEvent? { calendar.first { $0.d == link || $0.slug == link } }
+    public func calEvent(_ coord: String) -> CalEvent? { calendarByCoord[coord] }
+    public func eventByLink(_ link: String) -> CalEvent? { calendarByLink[link] }
     /// The event by coordinate or by its URL's last part.
     public func eventByKey(_ key: String) -> CalEvent? { calEvent(key) ?? eventByLink(key) }
     /// The event whose chat this group is.
-    public func eventOfGroup(_ groupId: String) -> CalEvent? { calendar.first { $0.groupId == groupId } }
+    public func eventOfGroup(_ groupId: String) -> CalEvent? { calendarByGroup[groupId] }
 
     /// A request to an event's group (a 9021 in its ev- group) is the event's: decided as the event
     /// decides (POST /events/<d>/decide or its 9000 with the ticket), never as a plain group's,
@@ -409,7 +412,13 @@ extension Derive {
         calendar.filter { !isPast($0, now: now) && (channel == nil || $0.channels.contains(channel!)) }
     }
 
-    public func eventPeople(_ e: CalEvent) -> EventPeople { e.remote ? .empty : EventLinks.people(inGroupSorted(e.groupId)) }
+    public func eventPeople(_ e: CalEvent) -> EventPeople {
+        if e.remote { return .empty }
+        if let c = eventPeopleCache[e.groupId] { return c }
+        let p = EventLinks.people(inGroupSorted(e.groupId))
+        eventPeopleCache[e.groupId] = p
+        return p
+    }
 
     /// Its ticket types; the implicit free one when none is defined.
     public func tickets(_ e: CalEvent) -> [Ticket] {
@@ -478,8 +487,19 @@ extension Derive {
     /// viewer's when it has none.
     public func endsAt(_ e: CalEvent) -> Int {
         guard e.allDay else { return e.end ?? e.start + 3600 }
-        var c = Calendar(identifier: .gregorian)
-        c.timeZone = e.tz.flatMap { TimeZone(identifier: $0) } ?? ctx.timeZone
+        let c: Calendar
+        if let tzId = e.tz, let tz = TimeZone(identifier: tzId) {
+            if let cached = tzCalendars[tzId] {
+                c = cached
+            } else {
+                var cal = Calendar(identifier: .gregorian)
+                cal.timeZone = tz
+                tzCalendars[tzId] = cal
+                c = cal
+            }
+        } else {
+            c = calendarForDays
+        }
         func day(_ v: String?) -> Date? {
             let p = (v ?? "").prefix(10).split(separator: "-").compactMap { Int($0) }
             guard p.count == 3 else { return nil }

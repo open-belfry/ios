@@ -51,7 +51,7 @@ public extension Derive {
         var out = [Activity]()
         let listId = Derive.listIdFor(groupId)
         let titles = Dictionary(tasks(groupId).map { ($0.id, $0.title) }, uniquingKeysWith: { a, _ in a })
-        for e in sortedEvents where (e.kind == 2100 || e.kind == 2101) && e.tag("t") == listId && e.tag("h") == groupId {
+        for e in (taskEventsByList[listId] ?? []) where (e.kind == 2100 || e.kind == 2101) && e.tag("h") == groupId {
             if e.kind == 2100, let t = titles[e.id] {
                 out.append(Activity(id: e.id, at: e.createdAt, who: e.pubkey, verb: Activity.madeTodo, title: t, item: .todo(e.id)))
             } else if e.kind == 2101, e.tag("action") == "done", let tid = e.tag("e"), let t = titles[tid] {

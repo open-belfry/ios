@@ -41,10 +41,7 @@ public struct ReadState: Equatable, Sendable {
         switch sec { case "c": c = map; case "t": t = map; case "d": d = map; default: break }
     }
 
-    static func q(_ s: String) -> String {
-        let data = (try? JSONSerialization.data(withJSONObject: s, options: [.fragmentsAllowed, .withoutEscapingSlashes])) ?? Data("\"\"".utf8)
-        return String(decoding: data, as: UTF8.self)
-    }
+    static func q(_ s: String) -> String { JSON.string(s) }
 
     /// The text before encryption: unknown fields (sorted), then v s m c t d, keys sorted, no spaces.
     public func serialize() -> String {
@@ -96,7 +93,7 @@ public struct ReadState: Equatable, Sendable {
             if da != db { return da < db }
             if a.at != b.at { return a.at < b.at }
             if order[a.sec]! != order[b.sec]! { return order[a.sec]! < order[b.sec]! }
-            return Array(a.key.utf16).lexicographicallyPrecedes(Array(b.key.utf16))
+            return a.key.utf16.lexicographicallyPrecedes(b.key.utf16)
         }
         var w = list.reduce(0) { $0 + ReadState.weight($1.key) }
         var newS = s

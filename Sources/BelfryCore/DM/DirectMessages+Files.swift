@@ -42,12 +42,25 @@ extension DirectMessages {
     func plainPath(_ ox: String) -> URL { filesDir.appendingPathComponent(ox) }
 
     var queue: [String: QueuedFile] {
-        get { db.get("dm-file-queue", as: [String: QueuedFile].self) ?? [:] }
-        set { db.set("dm-file-queue", newValue) }
+        get {
+            if let c = fileQueueCache { return c }
+            let loaded = db.get("dm-file-queue", as: [String: QueuedFile].self) ?? [:]
+            fileQueueCache = loaded
+            return loaded
+        }
+        set {
+            fileQueueCache = newValue
+            db.set("dm-file-queue", newValue)
+        }
     }
 
     private func updateQueue(_ f: (inout [String: QueuedFile]) -> Void) {
-        lock.lock(); var q = queue; f(&q); queue = q; lock.unlock()
+        lock.lock()
+        var q = queue
+        f(&q)
+        fileQueueCache = q
+        lock.unlock()
+        db.set("dm-file-queue", q)
     }
 
     /// Sends FILES to CONV, each its own kind 15 (several, or with a CAPTION: one group, created_at

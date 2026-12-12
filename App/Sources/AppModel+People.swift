@@ -166,11 +166,6 @@ extension AppModel {
             + max(0, derive.groupRequestCount() - heldDecisions.keys.filter { $0.hasPrefix("g:") }.count)
     }
 
-    /// Whether Requests shows at all: something waits, or I'm someone who decides things.
-    var showRequests: Bool {
-        requestCount > 0 || derive.isCommunityAdmin || groups.contains { $0.closed && $0.admins.contains(me) }
-    }
-
     /// Accept / Decline at once (UI-71): recorded here, the row leaves the list, the call waits in
     /// the outbox (signed when sent, works offline; 5xx / no answer are tried again, 409 decided is
     /// done). Nil = queued.
@@ -364,8 +359,7 @@ extension AppModel {
         if engine?.localOnly != false {
             let iso = ISO8601DateFormatter()
             func at(_ days: Int) -> String { iso.string(from: Date().addingTimeInterval(TimeInterval(-days * 86400))) }
-            let iso2 = ISO8601DateFormatter()
-            func ago(_ s: Int) -> String { iso2.string(from: Date().addingTimeInterval(TimeInterval(-s))) }
+            func ago(_ s: Int) -> String { iso.string(from: Date().addingTimeInterval(TimeInterval(-s))) }
             // the demo's devices: this iPhone, Safari on the Mac (Who can read this lists them as "this" and "mac")
             let all = [SessionInfo(applicationName: "Belfry for iPhone", device: "iPhone 15 Pro", redirectOrigin: "sh.belfry.app://connect",
                                    bunkerPubkey: AppModel.demoSessionKey, createdAt: at(100), lastActivity: at(0), clientPubkey: "this", chat: true),

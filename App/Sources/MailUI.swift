@@ -32,26 +32,10 @@ enum MailTint {
     static let mailText = Color(uiColor: UIColor { $0.userInterfaceStyle == .dark ? UIColor(red: 0.39, green: 0.71, blue: 1, alpha: 1) : .systemBlue })
 }
 
-/// Initials in a circle for someone known only by name and address (an outsider's e-mail): "MD".
-struct NameAvatar: View {
-    let name: String
-    let seed: String
-    var size: CGFloat = 36
-    var body: some View {
-        ZStack {
-            Circle().fill(Color(uiColor: .systemGray3))
-            Text(NameAvatar.initials(name)).font(.system(size: size * 0.38, weight: .semibold)).foregroundStyle(.primary)
-        }
-        .frame(width: size, height: size)
-        .accessibilityHidden(true)
-    }
-
-    /// Two letters from the first and last words ("Marie Dubois" → "MD"); one word → its first two.
-    static func initials(_ name: String) -> String {
-        let words = name.split { !$0.isLetter && !$0.isNumber }.map(String.init)
-        guard let first = words.first else { return "?" }
-        if words.count == 1 { return String(first.prefix(2)).capitalized }
-        return (String(first.prefix(1)) + String(words.last!.prefix(1))).uppercased()
+private extension InboxThread {
+    var senderFirstName: String {
+        let n = lastIn?.name ?? name
+        return n.isEmpty ? (lastIn?.address ?? address) : (n.components(separatedBy: " ").first ?? n)
     }
 }
 
@@ -422,7 +406,7 @@ struct MailThreadView: View {
 
     private func headerItems(_ t: InboxThread, _ d: Derive) -> [HeaderItem] {
         let s = t.state
-        var lead = HeaderItem(key: "lead", icon: nil, text: "From \(firstName(t))", label: "From \(fullName(t))", accent: true)
+        var lead = HeaderItem(key: "lead", icon: nil, text: "From \(t.senderFirstName)", label: "From \(fullName(t))", accent: true)
         // CH-99: the sender's face leads the row, not a mail icon
         lead.face = HeaderFace(address: t.address, name: t.name.isEmpty ? nil : t.name, unverified: !t.senderProven)
         var items = [lead]
@@ -446,11 +430,6 @@ struct MailThreadView: View {
     private func fullName(_ t: InboxThread) -> String {
         let n = t.lastIn?.name ?? t.name
         return n.isEmpty ? (t.lastIn?.address ?? t.address) : n
-    }
-
-    private func firstName(_ t: InboxThread) -> String {
-        let n = t.lastIn?.name ?? t.name
-        return n.isEmpty ? (t.lastIn?.address ?? t.address) : (n.components(separatedBy: " ").first ?? n)
     }
 
     // MARK: pulled down: the e-mails, then what can be done
@@ -939,14 +918,9 @@ struct ReplyAllSheet: View {
             loaded = true
             subject = AppModel.replySubject(t)
             let kept = Drafts.get(MailCompose.key(group, threadId)) ?? ""
-            text = !kept.isEmpty ? kept : (draftMsg?.text ?? (model.launch.screen == "mailreply" ? "Hi \(firstName(t)), yes! We can lend you 12 rakes and a box of gloves. Pick them up Friday after 6 PM at the hall." : ""))
+            text = !kept.isEmpty ? kept : (draftMsg?.text ?? (model.launch.screen == "mailreply" ? "Hi \(t.senderFirstName), yes! We can lend you 12 rakes and a box of gloves. Pick them up Friday after 6 PM at the hall." : ""))
             if model.launch.screen != "mailreply" { DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { focus = true } }
         }
-    }
-
-    private func firstName(_ t: InboxThread) -> String {
-        let n = t.lastIn?.name ?? t.name
-        return n.isEmpty ? (t.lastIn?.address ?? t.address) : (n.components(separatedBy: " ").first ?? n)
     }
 }
 /// The whole e-mail (Blossom, AES-GCM): From, To, Date and the full text.

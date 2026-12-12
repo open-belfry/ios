@@ -108,7 +108,11 @@ extension Derive {
         if let c = mailThreadsCache[groupId] { return c }
         var list = [InboxThread]()
         var of = [String: Int]()
-        guard ctx.groupsKey != nil else { mailThreadsCache[groupId] = (list, of); return (list, of) }
+        guard let gk = ctx.groupsKey else { mailThreadsCache[groupId] = (list, of); return (list, of) }
+        if !inGroup(groupId).contains(where: { $0.kind == 9 && $0.pubkey == gk && ($0.hasTag("client", "belfry-mail") || $0.hasTag("client", "belfry-mail-out")) }) {
+            mailThreadsCache[groupId] = (list, of)
+            return (list, of)
+        }
         var byMsgId = [String: Int]()
         var bySubject = [String: Int]()
         for m in messages(groupId) { // oldest first
@@ -261,12 +265,16 @@ extension Derive {
 
     // ---- the channel's address (web model.ts mailLocal) -------------------------------------------
 
+    private static let slugDiacriticsRx = Rx("[\\u0300-\\u036f]")
+    private static let slugNonAlnumRx = Rx("[^a-z0-9]+")
+    private static let slugEdgesRx = Rx("^-+|-+$")
+
     /// web slugify: lower case, accents folded, runs of anything else → "-", 40 at most.
     public static func slugify(_ s: String) -> String {
         let folded = s.lowercased().decomposedStringWithCompatibilityMapping
-        var out = Rx("[\\u0300-\\u036f]").replace(folded, with: "")
-        out = Rx("[^a-z0-9]+").replace(out, with: "-")
-        out = Rx("^-+|-+$").replace(out, with: "")
+        var out = Derive.slugDiacriticsRx.replace(folded, with: "")
+        out = Derive.slugNonAlnumRx.replace(out, with: "-")
+        out = Derive.slugEdgesRx.replace(out, with: "")
         return String(out.prefix(40))
     }
 
@@ -276,7 +284,7 @@ extension Derive {
     func madeByAdmin(_ g: Group) -> Bool {
         let make = inGroupSorted(g.id).first { $0.kind == 9007 }
         guard let make else { return true }
-        let relayKey = events.first { $0.kind == 39000 && $0.tag("d") == g.id }?.pubkey
+        let relayKey = metaAuthors[g.id]
         return make.pubkey == relayKey || communityAdmins.contains(make.pubkey)
     }
 

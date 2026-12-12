@@ -347,16 +347,21 @@ extension AppModel {
 private func BelfryCore_guestLine(_ p: BelfryRequest) -> String { guestLine(p) }
 
 enum JoinRequestTime {
-    /// The belfry's "2026-12-05 09:40:00" (UTC) or an ISO date.
-    static func parse(_ s: String) -> Date? {
-        guard !s.isEmpty else { return nil }
+    private static let formatters: [(fmt: DateFormatter, maxLen: Int)] = ["yyyy-MM-dd HH:mm:ss", "yyyy-MM-dd'T'HH:mm:ss", "yyyy-MM-dd'T'HH:mm:ssZ"].map { pat in
         let f = DateFormatter()
         f.locale = Locale(identifier: "en_US_POSIX")
         f.timeZone = TimeZone(identifier: "UTC")
-        for fmt in ["yyyy-MM-dd HH:mm:ss", "yyyy-MM-dd'T'HH:mm:ss", "yyyy-MM-dd'T'HH:mm:ssZ"] {
-            f.dateFormat = fmt
-            if let d = f.date(from: String(s.prefix(fmt.count + 6))) ?? f.date(from: s) { return d }
+        f.dateFormat = pat
+        return (f, pat.count + 6)
+    }
+    private static let iso = ISO8601DateFormatter()
+
+    /// The belfry's "2026-12-05 09:40:00" (UTC) or an ISO date.
+    static func parse(_ s: String) -> Date? {
+        guard !s.isEmpty else { return nil }
+        for (f, maxLen) in formatters {
+            if let d = f.date(from: String(s.prefix(maxLen))) ?? f.date(from: s) { return d }
         }
-        return ISO8601DateFormatter().date(from: s)
+        return iso.date(from: s)
     }
 }

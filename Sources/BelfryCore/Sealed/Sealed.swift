@@ -326,7 +326,7 @@ public enum Sealed {
         guard rumor.kind == SealedKind.history, let o = JSON.parse(rumor.content) as? [String: Any], (o["v"] as? Int) == 1,
               let list = o["rumors"] as? [Any] else { return [] }
         return list.prefix(historyMaxRumors).compactMap { item -> NostrEvent? in
-            guard let data = try? JSONSerialization.data(withJSONObject: item), var e = try? JSONDecoder().decode(NostrEvent.self, from: data) else { return nil }
+            guard let obj = item as? [String: Any], var e = NostrEvent.from(object: obj) else { return nil }
             e.id = e.computedId
             e.sig = ""
             return e

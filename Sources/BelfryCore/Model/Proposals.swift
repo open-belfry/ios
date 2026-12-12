@@ -147,7 +147,7 @@ extension Derive {
     }
 
     /// The proposal whose chat this group is.
-    public func proposalFor(_ groupId: String) -> Proposal? { proposals.first { $0.groupId == groupId } }
+    public func proposalFor(_ groupId: String) -> Proposal? { proposalByGroup[groupId] }
 
     public func proposalsIn(_ parent: String) -> [Proposal] { proposals.filter { group($0.groupId)?.parent == parent } }
 
@@ -187,7 +187,7 @@ extension Derive {
             let v = Int(e.tag("version") ?? "") ?? 0
             texts[v == 0 ? 1 : v] = e.content
         }
-        let card = events.first { $0.kind == 9 && $0.tags.contains { $0.count > 1 && $0[0] == "proposal" && $0[1] == p.groupId } }
+        let card = ofKind(9).first { $0.tags.contains { $0.count > 1 && $0[0] == "proposal" && $0[1] == p.groupId } }
         var out = [ProposalVersion(version: 1, at: card?.createdAt ?? 0, by: p.author, note: "", text: texts[1])]
         for m in messages(p.groupId) {
             guard let v = Int(m.ev.tag("version") ?? ""), v >= 2, m.ev.tags.contains(where: { $0.count > 1 && $0[0] == "a" && $0[1] == p.coord }),

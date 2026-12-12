@@ -283,11 +283,6 @@ final class AppModel: ObservableObject {
         mentionsSeenAt = Int.now
         UserDefaults.standard.set(mentionsSeenAt, forKey: AppModel.perAccount("belfry-mentions-seen"))
     }
-    /// Redraws everything when the belfry's colour changes (Theme).
-    var brandKey: String {
-        guard let b = config.branding else { return "" }
-        return b.primary + (b.colors.map { $0.light.accent + $0.dark.accent + $0.light.onAccent + $0.dark.onAccent } ?? "")
-    }
     @Published var signInError: String?
     /// The native sign-in waiting for its code (SPEC 19.20): screen 2. Kept in the Keychain by
     /// `nativeFlow`, so it is back after the app was killed while the person read the e-mail.
@@ -345,6 +340,14 @@ final class AppModel: ObservableObject {
     private var cachedDerive: (Int, Int, Derive)?
     private var cachedGroups: (Int, Int, [BelfryCore.Group])?
     private var cachedProfiles: (Int, Int, [String: Profile])?
+    var mailNamesCache: (version: Int, outbox: Int, map: [String: String])?
+    var channelCountsCache: (version: Int, outbox: Int, map: [String: ChannelCounts])?
+    var receiptPeopleCache: (version: Int, outbox: Int, map: [String: (people: [String], count: Int)])?
+    var myGroupsCache: (version: Int, outbox: Int, list: [Channel])?
+    var myTodosCache: (version: Int, outbox: Int, value: (onMe: [TodoRef], open: [TodoRef]))?
+    var guestUntilCache: (version: Int, outbox: Int, date: Date?)?
+    var whoisAnsweredCache: (engine: ObjectIdentifier, set: Set<String>)?
+    var settingsSeenCache: (engine: ObjectIdentifier, id: String?)?
     private var seenSentHere = [String: Int]()
     /// `_groups@<domain>`: posts e-mail cards, answers sent as the channel, guest joins.
     @Published var groupsKey: String?
@@ -358,8 +361,41 @@ final class AppModel: ObservableObject {
     /// Keys the register has answered for (kept per account): an encrypted send to a guest is never
     /// decided before (format 3, §25).
     var whoisAnswered: Set<String> {
-        get { engine?.db.get("whois-answered", as: Set<String>.self) ?? [] }
-        set { engine?.db.set("whois-answered", newValue) }
+        get {
+            guard let engine else { return [] }
+            let id = ObjectIdentifier(engine)
+            if let c = whoisAnsweredCache, c.engine == id { return c.set }
+            let set = engine.db.get("whois-answered", as: Set<String>.self) ?? []
+            whoisAnsweredCache = (id, set)
+            return set
+        }
+        set {
+            if let engine { whoisAnsweredCache = (ObjectIdentifier(engine), newValue) }
+            engine?.db.set("whois-answered", newValue)
+        }
+    }
+
+    func mailSenderName(for address: String) -> String? {
+        let ev = engine?.outboxVersion ?? -1
+        if let c = mailNamesCache, c.version == version, c.outbox == ev { return c.map[address] }
+        let map = dms?.mailSenderNames() ?? [:]
+        mailNamesCache = (version, ev, map)
+        return map[address]
+    }
+
+    func channelCounts(_ id: String) -> ChannelCounts {
+        let ev = engine?.outboxVersion ?? -1
+        if let c = channelCountsCache, c.version == version, c.outbox == ev {
+            if let hit = c.map[id] { return hit }
+            var map = c.map
+            let v = ChannelCounts(self, id)
+            map[id] = v
+            channelCountsCache = (version, ev, map)
+            return v
+        }
+        let v = ChannelCounts(self, id)
+        channelCountsCache = (version, ev, [id: v])
+        return v
     }
     private var configCheckedAt = Date.distantPast
     /// When belfry.json was last read successfully (a 304 counts): the format is fresh for 5 minutes.
@@ -856,6 +892,14 @@ final class AppModel: ObservableObject {
         cachedGroups = nil
         cachedProfiles = nil
         cachedMentions = nil
+        mailNamesCache = nil
+        channelCountsCache = nil
+        receiptPeopleCache = nil
+        myGroupsCache = nil
+        myTodosCache = nil
+        guestUntilCache = nil
+        whoisAnsweredCache = nil
+        settingsSeenCache = nil
         roles = RolesInfo()
         rolesAt = nil
         membership = MembershipSettings()
@@ -1008,9 +1052,6 @@ final class AppModel: ObservableObject {
         return o.tags
     }
 
-    /// The admins' order of the channel list.
-    func setChannelOrder(_ ids: [String]) { engine?.enqueue(Actions.keepingOtherKeys(Actions.channelOrder(ids), previous: derive.channelOrderObject())) }
-
     /// The admins' categories (SPEC 19.34): the same event, with `categories` and the flattened order.
     func setChannelLayout(_ cats: [ChannelCategory], extra: Set<String> = []) {
         let d = derive
@@ -1114,7 +1155,6 @@ final class AppModel: ObservableObject {
     func apply(_ id: String, answer: String) { engine?.enqueue(Actions.join(id, answer: answer)) }
     func leave(_ id: String) { engine?.enqueue(Actions.leave(id)) }
     func admit(_ id: String, _ pk: String) { engine?.enqueue(Actions.admit(id, pubkey: pk)) }
-    func declineApplicant(_ id: String, _ pk: String) { engine?.enqueue(Actions.decline(id, pubkey: pk)) }
 
     /// Accept or decline a request to a closed channel or group: my own 9000/9001 when the relay
     /// lets me, else POST /group-requests/decide queued through the outbox with an optimistic
@@ -1163,34 +1203,6 @@ final class AppModel: ObservableObject {
     static func replySubject(_ t: InboxThread) -> String {
         let base = MailThreads.baseSubject(t.lastIn?.subject)
         return "Re: " + (base.isEmpty ? (t.subject.isEmpty ? "(no subject)" : t.subject) : base)
-    }
-
-    /// Answer an e-mail thread by e-mail as the channel (its admins; SPEC 19.33): from the
-    /// channel's plain address, In-Reply-To = the latest e-mail received, References = the thread's
-    /// earlier ones. The demo posts what the bridge would.
-    func sendThreadMail(_ t: InboxThread, in group: String, text: String) async -> Result<String, ApiError> {
-        guard let dms, let to = t.lastIn else { return .failure(ApiError("signer", 0, "Not signed in.")) }
-        let d = derive
-        let subject = AppModel.replySubject(t)
-        let refs = t.refs.filter { $0 != to.messageId }.suffix(10).joined(separator: " ")
-        if isDemo {
-            let mid = "<\(UUID().uuidString.lowercased())@\(config.domain)>"
-            if let e = try? Demo.signer("groups").signNow(EventTemplate(kind: 9, content: text, tags: [["h", group], ["subject", subject], ["mail-to", to.address],
-                ["sent-by", me], ["message-id", mid], ["e", to.m.id, "", "reply"], ["client", "belfry-mail-out"]], createdAt: Int.now)) {
-                engine?.add([e], verify: false)
-            }
-            return .success("")
-        }
-        do {
-            let id = try await dms.sendAsChannel(channel: group, local: await answerLocal(group), channelName: self.group(group)?.name ?? group, to: to.address,
-                                                 subject: subject, text: text, inReplyTo: to.messageId, references: refs.isEmpty ? nil : refs,
-                                                 cardId: to.m.id, myName: realName(me))
-            return .success(id)
-        } catch let e as BelfryError {
-            return .failure(ApiError("mail", 0, e.errorDescription ?? "The e-mail could not be prepared. Try again."))
-        } catch {
-            return .failure(ApiError("mail", 0, "The e-mail could not be prepared. Try again."))
-        }
     }
 
     /// "Kofi", or "Somebody" (never "You", never a key).
@@ -1411,53 +1423,12 @@ final class AppModel: ObservableObject {
         }
     }
 
-    /// A guest link for a channel (SPEC 13). Errors are fixed messages chosen by the server's code.
-    func guestLink(_ channel: String) async -> Result<String, GuestLinkError> {
-        guard let engine else { return .failure(.network) }
-        if engine.localOnly { return .success("https://\(config.domain)/invite/demo-guest-link") }
-        do {
-            let (data, status) = try await engine.signedRequest(config.channelInvites, method: "POST", json: ["channel": channel])
-            let obj = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] ?? [:]
-            if status == 200, let u = obj["url"] as? String, u.hasPrefix("https://") { return .success(u) }
-            return .failure(GuestLinkError(code: obj["error"] as? String))
-        } catch {
-            return .failure(.network)
-        }
-    }
-
     // ---- attachments -------------------------------------------------------------------------------
 
     func saveAttachment(_ data: Data, name: String, mime: String, width: Int?, height: Int?) -> Attachment? {
         let file = Crypto.random(8).hex + "-" + name.replacingOccurrences(of: "/", with: "_")
         do { try data.write(to: AppModel.attachmentsDir.appendingPathComponent(file)) } catch { return nil }
         return Attachment(file: file, name: name, mime: mime, size: data.count, width: width, height: height)
-    }
-}
-
-enum GuestLinkError: Error, Equatable {
-    case network, guest, notAllowed, noChannel, unsupported, refused, unknown
-
-    init(code: String?) {
-        switch code {
-        case "guest": self = .guest
-        case "not_allowed": self = .notAllowed
-        case "no_channel": self = .noChannel
-        case "unsupported": self = .unsupported
-        case "refused": self = .refused
-        default: self = .unknown
-        }
-    }
-
-    var message: String {
-        switch self {
-        case .network: return "No connection to the belfry."
-        case .guest: return "Guests can't invite guests."
-        case .notAllowed: return "You can't invite guests here."
-        case .noChannel: return "This channel isn't on the belfry yet. Try again in a moment."
-        case .unsupported: return "This belfry doesn't offer guest links yet."
-        case .refused: return "The belfry refused to make a guest link."
-        case .unknown: return "The guest link could not be made."
-        }
     }
 }
 

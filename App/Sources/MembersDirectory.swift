@@ -121,12 +121,6 @@ struct MembersDirectory: View {
         return String(c)
     }
 
-    private var rule: String {
-        model.membership.accept == "vouches"
-            ? (model.membership.vouches == 1 ? "One vouch" : "\(model.membership.vouches) vouches") + " from members let someone in."
-            : "Vouch for the people you know: the admins decide, and they see who vouched."
-    }
-
     /// "You · Steward", "Steward", "Gardener"; nothing for a plain member.
     private func roleLine(_ m: DirMember) -> String? {
         let role = model.roles.label(of: m.pubkey) ?? roleLabel(m.role)

@@ -56,33 +56,6 @@ struct DeviceNoticeLine: View {
     }
 }
 
-/// One of my devices: its plain name, when it was added and from which device.
-struct MyDeviceRow: View {
-    let icon: String
-    let name: String
-    let line: String
-    var this = false
-
-    var body: some View {
-        HStack(spacing: 12) {
-            Image(systemName: icon).font(.title3).foregroundStyle(.secondary).frame(width: 28)
-                .accessibilityHidden(true)
-            VStack(alignment: .leading, spacing: 2) {
-                HStack(spacing: 8) {
-                    Text(name).font(.body)
-                    if this {
-                        Text("This device").font(.caption).foregroundStyle(.secondary)
-                            .padding(.horizontal, 7).padding(.vertical, 2)
-                            .background(Color.secondary.opacity(0.15), in: Capsule())
-                    }
-                }
-                Text(line).font(.footnote).foregroundStyle(.secondary)
-            }
-        }
-        .accessibilityElement(children: .combine)
-    }
-}
-
 /// "Only these devices can read this conversation": my devices in full, every other person as a
 /// count (boards messages/encryption-devices, -group, -email). A pushed screen.
 struct EncryptionScreen: View {
@@ -724,14 +697,19 @@ struct FreshElsewherePrompt: View {
         if let names { model.sealed.signedOutOthers = names; model.refreshSealed() } else { failed = true }
     }
 
+    private static let timeFmt: DateFormatter = {
+        let f = DateFormatter(); f.timeStyle = .short; f.dateStyle = .none; return f
+    }()
+    private static let dayFmt: DateFormatter = {
+        let f = DateFormatter(); f.setLocalizedDateFormatFromTemplate("d MMM"); return f
+    }()
+
     /// "Today at 9:41 PM", "Yesterday at 9:41 PM", "21 Nov at 9:41 PM".
     static func when(_ at: Int) -> String {
         let d = Date(timeIntervalSince1970: TimeInterval(at))
-        let t = DateFormatter(); t.timeStyle = .short; t.dateStyle = .none
         let cal = Calendar.current
-        if cal.isDateInToday(d) { return "Today at " + t.string(from: d) }
-        if cal.isDateInYesterday(d) { return "Yesterday at " + t.string(from: d) }
-        let f = DateFormatter(); f.setLocalizedDateFormatFromTemplate("d MMM")
-        return f.string(from: d) + " at " + t.string(from: d)
+        if cal.isDateInToday(d) { return "Today at " + timeFmt.string(from: d) }
+        if cal.isDateInYesterday(d) { return "Yesterday at " + timeFmt.string(from: d) }
+        return dayFmt.string(from: d) + " at " + timeFmt.string(from: d)
     }
 }

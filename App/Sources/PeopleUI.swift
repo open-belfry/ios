@@ -25,20 +25,6 @@ extension EnvironmentValues {
     }
 }
 
-/// Inside a sheet's own NavigationStack: profiles tapped in it are pushed on that stack.
-struct ProfileStack: ViewModifier {
-    @State private var shown: ProfileKey?
-    func body(content: Content) -> some View {
-        content
-            .navigationDestination(item: $shown) { ProfileView(pubkey: $0.pubkey, pushed: true, group: $0.group).overRoot() }
-            .environment(\.showProfile) { pk in hideKeyboard(); shown = ProfileKey(pubkey: pk) }
-    }
-}
-
-extension View {
-    func profileStack() -> some View { modifier(ProfileStack()) }
-}
-
 /// Opens PK's profile where the tap happened: the sheet's own stack, else the main screen's.
 @MainActor struct OpenProfile {
     let env: ((String) -> Void)?
@@ -111,19 +97,6 @@ struct ProfileView: View {
         case .createdEvent, .rsvp: if let t = a.target { model.openEvent = t }
         case .wrote: if !a.group.isEmpty { openChannel(a.group, a.target) }
         default: if !a.group.isEmpty { openChannel(a.group, nil) }
-        }
-    }
-
-    /// An agent under its name: its model (its own kind 0) and whose it is.
-    @ViewBuilder private func agentLine(_ d: Derive, _ p: Profile?) -> some View {
-        if let owner = d.agentOwner(pubkey) {
-            HStack(spacing: 6) {
-                if let m = p?.model {
-                    Text(m).font(.caption.weight(.medium)).foregroundStyle(.secondary)
-                        .padding(.horizontal, 6).padding(.vertical, 1).background(Color.secondary.opacity(0.15), in: Capsule()).lineLimit(1)
-                }
-                Text(owner == model.me ? "Your agent" : "Agent of \(model.name(owner))").font(.subheadline).foregroundStyle(.secondary)
-            }
         }
     }
 
@@ -345,61 +318,6 @@ struct ProfileRow: View {
     }
 }
 
-/// The person's role (docs/roles.md): Member by default, Admin, or a custom role with its line;
-/// "Guest" / "Agent of X" for those. For a belfry admin it opens the role picker.
-struct RoleSection: View {
-    @EnvironmentObject var model: AppModel
-    let pubkey: String
-    let report: (String?) -> Void
-    @State private var picking = false
-
-    var body: some View {
-        let d = model.derive
-        Section("Role") {
-            roleRows(d)
-        }
-        .navigationDestination(isPresented: $picking) { RoleChoiceList(pubkey: pubkey, report: report).overRoot() }
-        .onAppear { if model.launch.screen == "rolepicker", d.isCommunityAdmin { DispatchQueue.main.asyncAfter(deadline: .now() + 1) { picking = true } } }
-    }
-
-    @ViewBuilder private func roleRows(_ d: Derive) -> some View {
-        SwiftUI.Group {
-            if let owner = d.agentOwner(pubkey) {
-                LabeledContent("Agent", value: owner == model.me ? "Your agent" : "of " + model.realNameOrKey(owner))
-            } else if d.isGuest(pubkey) && !d.isBelfryAdmin(pubkey) {
-                if d.isCommunityAdmin && d.noAdminReason(pubkey) == nil {
-                    Button { picking = true } label: { LabeledContent("Guest", value: "Make a member…") }
-                } else {
-                    LabeledContent("Guest", value: d.noAdminReason(pubkey) == nil ? "" : "No e-mail yet")
-                }
-            } else {
-                let role = currentRole
-                if d.isCommunityAdmin {
-                    Button { picking = true } label: {
-                        HStack { roleLine(role).foregroundStyle(.primary); Spacer(); Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(.tertiary) }
-                            .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                } else {
-                    roleLine(role)
-                }
-            }
-        }
-    }
-
-    var currentRole: Role? {
-        if model.derive.isBelfryAdmin(pubkey) { return model.roles.role(Role.admin) ?? Role.builtins[1] }
-        return model.roles.role(model.roles.members[pubkey] ?? Role.member) ?? Role.builtins[0]
-    }
-
-    func roleLine(_ r: Role?) -> some View {
-        VStack(alignment: .leading, spacing: 2) {
-            Text(r?.label ?? "Member")
-            if let desc = r?.description, !desc.isEmpty { Text(desc).font(.footnote).foregroundStyle(.secondary) }
-        }
-    }
-}
-
 /// The role picker (web RolePicker.tsx): the roles with a checkmark on the current one; Admin
 /// goes through /admins, any other role through /member-roles; the row locks while it saves.
 struct RoleChoiceList: View {
@@ -502,6 +420,7 @@ struct EditProfileView: View {
     @State private var place: Place?
     @State private var photo: PhotosPickerItem?
     @State private var picture: Data?
+    @State private var previewImage: UIImage?
     @State private var error: String?
     @State private var loaded = false
     @State private var placePicker = false
@@ -515,7 +434,7 @@ struct EditProfileView: View {
                         Spacer()
                         PhotosPicker(selection: $photo, matching: .images) {
                             VStack {
-                                if let picture, let img = UIImage(data: picture) {
+                                if let img = previewImage {
                                     Image(uiImage: img).resizable().scaledToFill().frame(width: 80, height: 80).clipShape(Circle())
                                 } else {
                                     Avatar(pubkey: model.me, size: 80)
@@ -580,7 +499,11 @@ struct EditProfileView: View {
             .onChange(of: photo) { _, item in
                 guard let item else { return }
                 Task {
-                    if let data = try? await item.loadTransferable(type: Data.self) { picture = Images.jpeg(data, max: 512) }
+                    if let data = try? await item.loadTransferable(type: Data.self) {
+                        let jpeg = Images.jpeg(data, max: 512)
+                        picture = jpeg
+                        previewImage = jpeg.flatMap { UIImage(data: $0) }
+                    }
                 }
             }
             .onAppear(perform: load)

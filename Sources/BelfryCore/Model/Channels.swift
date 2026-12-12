@@ -161,9 +161,7 @@ public extension Derive {
     /// The order the belfry's admins dragged the channels into: their latest 30078
     /// d=belfry:channel-order on the community relay, content {"order": [ids]}.
     func channelOrder() -> [String] {
-        let own = events.filter { $0.kind == 30078 && $0.tag("d") == Derive.orderD && communityAdmins.contains($0.pubkey) }
-            .sorted(by: Derive.byTime)
-        guard let last = own.last,
+        guard let last = latestChannelOrderEvent,
               let obj = (try? JSONSerialization.jsonObject(with: Data(last.content.utf8))) as? [String: Any],
               let order = obj["order"] as? [Any] else { return [] }
         return Array(order.compactMap { $0 as? String }.prefix(1000))
@@ -199,10 +197,10 @@ public extension Derive {
         let npub = Bech32.npub(me).map { "nostr:" + $0 }
         var seen = Set<String>()
         var out = [NostrEvent]()
-        for e in events where (e.kind == 9 || e.kind == 1111) && e.pubkey != me && e.tag("h") != nil && !seen.contains(e.id) {
-            seen.insert(e.id)
-            if let h = e.tag("h"), isDeleted(h) { continue } // a deleted group is in no list
-            if e.tags.contains(where: { $0.count > 1 && $0[0] == "p" && $0[1] == me }) || (npub.map { e.content.contains($0) } ?? false) {
+        for list in [ofKind(9), ofKind(1111)] {
+            for e in list where e.pubkey != me {
+                guard e.tags.contains(where: { $0.count > 1 && $0[0] == "p" && $0[1] == me }) || (npub.map { e.content.contains($0) } ?? false) else { continue }
+                guard let h = e.tag("h"), !isDeleted(h), seen.insert(e.id).inserted else { continue }
                 out.append(e)
             }
         }
@@ -224,14 +222,16 @@ public extension Derive {
 
     /// Per request (the 9021's id): each author's latest vouch label ("vouch" / "withdrawn").
     func vouchLabels() -> [String: [String: (v: String, at: Int)]] {
+        if let c = vouchLabelsCache { return c }
         var out = [String: [String: (v: String, at: Int)]]()
-        for e in events where e.kind == 1985 && e.tag("L") == Derive.vouchNS {
+        for e in ofKind(1985) where e.tag("L") == Derive.vouchNS {
             guard let req = e.tag("e"), let v = e.tag("l") else { continue }
             var m = out[req] ?? [:]
             if let was = m[e.pubkey], was.at > e.createdAt { continue }
             m[e.pubkey] = (v, e.createdAt)
             out[req] = m
         }
+        vouchLabelsCache = out
         return out
     }
 
@@ -337,10 +337,5 @@ public extension Actions {
         if c["visibility"] == nil { c["visibility"] = "members" }
         if (c["slug"].map { "\($0)" } ?? "").isEmpty { c["slug"] = Derive.slugify(g.rawName.isEmpty ? g.name : g.rawName) }
         return webPage(g.id, content: c)
-    }
-
-    /// The admins' order of the channel list (30078 d=belfry:channel-order on the community relay).
-    static func channelOrder(_ ids: [String]) -> Draft {
-        Draft(.main, kind: 30078, content: JSON.encode(["order": Array(ids.prefix(1000))]), tags: [["d", Derive.orderD]])
     }
 }

@@ -250,12 +250,8 @@ struct TownDrawer: View {
                 if let note { Text(note).font(.footnote).foregroundStyle(.secondary) }
                 Spacer(minLength: 4)
                 if badge > 0 {
-                    if red {
-                        Text(badge > 99 ? "99+" : "\(badge)").font(.caption.weight(.bold)).monospacedDigit()
-                            .padding(.horizontal, 7).frame(minWidth: 22, minHeight: 22)
-                            .background(Color.red, in: Capsule()).foregroundStyle(.white)
-                            .accessibilityLabel("\(badge) new")
-                    } else { Text(badge > 99 ? "99+" : "\(badge)").font(.subheadline.weight(.semibold)).monospacedDigit() }
+                    if red { CountBadge(n: badge, tint: .red) }
+                    else { Text(badge > 99 ? "99+" : "\(badge)").font(.subheadline.weight(.semibold)).monospacedDigit() }
                 }
             }
             .contentShape(Rectangle())

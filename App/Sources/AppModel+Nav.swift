@@ -81,7 +81,11 @@ extension AppModel {
 
     /// The groups I'm in.
     var myGroups: [Channel] {
-        derive.groups().filter { $0.isPod && ($0.members.contains(me) || $0.admins.contains(me)) && !derive.isArchived($0.id) }
+        let ev = engine?.outboxVersion ?? -1
+        if let c = myGroupsCache, c.version == version, c.outbox == ev { return c.list }
+        let list = derive.groups().filter { $0.isPod && ($0.members.contains(me) || $0.admins.contains(me)) && !derive.isArchived($0.id) }
+        myGroupsCache = (version, ev, list)
+        return list
     }
 
     /// The bar's Groups count: my groups with new messages.

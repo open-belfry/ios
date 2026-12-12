@@ -96,17 +96,11 @@ extension Derive {
             own: g?.isProposal == true ? proposalFor(groupId) : nil)
     }
 
-    private func fmt(_ pattern: String, _ at: Int) -> String {
-        let f = DateFormatter()
-        f.locale = Locale(identifier: "en_GB")
-        f.timeZone = ctx.timeZone
-        f.dateFormat = pattern
-        return f.string(from: Date(timeIntervalSince1970: TimeInterval(at)))
-    }
-
     /// "Today" or "Thu 12 Nov".
-    public func lineDay(_ at: Int, now: Int) -> String { dayKey(at) == dayKey(now) ? "Today" : fmt("EEE d MMM", at) }
-    public func lineTime(_ at: Int) -> String { fmt("HH:mm", at) }
+    public func lineDay(_ at: Int, now: Int) -> String {
+        dayKey(at) == dayKey(now) ? "Today" : lineDayFmt.string(from: Date(timeIntervalSince1970: TimeInterval(at)))
+    }
+    public func lineTime(_ at: Int) -> String { lineTimeFmt.string(from: Date(timeIntervalSince1970: TimeInterval(at))) }
 
     /// Whole days over several days: "Thu 12 Nov → Sat 14 Nov", never "All day" (Xavier,
     /// 2026-11-22; Android SPEC 19.65: an all-day event's end date is its last day). Nil: one

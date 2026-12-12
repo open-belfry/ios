@@ -141,18 +141,111 @@ struct Chip: View {
     }
 }
 
-/// A sheet's title bar with a close button (a back arrow never pushes).
-struct SheetHeader: View {
-    let title: String
-    let close: () -> Void
+/// Focuses a sheet's first input once the presentation transition settles (never during screenshot runs).
+@MainActor
+func focusSoon(_ model: AppModel, when condition: Bool = true, _ set: @escaping @MainActor () -> Void) {
+    guard condition, model.launch.screen == nil, model.launch.signin == nil, model.launch.guest == nil, model.launch.card == nil else { return }
+    DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { set() }
+}
+
+/// A QR code on a white card (scannable in dark mode too), backed by `QR`'s shared cache.
+struct QRCodeImage: View {
+    let text: String
+    var size: CGFloat? = 220
+    var maxWidth: CGFloat? = nil
+    var padding: CGFloat = 12
+    var cornerRadius: CGFloat = 16
+    var accessibilityLabel: String = "QR code"
+
     var body: some View {
-        HStack {
-            Text(title).font(.headline).lineLimit(1)
-            Spacer()
-            Button(action: close) { Image(systemName: "xmark.circle.fill").font(.title3).foregroundStyle(.secondary) }
-                .accessibilityLabel("Close")
+        if let img = QR.image(text) {
+            Image(uiImage: img)
+                .interpolation(.none)
+                .resizable()
+                .scaledToFit()
+                .frame(width: size, height: size)
+                .frame(maxWidth: maxWidth)
+                .padding(padding)
+                .background(Color.white, in: RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
+                .accessibilityLabel(accessibilityLabel)
         }
-        .padding(.horizontal).padding(.top, 16).padding(.bottom, 8)
+    }
+}
+
+/// An icon-only copy button with checkmark + haptic feedback for two seconds.
+struct CopyIconButton: View {
+    let text: String
+    var label = "Copy the address"
+    @State private var copied = false
+
+    var body: some View {
+        Button {
+            guard !copied else { return }
+            UIPasteboard.general.string = text
+            copied = true
+            DispatchQueue.main.asyncAfter(deadline: .now() + 2) { copied = false }
+        } label: {
+            Image(systemName: copied ? "checkmark" : "doc.on.doc")
+                .contentTransition(.symbolEffect(.replace))
+        }
+        .sensoryFeedback(.success, trigger: copied) { _, new in new }
+        .accessibilityLabel(copied ? "Copied" : label)
+    }
+}
+
+/// A circular avatar face from a name, optional HTTPS picture URL, and deterministic color seed.
+struct FaceCircle: View {
+    let name: String
+    let picture: String?
+    let seed: String
+    var size: CGFloat = 36
+
+    var body: some View {
+        ZStack {
+            Circle().fill(color)
+            if let pic = picture, pic.hasPrefix("https://"), let url = URL(string: pic) {
+                CachedImage(url: url) { $0.resizable().scaledToFill() } placeholder: { initials }
+                    .clipShape(Circle())
+            } else {
+                initials
+            }
+        }
+        .frame(width: size, height: size)
+        .accessibilityHidden(true)
+    }
+
+    private var initials: some View {
+        Text(String((name.isEmpty ? "?" : name).prefix(1)).uppercased())
+            .font(.system(size: size * 0.42, weight: .semibold))
+            .foregroundStyle(.white)
+    }
+
+    private var color: Color {
+        let palette: [Color] = [.blue, .teal, .indigo, .orange, .pink, .green, .purple, .brown]
+        let n = seed.utf8.prefix(6).reduce(0) { $0 &+ Int($1) }
+        return palette[n % palette.count]
+    }
+}
+
+struct Avatar: View {
+    @EnvironmentObject var model: AppModel
+    let pubkey: String
+    var size: CGFloat = 36
+
+    var body: some View {
+        FaceCircle(name: Derive.realName(pubkey, model.profiles), picture: model.profiles[pubkey]?.picture, seed: pubkey, size: size)
+    }
+}
+
+struct CountBadge: View {
+    let n: Int
+    var tint: Color? = nil
+    var body: some View {
+        Text(n > 99 ? "99+" : "\(n)").font(.caption.weight(.bold)).monospacedDigit()
+            .padding(.horizontal, 7).frame(minWidth: 22, minHeight: 22)
+            .background(tint ?? Theme.accent, in: Capsule())
+            .foregroundStyle(tint == nil ? Theme.onAccent : .white)
+            .accessibilityLabel("\(n) new")
     }
 }
 

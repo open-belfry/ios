@@ -201,6 +201,8 @@ struct AddressScreen: View {
                 address = "maya@riverside.example"
                 offerBrowser = true
                 error = SessionFailure.unsupported.message
+            } else {
+                focusSoon(model, when: address.isEmpty) { focused = true }
             }
         }
     }

@@ -12,7 +12,7 @@ enum ChannelHeaderItems {
     @MainActor static func items(_ model: AppModel, _ id: String) -> [HeaderItem] {
         let d = model.derive
         let g = model.group(id)
-        let c = ChannelCounts(model, id)
+        let c = model.channelCounts(id)
         var out = [HeaderItem]()
         if d.isInbox(g) {
             let open = d.shownMailThreads(id).filter { $0.state.status == .open }

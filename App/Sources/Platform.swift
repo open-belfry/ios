@@ -87,12 +87,23 @@ final class WebAuth: NSObject, ASWebAuthenticationPresentationContextProviding {
 }
 
 enum QR {
+    private static let context = CIContext()
+    private static let cache: NSCache<NSString, UIImage> = {
+        let c = NSCache<NSString, UIImage>()
+        c.countLimit = 32
+        return c
+    }()
+
     static func image(_ text: String) -> UIImage? {
+        let key = text as NSString
+        if let hit = cache.object(forKey: key) { return hit }
         let f = CIFilter.qrCodeGenerator()
         f.message = Data(text.utf8)
         f.correctionLevel = "M"
         guard let out = f.outputImage?.transformed(by: CGAffineTransform(scaleX: 10, y: 10)),
-              let cg = CIContext().createCGImage(out, from: out.extent) else { return nil }
-        return UIImage(cgImage: cg)
+              let cg = context.createCGImage(out, from: out.extent) else { return nil }
+        let img = UIImage(cgImage: cg)
+        cache.setObject(img, forKey: key)
+        return img
     }
 }

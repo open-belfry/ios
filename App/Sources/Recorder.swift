@@ -122,7 +122,6 @@ struct RecorderSheet: View {
     /// there instead of posted in a channel.
     var onSend: ((Data, String, String, Int) -> Void)? = nil
     @StateObject private var rec = Recorder()
-    @State private var posting = false
     @State private var error: String?
     @State private var confirmDiscard = false
 

@@ -223,9 +223,7 @@ public enum Categories {
 public extension Derive {
     /// The admins' latest d=belfry:channel-order event, read (order and categories).
     func channelLayout() -> ChannelLayout {
-        let own = events.filter { $0.kind == 30078 && $0.tag("d") == Derive.orderD && communityAdmins.contains($0.pubkey) }
-            .sorted(by: Derive.byTime)
-        return ChannelLayout.parse(own.last?.content)
+        ChannelLayout.parse(latestChannelOrderEvent?.content)
     }
 
     /// The town's channels (listed, not groups, not the charter) in their natural order.

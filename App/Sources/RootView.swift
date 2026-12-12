@@ -1150,16 +1150,6 @@ struct DrawerRow: View {
     }
 }
 
-struct CountBadge: View {
-    let n: Int
-    var body: some View {
-        Text(n > 99 ? "99+" : "\(n)").font(.caption.weight(.bold)).monospacedDigit()
-            .padding(.horizontal, 7).frame(minWidth: 22, minHeight: 22)
-            .background(Theme.accent, in: Capsule()).foregroundStyle(Theme.onAccent)
-            .accessibilityLabel("\(n) new")
-    }
-}
-
 /// Green when the relays answer, grey offline, a spinner while connecting; nothing in demo mode.
 struct ConnectionDot: View {
     @EnvironmentObject var model: AppModel
@@ -1221,26 +1211,6 @@ struct ChannelRow: View {
     }
 }
 
-struct ConnectionBadge: View {
-    @EnvironmentObject var model: AppModel
-    var body: some View {
-        let _ = model.version
-        status.labelStyle(.titleAndIcon)
-    }
-
-    @ViewBuilder var status: some View {
-        if model.isDemo {
-            Label("Demo: nothing leaves this phone", systemImage: "iphone").font(.caption).foregroundStyle(.secondary)
-        } else if !model.online {
-            Label("Offline: messages wait on this phone", systemImage: "wifi.slash").font(.caption).foregroundStyle(.secondary)
-        } else if model.engine?.relaysUp != true {
-            Label("Connecting…", systemImage: "arrow.triangle.2.circlepath").font(.caption).foregroundStyle(.secondary)
-        } else {
-            EmptyView()
-        }
-    }
-}
-
 struct SearchResults: View {
     @EnvironmentObject var model: AppModel
     let query: String
@@ -1281,6 +1251,8 @@ struct NewChannelSheet: View {
     @Environment(\.dismiss) private var dismiss
     @State private var name = ""
     @State private var about = ""
+    @FocusState private var field: Field?
+    private enum Field { case name, about }
     /// The category it goes into (a category's ＋; by a belfry admin the order event follows).
     var category: String? = nil
     let created: (String) -> Void
@@ -1289,17 +1261,22 @@ struct NewChannelSheet: View {
         NavigationStack {
             Form {
                 TextField("Name", text: $name).font(.body)
+                    .focused($field, equals: .name)
+                    .submitLabel(.next)
+                    .onSubmit { field = .about }
                 TextField("What is it about?", text: $about, axis: .vertical).lineLimit(2...5).font(.body)
+                    .focused($field, equals: .about)
                 if let category, let c = model.derive.channelCategories().first(where: { $0.id == category }) {
                     Section { Label(c.name, systemImage: "folder") } header: { Text("Category") }
                 }
             }
+            .onAppear { focusSoon(model) { field = .name } }
             .navigationTitle("New channel")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("Create") {
+                    BusyButton("Create") {
                         let id = model.createChannel(name: name.trimmingCharacters(in: .whitespaces), about: about.trimmingCharacters(in: .whitespaces), category: category)
                         dismiss()
                         created(id)
@@ -1311,39 +1288,5 @@ struct NewChannelSheet: View {
         // showed through above it (Xavier, 2026-11-20)
         .presentationDetents([.large])
         .solidSheet()
-    }
-}
-
-struct Avatar: View {
-    @EnvironmentObject var model: AppModel
-    let pubkey: String
-    var size: CGFloat = 36
-
-    var body: some View {
-        let p = model.profiles[pubkey]
-        let name = Derive.realName(pubkey, model.profiles)
-        ZStack {
-            Circle().fill(color)
-            if let pic = p?.picture, let url = URL(string: pic), pic.hasPrefix("https://") {
-                CachedImage(url: url) { img in img.resizable().scaledToFill() } placeholder: { initials(name) }
-                    .clipShape(Circle())
-            } else {
-                initials(name)
-            }
-        }
-        .frame(width: size, height: size)
-        .accessibilityHidden(true)
-    }
-
-    func initials(_ name: String) -> some View {
-        Text(String((name.isEmpty ? "?" : name).prefix(1)).uppercased())
-            .font(.system(size: size * 0.42, weight: .semibold))
-            .foregroundStyle(.white)
-    }
-
-    var color: Color {
-        let palette: [Color] = [.blue, .teal, .indigo, .orange, .pink, .green, .purple, .brown]
-        let n = pubkey.utf8.prefix(6).reduce(0) { $0 &+ Int($1) }
-        return palette[n % palette.count]
     }
 }

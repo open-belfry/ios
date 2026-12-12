@@ -8,52 +8,6 @@ import SwiftUI
 
 // The event's screen is EventScreen.swift (SPEC 19.29); it replaced the event page sheet.
 
-/// The event's one line: cancelled / changed · still going? / people asking / my state.
-struct EventLine: View {
-    @EnvironmentObject var model: AppModel
-    let e: CalEvent
-    let state: MyState
-    let people: EventPeople
-    let host: Bool
-    var body: some View {
-        let d = model.derive
-        if e.status == .cancelled {
-            Label("Cancelled" + (e.statusReason.map { ": " + $0 } ?? ""), systemImage: "xmark.octagon").foregroundStyle(.red)
-        } else if d.stillGoing(e) {
-            HStack {
-                Text("Changed · still going?").font(.subheadline.weight(.semibold)).foregroundStyle(Color.brand)
-                BusyButton("Yes") { model.rsvp(e, .accepted) }.buttonStyle(.brand)
-                BusyButton("No") { model.rsvp(e, .declined) }.buttonStyle(.bordered)
-            }
-            .controlSize(.small)
-        } else if host && !people.applications.isEmpty {
-            Text("\(people.applications.count) \(people.applications.count == 1 ? "person asks" : "people ask") for a place").font(.subheadline.weight(.semibold)).foregroundStyle(Color.brand)
-        } else if host {
-            Text("You're hosting").font(.subheadline.weight(.semibold)).foregroundStyle(Color.brand)
-        } else if let l = state.line {
-            Text(l).font(.subheadline.weight(.semibold)).foregroundStyle(Color.brand)
-        }
-    }
-}
-
-struct RsvpButtons: View {
-    @EnvironmentObject var model: AppModel
-    let e: CalEvent
-    var body: some View {
-        let mine = model.derive.myRsvp(e)
-        HStack {
-            ForEach(Rsvp.allCases, id: \.self) { r in
-                if mine == r {
-                    BusyButton(r.label) { model.rsvp(e, r) }.buttonStyle(.brand)
-                } else {
-                    BusyButton(r.label) { model.rsvp(e, r) }.buttonStyle(.bordered)
-                }
-            }
-        }
-        .controlSize(.small)
-    }
-}
-
 struct TicketRow: View {
     @EnvironmentObject var model: AppModel
     let e: CalEvent
@@ -112,6 +66,7 @@ struct ApplySheet: View {
     let full: Bool
     @State private var answer = ""
     @State private var error: String?
+    @FocusState private var focused: Bool
     /// A priced ticket: asked for, paid to the hosts, theirs once the hosts confirm.
     private var price: TicketPrice { t.price(now: .now) }
     private var paying: Bool { price.priced && !full }
@@ -122,6 +77,7 @@ struct ApplySheet: View {
                 Section {
                     Text(t.prompt.isEmpty ? (paying ? "A word for the hosts (optional)" : "Why would you like to come?") : t.prompt).font(.headline)
                     TextField("Your answer", text: $answer, axis: .vertical).lineLimit(3...8).font(.body)
+                        .focused($focused)
                 } footer: {
                     Text(full ? "This ticket is full: you join the waitlist and the hosts tell you."
                          : paying ? "You ask, you pay the hosts, and once they confirm your payment the place is yours."
@@ -129,6 +85,7 @@ struct ApplySheet: View {
                 }
                 if let error { Section { Label(error, systemImage: "exclamationmark.circle").foregroundStyle(.red) } }
             }
+            .onAppear { focusSoon(model) { focused = true } }
             .navigationTitle(full ? "Join the waitlist" : paying ? "Ask for \(t.title)" : "Apply for \(t.title)")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -181,13 +138,16 @@ struct CancelEventSheet: View {
     @Environment(\.dismiss) private var dismiss
     let e: CalEvent
     @State private var reason = ""
+    @FocusState private var focused: Bool
     var body: some View {
         NavigationStack {
             Form {
                 Section {
                     TextField("A line for the guests (optional)", text: $reason, axis: .vertical).lineLimit(2...5).font(.body)
+                        .focused($focused)
                 } footer: { Text("Everyone who answered sees that it is cancelled. You can reopen it.") }
             }
+            .onAppear { focusSoon(model) { focused = true } }
             .navigationTitle("Cancel \(e.title)")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -229,6 +189,7 @@ struct EventFormSheet: View {
     @State private var error: String?
     @State private var loaded = false
     @State private var done = false
+    @FocusState private var titleFocused: Bool
 
     var body: some View {
         let places = model.derive.eventPlaces(channel ?? generalId).filter { location.isEmpty || $0.lowercased().hasPrefix(location.lowercased()) && $0 != location }.prefix(4)
@@ -236,6 +197,7 @@ struct EventFormSheet: View {
             Form {
                 Section {
                     TextField("Title", text: $title).font(.body)
+                        .focused($titleFocused)
                         .onChange(of: title) { _, t in if !slugEdited && editing == nil { slug = EventLinks.slugOf(t) } }
                     PhotosPicker(selection: $coverItem, matching: .images) {
                         HStack { Label(cover == nil ? "Add a cover" : "Change the cover", systemImage: "photo"); if coverBusy { ProgressView().controlSize(.small) } }
@@ -320,7 +282,10 @@ struct EventFormSheet: View {
     func load() {
         guard !loaded else { return }
         loaded = true
-        guard let e = editing else { return }
+        guard let e = editing else {
+            focusSoon(model) { titleFocused = true }
+            return
+        }
         title = e.title
         description = e.description
         allDay = e.allDay
@@ -340,13 +305,9 @@ struct EventFormSheet: View {
         var f = EventForm(title: title.jsTrim())
         f.description = description.jsTrim()
         f.allDay = allDay
-        let day = DateFormatter()
-        day.calendar = Calendar(identifier: .gregorian)
-        day.locale = Locale(identifier: "en_US_POSIX")
-        day.dateFormat = "yyyy-MM-dd"
         if allDay {
-            f.startDate = day.string(from: start)
-            f.endDate = hasEnd ? day.string(from: end) : nil
+            f.startDate = AppModel.ymdFormatter.string(from: start)
+            f.endDate = hasEnd ? AppModel.ymdFormatter.string(from: end) : nil
         } else {
             f.start = Int(start.timeIntervalSince1970)
             f.end = hasEnd ? Int(end.timeIntervalSince1970) : nil
@@ -525,13 +486,16 @@ struct TicketFormSheet: View {
     @Environment(\.dismiss) private var dismiss
     let e: CalEvent
     @State var form: TicketForm
+    @FocusState private var nameFocused: Bool
     static let currencies: [(String, String)] = [("EUR", "Euro (€)"), ("USD", "US dollar"), ("GBP", "Pound (£)"), ("CHF", "Swiss franc"), ("HOUR", "Hours")]
     var body: some View {
         let check = form.priceCheck
         NavigationStack {
             Form {
                 Section {
-                    field("Name", "Required", $form.title)
+                    LabeledContent("Name") {
+                        TextField("Required", text: $form.title).multilineTextAlignment(.trailing).font(.body).focused($nameFocused)
+                    }
                     field("Places", "No limit", $form.quantity).keyboardType(.numberPad)
                 }
                 Section("Description") {
@@ -563,6 +527,7 @@ struct TicketFormSheet: View {
                     Toggle("Members only", isOn: $form.members).tint(Theme.toggle)
                 }
             }
+            .onAppear { focusSoon(model, when: form.id == nil) { nameFocused = true } }
             .navigationTitle(form.id == nil ? "New Ticket" : "Edit Ticket")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {

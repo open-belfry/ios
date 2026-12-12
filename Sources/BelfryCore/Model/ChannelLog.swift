@@ -100,7 +100,7 @@ public extension Derive {
         // an inbox label (Closed / assigned) whose card was deleted with its thread, or never
         // came, stays on the relay (moderation.md): it draws no line
         lazy var cards = Set(messages(groupId).map(\.id))
-        for e in sortedEvents.reversed() where e.tag("h") == groupId {
+        for e in inGroupSorted(groupId).reversed() {
             if Derive.isInboxLabel(e), !cards.contains(e.tag("e") ?? "") { continue }
             if let it = ChannelLog.item(e, titles: titles, name: { displayName($0) }) { out.append(it) }
             if out.count >= limit { break }

@@ -215,7 +215,7 @@ private struct StepRow: View {
             }
             Spacer(minLength: 8)
             if let t = step.time {
-                Text(Date(timeIntervalSince1970: TimeInterval(t)).formatted(date: .omitted, time: .shortened))
+                Text(Format.time(t))
                     .font(.subheadline).foregroundStyle(.secondary).monospacedDigit()
             } else if step.state == .waiting {
                 Text("waiting").font(.subheadline).foregroundStyle(.secondary)

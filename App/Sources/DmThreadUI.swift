@@ -128,6 +128,7 @@ struct DmThreadView: View {
                 .accessibilityLabel("Send")
             }
             .composerField()
+            .fixedSize(horizontal: false, vertical: true)
         }
         .padding(.horizontal, 12).padding(.top, 6).padding(.bottom, 8)
         .composerBackground(compact: false)

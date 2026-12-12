@@ -20,7 +20,7 @@ extension Derive {
     /// An agent (a channel's guest, or a member's own), not a person.
     public func isAgent(_ pubkey: String) -> Bool {
         if agentOwner(pubkey) != nil || ctx.kinds[pubkey] == "agent" { return true }
-        return groups().contains { g in guestJoins(g.id).contains { $0.pubkey == pubkey && $0.agent } }
+        return agentGuestPubkeys.contains(pubkey)
     }
 
     /// Whether PUBKEY can read channel G: an open channel is every member's (and its own guests');

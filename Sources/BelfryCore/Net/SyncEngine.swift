@@ -24,6 +24,8 @@ public final class SyncEngine: @unchecked Sendable {
 
     private let lock = NSLock()
     private var events = [String: NostrEvent]()
+    private var maxAtByKind = [Int: Int]()
+    private var maxProfileExtrasAt = 0
     private var outbox = [String: OutboxItem]()
     private var relays = [Target: Relay]()
     private var attempts = [Target: Int]()
@@ -85,9 +87,15 @@ public final class SyncEngine: @unchecked Sendable {
         self.localOnly = localOnly
         self.attachmentsDir = attachmentsDir
         self.log = SyncLog(db.get("sync-log", as: [SyncRecord].self) ?? [])
-        for e in db.allEvents() { events[e.id] = e; if e.kind == 39000, let d = e.tag("d") { knownGroups.insert(d) } }
+        let me = signer.pubkey
+        for e in db.allEvents() {
+            events[e.id] = e
+            if e.kind == 39000, let d = e.tag("d") { knownGroups.insert(d) }
+            if e.pubkey == me && e.createdAt > lastCreatedAt { lastCreatedAt = e.createdAt }
+            if e.createdAt > (maxAtByKind[e.kind] ?? 0) { maxAtByKind[e.kind] = e.createdAt }
+            if e.kind == 30078 && e.createdAt > maxProfileExtrasAt && e.hasTag("d", Derive.profileD) { maxProfileExtrasAt = e.createdAt }
+        }
         for o in db.outbox() { outbox[o.localId] = o }
-        lastCreatedAt = events.values.filter { $0.pubkey == signer.pubkey }.map(\.createdAt).max() ?? 0
         if let b = signer as? BunkerSigner {
             b.onRequest = { [weak self] m, secs in if secs >= 1 { self?.trace.note("signer \(m) \(SendTrace.secs(secs))") } }
         }
@@ -150,7 +158,11 @@ public final class SyncEngine: @unchecked Sendable {
         if let refuse = encRefuse { ok = ok.filter { !refuse($0) } }
         lock.lock()
         let unseen = ok.filter { events[$0.id] == nil }
-        for e in unseen { events[e.id] = e }
+        for e in unseen {
+            events[e.id] = e
+            if e.createdAt > (maxAtByKind[e.kind] ?? 0) { maxAtByKind[e.kind] = e.createdAt }
+            if e.kind == 30078 && e.createdAt > maxProfileExtrasAt && e.hasTag("d", Derive.profileD) { maxProfileExtrasAt = e.createdAt }
+        }
         // groups this device hears of for the first time (added to a closed group, a new channel)
         var learned = [String]()
         for e in unseen where e.kind == 39000 { if let d = e.tag("d"), knownGroups.insert(d).inserted { learned.append(d) } }
@@ -173,12 +185,14 @@ public final class SyncEngine: @unchecked Sendable {
     /// The newest member profile extras (kind 30078, d = belfry:profile) held (SPEC 19.9).
     func latestProfileExtras() -> Int {
         lock.lock(); defer { lock.unlock() }
-        return events.values.filter { $0.kind == 30078 && $0.hasTag("d", Derive.profileD) }.map(\.createdAt).max() ?? 0
+        return maxProfileExtrasAt
     }
 
     public func latest(_ kinds: [Int]) -> Int {
         lock.lock(); defer { lock.unlock() }
-        return events.values.filter { kinds.contains($0.kind) }.map(\.createdAt).max() ?? 0
+        var m = 0
+        for k in kinds { if let v = maxAtByKind[k], v > m { m = v } }
+        return m
     }
 
     // ---- the outbox -------------------------------------------------------------------------------
@@ -919,9 +933,17 @@ public final class SyncEngine: @unchecked Sendable {
         lock.lock()
         let out = events.values.filter { refuse($0) }.map(\.id)
         for id in out { events[id] = nil }
+        if !out.isEmpty {
+            maxAtByKind = [:]
+            maxProfileExtrasAt = 0
+            for e in events.values {
+                if e.createdAt > (maxAtByKind[e.kind] ?? 0) { maxAtByKind[e.kind] = e.createdAt }
+                if e.kind == 30078 && e.createdAt > maxProfileExtrasAt && e.hasTag("d", Derive.profileD) { maxProfileExtrasAt = e.createdAt }
+            }
+        }
         lock.unlock()
         guard !out.isEmpty else { return }
-        for id in out { db.deleteEvent(id) }
+        db.deleteEvents(out)
         lock.lock(); outboxVersion += 1; lock.unlock()
         onNewEvents?([])
     }
@@ -1213,7 +1235,7 @@ public final class SyncEngine: @unchecked Sendable {
         lock.lock()
         let tried = firstChannelTried
         firstChannelTried = true
-        let hasAny = events.values.contains { $0.kind == 39000 }
+        let hasAny = !knownGroups.isEmpty || events.values.contains { $0.kind == 39000 }
         lock.unlock()
         guard !tried, !hasAny, !guestMode.reading else { return }
         for d in Actions.createChannel(id: generalId, name: "general", about: "Everything about \(config.name). Say hi 👋") { enqueue(d) }

@@ -30,10 +30,7 @@ struct RequestSections: View {
                                 .frame(width: 28)
                             Text("\(list.count) pending \(list.count == 1 ? "request" : "requests")").font(.body)
                             Spacer(minLength: 8)
-                            Text("\(list.count)").font(.footnote.weight(.semibold)).monospacedDigit().foregroundStyle(.white)
-                                .padding(.horizontal, 7).frame(minWidth: 22, minHeight: 22)
-                                .background(Color.red, in: Capsule())
-                                .accessibilityHidden(true)
+                            CountBadge(n: list.count, tint: .red).accessibilityHidden(true)
                             Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(.tertiary)
                         }
                         .contentShape(Rectangle())

@@ -28,10 +28,47 @@ struct ChannelReceipts {
 extension AppModel {
     /// The people of GROUP a receipt can come from: its members and admins, not me, no agents.
     func receiptPeople(_ group: String) -> (people: [String], count: Int) {
-        guard let g = self.group(group) else { return ([], 0) }
-        let all = g.members.union(g.admins)
+        let ev = engine?.outboxVersion ?? -1
+        if let c = receiptPeopleCache, c.version == version, c.outbox == ev, let hit = c.map[group] { return hit }
+        let res: (people: [String], count: Int)
+        if let g = self.group(group) {
+            let all = g.members.union(g.admins)
+            let d = derive
+            res = (all.filter { $0 != me && !d.isAgent($0) }.sorted(), all.count)
+        } else {
+            res = ([], 0)
+        }
+        if var c = receiptPeopleCache, c.version == version, c.outbox == ev {
+            c.map[group] = res
+            receiptPeopleCache = c
+        } else {
+            receiptPeopleCache = (version, ev, [group: res])
+        }
+        return res
+    }
+
+    /// Lightweight mark-only computation for feed/thread rows (avoids building per-person receipt lists).
+    func channelReceiptMark(_ group: String, _ m: Message) -> SendMark {
+        let (people, count) = receiptPeople(group)
+        let book = engine?.receipts.receipts(group) ?? [:]
+        var input = ReceiptMarkInput(where: .channel, sent: .ok, at: m.ev.createdAt, others: people)
+        input.members = count
+        input.threadRoot = m.ev.kind == 1111 ? Derive.rootOf(m.ev) : nil
+        input.myReceiptsOff = readReceiptsOff
+        for p in people { if let r = book[p] { input.receipts[p] = r } }
+        return Receipts.mark(input)
+    }
+
+    /// Lightweight mark-only computation for DM bubbles.
+    func dmReceiptMark(_ dm: Dm) -> SendMark {
         let d = derive
-        return (all.filter { $0 != me && !d.isAgent($0) }.sorted(), all.count)
+        let people = MailThreads.peers(dm.conv).filter { $0 != me && !d.isAgent($0) }
+        let key = ReceiptBook.conv(dm.conv)
+        let book = engine?.receipts.receipts(key) ?? [:]
+        var input = ReceiptMarkInput(where: .people, sent: .ok, at: dm.at, others: people)
+        input.myReceiptsOff = readReceiptsOff
+        for p in people { if let r = book[p] { input.receipts[p] = r } }
+        return Receipts.mark(input)
     }
 
     func channelReceipts(_ group: String, _ m: Message, now: Int = Int.now) -> ChannelReceipts {
@@ -239,7 +276,7 @@ extension AppModel {
         if let open = openChannelId { set.insert(open) }
         for g in d.groups() where receiptPeople(g.id).count <= Receipts.maxMembers {
             let mine = d.messages(g.id).reversed().prefix { $0.ev.createdAt > since }.filter { $0.ev.pubkey == me }
-            if mine.contains(where: { channelReceipts(g.id, $0).mark != .read }) { set.insert(g.id) }
+            if mine.contains(where: { channelReceiptMark(g.id, $0) != .read }) { set.insert(g.id) }
         }
         engine.watchReceipts(groups: set)
     }
@@ -263,13 +300,21 @@ extension AppModel {
     func settingsCheck() {
         guard let engine, settingsShared else { return }
         let me = self.me
-        guard let e = engine.snapshot().filter({ $0.kind == MySettings.kind && $0.pubkey == me && $0.tag("d") == MySettings.d })
-            .max(by: { $0.createdAt != $1.createdAt ? $0.createdAt < $1.createdAt : $0.id > $1.id }) else { return }
-        let seen: String? = engine.db.get(AppModel.settingsSeenKey)
+        guard let e = derive.myNewest(kind: MySettings.kind, d: MySettings.d) else { return }
+        let eid = ObjectIdentifier(engine)
+        let seen: String?
+        if let c = settingsSeenCache, c.engine == eid {
+            seen = c.id
+        } else {
+            let s: String? = engine.db.get(AppModel.settingsSeenKey)
+            settingsSeenCache = (eid, s)
+            seen = s
+        }
         guard seen != e.id else { return }
         Task { @MainActor [weak self] in
             guard let self, self.engine === engine, let plain = try? await engine.signer.nip44Decrypt(peer: me, payload: e.content),
                   self.engine === engine, let v = MySettings.parse(plain) else { return }
+            self.settingsSeenCache = (eid, e.id)
             engine.db.set(AppModel.settingsSeenKey, e.id)
             if v != self.receiptSettings {
                 self.receiptSettings = v

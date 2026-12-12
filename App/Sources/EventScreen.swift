@@ -928,28 +928,6 @@ struct EventFullPart: View {
     }
 }
 
-/// A pull-down row's look, for rows that run work (inside a BusyButton).
-struct PDRowLabel: View {
-    let symbol: String
-    let title: String
-    var subtitle: String? = nil
-    var destructive = false
-    var body: some View {
-        HStack(spacing: 12) {
-            Image(systemName: symbol).font(.body).foregroundStyle(destructive ? Color.red : Color.secondary).frame(width: 28)
-            VStack(alignment: .leading, spacing: 1) {
-                Text(title).font(.body).foregroundStyle(destructive ? Color.red : Color.primary)
-                if let subtitle { Text(subtitle).font(.footnote).foregroundStyle(.secondary) }
-            }
-            Spacer(minLength: 8)
-        }
-        .padding(.horizontal, 16)
-        .frame(minHeight: 44)
-        .padding(.vertical, subtitle == nil ? 0 : 4)
-        .contentShape(Rectangle())
-    }
-}
-
 /// The ticket types to take or apply for (the existing join / apply flows).
 struct GetTicketsSheet: View {
     @EnvironmentObject var model: AppModel
@@ -1138,7 +1116,6 @@ struct EventLinkRow: View {
     let url: String
     let kind: Kind
     @State private var qr = false
-    @State private var copied = false
     @Environment(\.openURL) private var openURL
     @EnvironmentObject var model: AppModel
 
@@ -1154,14 +1131,8 @@ struct EventLinkRow: View {
                 Button { if let u = URL(string: url) { openURL(u) } } label: { Image(systemName: "arrow.up.right.square").font(.body) }
                     .buttonStyle(.bordered).accessibilityLabel("Open the event website").accessibilityIdentifier("event-website")
             case .ours(let name):
-                Button {
-                    UIPasteboard.general.string = url
-                    copied = true
-                    DispatchQueue.main.asyncAfter(deadline: .now() + 2) { copied = false }
-                } label: { Image(systemName: copied ? "checkmark" : "doc.on.doc").contentTransition(.symbolEffect(.replace)) }
+                CopyIconButton(text: url)
                     .buttonStyle(.bordered).disabled(url.isEmpty)
-                    .sensoryFeedback(.success, trigger: copied) { _, new in new }
-                    .accessibilityLabel(copied ? "Copied" : "Copy the address")
                 Button { hideKeyboard(); qr = true } label: { Image(systemName: "qrcode") }
                     .buttonStyle(.bordered).disabled(url.isEmpty)
                     .accessibilityLabel("Show the QR code").accessibilityIdentifier("event-qr")
@@ -1180,29 +1151,17 @@ struct EventQRSheet: View {
     let url: String
     let title: String
     @Environment(\.dismiss) private var dismiss
-    @State private var copied = false
 
     var body: some View {
         NavigationStack {
             VStack(spacing: 16) {
-                if let img = QR.image(url) {
-                    Image(uiImage: img).interpolation(.none).resizable().scaledToFit()
-                        .frame(width: 240, height: 240).padding(12)
-                        .background(Color.white, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-                        .accessibilityLabel("QR code of the event's page")
-                }
+                QRCodeImage(text: url, size: 240, padding: 12, cornerRadius: 16, accessibilityLabel: "QR code of the event's page")
                 HStack(spacing: 8) {
                     ScrollView(.horizontal, showsIndicators: false) {
                         Text(url).font(.footnote.monospaced()).foregroundStyle(.secondary).lineLimit(1).fixedSize().textSelection(.enabled)
                     }
-                    Button {
-                        UIPasteboard.general.string = url
-                        copied = true
-                        DispatchQueue.main.asyncAfter(deadline: .now() + 2) { copied = false }
-                    } label: { Image(systemName: copied ? "checkmark" : "doc.on.doc").contentTransition(.symbolEffect(.replace)) }
+                    CopyIconButton(text: url)
                         .buttonStyle(.borderless)
-                        .sensoryFeedback(.success, trigger: copied) { _, new in new }
-                        .accessibilityLabel(copied ? "Copied" : "Copy the address")
                 }
                 .padding(.horizontal, 24)
                 Text("Show it to someone: their camera opens the page.").font(.footnote).foregroundStyle(.secondary)
@@ -1214,48 +1173,6 @@ struct EventQRSheet: View {
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
         }
         .presentationDetents([.medium, .large])
-    }
-}
-
-struct EventAddressRow: View {
-    let url: String
-    let title: String
-    @State private var qr = false
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            ScrollView(.horizontal, showsIndicators: false) {
-                Text(url).font(.footnote.monospaced()).foregroundStyle(.secondary).lineLimit(1).fixedSize()
-                    .textSelection(.enabled)
-                    .padding(.horizontal, 16)
-            }
-            .frame(height: 20)
-            .accessibilityIdentifier("event-url")
-            HStack(spacing: 8) {
-                CopyRow(text: url, title: "Copy", wide: true).disabled(url.isEmpty)
-                if let u = URL(string: url), !url.isEmpty {
-                    ShareLink(item: u, subject: Text(title), message: Text(title)) {
-                        Label("Share", systemImage: "square.and.arrow.up").frame(maxWidth: .infinity, minHeight: 34)
-                    }
-                }
-                Button { hideKeyboard(); qr = true } label: { Label("QR", systemImage: "qrcode").frame(maxWidth: .infinity, minHeight: 34) }
-                    .disabled(url.isEmpty)
-                    .accessibilityLabel("Show the QR code")
-                    .accessibilityIdentifier("event-qr")
-            }
-            .buttonStyle(.bordered)
-            .controlSize(.regular)
-            .padding(.horizontal, 16)
-        }
-        .sheet(isPresented: $qr) {
-            NavigationStack {
-                List { QRRow(url: url).listRowBackground(Color.clear) }
-                    .navigationTitle(title)
-                    .navigationBarTitleDisplayMode(.inline)
-                    .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { qr = false } } }
-            }
-            .presentationDetents([.medium])
-        }
     }
 }
 

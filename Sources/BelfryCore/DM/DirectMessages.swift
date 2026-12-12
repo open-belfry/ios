@@ -95,6 +95,8 @@ public final class DirectMessages: @unchecked Sendable {
 
     /// A channel's answers by e-mail: their rumor's id → e-mail id (their reports are followed).
     var channelMail = [String: String]()
+    /// Cached file queue (loaded lazily from SQLite).
+    var fileQueueCache: [String: QueuedFile]?
 
     // ---- MSG-82: messages an earlier version left without a send job --------------------------------
 
@@ -184,11 +186,14 @@ public final class DirectMessages: @unchecked Sendable {
         lock.lock()
         let list = Array(items.values), s = Array(seen), rp = reports, rx = reactions, wr = waitingReactions
         lock.unlock()
-        db.set("dm-waiting-reactions", wr)
-        db.set("dm-reactions", rx)
-        db.set("dm-items", list)
-        db.set("dm-seen", s)
-        db.set("dm-reports", rp)
+        let enc = JSONEncoder()
+        var pairs = [(String, Data)]()
+        if let d = try? enc.encode(wr) { pairs.append(("dm-waiting-reactions", d)) }
+        if let d = try? enc.encode(rx) { pairs.append(("dm-reactions", d)) }
+        if let d = try? enc.encode(list) { pairs.append(("dm-items", d)) }
+        if let d = try? enc.encode(s) { pairs.append(("dm-seen", d)) }
+        if let d = try? enc.encode(rp) { pairs.append(("dm-reports", d)) }
+        db.setBatch(pairs)
         onChange?()
     }
 
@@ -200,9 +205,6 @@ public final class DirectMessages: @unchecked Sendable {
             db.set("dm-bridge", k)
         }
     }
-
-    /// Demo mode: a stand-in bridge key.
-    public func setBridge(_ k: String) { bridge = k }
 
     // ---- reading ----------------------------------------------------------------------------------
 
@@ -280,9 +282,14 @@ public final class DirectMessages: @unchecked Sendable {
                                 settle(opened.rumor)
                             }
                         }
-                        let known = items.values.map { (messageId: $0.messageId, conv: $0.conv) }
+                        let needsDm = opened.rumor.kind != 7 && opened.rumor.kind != 5 && opened.rumor.kind != Receipts.privateKind
+                        let known: [(messageId: String?, conv: String)] = opened.rumor.kind == 1301
+                            ? items.values.compactMap { $0.messageId != nil && MailThreads.isMail($0.conv) ? (messageId: $0.messageId, conv: $0.conv) : nil }
+                            : []
                         lock.unlock()
-                        d = DmReader.dm(from: opened.rumor, me: me, bridge: bridge, known: known)
+                        if needsDm {
+                            d = DmReader.dm(from: opened.rumor, me: me, bridge: bridge, known: known)
+                        }
                         // the old way, in a conversation already sealed here: marked "not sealed"
                         // (by its date against the time this device first saw the conversation
                         // sealed, never by when it arrived: history read later is history)
@@ -325,6 +332,7 @@ public final class DirectMessages: @unchecked Sendable {
             }
         }
         placeReceipts()
+        let outboxDms = Set(engine.outboxItems().compactMap(\.dm))
         lock.lock()
         if settleWaiting() { changed = true }
         let was = lockedWraps
@@ -333,9 +341,10 @@ public final class DirectMessages: @unchecked Sendable {
         unknownWraps = unknown
         // a rumor kept for an item that is no longer in the outbox (cancelled, discarded): not kept
         // any longer (two minutes of grace: a send holds its rumor just before it queues its wraps)
-        let stale = queued.filter { rid, r in r.createdAt < Int.now - 120 && !engine.outboxItems().contains { $0.dm == rid } }.map(\.key)
+        let cutoff = Int.now - 120
+        let stale = queued.filter { rid, r in r.createdAt < cutoff && !outboxDms.contains(rid) }.map(\.key)
         for rid in stale { queued[rid] = nil }
-        let left = queued.mapValues(Sealed.json)
+        let left = stale.isEmpty ? [String: String]() : queued.mapValues(Sealed.json)
         lock.unlock()
         if !stale.isEmpty { db.set("dm-queued", left) }
         if changed { save() } else if was != locked || wasUnknown != unknown { onChange?() }
@@ -389,7 +398,9 @@ public final class DirectMessages: @unchecked Sendable {
             return
         }
         if sharedBy != nil, items[rumor.id] != nil { return }
-        let known = items.values.map { (messageId: $0.messageId, conv: $0.conv) }
+        let known: [(messageId: String?, conv: String)] = rumor.kind == 1301
+            ? items.values.compactMap { $0.messageId != nil && MailThreads.isMail($0.conv) ? (messageId: $0.messageId, conv: $0.conv) : nil }
+            : []
         guard var d = DmReader.dm(from: rumor, me: me, bridge: bridge, known: known) else { return }
         d.sharedBy = sharedBy
         if d.kind == 14 || d.kind == DmFiles.kind { d.rumor = Sealed.json(rumor) }
@@ -406,13 +417,27 @@ public final class DirectMessages: @unchecked Sendable {
 
     public func threads() -> [DmThread] {
         lock.lock(); defer { lock.unlock() }
-        var by = [String: [Dm]]()
-        for d in items.values { by[d.conv, default: []].append(d) }
-        return by.map { conv, list in
-            let sorted = list.sorted { $0.at < $1.at }
-            let r = max(read[conv] ?? 0, readFloor?(conv) ?? 0)
-            return DmThread(conv: conv, last: sorted.last!, unread: sorted.filter { !$0.mine && $0.at > r }.count, count: sorted.count)
-        }.sorted { $0.last.at > $1.last.at }
+        var by = [String: (last: Dm, unread: Int, count: Int)]()
+        var floors = [String: Int]()
+        for d in items.values {
+            let r: Int
+            if let f = floors[d.conv] { r = f } else {
+                let f = max(read[d.conv] ?? 0, readFloor?(d.conv) ?? 0)
+                floors[d.conv] = f
+                r = f
+            }
+            let u = (!d.mine && d.at > r) ? 1 : 0
+            if var e = by[d.conv] {
+                if d.at > e.last.at || (d.at == e.last.at && d.rid > e.last.rid) { e.last = d }
+                e.unread += u
+                e.count += 1
+                by[d.conv] = e
+            } else {
+                by[d.conv] = (d, u, 1)
+            }
+        }
+        return by.map { DmThread(conv: $0.key, last: $0.value.last, unread: $0.value.unread, count: $0.value.count) }
+            .sorted { $0.last.at > $1.last.at }
     }
 
     public func thread(_ conv: String) -> [Dm] {
@@ -420,7 +445,32 @@ public final class DirectMessages: @unchecked Sendable {
         return items.values.filter { $0.conv == conv }.sorted { $0.at < $1.at }
     }
 
-    public var unreadTotal: Int { threads().filter { $0.unread > 0 }.count }
+    /// Map of e-mail address → latest sender display name across all mail conversations.
+    public func mailSenderNames() -> [String: String] {
+        lock.lock(); defer { lock.unlock() }
+        var out = [String: String]()
+        for d in items.values where !d.mine && d.fromName != nil && MailThreads.isMail(d.conv) {
+            let a = MailThreads.address(d.conv)
+            if out[a] == nil { out[a] = d.fromName }
+        }
+        return out
+    }
+
+    public var unreadTotal: Int {
+        lock.lock(); defer { lock.unlock() }
+        var unreadConvs = Set<String>()
+        var floors = [String: Int]()
+        for d in items.values where !d.mine && !unreadConvs.contains(d.conv) {
+            let r: Int
+            if let f = floors[d.conv] { r = f } else {
+                let f = max(read[d.conv] ?? 0, readFloor?(d.conv) ?? 0)
+                floors[d.conv] = f
+                r = f
+            }
+            if d.at > r { unreadConvs.insert(d.conv) }
+        }
+        return unreadConvs.count
+    }
 
     /// The shared read state's mark for a conversation (SPEC 19.27); the higher of it and this
     /// phone's own mark counts.
@@ -460,8 +510,9 @@ public final class DirectMessages: @unchecked Sendable {
     }
 
     public func markRead(_ conv: String) {
-        let last = thread(conv).last?.at ?? 0
         lock.lock()
+        var last = 0
+        for d in items.values where d.conv == conv && d.at > last { last = d.at }
         guard (read[conv] ?? 0) < last else { lock.unlock(); return }
         read[conv] = last
         let r = read
@@ -1041,14 +1092,15 @@ public final class DirectMessages: @unchecked Sendable {
             lock.unlock()
             db.set("dm-mail-sent", all)
         } else { lock.unlock() }
-        if !engine.outboxItems().contains(where: { $0.dm == rid }) {
+        let jobs = engine.outboxItems()
+        if !jobs.contains(where: { $0.dm == rid }) {
             lock.lock()
-            queued[rid] = nil
-            let all = queued.mapValues(Sealed.json)
+            let had = queued.removeValue(forKey: rid) != nil
+            let all = had ? queued.mapValues(Sealed.json) : [:]
             lock.unlock()
-            db.set("dm-queued", all)
+            if had { db.set("dm-queued", all) }
         }
-        let left = engine.outboxItems().filter { $0.dm == rid && $0.tags.contains { $0.first == "p" && $0.count > 1 && $0[1] != me } }
+        let left = jobs.filter { $0.dm == rid && $0.tags.contains { $0.first == "p" && $0.count > 1 && $0[1] != me } }
         guard left.isEmpty else { return }
         let now = Int.now
         lock.lock()
@@ -1278,6 +1330,7 @@ public final class DirectMessages: @unchecked Sendable {
         lock.unlock()
         guard !open.isEmpty else { await checkOpened(); return }
         let found = await engine.query(.main, [["kinds": [7679], "authors": [b], "#r": Array(open.suffix(50))]])
+        var changed = false
         for e in found {
             // a report sealed to my letterbox opens here; an old-style one through the signer
             let opened: String?
@@ -1301,10 +1354,11 @@ public final class DirectMessages: @unchecked Sendable {
             if first { reports[r]?.reportAt = e.createdAt; reports[r]?.seenAt = Int.now }
             let rep = reports[r]
             lock.unlock()
+            changed = true
             // where a wait was (MSG-82): accepted by the relay, the report written, and seen here
             if first, let rep { engine.trace.note("e-mail · report \(status): " + DeliveryReport.times(rep)) }
         }
-        save()
+        if changed { save() }
         await checkOpened()
     }
 

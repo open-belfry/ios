@@ -170,12 +170,8 @@ struct ProfileQRSheet: View {
                 }
                 .pickerStyle(.segmented)
                 .accessibilityIdentifier("profile-qr-switch")
-                if let img = QR.image(text) {
-                    Image(uiImage: img).interpolation(.none).resizable().scaledToFit()
-                        .frame(width: 220, height: 220).padding(8)
-                        .background(Color.white, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-                        .accessibilityLabel(email ? "QR code of the e-mail address" : "QR code of the profile link")
-                }
+                QRCodeImage(text: text, size: 220, padding: 8, cornerRadius: 16,
+                            accessibilityLabel: email ? "QR code of the e-mail address" : "QR code of the profile link")
                 HStack(spacing: 10) {
                     Text(text).font(.subheadline).lineLimit(1).truncationMode(.middle).textSelection(.enabled)
                     Spacer(minLength: 4)

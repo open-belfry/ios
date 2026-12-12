@@ -57,12 +57,13 @@ struct RoleForm: View {
     @State private var error: String?
     @State private var loaded = false
     @State private var confirmDelete = false
+    @FocusState private var labelFocused: Bool
 
     var body: some View {
         NavigationStack {
             Form {
                 Section {
-                    TextField("Label", text: $label).font(.body)
+                    TextField("Label", text: $label).font(.body).focused($labelFocused)
                     TextField("What it means (optional)", text: $about, axis: .vertical).lineLimit(2...4).font(.body)
                 }
                 if role?.id != Role.admin {
@@ -92,6 +93,7 @@ struct RoleForm: View {
                 guard !loaded else { return }
                 loaded = true
                 label = role?.label ?? ""; about = role?.description ?? ""; makeDefault = role?.isDefault ?? false
+                focusSoon(model, when: role == nil) { labelFocused = true }
             }
         }
         .presentationDetents([.medium, .large])

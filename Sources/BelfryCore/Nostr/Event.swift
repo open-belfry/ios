@@ -53,10 +53,23 @@ public struct NostrEvent: Codable, Hashable, Sendable, Identifiable {
         tags.contains { $0.first == name && (value == nil || ($0.count > 1 && $0[1] == value)) }
     }
 
+    private func appendTags(to s: inout String) {
+        for (i, t) in tags.enumerated() {
+            if i > 0 { s += "," }
+            s += "["
+            for (j, v) in t.enumerated() {
+                if j > 0 { s += "," }
+                s += JSON.string(v)
+            }
+            s += "]"
+        }
+    }
+
     /// `[0,pubkey,created_at,kind,tags,content]`, compact, NIP-01 escaping.
     public var serialized: String {
         var s = "[0,\(JSON.string(pubkey)),\(createdAt),\(kind),["
-        s += tags.map { "[" + $0.map(JSON.string).joined(separator: ",") + "]" }.joined(separator: ",")
+        s.reserveCapacity(content.utf8.count + tags.count * 24 + 96)
+        appendTags(to: &s)
         s += "],\(JSON.string(content))]"
         return s
     }
@@ -89,13 +102,49 @@ public struct NostrEvent: Codable, Hashable, Sendable, Identifiable {
 
     public var json: String {
         var s = "{\"id\":\(JSON.string(id)),\"pubkey\":\(JSON.string(pubkey)),\"created_at\":\(createdAt),\"kind\":\(kind),\"tags\":["
-        s += tags.map { "[" + $0.map(JSON.string).joined(separator: ",") + "]" }.joined(separator: ",")
+        s.reserveCapacity(content.utf8.count + tags.count * 24 + 240)
+        appendTags(to: &s)
         s += "],\"content\":\(JSON.string(content)),\"sig\":\(JSON.string(sig))}"
         return s
     }
 
     public static func from(json: String) -> NostrEvent? {
         try? JSONDecoder().decode(NostrEvent.self, from: Data(json.utf8))
+    }
+
+    /// Decodes a NostrEvent directly from a JSONSerialization dictionary without re-serializing.
+    public static func from(object obj: [String: Any]) -> NostrEvent? {
+        guard let pubkey = obj["pubkey"] as? String,
+              let createdAt = intVal(obj["created_at"]),
+              let kind = intVal(obj["kind"]) else { return nil }
+        let id: String
+        if let raw = obj["id"], !(raw is NSNull) {
+            guard let s = raw as? String else { return nil }
+            id = s
+        } else { id = "" }
+        let content: String
+        if let raw = obj["content"], !(raw is NSNull) {
+            guard let s = raw as? String else { return nil }
+            content = s
+        } else { content = "" }
+        let sig: String
+        if let raw = obj["sig"], !(raw is NSNull) {
+            guard let s = raw as? String else { return nil }
+            sig = s
+        } else { sig = "" }
+        let tags: [Tag]
+        if let raw = obj["tags"], !(raw is NSNull) {
+            guard let arr = raw as? [[String]] else { return nil }
+            tags = arr
+        } else { tags = [] }
+        return NostrEvent(id: id, pubkey: pubkey, createdAt: createdAt, kind: kind, tags: tags, content: content, sig: sig)
+    }
+
+    private static func intVal(_ v: Any?) -> Int? {
+        guard let n = v as? NSNumber, CFGetTypeID(n) != CFBooleanGetTypeID() else { return nil }
+        let i = n.int64Value
+        guard Double(i) == n.doubleValue else { return nil }
+        return Int(i)
     }
 }
 

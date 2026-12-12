@@ -150,8 +150,12 @@ struct JoinSheet: View {
         .onAppear {
             // screenshots: the code step with a made-up address (nothing is sent)
             if model.launch.guest == "code", !launched { launched = true; name = "Lou"; sentTo = "lou@example.org"; step = .code; resendAt = Date().addingTimeInterval(30) }
+            else if step == .who { focusSoon(model) { whoField = askName ? .name : .email } }
         }
     }
+
+    private enum WhoField { case name, email }
+    @FocusState private var whoField: WhoField?
 
     @ViewBuilder var who: some View {
         Text(saveOnly
@@ -164,6 +168,8 @@ struct JoinSheet: View {
                 TextField("The name people here will see", text: $name)
                     .textContentType(.name)
                     .submitLabel(.next)
+                    .focused($whoField, equals: .name)
+                    .onSubmit { whoField = .email }
             }
         }
         field("E-mail") {
@@ -172,6 +178,12 @@ struct JoinSheet: View {
                 .textContentType(.emailAddress)
                 .textInputAutocapitalization(.never)
                 .autocorrectionDisabled()
+                .submitLabel(.continue)
+                .focused($whoField, equals: .email)
+                .onSubmit {
+                    guard GuestJoinForm.canContinue(name: name, email: email, askName: askName) else { return }
+                    Task { _ = await send() }
+                }
         }
         // a topic reached by a printed card: its summary by e-mail (canvas cards/follow-channel-form)
         if model.guestCardTopic != nil { SummaryPicker(choice: $summary) }
