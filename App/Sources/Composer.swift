@@ -37,6 +37,7 @@ struct Composer: View {
     @State private var refs = [(label: String, ref: String)]()
     @State private var photos = [PhotosPickerItem]()
     @State private var attachments = [Attachment]()
+    @State private var thumbs = [String: UIImage]()
     @State private var announce = false
     @State private var restoring = false
     @State private var sending = false
@@ -122,10 +123,18 @@ struct Composer: View {
             if !attachments.isEmpty {
                 FlowRow(spacing: 6) {
                     ForEach(attachments, id: \.file) { a in
-                        HStack(spacing: 4) {
-                            Image(systemName: a.mime.hasPrefix("image/") ? "photo" : "paperclip")
+                        HStack(spacing: 6) {
+                            if let thumb = thumbs[a.file] {
+                                Image(uiImage: thumb).resizable().scaledToFill()
+                                    .frame(width: 24, height: 24).clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
+                            } else {
+                                Image(systemName: a.mime.hasPrefix("image/") ? "photo" : "paperclip")
+                            }
                             Text(a.name).lineLimit(1).font(.caption)
-                            Button { attachments.removeAll { $0.file == a.file } } label: { Image(systemName: "xmark.circle.fill") }
+                            Button {
+                                attachments.removeAll { $0.file == a.file }
+                                thumbs[a.file] = nil
+                            } label: { Image(systemName: "xmark.circle.fill") }
                                 .accessibilityLabel("Remove \(a.name)")
                         }
                         .padding(6).background(.thinMaterial, in: Capsule())
@@ -133,13 +142,14 @@ struct Composer: View {
                 }
             }
             HStack(alignment: .bottom, spacing: 8) {
-                if plain { photoButton } else if !compact && !threadMode { addMenu }
+                if plain || (threadMode && model.derive.amGuest) { photoButton } else if !compact { addMenu }
                 // iMessage's shape: a capsule that grows with the lines, Send inside its trailing edge
                 HStack(alignment: .bottom, spacing: 0) {
                     // picked @names and #channels are marked in the text as it is typed
                     MessageField(text: $text, focused: $focused,
                                  marks: picked.map { "@" + $0.name } + refs.map(\.label),
-                                 tint: UIColor(tint ?? Color.brand), label: announce ? "Announcement" : placeholder)
+                                 tint: UIColor(tint ?? Color.brand), label: announce ? "Announcement" : placeholder,
+                                 onPasteImages: { attachImages($0) })
                         .overlay(alignment: .topLeading) {
                             if text.isEmpty {
                                 Text(announce ? "Announcement" : placeholder).font(.body).foregroundStyle(.tertiary)
@@ -227,7 +237,11 @@ struct Composer: View {
         .photosPicker(isPresented: $photoPicker, selection: $photos, maxSelectionCount: 6, matching: .images)
         .sheet(item: $create) { k in CreateSheet(kind: k, parent: group) }
         .sheet(isPresented: $makeEvent) { EventFormSheet(editing: nil, channel: group) }
-        .sheet(isPresented: $recording) { RecorderSheet(group: group) }
+        .sheet(isPresented: $recording) {
+            RecorderSheet(group: group, onSend: threadMode ? { data, mime, name, _ in
+                if let a = model.saveAttachment(data, name: name, mime: mime, width: nil, height: nil) { attachments.append(a) }
+            } : nil)
+        }
         .sheet(isPresented: $meeting) { MeetingFormSheet(channel: group, post: true) }
         .sheet(isPresented: $dropLink) { DropLinkSheet(id: group) }
         .fileImporter(isPresented: $filePicker, allowedContentTypes: [.item]) { r in loadFile(r) }
@@ -290,14 +304,16 @@ struct Composer: View {
                     Button { choose(.audio) } label: { Label("Audio recording", systemImage: "mic") }
                 }
             }
-            Section(createTitle) {
-                if !guest, kinds?.contains("event") != false {
-                    Button { choose(.event) } label: { Label("Event", systemImage: "calendar") }
-                    Button { choose(.meeting) } label: { Label("Meeting", systemImage: "person.2") }
-                }
-                Button { choose(.create(.todo)) } label: { Label("To-do", systemImage: "checklist") }
-                if !guest, kinds?.contains("proposal") != false {
-                    Button { choose(.create(.proposal)) } label: { Label("Proposal", systemImage: "doc.text") }
+            if !threadMode {
+                Section(createTitle) {
+                    if !guest, kinds?.contains("event") != false {
+                        Button { choose(.event) } label: { Label("Event", systemImage: "calendar") }
+                        Button { choose(.meeting) } label: { Label("Meeting", systemImage: "person.2") }
+                    }
+                    Button { choose(.create(.todo)) } label: { Label("To-do", systemImage: "checklist") }
+                    if !guest, kinds?.contains("proposal") != false {
+                        Button { choose(.create(.proposal)) } label: { Label("Proposal", systemImage: "doc.text") }
+                    }
                 }
             }
             if !guest, !threadMode, !group.isEmpty {
@@ -305,7 +321,7 @@ struct Composer: View {
                     Button { choose(.dropLink) } label: { Label("Drop box link", systemImage: "tray.and.arrow.down") }
                 }
             }
-            if canAnnounce {
+            if canAnnounce && !threadMode {
                 Section {
                     Button { choose(.announcement) } label: { Label("Announcement", systemImage: "megaphone") }
                 }
@@ -319,7 +335,7 @@ struct Composer: View {
                 .padding(3).contentShape(Circle()).padding(-3) // 44 pt target
         }
         .menuOrder(.fixed)
-        .accessibilityLabel("Attach, or create here")
+        .accessibilityLabel(threadMode ? "Attach a photo, file or recording" : "Attach, or create here")
         .accessibilityIdentifier("composer-add")
     }
 
@@ -385,6 +401,7 @@ struct Composer: View {
         picked = []
         refs = []
         attachments = []
+        thumbs = [:]
         announce = false
         notes = [:]
         sent += 1
@@ -406,6 +423,25 @@ struct Composer: View {
         if let a = model.saveAttachment(data, name: url.lastPathComponent, mime: mime, width: nil, height: nil) { attachments.append(a) }
     }
 
+    func attachImages(_ images: [UIImage]) {
+        guard !images.isEmpty else { return }
+        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+        Task {
+            for img in images {
+                let encoded: (Data, Int, Int)? = await Task.detached(priority: .userInitiated) {
+                    guard let jpeg = img.jpegData(compressionQuality: 0.85) else { return nil }
+                    return (jpeg, Int(img.size.width * img.scale), Int(img.size.height * img.scale))
+                }.value
+                guard let (jpeg, w, h) = encoded else { continue }
+                let name = "photo-\(Int.now).jpg"
+                if let a = model.saveAttachment(jpeg, name: name, mime: "image/jpeg", width: w, height: h) {
+                    thumbs[a.file] = img
+                    attachments.append(a)
+                }
+            }
+        }
+    }
+
     func load(_ items: [PhotosPickerItem]) {
         guard !items.isEmpty else { return }
         photos = []
@@ -416,6 +452,7 @@ struct Composer: View {
                 let jpeg = img?.jpegData(compressionQuality: 0.85) ?? data
                 let name = "photo-\(Int.now).jpg"
                 if let a = model.saveAttachment(jpeg, name: name, mime: "image/jpeg", width: img.map { Int($0.size.width * $0.scale) }, height: img.map { Int($0.size.height * $0.scale) }) {
+                    if let img { thumbs[a.file] = img }
                     attachments.append(a)
                 }
             }

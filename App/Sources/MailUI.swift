@@ -347,8 +347,8 @@ struct MailThreadView: View {
                 VStack(alignment: .leading, spacing: 0) {
                     sendLine(t)
                     Composer(group: group, placeholder: "Comment for the team", autoFocus: focusReply, threadMode: true,
-                             draftKey: "t:\(group):\(t.id)") { text, _, _ in
-                        if let root = t.root { model.reply(text, in: group, to: root) }
+                             draftKey: "t:\(group):\(t.id)") { text, files, _ in
+                        if let root = t.root { model.reply(text, in: group, to: root, attachments: files) }
                     }
                 }
                 .padding(.top, 4)

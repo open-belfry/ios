@@ -21,12 +21,16 @@ struct MessageField: UIViewRepresentable {
     /// What VoiceOver calls the field (the placeholder is drawn by the composer).
     var label = "Message"
     var maxLines = 6
+    var identifier = "composer-field"
+    /// Called when the user pastes one or more images from the clipboard.
+    var onPasteImages: (([UIImage]) -> Void)? = nil
 
     func makeCoordinator() -> Coordinator { Coordinator(self) }
 
     func makeUIView(context: Context) -> UITextView {
-        let v = UITextView()
+        let v = PasteTextView()
         v.delegate = context.coordinator
+        v.onPasteImages = onPasteImages
         v.backgroundColor = .clear
         v.font = UIFont.preferredFont(forTextStyle: .body)
         v.adjustsFontForContentSizeCategory = true
@@ -36,7 +40,7 @@ struct MessageField: UIViewRepresentable {
         v.isScrollEnabled = false
         v.showsVerticalScrollIndicator = false
         v.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
-        v.accessibilityIdentifier = "composer-field"
+        v.accessibilityIdentifier = identifier
         v.text = text
         context.coordinator.mark(v)
         return v
@@ -45,7 +49,9 @@ struct MessageField: UIViewRepresentable {
     func updateUIView(_ v: UITextView, context: Context) {
         let c = context.coordinator
         c.parent = self
+        (v as? PasteTextView)?.onPasteImages = onPasteImages
         if v.accessibilityLabel != label { v.accessibilityLabel = label }
+        if v.accessibilityIdentifier != identifier { v.accessibilityIdentifier = identifier }
         if v.text != text {
             // the model changed the text (a pick, Send, a draft): the caret goes to its end
             v.text = text
@@ -109,5 +115,34 @@ struct MessageField: UIViewRepresentable {
 
         func textViewDidBeginEditing(_ v: UITextView) { if !parent.focused { parent.focused = true } }
         func textViewDidEndEditing(_ v: UITextView) { if parent.focused { parent.focused = false } }
+    }
+}
+
+/// UITextView that offers Paste when the clipboard holds an image and forwards pasted images.
+private final class PasteTextView: UITextView {
+    var onPasteImages: (([UIImage]) -> Void)?
+
+    override func canPerformAction(_ action: Selector, withSender sender: Any?) -> Bool {
+        if action == #selector(UIResponderStandardEditActions.paste(_:)),
+           onPasteImages != nil,
+           UIPasteboard.general.hasImages {
+            return true
+        }
+        return super.canPerformAction(action, withSender: sender)
+    }
+
+    override func paste(_ sender: Any?) {
+        if let onPasteImages, UIPasteboard.general.hasImages {
+            let imgs = UIPasteboard.general.images ?? []
+            if !imgs.isEmpty {
+                onPasteImages(imgs)
+                return
+            }
+            if let img = UIPasteboard.general.image {
+                onPasteImages([img])
+                return
+            }
+        }
+        super.paste(sender)
     }
 }

@@ -1303,10 +1303,10 @@ final class AppModel: ObservableObject {
         hiddenPins = Set(list)
     }
 
-    func reply(_ text: String, in group: String, to root: Message) {
+    func reply(_ text: String, in group: String, to root: Message, attachments: [Attachment] = []) {
         var d = Actions.postThreadReply(group, rootId: root.ev.id, rootPubkey: root.ev.pubkey, rootKind: root.ev.kind, text: text)
         d.tags += takePreview(group)
-        engine?.enqueue(d)
+        engine?.enqueue(d, attachments: attachments)
     }
 
     func toggleReaction(_ emoji: String, on m: Message, in group: String) {

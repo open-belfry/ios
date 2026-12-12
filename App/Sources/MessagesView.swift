@@ -406,6 +406,13 @@ struct ConversationView: View {
     @State private var subject = ""
     @State private var error: String?
     @State private var sending = 0
+    private struct PastedPhoto: Identifiable {
+        let id = UUID().uuidString
+        let file: OutgoingFile
+        let thumb: UIImage
+    }
+    @State private var composerFocused = false
+    @State private var pastedPhotos = [PastedPhoto]()
     /// The link whose preview was closed with ✕ (sent with ["preview","none"]).
     @State private var previewOff: String?
     /// The Encryption screen, pushed by the lock and by a device line.
@@ -685,16 +692,44 @@ struct ConversationView: View {
                         .composerField()
                 .fixedSize(horizontal: false, vertical: true)
                 }
+                if !pastedPhotos.isEmpty {
+                    FlowRow(spacing: 6) {
+                        ForEach(pastedPhotos) { p in
+                            HStack(spacing: 6) {
+                                Image(uiImage: p.thumb).resizable().scaledToFill()
+                                    .frame(width: 24, height: 24).clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
+                                Text("Photo").lineLimit(1).font(.caption)
+                                Button { pastedPhotos.removeAll { $0.id == p.id } } label: { Image(systemName: "xmark.circle.fill") }
+                                    .accessibilityLabel("Remove photo")
+                            }
+                            .padding(6).background(.thinMaterial, in: Capsule())
+                        }
+                    }
+                }
                 // the channel composer's shape: a capsule field with Send inside it
-                let can = !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                let can = !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !pastedPhotos.isEmpty
                 HStack(alignment: .bottom, spacing: 8) {
                 if !mail { DmAddMenu(conv: conv, error: $error) }
                 HStack(alignment: .bottom, spacing: 0) {
-                    TextField(mail ? (MailThreads.isNewMail(conv) ? "Write an e-mail" : "Reply by e-mail") : (notes ? "Note to myself" : "Message"), text: $text, axis: .vertical)
-                        .font(.body)
-                        .lineLimit(1...8)
-                        .padding(.leading, 14).padding(.trailing, 6).padding(.vertical, 8)
-                        .frame(minHeight: 38)
+                    if mail {
+                        TextField(MailThreads.isNewMail(conv) ? "Write an e-mail" : "Reply by e-mail", text: $text, axis: .vertical)
+                            .font(.body)
+                            .lineLimit(1...8)
+                            .padding(.leading, 14).padding(.trailing, 6).padding(.vertical, 8)
+                            .frame(minHeight: 38)
+                    } else {
+                        let ph = notes ? "Note to myself" : "Message"
+                        MessageField(text: $text, focused: $composerFocused, marks: [], tint: UIColor(Color.brand),
+                                     label: ph, identifier: "dm-field", onPasteImages: { pasteImages($0) })
+                            .overlay(alignment: .topLeading) {
+                                if text.isEmpty {
+                                    Text(ph).font(.body).foregroundStyle(.tertiary)
+                                        .lineLimit(1).allowsHitTesting(false).accessibilityHidden(true)
+                                }
+                            }
+                            .padding(.leading, 14).padding(.trailing, 6).padding(.vertical, 8)
+                            .frame(minHeight: 38)
+                    }
                     Button(action: send) {
                         Image(systemName: "arrow.up").font(.system(size: 15, weight: .bold))
                             .foregroundStyle(can ? Theme.onAccent : Color.secondary)
@@ -722,9 +757,29 @@ struct ConversationView: View {
         threadOf = DmThreadRoute(conv: conv, root: d.rid)
     }
 
+    private func pasteImages(_ images: [UIImage]) {
+        guard !images.isEmpty else { return }
+        let guest = model.derive.amGuest
+        let limit = guest ? DmFiles.guestMaxBytes : DmFiles.maxBytes
+        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+        Task {
+            for img in images {
+                let encoded: (Data, String)? = await Task.detached(priority: .userInitiated) {
+                    guard let jpeg = img.jpegData(compressionQuality: 0.85) else { return nil }
+                    return (jpeg, "\(Int(img.size.width * img.scale))x\(Int(img.size.height * img.scale))")
+                }.value
+                guard let (jpeg, dim) = encoded else { continue }
+                if jpeg.count > limit { error = DmFiles.tooLarge(guest: guest); continue }
+                let file = OutgoingFile(data: jpeg, mime: "image/jpeg", name: nil, dim: dim)
+                pastedPhotos.append(PastedPhoto(file: file, thumb: img))
+            }
+        }
+    }
+
     func send() {
         let t = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !t.isEmpty, let dms = model.dms else { return }
+        let files = pastedPhotos.map(\.file)
+        guard (!t.isEmpty || !files.isEmpty), let dms = model.dms else { return }
         if MailThreads.isNewMail(conv), subject.trimmingCharacters(in: .whitespaces).isEmpty {
             error = "Give it a subject: it names the thread."
             return
@@ -733,6 +788,8 @@ struct ConversationView: View {
         model.typing.sent(place: Typing.place(conv: conv))
         sending += 1
         text = ""
+        let keptPhotos = pastedPhotos
+        pastedPhotos = []
         let preview = model.dmPreviewTags(t, conv: conv, off: previewOff)
         previewOff = nil
         // a new e-mail lives in the thread its subject names (Xavier, 2026-12-08: after Send the
@@ -748,6 +805,8 @@ struct ConversationView: View {
                 if MailThreads.isMail(at) {
                     let target = try await dms.sendMail(t, in: at, subject: subject, fromName: model.realName(model.me))
                     if fresh { moved = target; subject = "" }
+                } else if !files.isEmpty {
+                    try await dms.sendFiles(files, caption: t.isEmpty ? nil : t, in: conv, guest: model.derive.amGuest)
                 } else {
                     try await dms.send(t, in: conv, preview: preview)
                 }
@@ -755,6 +814,7 @@ struct ConversationView: View {
                 // refused before it was kept (no address, no bridge): back on the new e-mail, text kept
                 if fresh { moved = nil }
                 text = t
+                pastedPhotos = keptPhotos
                 self.error = (error as? BelfryError)?.errorDescription ?? "Not sent. Try again."
             }
         }
