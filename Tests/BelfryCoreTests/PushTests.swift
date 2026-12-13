@@ -101,4 +101,11 @@ final class PushVectorTests: XCTestCase {
         XCTAssertFalse(Push.isOwnEcho(type: "mention", lastSent: 1000, now: 1001))
         XCTAssertFalse(Push.isOwnEcho(type: "dm", lastSent: 0, now: 10))
     }
+
+    /// CH-101: a mention in a to-do comment opens the to-do (url …/#/c/<group>/todo/<to-do id>).
+    func testTodoMentionRoute() {
+        let t = String(repeating: "c", count: 64)
+        XCTAssertEqual(Push.route("https://chat.belfry.sh/#/c/general/todo/\(t)", domain: "belfry.sh"), .todo("general", task: t))
+        XCTAssertEqual(Push.route("https://chat.belfry.sh/#/c/general/todo/nothex", domain: "belfry.sh"), .home)
+    }
 }

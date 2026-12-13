@@ -178,6 +178,7 @@ extension AppModel {
         switch Push.route(url, domain: config.domain) {
         case .channel(let id, let message): pushOpen = PushOpen(channel: id, message: message)
         case .thread(let id, let root): pushOpen = PushOpen(channel: id, message: nil, thread: root)
+        case .todo(let id, let task): openTodo = TodoKey(group: id, task: task)
         case .messages: pushOpen = PushOpen(channel: nil, message: nil, dmFrom: from.flatMap { isHex64($0) ? $0 : nil })
         case .home: break
         }
