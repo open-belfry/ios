@@ -157,6 +157,8 @@ struct OutsideRequestsRow: View {
 
 /// messages/outside-requests: swipe right Accept, left Delete or Block.
 struct OutsideRequestsScreen: View {
+    /// Its route: never a conversation ("x:" + a key is; this is no key).
+    static let route = "x:requests"
     @EnvironmentObject var model: AppModel
     @Environment(\.openConversation) private var navigate
     @State private var blocking: String?
@@ -277,7 +279,16 @@ struct OutsidePrivacySection: View {
     @State private var busy = false
     var body: some View {
         Group {
-            if let s = state, s.available {
+            if state == nil, error == nil {
+                // asked of the belfry: the row with a spinner (a view, so the task runs)
+                Section {
+                    HStack {
+                        Text("People outside \(model.communityName) can message me")
+                        Spacer()
+                        ProgressView()
+                    }
+                }
+            } else if let s = state, s.available {
                 Section {
                     Toggle("People outside \(model.communityName) can message me", isOn: Binding(get: { s.on }, set: { v in
                         busy = true; error = nil
@@ -348,7 +359,9 @@ extension Demo {
     }
 
     @MainActor static func openOutside(_ screen: String, model: AppModel, requests: () -> Void, open: (String) -> Void) async {
-        try? await Task.sleep(nanoseconds: 800_000_000)
+        // after the demo's seeding: what the screen needs is there
+        for _ in 0..<10 where (model.dms?.requests() ?? []).isEmpty { try? await Task.sleep(nanoseconds: 500_000_000) }
+        try? await Task.sleep(nanoseconds: 500_000_000)
         switch screen {
         case "outsiderequests": requests()
         case "outsiderequest", "outsideblock": open(Outside.conv(ines))

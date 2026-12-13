@@ -14,7 +14,6 @@ struct MessagesView: View {
     /// each comes later.
     @AppStorage("messages-filter") private var filterKey = "all"
     @State private var noAgentsShot = false
-    @State private var requestsOpen = false
 
     private var agentsOnly: Bool { filterKey == "agents" }
 
@@ -71,7 +70,7 @@ struct MessagesView: View {
             }
             // messages/outside-requests-row: first messages from people outside, on top (MSG-99)
             if !reqs.isEmpty {
-                Button { requestsOpen = true } label: { OutsideRequestsRow(list: reqs).contentShape(Rectangle()) }
+                Button { navigate(OutsideRequestsScreen.route) } label: { OutsideRequestsRow(list: reqs).contentShape(Rectangle()) }
                     .buttonStyle(.plain)
             }
             if !model.me.isEmpty, !agentsOnly {
@@ -141,7 +140,6 @@ struct MessagesView: View {
         .drawerItem()
         .sheet(isPresented: $newOne) { NewConversation() }
         .navigationDestination(isPresented: $how) { UnlockHowScreen() }
-        .navigationDestination(isPresented: $requestsOpen) { OutsideRequestsScreen() }
         .onDisappear { model.messagesOpen = false }
         .onAppear {
             model.messagesOpen = true
@@ -153,7 +151,7 @@ struct MessagesView: View {
             if screen == "messagesnoagent" { noAgentsShot = true }
             if screen == "newmessage" || screen == "outsidenew" { newOne = true }
             // boards messages/outside-*: the requests, a request opened, the conversation
-            if screen.hasPrefix("outside") { Task { @MainActor in await Demo.openOutside(screen, model: model, requests: { requestsOpen = true }, open: { navigate($0) }) } }
+            if screen.hasPrefix("outside") { Task { @MainActor in await Demo.openOutside(screen, model: model, requests: { navigate(OutsideRequestsScreen.route) }, open: { navigate($0) }) } }
             if ["conversation", "mail", "encmail", "encmaildevices", "sendstill", "sendnotyet", "sendwhy", "tickssheet", "dmfiles", "dmfilessending", "ogdm"].contains(screen) {
                 // the demo's e-mail may still be on its way in: look a few times
                 Task { @MainActor in
