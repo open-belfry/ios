@@ -257,7 +257,7 @@ struct AddedSessionsBubble: View {
                     Text(Self.title(list.count)).font(.subheadline.weight(.semibold))
                     VStack(alignment: .leading, spacing: 3) {
                         ForEach(list) { n in
-                            Label { Text("\(n.name) · \(Self.openedAt(n.at))") } icon: { Image(systemName: n.kind.icon) }
+                            Label { Text("\(n.name) · \(Self.openedAt(n.at))") } icon: { Image(systemName: n.kind.icon).frame(width: 22) }
                                 .font(.subheadline)
                                 .labelStyle(.titleAndIcon)
                                 .accessibilityIdentifier("added-line")
