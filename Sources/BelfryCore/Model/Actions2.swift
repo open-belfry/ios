@@ -297,8 +297,12 @@ public extension Actions {
         return Draft(kind: 2101, tags: [["e", task.id], ["action", "unassign"], ["p", a]] + taskTags(group))
     }
 
+    /// A to-do comment (CH-101): as a kind 9 for files and mentions: the file's address in the text +
+    /// one `imeta` per file (added at send time by the outbox), `nostr:npub…` + one `p` per person,
+    /// channel references in the text; after ["e", task] and the group's tags.
     static func commentTask(_ group: String, taskId: String, text: String) -> Draft {
-        Draft(kind: 2103, content: text.sliceUnits(2000), tags: [["e", taskId]] + taskTags(group))
+        let t = text.sliceUnits(2000)
+        return Draft(kind: 2103, content: t, tags: [["e", taskId]] + taskTags(group) + Mentions.tags(t))
     }
 
     // ---- proposals ----
