@@ -260,6 +260,7 @@ struct AddedSessionsBubble: View {
                             Label { Text("\(n.name) · \(Self.openedAt(n.at))") } icon: { Image(systemName: n.kind.icon).frame(width: 22) }
                                 .font(.subheadline)
                                 .labelStyle(.titleAndIcon)
+                                .fixedSize(horizontal: false, vertical: true) // wraps, never "12:15…"
                                 .accessibilityIdentifier("added-line")
                         }
                     }
