@@ -10,7 +10,8 @@ struct SealedLock: View {
     let action: () -> Void
     var body: some View {
         Button(action: action) {
-            Image(systemName: "lock.fill").font(.system(size: 10, weight: .semibold)).foregroundStyle(.secondary)
+            // MSG-104: end-to-end = the double lock
+            DoubleLockIcon(size: 13).foregroundStyle(.secondary)
                 .frame(width: 30, height: 30)
                 .contentShape(Rectangle())
         }

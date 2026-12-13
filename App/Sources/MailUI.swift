@@ -248,6 +248,8 @@ struct MailThreadView: View {
     @State private var error: String?
     @State private var actionsFor: Message?
     @State private var assigning = false
+    /// The through-the-belfry lock sheet (email/thread-lock-sheet).
+    @State private var lockOpen = false
 
     enum Entry: Identifiable {
         case mail(MailItem)
@@ -367,7 +369,8 @@ struct MailThreadView: View {
         .toolbar {
             ToolbarItem(placement: .principal) {
                 OneHeader(title: t.subject.isEmpty ? "E-mail" : t.subject, items: headerItems(t, d), open: pull != .closed,
-                          width: OneHeader.gap(leading: 1, trailing: MailAssign.mayAssign(model, group) && t.root != nil && t.state.assignee != nil ? 1 : 0)) { togglePull() }
+                          width: OneHeader.gap(leading: 1, trailing: MailAssign.mayAssign(model, group) && t.root != nil && t.state.assignee != nil ? 1 : 0),
+                          lockTap: { hideKeyboard(); lockOpen = true }) { togglePull() }
                     .accessibilityIdentifier("mail-header")
             }
             // CH-92: Unassign in ⋯
@@ -382,6 +385,12 @@ struct MailThreadView: View {
             }
         }
         .sheet(item: $actionsFor) { m in MessageActions(m: m, group: group, onReply: {}, onOpenThread: {}, onEdit: {}) }
+        .lockPathSheet(.channelMail(channel: "#" + (d.group(group)?.name ?? "contact")), isPresented: $lockOpen)
+        .task {
+            guard model.launch.screen == "mailthreadlock" else { return }
+            try? await Task.sleep(nanoseconds: 1_500_000_000)
+            lockOpen = true
+        }
         .sheet(isPresented: $assigning) {
             AssignPickerSheet(subtitle: t.subject.isEmpty ? "(no subject)" : t.subject, group: group, current: t.state.assignee,
                               secondary: { pk in MailAssign.hasWords(d, group, pk) },
@@ -409,6 +418,7 @@ struct MailThreadView: View {
         var lead = HeaderItem(key: "lead", icon: nil, text: "From \(t.senderFirstName)", label: "From \(fullName(t))", accent: true)
         // CH-99: the sender's face leads the row, not a mail icon
         lead.face = HeaderFace(address: t.address, name: t.name.isEmpty ? nil : t.name, unverified: !t.senderProven)
+        lead.lock = true // MSG-103: the same through-the-belfry lock as an outside conversation
         var items = [lead]
         items.append(HeaderItem(key: "state", icon: nil, text: s.status.label, label: s.status.label, chip: true, tint: s.status.tint))
         if let a = s.assignee {

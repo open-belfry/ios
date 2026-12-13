@@ -163,6 +163,13 @@ shot 211h-outside-failed outsidefailed light
 shot 211i-outside-lock outsidelock light
 shot 211j-outside-new outsidenew light
 shot 211k-outside-privacy outsideprivacy light
+# 2026-12-14 the lock sheets (APPROVED, still path sketch) and the MSG-104 locks
+shot 212a-lock-outside-dark outsidelock dark
+shot 212b-lock-e2e e2elock light
+shot 212c-lock-e2e-dark e2elock dark
+shot 212d-lock-mail maillock light
+shot 212e-lock-mailthread mailthreadlock light
+shot 212f-lock-mailthread-dark mailthreadlock dark
 # 2026-11-21: Close on a request card (belfry:request-close) and its question
 shot 150c-request-close reqclose light
 shot 150d-request-close-dark reqclose dark

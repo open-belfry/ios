@@ -22,28 +22,18 @@ struct OutsideFace: View {
     }
 }
 
-/// The through-the-belfry lock (MSG-98, MSG-103): a lock with the belfry's bell in it, never the
-/// end-to-end lock. A tap explains it.
+/// The through-the-belfry lock (MSG-98, MSG-103, MSG-104), never the end-to-end one. A tap explains it.
 struct BelfryLockIcon: View {
+    // MSG-104: through the belfry = the plain single lock (the belfry cut-out of f1e3178 is gone)
     var size: CGFloat = 13
-    var body: some View {
-        Image(systemName: "lock.fill")
-            .font(.system(size: size, weight: .semibold))
-            .overlay(alignment: .bottom) {
-                Image(systemName: "bell.fill")
-                    .font(.system(size: size * 0.36, weight: .bold))
-                    .foregroundStyle(Color(uiColor: .systemBackground))
-                    .offset(y: -size * 0.12)
-            }
-            .accessibilityHidden(true)
-    }
+    var body: some View { PlainLockIcon(size: size) }
 }
 
 struct BelfryLockButton: View {
-    enum Kind { case nostr(name: String), mail(name: String, address: String, team: Bool) }
+    typealias Kind = LockPath.Kind
     let kind: Kind
     var size: CGFloat = 13
-    /// Opens by itself (the screenshot `outsidelock`).
+    /// Opens by itself (the screenshots `outsidelock`, `maillock`, `mailthreadlock`).
     var openAtStart = false
     @State private var open = false
     var body: some View {
@@ -54,57 +44,11 @@ struct BelfryLockButton: View {
         .buttonStyle(.plain)
         .accessibilityLabel("Through your belfry: how this conversation travels")
         .accessibilityIdentifier("belfry-lock")
-        .sheet(isPresented: $open) { BelfryLockSheet(kind: kind).presentationDetents([.medium, .large]) }
+        .lockPathSheet(kind, isPresented: $open)
         .task {
             guard openAtStart else { return }
             try? await Task.sleep(nanoseconds: 1_500_000_000)
             open = true
-        }
-    }
-}
-
-/// "Through your belfry" (messages/outside-lock-sheet, e-mail's thread-lock-sheet): the approved
-/// words; the path sketch waits for Xavier's choice.
-struct BelfryLockSheet: View {
-    @Environment(\.dismiss) private var dismiss
-    let kind: BelfryLockButton.Kind
-    var body: some View {
-        NavigationStack {
-            ScrollView {
-                VStack(spacing: 14) {
-                    BelfryLockIcon(size: 30).foregroundStyle(.secondary).padding(.top, 8)
-                    Text("Through your belfry").font(.title3.weight(.semibold))
-                    Text(sub).font(.subheadline).foregroundStyle(.secondary).multilineTextAlignment(.center)
-                    VStack(alignment: .leading, spacing: 10) {
-                        ForEach(lines, id: \.self) { Text($0) }
-                    }
-                    .font(.body)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                }
-                .padding(20)
-            }
-            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("OK") { dismiss() } } }
-            .accessibilityIdentifier("belfry-lock-sheet")
-        }
-    }
-
-    private var sub: String {
-        switch kind {
-        case .nostr(let name): return "Conversation with \(name)"
-        case .mail(let name, let address, _): return "E-mail with \(name)" + (address.isEmpty || address == name ? "" : " (\(address))")
-        }
-    }
-
-    private var lines: [String] {
-        switch kind {
-        case .nostr:
-            return ["These messages travel in the standard Nostr format. Your belfry receives them, encrypts them for your devices at once and keeps no readable copy.",
-                    "Their app and relays are outside your belfry.",
-                    "Read receipts and typing are not sent outside.",
-                    "Like e-mail, it’s not end-to-end encrypted. Messages between members are."]
-        case .mail(_, _, let team):
-            return ["Like any e-mail, it is encrypted on the way, and your belfry’s server can read it as it passes.",
-                    "Their mail server is outside your belfry."] + (team ? ["Comments for the team never leave the belfry."] : [])
         }
     }
 }

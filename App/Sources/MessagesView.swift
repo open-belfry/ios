@@ -152,13 +152,13 @@ struct MessagesView: View {
             if screen == "newmessage" || screen == "outsidenew" { newOne = true }
             // boards messages/outside-*: the requests, a request opened, the conversation
             if screen.hasPrefix("outside") { Task { @MainActor in await Demo.openOutside(screen, model: model, requests: { navigate(OutsideRequestsScreen.route) }, open: { navigate($0) }) } }
-            if ["conversation", "mail", "encmail", "encmaildevices", "sendstill", "sendnotyet", "sendwhy", "tickssheet", "dmfiles", "dmfilessending", "ogdm"].contains(screen) {
+            if ["conversation", "mail", "maillock", "encmail", "encmaildevices", "sendstill", "sendnotyet", "sendwhy", "tickssheet", "dmfiles", "dmfilessending", "ogdm"].contains(screen) {
                 // the demo's e-mail may still be on its way in: look a few times
                 Task { @MainActor in
                     for _ in 0..<6 {
                         try? await Task.sleep(nanoseconds: 700_000_000)
                         let list = model.dms?.threads() ?? []
-                        let wantsMail = ["mail", "encmail", "encmaildevices"].contains(screen)
+                        let wantsMail = ["mail", "maillock", "encmail", "encmaildevices"].contains(screen)
                         // the send screens: the conversation holding the demo's message not out yet (Ana's)
                         let sending = ["sendstill", "sendnotyet", "sendwhy"].contains(screen)
                         let pick = wantsMail ? list.first { MailThreads.isMail($0.conv) }
@@ -190,7 +190,7 @@ struct MessagesView: View {
             // format 3 (Encrypted canvas): Notes to myself, Lina's conversation
             if ["e3notes", "e3noteswho"].contains(screen) { DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) { navigate(Notes.conv(model.me)) } }
             if ["e3who", "e3earlierthread", "e3asked"].contains(screen) { DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) { navigate("n:" + Demo.signer("lina").pubkey) } }
-            if ["encthread", "encdevices", "encdeviceswaiting", "encshare", "encwaiting", "encheld"].contains(screen) {
+            if ["encthread", "e2elock", "encdevices", "encdeviceswaiting", "encshare", "encwaiting", "encheld"].contains(screen) {
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) { navigate("n:" + Demo.signer("lina").pubkey) }
             }
             if screen == "encgroup" { DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) { navigate(Demo.groupConv(me: model.me)) } }
@@ -428,6 +428,8 @@ struct ConversationView: View {
     @State private var previewOff: String?
     /// The Encryption screen, pushed by the lock and by a device line.
     @State private var encryption = false
+    /// The end-to-end lock sheet (MSG-104: it opens first; its last row pushes `encryption`'s screen).
+    @State private var e2eLock = false
     /// The amber line's sheet: share history with someone's new device.
     @State private var sharing: DeviceNotice?
     @State private var how = false
@@ -609,7 +611,7 @@ struct ConversationView: View {
                                         .buttonStyle(.plain)
                                         .accessibilityLabel("Open \(convName(model, conv))’s profile")
                                         .accessibilityIdentifier("dm-header")
-                                        if sealed != nil || model.sealed.notAllowed { SealedLock { hideKeyboard(); encryption = true }.frame(width: 18, height: 16) }
+                                        if sealed != nil || model.sealed.notAllowed { SealedLock { hideKeyboard(); e2eLock = true }.frame(width: 18, height: 16) }
                                         Button { model.openProfile = peer } label: {
                                             Image(systemName: "chevron.right").font(.system(size: 8, weight: .bold)).foregroundStyle(.tertiary)
                                                 .padding(.leading, 3).frame(height: 16).contentShape(Rectangle())
@@ -627,7 +629,7 @@ struct ConversationView: View {
                 }
             } else if notes, model.sealed.format3 {
                 // format 3: "Encrypted for your N devices" under the name; a tap: Who can read this
-                ToolbarItem(placement: .principal) { Enc3NotesHeader { hideKeyboard(); encryption = true } }
+                ToolbarItem(placement: .principal) { Enc3NotesHeader { hideKeyboard(); e2eLock = true } }
             } else if sealed != nil || model.sealed.notAllowed || (notes && model.notesLocked) || (mail && !MailThreads.isNewMail(conv)) {
                 // a group, an e-mail thread: its title with the lock (always while this device is not allowed);
                 // an e-mail thread names the address its replies go to under the subject (Xavier,
@@ -639,9 +641,10 @@ struct ConversationView: View {
                                 .font(.headline).lineLimit(1)
                             if mail, !MailThreads.isNewMail(conv), !model.sealed.notAllowed {
                                 // MSG-103: an e-mail thread carries the through-the-belfry lock, never the end-to-end one
-                                BelfryLockButton(kind: .mail(name: convName(model, conv), address: MailThreads.address(conv), team: false), size: 12)
+                                BelfryLockButton(kind: .mail(name: convName(model, conv), address: MailThreads.address(conv), team: false), size: 12,
+                                                 openAtStart: model.launch.screen == "maillock")
                             } else if sealed != nil || model.sealed.notAllowed || (notes && model.notesLocked) {
-                                SealedLock { hideKeyboard(); encryption = true }.frame(width: 24, height: mail ? 22 : 30)
+                                SealedLock { hideKeyboard(); e2eLock = true }.frame(width: 24, height: mail ? 22 : 30)
                             }
                         }
                         if mail, !MailThreads.isNewMail(conv), !MailThreads.address(conv).isEmpty {
@@ -656,6 +659,7 @@ struct ConversationView: View {
         }
         .navigationDestination(item: $threadOf) { r in DmThreadView(conv: r.conv, root: r.root) }
         .navigationDestination(isPresented: $encryption) { EncryptionScreen(conv: conv) }
+        .lockPathSheet(.e2e, isPresented: $e2eLock, who: conv)
         .navigationDestination(isPresented: $how) { UnlockHowScreen() }
         .sheet(item: $sharing) { n in ShareHistorySheet(conv: conv, notice: n) }
         .task {
@@ -669,6 +673,7 @@ struct ConversationView: View {
                 if let r = DmThreads.split(model.dms?.thread(conv) ?? []).replies.keys.sorted().first { threadOf = DmThreadRoute(conv: conv, root: r) }
                 return
             }
+            if screen == "e2elock" { try? await Task.sleep(nanoseconds: 900_000_000); e2eLock = true; return }
             guard ["encdevices", "encdeviceswaiting", "encgroup", "encmaildevices", "encshare", "e3noteswho", "e3who"].contains(screen) else { return }
             try? await Task.sleep(nanoseconds: 700_000_000) // after the push: the picture is taken 6 s after launch
             if screen == "encshare" { sharing = sealed?.notices.first { $0.what == .locked } } else { encryption = true }
