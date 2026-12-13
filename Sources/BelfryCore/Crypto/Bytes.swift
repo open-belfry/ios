@@ -117,7 +117,7 @@ public enum BelfryError: Error, Equatable, LocalizedError {
         case .crypto(let s): return "Crypto: \(s)"
         case .invalid(let s): return s
         case .network(let s): return s
-        case .relay(let s): return s
+        case .relay(let s): return Refusal.shown(s) // a relay's own text never as the sentence (the lead, 2026-12-10)
         case .signer(let s): return s
         case .notSignedIn: return "Not signed in."
         }

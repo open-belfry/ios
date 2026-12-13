@@ -713,8 +713,8 @@ struct DevicesView: View {
 
     var body: some View {
         List {
-            ForEach(model.sealed.added) { n in
-                DeviceAddedCard(notice: n).listRowInsets(EdgeInsets(top: 4, leading: 4, bottom: 4, trailing: 4)).listRowBackground(Color.clear)
+            if !model.sealed.added.isEmpty {
+                AddedSessionsBubble(manage: false).listRowInsets(EdgeInsets(top: 4, leading: 4, bottom: 4, trailing: 4)).listRowBackground(Color.clear)
             }
             // this device is signed in but not allowed yet (the lead, 2026-11-22: Devices listed
             // the sessions and said nothing about it)

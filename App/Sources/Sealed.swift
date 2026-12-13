@@ -517,6 +517,7 @@ extension Demo {
         // boards messages/encryption-device-added, -devices-added (canvas v183)
         case "encdeviceadded", "encdevicesadded":
             s.added = [AddedNotice(id: "mac", name: "Safari on Mac", kind: .computer, at: now - 40)]
+            if screen == "encdevicesadded" { s.added.append(AddedNotice(id: "ipad", name: "Belfry on iPad", kind: .tablet, at: now - 26 * 3600)) }
         case "encdeviceswaiting":
             s.notAllowed = true
             s.askedAt = now - 1500

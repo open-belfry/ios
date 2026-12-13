@@ -79,8 +79,8 @@ struct EncryptionScreen: View {
         let mail = s.others.contains { $0.mailName != nil }
         let f3 = model.sealed.format3
         List {
-            ForEach(model.sealed.added) { n in
-                DeviceAddedCard(notice: n).listRowInsets(EdgeInsets(top: 4, leading: 4, bottom: 4, trailing: 4)).listRowBackground(Color.clear)
+            if !model.sealed.added.isEmpty {
+                AddedSessionsBubble().listRowInsets(EdgeInsets(top: 4, leading: 4, bottom: 4, trailing: 4)).listRowBackground(Color.clear)
             }
             // this device is not allowed yet: said first, with the way out (the lead, 2026-11-22)
             if model.sealed.notAllowed {
@@ -219,50 +219,80 @@ struct EncryptionScreen: View {
     }
 }
 
-/// A device was added to my devices without a prompt here (boards messages/encryption-device-added,
-/// -devices-added; sealed.md 5.2 step 2a): on top of Messages, in Devices and in Encryption, until
-/// "It was me" or Remove. Remove asks first: the device is signed out and the lock changes.
-struct DeviceAddedCard: View {
+/// Devices added to my devices without a prompt here (sealed.md 5.2 step 2a), said in ONE bubble
+/// (Xavier, 2026-12-10; board messages/encryption-sessions-opened, drawn as the web shipped it:
+/// chat 7e11652, Sealed.tsx AddedBanner): "A session has been recently opened" / "N sessions have
+/// been recently opened", one line per device "<name> · <when>", "Manage your sessions ›" (Devices,
+/// where Remove is, per device) and × = "It was me" for every device listed at the tap, on all my
+/// devices (one confirmation per device, as before), locked while it runs. Replaces the cards of
+/// one device each.
+struct AddedSessionsBubble: View {
     @EnvironmentObject var model: AppModel
-    let notice: AddedNotice
-    @State private var asking = false
-    @State private var error: String?
+    /// Shows "Manage your sessions ›" (not on Devices itself).
+    var manage = true
+    @State private var busy = false
 
-    static func when(_ at: Int, now: Int = Int(Date().timeIntervalSince1970)) -> String {
-        if now - at < 120 { return "just now" }
-        if now - at < 3600 { return "\((now - at) / 60) min ago" }
-        let today = Calendar.current.isDateInToday(Date(timeIntervalSince1970: TimeInterval(at)))
-        return today ? "at " + Format.time(at) : "on " + Format.day(at)
+    static func title(_ n: Int) -> String {
+        n == 1 ? "A session has been recently opened" : "\(n) sessions have been recently opened"
+    }
+
+    /// "Today, 14:05" · "2 Dec, 14:05" · "2 Dec 2025, 14:05" (the web's openedAt)
+    static func openedAt(_ at: Int, now: Date = Date()) -> String {
+        let d = Date(timeIntervalSince1970: TimeInterval(at))
+        let t = d.formatted(date: .omitted, time: .shortened)
+        if Calendar.current.isDate(d, inSameDayAs: now) { return "Today, " + t }
+        let sameYear = Calendar.current.component(.year, from: d) == Calendar.current.component(.year, from: now)
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "en_GB")
+        f.setLocalizedDateFormatFromTemplate(sameYear ? "d MMM" : "d MMM yyyy")
+        return f.string(from: d) + ", " + t
     }
 
     var body: some View {
-        HStack(alignment: .top, spacing: 10) {
-            Image(systemName: notice.kind.icon).foregroundStyle(.secondary).frame(width: 22).padding(.top, 2).accessibilityHidden(true)
-            VStack(alignment: .leading, spacing: 4) {
-                Text("\(notice.name) was added \(DeviceAddedCard.when(notice.at))").font(.subheadline.weight(.semibold))
-                Text("It can read your conversations.").font(.subheadline)
-                if let error { Text(error).font(.footnote).foregroundStyle(.red) }
-                HStack(spacing: 18) {
-                    BusyButton("Not you? Remove it", role: .destructive) { asking = true }
-                        .accessibilityIdentifier("added-remove")
-                    Button("It was me") { model.ackAdded(notice) }
-                        .accessibilityIdentifier("added-ok")
+        let list = model.sealed.added
+        if !list.isEmpty {
+            HStack(alignment: .top, spacing: 10) {
+                Image(systemName: list[0].kind.icon).foregroundStyle(.secondary).frame(width: 22).padding(.top, 2).accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: 6) {
+                    Text(Self.title(list.count)).font(.subheadline.weight(.semibold))
+                    VStack(alignment: .leading, spacing: 3) {
+                        ForEach(list) { n in
+                            Label { Text("\(n.name) · \(Self.openedAt(n.at))") } icon: { Image(systemName: n.kind.icon) }
+                                .font(.subheadline)
+                                .labelStyle(.titleAndIcon)
+                                .accessibilityIdentifier("added-line")
+                        }
+                    }
+                    if manage {
+                        Button("Manage your sessions ›") { model.sealed.openDevices = true }
+                            .font(.subheadline.weight(.semibold))
+                            .buttonStyle(.borderless)
+                            .accessibilityIdentifier("added-manage")
+                    }
+                    // said in words: × isn't "close", it answers for every device listed, on all my devices
+                    Text("× It was me: clears this on all your devices").font(.footnote).foregroundStyle(.secondary)
                 }
-                .font(.subheadline.weight(.semibold))
+                Spacer(minLength: 0)
+                Button {
+                    busy = true
+                    let ids = list
+                    Task {
+                        for n in ids { model.ackAdded(n); await Task.yield() }
+                        busy = false
+                    }
+                } label: {
+                    if busy { ProgressView().controlSize(.small).frame(width: 28, height: 28) }
+                    else { Image(systemName: "xmark").font(.subheadline.weight(.semibold)).frame(width: 28, height: 28) }
+                }
                 .buttonStyle(.borderless)
-                .padding(.top, 2)
+                .disabled(busy)
+                .accessibilityLabel("It was me: clears this on all your devices")
+                .accessibilityIdentifier("added-ok")
             }
-            Spacer(minLength: 0)
-        }
-        .padding(12)
-        .background(Color.secondary.opacity(0.12), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-        .accessibilityElement(children: .contain)
-        .accessibilityIdentifier("device-added")
-        .alert("Remove \(notice.name)?", isPresented: $asking) {
-            Button("Remove", role: .destructive) { Task { error = await model.removeAdded(notice) } }
-            Button("Cancel", role: .cancel) {}
-        } message: {
-            Text("It will be signed out and stop reading new messages, in all your conversations. What it already shows stays on it.")
+            .padding(12)
+            .background(Color.secondary.opacity(0.12), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+            .accessibilityElement(children: .contain)
+            .accessibilityIdentifier("device-added")
         }
     }
 }
