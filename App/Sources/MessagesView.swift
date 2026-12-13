@@ -736,11 +736,7 @@ struct ConversationView: View {
     /// TEXT and FILES from the composer: an e-mail, an outside answer, files (encrypted, kind 15) or a message.
     func send(_ text: String, _ attached: [Attachment]) {
         let t = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        let files = attached.compactMap { a -> OutgoingFile? in
-            guard let data = try? Data(contentsOf: AppModel.attachmentsDir.appendingPathComponent(a.file)) else { return nil }
-            return OutgoingFile(data: data, mime: a.mime, name: a.mime.hasPrefix("image/") ? nil : a.name,
-                                dim: a.width.flatMap { w in a.height.map { "\(w)x\($0)" } })
-        }
+        let files = OutgoingFile.from(attached)
         guard (!t.isEmpty || !files.isEmpty), let dms = model.dms else { return }
         let key = "d:" + conv
         if MailThreads.isNewMail(conv), subject.trimmingCharacters(in: .whitespaces).isEmpty {

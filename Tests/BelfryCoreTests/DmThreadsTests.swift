@@ -28,4 +28,17 @@ final class DmThreadsTests: XCTestCase {
         XCTAssertEqual(s.main.map(\.rid), ["a", "c", "d"])
         XCTAssertEqual(s.replies["a"]?.map(\.rid), ["b", "e"])
     }
+
+    /// The lead, 2026-12-14: a file sent in a thread carries the kind 14 reply's e; it reads into that thread.
+    func testFileInThread() throws {
+        let me = String(repeating: "2", count: 64), them = String(repeating: "3", count: 64)
+        let root = String(repeating: "a", count: 64)
+        let f = DmFile(url: "https://blossom.example.org/x", mime: "image/jpeg", key: String(repeating: "0", count: 64), nonce: String(repeating: "0", count: 32),
+                       x: String(repeating: "1", count: 64), ox: String(repeating: "4", count: 64), size: 10, name: nil, dim: "10x10", duration: nil, group: nil)
+        let tags = DmFiles.tags(others: [them], file: f) + [DmThreads.rootTag(root)]
+        let inThread = GiftWrap.rumor(kind: 15, pubkey: them, tags: tags, content: f.url, createdAt: 1_700_000_000)
+        XCTAssertEqual(DmReader.dm(from: inThread, me: me, bridge: nil, known: [])?.root, root)
+        let plain = GiftWrap.rumor(kind: 15, pubkey: them, tags: DmFiles.tags(others: [them], file: f), content: f.url, createdAt: 1_700_000_000)
+        XCTAssertNil(DmReader.dm(from: plain, me: me, bridge: nil, known: [])?.root)
+    }
 }

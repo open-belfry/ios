@@ -104,25 +104,30 @@ struct DmThreadView: View {
                 HeaderItem.count("comments", "bubble.left", replies.count, "reply", "replies")].compactMap { $0 }
     }
 
-    /// The one composer (UI-84): @ people (text only, never a p tag in a rumor), # channels and its
-    /// draft. No files yet: an encrypted file (kind 15) has no thread root on this phone's wire.
+    /// The one composer (UI-84): @ people (text only, never a p tag in a rumor), # channels, its
+    /// draft, and files (kind 15 with the root's e, the caption a kind 14 with the same e).
     private var composer: some View {
-        Composer(group: "", placeholder: "Reply in the thread", draftKey: "dt:\(conv):\(root)", typing: false, files: false,
-                 mentionable: MailThreads.peers(conv), preview: .off, fieldId: "dm-thread-field",
+        Composer(group: "", placeholder: "Reply in the thread", draftKey: "dt:\(conv):\(root)", typing: false,
+                 mentionable: MailThreads.peers(conv), plusMenu: AnyView(DmAddMenu(conv: conv, error: $error, root: root)),
+                 preview: .off, fieldId: "dm-thread-field",
                  above: AnyView(Group {
                      if let error { Text(error).font(.caption).foregroundStyle([DirectMessages.cantCheck, Sealed.tooLong].contains(error) ? Color.secondary : Color.red).multilineTextAlignment(.center) }
-                 })) { t, _, _ in send(t) }
+                 })) { t, files, _ in send(t, files) }
             .sensoryFeedback(.impact(weight: .light), trigger: sending)
     }
 
     /// The text leaves the box at once (a double tap can't send twice); a refusal puts it back.
-    private func send(_ typed: String) {
+    private func send(_ typed: String, _ attached: [Attachment]) {
         let t = typed.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !t.isEmpty, let dms = model.dms else { return }
+        let files = OutgoingFile.from(attached)
+        guard !t.isEmpty || !files.isEmpty, let dms = model.dms else { return }
         error = nil
         sending += 1
         Task {
-            do { try await dms.send(t, in: conv, root: root) } catch {
+            do {
+                if files.isEmpty { try await dms.send(t, in: conv, root: root) }
+                else { try await dms.sendFiles(files, caption: t.isEmpty ? nil : t, in: conv, root: root, guest: model.derive.amGuest) }
+            } catch {
                 model.composerRestore["dt:\(conv):\(root)"] = t
                 self.error = (error as? BelfryError)?.errorDescription ?? "Not sent. Try again."
             }
