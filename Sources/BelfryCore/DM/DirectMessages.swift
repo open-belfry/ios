@@ -19,7 +19,7 @@ public final class DirectMessages: @unchecked Sendable {
     var items = [String: Dm]()
     private var seen = Set<String>()
     private var read = [String: Int]()
-    private var reports = [String: DeliveryReport]()
+    var reports = [String: DeliveryReport]()
     /// Reactions to direct messages (SPEC 19.50): never messages, never unread.
     private var reactions = DmReactions()
     private var busy = false
@@ -95,6 +95,11 @@ public final class DirectMessages: @unchecked Sendable {
     private var sharedReactions = Set<String>()
     public private(set) var bridge: String?
     public var onChange: (() -> Void)?
+    /// Outside messages (docs/outside-messages.md): shown only while the belfry has them on and I
+    /// am a member (never a guest or an agent); what I decided per person (belfry:settings).
+    /// Set through `setOutside`; read with the lock held.
+    var outsideOn = false
+    var outsidePeople = OutsidePeople()
 
     /// A channel's answers by e-mail: their rumor's id → e-mail id (their reports are followed).
     var channelMail = [String: String]()
@@ -178,6 +183,7 @@ public final class DirectMessages: @unchecked Sendable {
         waitingReactions = db.get("dm-waiting-reactions", as: [String: Waiting].self) ?? [:]
         waitingReceipts = db.get("dm-waiting-receipts", as: [String: Waiting].self) ?? [:]
         channelMail = db.get("dm-channel-mail", as: [String: String].self) ?? [:]
+        refileOutside()
         adoptOrphans()
         // from the first moment: every queued wrap is looked at before it leaves
         engine.reseal = { [weak self] item in try await self?.reseal(item) }
@@ -260,7 +266,7 @@ public final class DirectMessages: @unchecked Sendable {
                 case .keep(let unreadable): if unreadable && !Enc.silent(e) { locked += 1 }; continue
                 case .drop: break
                 case .rumor(let r, _):
-                    if let landed = take(r, sharedBy: nil) { onMessage?(landed.conv, landed.from) }
+                    if let landed = take(r, sharedBy: nil, trusted: true) { onMessage?(landed.conv, landed.from) }
                 }
                 lock.lock(); seen.insert(e.id); lock.unlock()
                 changed = true
@@ -404,7 +410,7 @@ public final class DirectMessages: @unchecked Sendable {
     }
 
     @discardableResult
-    private func take(_ rumor: NostrEvent, sharedBy: String?) -> (conv: String, from: String)? {
+    func take(_ rumor: NostrEvent, sharedBy: String?, trusted: Bool = false) -> (conv: String, from: String)? {
         lock.lock()
         defer { lock.unlock() }
         // a receipt (receipts.md §3): never a message; one that came as shared history proves nothing
@@ -431,10 +437,11 @@ public final class DirectMessages: @unchecked Sendable {
         let known: [(messageId: String?, conv: String)] = rumor.kind == 1301
             ? items.values.compactMap { $0.messageId != nil && MailThreads.isMail($0.conv) ? (messageId: $0.messageId, conv: $0.conv) : nil }
             : []
-        guard var d = DmReader.dm(from: rumor, me: me, bridge: bridge, known: known) else { return nil }
+        // outside copies (§3): believed only as format 3 opened here, never as shared history
+        guard var d = DmReader.dm(from: rumor, me: me, bridge: bridge, known: known, belfryKey: engine.config.belfryKey, trusted: trusted && sharedBy == nil) else { return nil }
         d.sharedBy = sharedBy
         if d.kind == 14 || d.kind == DmFiles.kind { d.rumor = Sealed.json(rumor) }
-        if let old = items[d.rid] { d.mine = d.mine || old.mine; d.pending = old.pending; d.failed = old.failed }
+        if let old = items[d.rid] { d.mine = d.mine || old.mine; d.pending = old.pending; d.failed = old.failed; d.sentAt = old.sentAt ?? d.sentAt; d.tries = old.tries ?? d.tries }
         items[d.rid] = d
         if sharedBy == nil, !d.mine, d.kind == 14 || d.kind == DmFiles.kind { return (d.conv, d.from) }
         return nil
@@ -448,10 +455,22 @@ public final class DirectMessages: @unchecked Sendable {
     // ---- views ------------------------------------------------------------------------------------
 
     public func threads() -> [DmThread] {
+        let r = lock.withLock { requestConvs() }
+        return allThreads().filter { !r.contains($0.conv) }
+    }
+
+    /// Message requests (MSG-99), newest first.
+    public func requests() -> [DmThread] {
+        let r = lock.withLock { requestConvs() }
+        return allThreads().filter { r.contains($0.conv) }
+    }
+
+    private func allThreads() -> [DmThread] {
         lock.lock(); defer { lock.unlock() }
         var by = [String: (last: Dm, unread: Int, count: Int)]()
         var floors = [String: Int]()
-        for d in items.values {
+        let hidden = hiddenOutside()
+        for d in items.values where !hidden.contains(d.rid) {
             let r: Int
             if let f = floors[d.conv] { r = f } else {
                 let f = max(read[d.conv] ?? 0, readFloor?(d.conv) ?? 0)
@@ -474,7 +493,10 @@ public final class DirectMessages: @unchecked Sendable {
 
     public func thread(_ conv: String) -> [Dm] {
         lock.lock(); defer { lock.unlock() }
-        return items.values.filter { $0.conv == conv }.sorted { $0.at < $1.at }
+        let list = items.values.filter { $0.conv == conv }
+        guard Outside.isOutside(conv) else { return list.sorted { $0.at < $1.at } }
+        let hidden = hiddenOutside()
+        return list.filter { !hidden.contains($0.rid) }.sorted { $0.at < $1.at }
     }
 
     /// Map of e-mail address → latest sender display name across all mail conversations.
@@ -492,7 +514,9 @@ public final class DirectMessages: @unchecked Sendable {
         lock.lock(); defer { lock.unlock() }
         var unreadConvs = Set<String>()
         var floors = [String: Int]()
-        for d in items.values where !d.mine && !unreadConvs.contains(d.conv) {
+        let hidden = hiddenOutside()
+        let requests = requestConvs()
+        for d in items.values where !d.mine && !unreadConvs.contains(d.conv) && !hidden.contains(d.rid) && !requests.contains(d.conv) {
             let r: Int
             if let f = floors[d.conv] { r = f } else {
                 let f = max(read[d.conv] ?? 0, readFloor?(d.conv) ?? 0)
@@ -756,7 +780,7 @@ public final class DirectMessages: @unchecked Sendable {
     /// Shown at once; wrapped to every participant and to me. Never on e-mail.
     public func react(_ emoji: String, on d: Dm) async throws {
         try engine.guestMode.check()
-        guard d.kind == 14 || d.kind == DmFiles.kind, d.pending != true else { return }
+        guard d.kind == 14 || d.kind == DmFiles.kind, d.pending != true, !Outside.isOutside(d.conv) else { return }
         let others = MailThreads.peers(d.conv).filter { $0 != me }
         // (in Notes there is nobody else: the reaction goes to me alone)
         guard !others.isEmpty || Notes.isNotes(d.conv, me: me), others.allSatisfy(isHex64) else { return }
@@ -850,7 +874,7 @@ public final class DirectMessages: @unchecked Sendable {
     /// the signer away…): the caller tries again at the next change. Never shown, never kept here.
     public func sendReceipt(_ r: Receipt, in conv: String) async -> Bool {
         guard Receipts.privateSending, !engine.localOnly, !engine.guestMode.reading else { return false }
-        guard !MailThreads.isMail(conv), !Notes.isNotes(conv, me: me) else { return false }
+        guard !MailThreads.isMail(conv), !Notes.isNotes(conv, me: me), !Outside.isOutside(conv) else { return false }
         let to = MailThreads.peers(conv).filter { $0 != me }
         guard !to.isEmpty, to.allSatisfy(isHex64) else { return false }
         let rumor = GiftWrap.rumor(kind: Receipts.privateKind, pubkey: me, tags: Receipts.rumorTags(place: to.map { ["p", $0] }, r), content: "")
@@ -898,7 +922,7 @@ public final class DirectMessages: @unchecked Sendable {
     /// wrapped in a kind 21059 ephemeral gift wrap (real time) to each of them; no copy to me.
     /// Dropped when the signer takes over 3 s.
     public func sendTyping(in conv: String, stop: Bool) async {
-        if engine.localOnly || MailThreads.isMail(conv) || Notes.isNotes(conv, me: me) { return }
+        if engine.localOnly || MailThreads.isMail(conv) || Notes.isNotes(conv, me: me) || Outside.isOutside(conv) { return }
         let others = MailThreads.peers(conv).filter { $0 != me }
         guard !others.isEmpty, others.allSatisfy(isHex64) else { return }
         let now = Int.now
@@ -1197,6 +1221,7 @@ public final class DirectMessages: @unchecked Sendable {
             engine.trace.note("e-mail · accepted by the relay, waiting for the belfry's report")
             watchReport(emailId)
         }
+        if lock.withLock({ items[rid].map { Outside.isOutside($0.conv) && $0.mine } ?? false }) { watchOutsideReport(rid) }
     }
 
     /// When the report of an e-mail out is asked for, in seconds after the relay accepted it (the
@@ -1358,6 +1383,8 @@ public final class DirectMessages: @unchecked Sendable {
                         // an e-mail: to the bridge as when it was written (format 3: the belfry key, §10)
                         guard let b = bridge else { throw BelfryError.invalid("This belfry does not send e-mail yet.") }
                         try await deliver(rumor, to: [b], mail: true)
+                    } else if Outside.isOutside(d.conv) {
+                        try await deliverOutside(rumor)
                     } else {
                         try await deliver(rumor, to: MailThreads.peers(d.conv).filter { $0 != me }, conv: d.conv)
                     }
@@ -1396,6 +1423,7 @@ public final class DirectMessages: @unchecked Sendable {
 
     /// Delivery reports (kind 7679) for my e-mails that have none yet.
     public func checkReports() async {
+        await checkOutsideReports()
         guard let b = bridge, !engine.localOnly else { return }
         lock.lock()
         var open = items.values.filter { $0.mine && $0.emailId != nil && ["queued", "unconfirmed", nil].contains(reports[$0.emailId!]?.status) }.compactMap(\.emailId)

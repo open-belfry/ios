@@ -1,0 +1,31 @@
+{
+  "about": "Message requests for outside conversations (docs/outside-messages.md, MSG-99). belfry:settings gains outside_people: {<hex>: {s: accepted|deleted|blocked, at: unix, upto?: unix}}. PROPOSED by the web, 2026-12-13, for the lead, iOS and Android. Reference: chat src/core/outsidecore.ts.",
+  "keys": { "noor": "1111111111111111111111111111111111111111111111111111111111111111", "kai": "2222222222222222222222222222222222222222222222222222222222222222" },
+  "place": [
+    { "name": "unknown person: a request", "people": {}, "key": "noor", "at": 1000, "i_wrote": false, "place": "request" },
+    { "name": "unknown, but I wrote first (New message): a conversation", "people": {}, "key": "noor", "at": 1000, "i_wrote": true, "place": "conversation" },
+    { "name": "accepted: a conversation", "people": { "noor": { "s": "accepted", "at": 900 } }, "key": "noor", "at": 1000, "i_wrote": false, "place": "conversation" },
+    { "name": "deleted: a message up to upto is gone", "people": { "noor": { "s": "deleted", "at": 1200, "upto": 1000 } }, "key": "noor", "at": 1000, "i_wrote": false, "place": "hidden" },
+    { "name": "deleted: a later message is a new request", "people": { "noor": { "s": "deleted", "at": 1200, "upto": 1000 } }, "key": "noor", "at": 1001, "i_wrote": false, "place": "request" },
+    { "name": "deleted without upto: at counts as upto", "people": { "noor": { "s": "deleted", "at": 1200 } }, "key": "noor", "at": 1150, "i_wrote": false, "place": "hidden" },
+    { "name": "blocked: hidden, even if I wrote", "people": { "noor": { "s": "blocked", "at": 900 } }, "key": "noor", "at": 5000, "i_wrote": true, "place": "hidden" },
+    { "name": "another person's entry changes nothing", "people": { "kai": { "s": "blocked", "at": 900 } }, "key": "noor", "at": 1000, "i_wrote": false, "place": "request" }
+  ],
+  "read": [
+    { "name": "malformed entries are left out, never an error", "stored": { "noor": { "s": "accepted", "at": 1 }, "XYZ": { "s": "accepted", "at": 1 }, "kai": { "s": "maybe", "at": 1 } }, "people": { "noor": { "s": "accepted", "at": 1 } } },
+    { "name": "upto kept only on deleted", "stored": { "noor": { "s": "accepted", "at": 5, "upto": 4 } }, "people": { "noor": { "s": "accepted", "at": 5 } } },
+    { "name": "not an object: empty", "stored": [1, 2], "people": {} }
+  ],
+  "merge": [
+    { "name": "per key, the newer at wins", "a": { "noor": { "s": "accepted", "at": 10 } }, "b": { "noor": { "s": "blocked", "at": 20 } }, "people": { "noor": { "s": "blocked", "at": 20 } } },
+    { "name": "unblock: a newer accepted replaces blocked", "a": { "noor": { "s": "blocked", "at": 20 } }, "b": { "noor": { "s": "accepted", "at": 30 } }, "people": { "noor": { "s": "accepted", "at": 30 } } },
+    { "name": "same at: blocked > deleted > accepted", "a": { "noor": { "s": "accepted", "at": 20 } }, "b": { "noor": { "s": "deleted", "at": 20, "upto": 19 } }, "people": { "noor": { "s": "deleted", "at": 20, "upto": 19 } } },
+    { "name": "different keys: both kept", "a": { "noor": { "s": "accepted", "at": 1 } }, "b": { "kai": { "s": "blocked", "at": 2 } }, "people": { "noor": { "s": "accepted", "at": 1 }, "kai": { "s": "blocked", "at": 2 } } }
+  ],
+  "decide": [
+    { "name": "accept", "people": {}, "key": "noor", "s": "accepted", "now": 100, "people_after": { "noor": { "s": "accepted", "at": 100 } } },
+    { "name": "delete keeps upto (the newest message shown)", "people": {}, "key": "noor", "s": "deleted", "now": 100, "upto": 95, "people_after": { "noor": { "s": "deleted", "at": 100, "upto": 95 } } },
+    { "name": "a device whose clock is behind still moves at forward", "people": { "noor": { "s": "blocked", "at": 500 } }, "key": "noor", "s": "accepted", "now": 100, "people_after": { "noor": { "s": "accepted", "at": 501 } } }
+  ],
+  "limits": { "max_entries": 2000, "prune": "oldest deleted first, then oldest accepted; blocked never dropped" }
+}
