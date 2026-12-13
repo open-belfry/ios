@@ -303,7 +303,9 @@ extension AppModel {
         let arrived = mail ? "The belfry got it" : "Arrived at the belfry"
         let timedOut = pending && sendLine(id, tries: tries).retry
         if mark == .failed && report?.status != "failed" {
-            steps.append(SendStep(title: failedTitle(why), time: nil, detail: why.said ?? why.note, state: .failed, role: .arrived))
+            // the relay's or the belfry's own answer only in Copy details, never under the step (the lead, 2026-12-10)
+            let own = why.saidBy == "This phone" ? why.said : nil
+            steps.append(SendStep(title: failedTitle(why, kind: item?.kind), time: nil, detail: own ?? why.note, state: .failed, role: .arrived))
         } else if pending {
             let wait = online ? "Waiting for " + lowerFirst(SendWhy.waitWords(engine?.trace.progress(id)?.step)) : "No connection"
             steps.append(SendStep(title: arrived, time: nil, detail: wait, state: .waiting, role: .arrived))
@@ -373,9 +375,9 @@ extension AppModel {
                            warning: warning, why: why, people: people)
     }
 
-    private func failedTitle(_ w: SendWhy) -> String {
+    private func failedTitle(_ w: SendWhy, kind: Int? = nil) -> String {
         switch w.step {
-        case SendWhy.refused, SendWhy.belfryRefused: return "Refused by the belfry"
+        case SendWhy.refused, SendWhy.belfryRefused: return Refusal.words(w.said, kind: kind)
         case SendWhy.noConnection: return "No connection"
         default: return w.step
         }
