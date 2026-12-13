@@ -3037,3 +3037,31 @@ Tests: `DmReceiptsTests`, `EncVectorTests` (a receipt's 8572s differ from a mess
   the boards, the web and Android ce1146f2; once asked, "Pending" with who answers.
 - Tests: `RolesTests.testTwoPartStewards`, `testOutsideStewardGetsNoClosedGroupRequest`,
   `testClosedChannel`. Screenshots 210a–d, 163.
+
+### 19.75 Outside messages (iOS, 2026-12-13; contract open-belfry/server docs/outside-messages.md, MSG-95…103; the web's chat src/core/dm.ts, outside.ts, outsidecore.ts, src/ui/Outside.tsx; Messages canvas v75 boards messages/outside-*)
+
+Somebody on any Nostr app writes to a member at name@domain; the belfry opens it with the identity
+key and redelivers it in format 3. Shown only where belfry.json has `"outside": {"messages": true}`,
+to a member (never a guest, an agent, guest mode or the reader); elsewhere nothing of it shows.
+
+- **In.** A format-3 copy whose rumor is a kind 14 by the belfry key with `outside-from` (hex),
+  `outside` (nip17 | nip04) and `outside-id` is that person's message in the conversation
+  `x:<their key>`. It is believed ONLY when opened as format 3 here (the engine's rule for a
+  service: seal = rumor author, so the seal is the belfry's) and the rumor's author is belfry.json's
+  `nostr.pubkey`. Any other `outside-from` (another author, an old-style gift wrap, shared history,
+  a kind 15) is dropped: nothing shown. Copies an earlier version filed as the belfry key's
+  messages are filed again at start (`DirectMessages.refileOutside`).
+- **Out.** A kind 14 to the belfry key in format 3 (as e-mail, §10): `["p", belfry]`,
+  `["outside-to", their key]`, `["outside","nip04"]` only when their newest message came as NIP-04,
+  `["e", their outside-id, "", "reply"]`. Never a NIP-17 from the device, never their key as a `p`.
+  A belfry that does not write format 3: not sent. No receipts, typing, reactions, files or threads.
+- **Ticks** from the kind 7679 (`r` = my rumor id, opened like an e-mail's): ✓ the belfry took it,
+  grey ✓✓ an outside relay accepted it, never Read; failed = ! with fixed words per code, Discard only.
+- **Message requests** (MSG-99): `belfry:settings` `outside_people` exactly as
+  `vectors/outside-requests.json` (the web's, unchanged: place, read, merge, decide, 2000 cap; unknown
+  keys kept). Block is this app's: "You won’t see messages from X. They aren’t told."
+- **Who they are**: `GET /outside-profile`, `POST /outside-lookup` (New message, a name@another-domain,
+  a domain or an npub), `POST /outside-messages` (Me › Privacy switch). A picture only from the
+  belfry's image proxy (`OutsideProfile.ownPicture`); no npub or key as text ("Someone on Nostr").
+- **The lock** (MSG-103): one through-the-belfry icon next to the name, for outside conversations
+  and e-mail threads alike; its sheet has the approved words. The path sketch waits for Xavier.

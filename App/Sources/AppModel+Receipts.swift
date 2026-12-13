@@ -341,6 +341,9 @@ extension AppModel {
                   self.engine === engine, let v = MySettings.parse(plain) else { return }
             self.settingsSeenCache = (eid, e.id)
             engine.db.set(AppModel.settingsSeenKey, e.id)
+            // outside_people: merged per person, never undone by a device that hadn't seen another's choice
+            var v = v
+            v.outsidePeople = OutsideRequests.merge(self.receiptSettings.outsidePeople, v.outsidePeople)
             if v != self.receiptSettings {
                 self.receiptSettings = v
                 engine.db.set(AppModel.settingsKey, v.serialize())
@@ -358,8 +361,12 @@ extension AppModel {
         receiptSettings = v
         engine.db.set(AppModel.settingsKey, v.serialize())
         receiptsChanged()
-        guard settingsShared else { return }
-        // a newer setting replaces one still waiting in the outbox
+        queueSettings(v)
+    }
+
+    /// My settings event out through the outbox (a newer one replaces one still waiting there).
+    func queueSettings(_ v: MySettings) {
+        guard settingsShared, let engine else { return }
         for item in engine.outboxItems() where item.kind == MySettings.kind && item.tags.contains(["d", MySettings.d]) && item.signed == nil {
             engine.cancel(item.localId)
         }

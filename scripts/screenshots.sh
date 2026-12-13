@@ -151,6 +151,18 @@ shot 062h-new-message newmessage light
 shot 062h-messages-no-agent messagesnoagent light
 shot 062i-messages-no-agent-dark messagesnoagent dark
 shot 062g-typing-setting typingsetting light
+# 2026-12-13 outside messages (Messages canvas v75, boards messages/outside-*)
+shot 211a-outside-row outsiderow light
+shot 211b-outside-requests outsiderequests light
+shot 211c-outside-request outsiderequest light
+shot 211d-outside-block outsideblock light
+shot 211e-outside-thread outsidethread light
+shot 211f-outside-thread-dark outsidethread dark
+shot 211g-outside-marks outsidemarks light
+shot 211h-outside-failed outsidefailed light
+shot 211i-outside-lock outsidelock light
+shot 211j-outside-new outsidenew light
+shot 211k-outside-privacy outsideprivacy light
 # 2026-11-21: Close on a request card (belfry:request-close) and its question
 shot 150c-request-close reqclose light
 shot 150d-request-close-dark reqclose dark

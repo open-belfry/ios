@@ -82,8 +82,11 @@ final class AppModel: ObservableObject {
     /// Text to put in a channel's composer (an event's URL after making it from the channel's ＋).
     @Published var composerPrefill = [String: String]()
     @Published var config: BelfryConfig = .defaults(domain: "belfry.sh") {
-        didSet { if config.branding != oldValue.branding { Theme.branding = config.branding } }
+        didSet { if config.branding != oldValue.branding { Theme.branding = config.branding }; if config.outsideMessages != oldValue.outsideMessages { syncOutside() } }
     }
+    /// Outside people as the belfry described them (GET /outside-profile, POST /outside-lookup), by key.
+    @Published var outsideProfiles = [String: OutsideProfile]()
+    var outsideAsking = Set<String>()
     /// The belfry's roles and membership settings (docs/roles.md, docs/membership.md).
     @Published var roles = RolesInfo()
     var rolesAt: Date?
@@ -230,7 +233,7 @@ final class AppModel: ObservableObject {
     var encNewsAgain = false
     var openChannelId: String?
     /// My settings across devices (§5): read receipts on by default.
-    @Published var receiptSettings = MySettings() { didSet { dms?.receiptsOff = !receiptSettings.readReceipts } }
+    @Published var receiptSettings = MySettings() { didSet { dms?.receiptsOff = !receiptSettings.readReceipts; syncOutside() } }
 
     /// Unread top-level messages of a channel (the drawer's count).
     func unread(_ groupId: String) -> Int { readSync == nil ? 0 : derive.unreadIn(groupId, readState, now: Int.now) }
@@ -678,6 +681,9 @@ final class AppModel: ObservableObject {
         dms = d
         loadSettings()
         d.receiptsOff = !receiptSettings.readReceipts
+        outsideProfiles = db.get("outside-profiles", as: [String: OutsideProfile].self) ?? [:]
+        outsideAsking = []
+        syncOutside()
         // offline first: the last copies at once (including groupsKey and pins), refreshed in the background
         groupsKey = s.demo ? nil : (config.groupsKeyHex ?? db.get("groups-key", as: String.self))
         roles = db.get("roles", as: RolesInfo.self) ?? RolesInfo()
@@ -1030,6 +1036,9 @@ final class AppModel: ObservableObject {
             cfg.branding = Branding(primary: "#2b402e", secondary: "#ad6e21",
                                     colors: .init(light: .init(accent: "#2b402e", onAccent: "#ffffff"), dark: .init(accent: "#608f67", onAccent: "#111111")))
         }
+        // boards messages/outside-*: a belfry with outside messages, its key the demo's belfry
+        let outsideShot = launch.screen?.hasPrefix("outside") == true
+        if outsideShot { cfg.outsideMessages = true; cfg.belfryKey = Demo.signer("belfry").pubkey }
         open(s, config: cfg)
         groupsKey = Demo.signer("groups").pubkey
         groupsAbsent = [Demo.deletedGroup: 0] // what the relay's answer would leave (SPEC 19.30)
@@ -1037,6 +1046,11 @@ final class AppModel: ObservableObject {
         if let e = engine, let d = dms {
             Task {
                 await Demo.seed(engine: e, dms: d)
+                if outsideShot {
+                    self.outsideProfiles = Demo.outsideProfiles()
+                    self.syncOutside()
+                    Demo.seedOutside(dms: d, screen: self.launch.screen ?? "")
+                }
                 self.updateAddress()
                 if !reader { self.sealed = Demo.sealed(me: e.me, dms: d, screen: self.launch.screen) }
                 // SPEC 19.37: a settings change the relay refused (the mark by the channel's name)

@@ -330,6 +330,8 @@ struct PrivacyScreen: View {
             } footer: {
                 Text("When this is off, this phone doesn't tell anyone you're typing. You still see when others are.")
             }
+            // messages/outside-privacy: only where the belfry has outside messages for me
+            if model.outsideHere { OutsidePrivacySection() }
         }
         .navigationTitle("Privacy")
         .navigationBarTitleDisplayMode(.inline)

@@ -14,6 +14,7 @@ struct MessagesView: View {
     /// each comes later.
     @AppStorage("messages-filter") private var filterKey = "all"
     @State private var noAgentsShot = false
+    @State private var requestsOpen = false
 
     private var agentsOnly: Bool { filterKey == "agents" }
 
@@ -36,6 +37,7 @@ struct MessagesView: View {
             // the demo's agent is a channel's guest, not listed as mine: shown for the board's screenshot
             + (model.isDemo && model.launch.screen == "messagesagents" ? [Demo.signer("helper").pubkey] : []) : []
         let mayAdd = !model.derive.amGuest && !model.derive.isAgent(model.me)
+        let reqs = model.outsideHere && !agentsOnly ? (model.dms?.requests() ?? []) : []
         List {
             filterChips
                 .listRowSeparator(.hidden)
@@ -66,6 +68,11 @@ struct MessagesView: View {
                 LockedHereBanner(waiting: locked ? st.waitingCount : st.checkingCount, checking: checking, asked: st.askedAt, devices: st.unlockers) { how = true }
                     .listRowSeparator(.hidden)
                     .listRowInsets(EdgeInsets(top: 8, leading: 16, bottom: 4, trailing: 16))
+            }
+            // messages/outside-requests-row: first messages from people outside, on top (MSG-99)
+            if !reqs.isEmpty {
+                Button { requestsOpen = true } label: { OutsideRequestsRow(list: reqs).contentShape(Rectangle()) }
+                    .buttonStyle(.plain)
             }
             if !model.me.isEmpty, !agentsOnly {
                 Button { navigate(notes) } label: { NotesRow(last: all.first { $0.conv == notes }?.last).contentShape(Rectangle()) }
@@ -134,6 +141,7 @@ struct MessagesView: View {
         .drawerItem()
         .sheet(isPresented: $newOne) { NewConversation() }
         .navigationDestination(isPresented: $how) { UnlockHowScreen() }
+        .navigationDestination(isPresented: $requestsOpen) { OutsideRequestsScreen() }
         .onDisappear { model.messagesOpen = false }
         .onAppear {
             model.messagesOpen = true
@@ -143,7 +151,9 @@ struct MessagesView: View {
             // boards messages/filter-*
             if model.isDemo { filterKey = ["messagesagents", "messagesnoagent"].contains(screen) ? "agents" : "all" }
             if screen == "messagesnoagent" { noAgentsShot = true }
-            if screen == "newmessage" { newOne = true }
+            if screen == "newmessage" || screen == "outsidenew" { newOne = true }
+            // boards messages/outside-*: the requests, a request opened, the conversation
+            if screen.hasPrefix("outside") { Task { @MainActor in await Demo.openOutside(screen, model: model, requests: { requestsOpen = true }, open: { navigate($0) }) } }
             if ["conversation", "mail", "encmail", "encmaildevices", "sendstill", "sendnotyet", "sendwhy", "tickssheet", "dmfiles", "dmfilessending", "ogdm"].contains(screen) {
                 // the demo's e-mail may still be on its way in: look a few times
                 Task { @MainActor in
@@ -317,6 +327,8 @@ struct ThreadRow: View {
             if mail {
                 // a face, not an envelope (board home/messages): their picture, else initials
                 MailFace(address: MailThreads.address(thread.conv), name: mailName)
+            } else if Outside.isOutside(thread.conv) {
+                OutsideFace(pk: Outside.key(thread.conv), size: 40)
             } else {
                 Avatar(pubkey: MailThreads.peers(thread.conv).first ?? "", size: 40)
             }
@@ -340,7 +352,7 @@ struct ThreadRow: View {
                         Text("Locked on this device").font(.subheadline)
                     }
                     .foregroundStyle(.secondary)
-                } else if !mail, !Notes.isNotes(thread.conv, me: model.me) {
+                } else if !mail, !Notes.isNotes(thread.conv, me: model.me), !Outside.isOutside(thread.conv) {
                     // "writing…" in blue in place of the last message; observes TypingCenter live (board msgf_writing-list)
                     WritingRowSwitch(center: model.typing, place: Typing.place(conv: thread.conv),
                                      oneToOne: MailThreads.peers(thread.conv).filter({ $0 != model.me }).count == 1) {
@@ -391,6 +403,7 @@ struct ThreadRow: View {
         return model.mailSenderName(for: a) ?? a
     }
     if Notes.isNotes(conv, me: model.me) { return Notes.title }
+    if Outside.isOutside(conv) { return model.outsideName(Outside.key(conv)) }
     return MailThreads.peers(conv).map(model.name).joined(separator: ", ")
 }
 
@@ -481,7 +494,9 @@ struct ConversationView: View {
         let firstShared = ConversationView.blockStarts(list)
         // replies sit under their root (one-shape.md §3); one whose root isn't here shows in line
         let split = DmThreads.split(list)
-        let canThread = !mail && !locked
+        // an outside conversation (docs/outside-messages.md): text only, no threads, no typing
+        let outside = Outside.isOutside(conv)
+        let canThread = !mail && !locked && !outside
         let notes = Notes.isNotes(conv, me: model.me)
         ScrollViewReader { proxy in
         ScrollView {
@@ -515,7 +530,7 @@ struct ConversationView: View {
                         .accessibilityIdentifier("notes-hint")
                 } else if list.isEmpty, !locked {
                     Text(mail ? "A new e-mail to \(MailThreads.address(conv)): its subject names the thread. It goes out from \(model.dms?.myAddress ?? "your address here"); answers land in the thread."
-                         : "No messages yet. Only you two can read them.")
+                         : outside ? "No messages yet. They travel through your belfry." : "No messages yet. Only you two can read them.")
                         .font(.callout).foregroundStyle(.secondary).padding()
                 }
                 // format 3: where the messages from before encryption end (encrypted/not-before)
@@ -554,7 +569,7 @@ struct ConversationView: View {
                 }
                 if locked { LockedThreadBlock(since: since, showHow: { how = true }, devices: model.sealed.unlockers) }
                 // iOS Messages-style incoming bubble where the next message will appear (canvas msgf_writing-dm)
-                if !mail, !notes, !locked {
+                if !mail, !notes, !locked, !outside {
                     TypingBubble(center: model.typing, place: Typing.place(conv: conv),
                                  faces: MailThreads.peers(conv).filter({ $0 != model.me }).count > 1) { active in
                         if active { DispatchQueue.main.async { withAnimation(.snappy) { proxy.scrollTo("conv-end", anchor: .bottom) } } }
@@ -574,8 +589,10 @@ struct ConversationView: View {
         .navigationTitle(mail && !MailThreads.isNewMail(conv) ? (model.dms?.threadName(conv) ?? "") : convName(model, conv))
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
-            // a person: their face and name, a tap pushes their profile (board home/conversation)
-            if !mail, !notes, MailThreads.peers(conv).count == 1, let peer = MailThreads.peers(conv).first, isHex64(peer) {
+            // someone outside: face, name, the through-the-belfry lock next to it (MSG-103)
+            if outside {
+                ToolbarItem(placement: .principal) { OutsideHeader(conv: conv) }
+            } else if !mail, !notes, MailThreads.peers(conv).count == 1, let peer = MailThreads.peers(conv).first, isHex64(peer) {
                 ToolbarItem(placement: .principal) {
                     // the face and the name push the profile; the small lock by the name of a sealed
                     // conversation pushes the Encryption screen (board messages/encryption-thread)
@@ -622,7 +639,10 @@ struct ConversationView: View {
                         HStack(spacing: 0) {
                             Text(mail && !MailThreads.isNewMail(conv) ? (model.dms?.threadName(conv) ?? "") : convName(model, conv))
                                 .font(.headline).lineLimit(1)
-                            if sealed != nil || model.sealed.notAllowed || (notes && model.notesLocked) {
+                            if mail, !MailThreads.isNewMail(conv), !model.sealed.notAllowed {
+                                // MSG-103: an e-mail thread carries the through-the-belfry lock, never the end-to-end one
+                                BelfryLockButton(kind: .mail(name: convName(model, conv), address: MailThreads.address(conv), team: false), size: 12)
+                            } else if sealed != nil || model.sealed.notAllowed || (notes && model.notesLocked) {
                                 SealedLock { hideKeyboard(); encryption = true }.frame(width: 24, height: mail ? 22 : 30)
                             }
                         }
@@ -661,7 +681,7 @@ struct ConversationView: View {
         .task { if notes, sealed == nil, let se = model.sealedEngine, se.mayStart { await se.maintain(); model.refreshSealed() } }
         .task { if sealed != nil, let se = model.sealedEngine { await se.refresh(MailThreads.peers(conv)); model.refreshSealed() } }
         .onChange(of: text) { old, t in
-            guard !mail else { return }
+            guard !mail, !outside else { return }
             let place = Typing.place(conv: conv)
             if t.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { if !old.isEmpty, sending == lastSending { model.typing.cleared(place: place) } }
             else { model.typing.key(place: place, text: t) }
@@ -670,7 +690,14 @@ struct ConversationView: View {
         .onDisappear { if model.visibleConversation == conv { model.visibleConversation = nil } }
         .onChange(of: list.count) { _, _ in model.markConversationRead(conv) }
         .bottomBar {
-            if locked || (sealed != nil && model.sealed.waitingForKey) {
+            if outside && !model.outsideHere {
+                Text("Messages to people outside are off on this belfry.")
+                    .font(.footnote).foregroundStyle(.secondary).multilineTextAlignment(.center)
+                    .frame(maxWidth: .infinity).padding(.horizontal, 16).padding(.vertical, 14)
+                    .composerBackground(compact: false)
+            } else if outside, model.dms?.isRequest(conv) == true {
+                OutsideRequestBar(conv: conv).composerBackground(compact: false)
+            } else if locked || (sealed != nil && model.sealed.waitingForKey) {
                 // not allowed yet: a plain grey line. Allowed, the key not here yet: the same line
                 // with a small spinner (board messages/encryption-waiting); it clears by itself
                 VStack(spacing: 4) {
@@ -692,7 +719,7 @@ struct ConversationView: View {
                 // a refusal to send unlocked is a quiet grey line, the text stays in the box; a failure is red
                 if let error { Text(error).font(.caption).foregroundStyle([DirectMessages.cantCheck, Sealed.tooLong, Notes.notYet].contains(error) ? Color.secondary : Color.red).multilineTextAlignment(.center) }
                 // the link being typed: its preview, read from this phone, its picture encrypted
-                if let link = model.dmPreviewLink(text, conv: conv), link != previewOff {
+                if !outside, let link = model.dmPreviewLink(text, conv: conv), link != previewOff {
                     ComposerLinkPreview(center: model.linkPreviews, link: link, mode: .encrypted) { previewOff = link }
                 }
                 if MailThreads.isNewMail(conv) {
@@ -718,7 +745,7 @@ struct ConversationView: View {
                 // the channel composer's shape: a capsule field with Send inside it
                 let can = !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !pastedPhotos.isEmpty
                 HStack(alignment: .bottom, spacing: 8) {
-                if !mail { DmAddMenu(conv: conv, error: $error) }
+                if !mail, !outside { DmAddMenu(conv: conv, error: $error) }
                 HStack(alignment: .bottom, spacing: 0) {
                     if mail {
                         TextField(MailThreads.isNewMail(conv) ? "Write an e-mail" : "Reply by e-mail", text: $text, axis: .vertical)
@@ -768,6 +795,8 @@ struct ConversationView: View {
 
     private func pasteImages(_ images: [UIImage]) {
         guard !images.isEmpty else { return }
+        // nothing but text goes outside (MSG-102)
+        if Outside.isOutside(conv) { error = "Files can’t be sent outside yet."; return }
         let guest = model.derive.amGuest
         let limit = guest ? DmFiles.guestMaxBytes : DmFiles.maxBytes
         UIImpactFeedbackGenerator(style: .light).impactOccurred()
@@ -814,6 +843,8 @@ struct ConversationView: View {
                 if MailThreads.isMail(at) {
                     let target = try await dms.sendMail(t, in: at, subject: subject, fromName: model.realName(model.me))
                     if fresh { moved = target; subject = "" }
+                } else if Outside.isOutside(at) {
+                    try await dms.sendOutside(t, in: at)
                 } else if !files.isEmpty {
                     try await dms.sendFiles(files, caption: t.isEmpty ? nil : t, in: conv, guest: model.derive.amGuest)
                 } else {
@@ -838,7 +869,7 @@ struct Bubble: View {
     @State private var moreEmoji = false
 
     /// A direct message that went out or came in (never an e-mail, never one still sending).
-    private var canReact: Bool { dm.kind == 14 && dm.pending != true && dm.failed == nil && !model.guestReading }
+    private var canReact: Bool { dm.kind == 14 && dm.pending != true && dm.failed == nil && !model.guestReading && !Outside.isOutside(dm.conv) }
 
     private func react(_ emoji: String) {
         EmojiUsage.used(emoji)
@@ -922,6 +953,13 @@ struct Bubble: View {
                 } else if let missing = dm.missing, !missing.isEmpty {
                     // §17.5: someone with no device here won't get it
                     Text("\(missing.map { model.firstName($0) }.joined(separator: ", ")) won’t get this").font(.caption2).foregroundStyle(.secondary)
+                } else if dm.mine, Outside.isOutside(dm.conv) {
+                    // outside (§4): ✓ the belfry took it, grey ✓✓ an outside relay accepted it, never
+                    // read; ! with fixed words per code, Discard only (never sent twice)
+                    let r = model.dms?.outsideReport(dm.rid)
+                    SendMarkButton(mark: r?.status == "delivered" ? .two : r?.status == "failed" ? .failed : .one, id: dm.rid, tries: model.dmTries(dm.rid),
+                                   canRetry: false, discard: { model.dms?.discard(dm.rid); model.version += 1 },
+                                   openAtStart: OutsideShots.marks(model.launch.screen, dm))
                 } else if dm.mine, let r = report {
                     // an e-mail out: ✓ the belfry got it, grey ✓✓ delivered, ! not sent (ticks-email); not
                     // confirmed (UI-69): ✓, its sheet has Try again (the same event again) and Discard
@@ -961,6 +999,9 @@ struct NewConversation: View {
     @State private var checking = false
     @State private var cachedLists: (agents: [Pick], recent: [Pick], members: [Pick])?
     @FocusState private var toFocused: Bool
+    /// messages/outside-new-message: who an address is on Nostr, asked of the belfry.
+    struct Found: Equatable { let q: String; let p: OutsideProfile?; let err: String? }
+    @State private var found: Found?
 
     /// Someone in the list: a name (never a key) and a second line.
     struct Pick: Identifiable, Hashable {
@@ -976,10 +1017,11 @@ struct NewConversation: View {
         let agents = lists.agents.filter { NewConversation.hit($0, q) }
         let recent = q.isEmpty ? lists.recent : []
         let members = lists.members.filter { NewConversation.hit($0, q) }
+        let askable = model.outsideHere && Outside.looksOutside(q) && !model.config.ownDomains.contains(String(q.split(separator: "@").last ?? ""))
         NavigationStack {
             List {
                 Section {
-                    TextField("A name, name@\(model.config.domain) or an e-mail address", text: $to)
+                    TextField(model.outsideHere ? "A member, an e-mail or a Nostr address" : "A name, name@\(model.config.domain) or an e-mail address", text: $to)
                         .font(.body)
                         .textInputAutocapitalization(.never).autocorrectionDisabled().keyboardType(.emailAddress)
                         .submitLabel(.go)
@@ -991,6 +1033,27 @@ struct NewConversation: View {
                 }
                 // Xavier, 2026-12-08: my agents first, then the people I wrote with last, then every
                 // member (no guests, no one else's agents); all of them, not the first eight
+                if askable, let f = found, f.q == q {
+                    Section("On Nostr") {
+                        if let p = f.p {
+                            Button { open((p.inside == true ? "n:" : "x:") + p.pubkey) } label: {
+                                HStack(spacing: 12) {
+                                    if p.inside == true { Avatar(pubkey: p.pubkey, size: 30) } else { OutsideFace(pk: p.pubkey, size: 30) }
+                                    VStack(alignment: .leading, spacing: 1) {
+                                        Text(Outside.name(p))
+                                        Text(p.inside == true ? (p.nip05 ?? "") : "On Nostr" + (p.nip05.map { " · " + $0 } ?? ""))
+                                            .font(.caption).foregroundStyle(.secondary)
+                                    }
+                                }
+                                .contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityIdentifier("new-message-outside")
+                        } else if let e = f.err {
+                            Text(e).font(.footnote).foregroundStyle(.secondary)
+                        }
+                    }
+                }
                 if !agents.isEmpty { Section("Your agents") { rows(agents) } }
                 if !recent.isEmpty { Section("Recent") { rows(recent) } }
                 if !members.isEmpty { Section("Members") { rows(members) } }
@@ -1015,7 +1078,15 @@ struct NewConversation: View {
             .onChange(of: directory?.count) { _, _ in
                 cachedLists = NewConversation.lists(model, directory: directory ?? model.storedDirectory)
             }
+            .task(id: askable ? q : "") {
+                guard askable else { found = nil; return }
+                try? await Task.sleep(nanoseconds: 500_000_000)
+                guard !Task.isCancelled else { return }
+                do { let p = try await model.lookupOutside(q); found = Found(q: q, p: p, err: nil) }
+                catch { found = Found(q: q, p: nil, err: (error as? BelfryError)?.errorDescription ?? Outside.lookupWords("")) }
+            }
             .task {
+                if model.isDemo, model.launch.screen == "outsidenew" { to = "noor@harbor.example" }
                 guard !model.isDemo, model.engine != nil else { return }
                 if let l = await model.fetchDirectory("New message") {
                     directory = l

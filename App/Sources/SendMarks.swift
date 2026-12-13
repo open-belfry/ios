@@ -296,6 +296,7 @@ extension AppModel {
     /// The details of the send ID (a direct message's rumor id, or an outbox item's local id).
     func sendDetails(_ id: String, tries: Int, mark: SendMark, group inGroup: String? = nil) -> SendDetails {
         let d = dms?.item(id)
+        if let d, d.mine, Outside.isOutside(d.conv), mark != .clock, d.failed == nil { return outsideDetails(d, tries: tries) }
         let item = engine?.outboxItems().first { $0.localId == id || $0.dm == id }
         let pending = mark == .clock
         let why = d.map { dmWhy($0, pending: pending) } ?? sendWhy(id, tries: tries, pending: pending)
@@ -400,6 +401,33 @@ extension AppModel {
         return SendDetails(title: title, mark: mark, subtitle: what + to + " · " + dayWord(at), steps: steps, actions: actions,
                            tries: SendMark.triesLine(total: total, byYou: byYou), connection: online ? "Online" : "None",
                            warning: warning, why: why, people: people)
+    }
+
+    /// An answer to someone outside (docs/outside-messages.md §4; boards messages/outside-mark-sheet,
+    /// outside-mark-failed): Sent · Arrived at the belfry · Sent to their relays · Read is never known;
+    /// failed: one fixed sentence per code, Discard only (never sent twice).
+    private func outsideDetails(_ d: Dm, tries: Int) -> SendDetails {
+        let r = dms?.outsideReport(d.rid)
+        let name = convName(self, d.conv)
+        var steps = [SendStep(title: "Sent", time: d.at, detail: nil, state: .done),
+                     SendStep(title: "Arrived at the belfry", time: d.sentAt ?? r?.sentAt ?? d.at, detail: nil, state: .done, role: .arrived)]
+        let title: String, mark: SendMark
+        switch r?.status {
+        case "delivered":
+            title = "Sent to their relays"; mark = .two
+            steps.append(SendStep(title: "Sent to their relays", time: r?.reportAt, detail: nil, state: .done, role: .delivered))
+        case "failed":
+            title = "Not sent"; mark = .failed
+            steps.append(SendStep(title: Outside.failWords(r?.details), time: r?.reportAt, detail: nil, state: .failed, role: .delivered))
+        default:
+            title = "Arrived at the belfry"; mark = .one
+            steps.append(SendStep(title: "Sent to their relays", time: nil, detail: nil, state: .waiting, role: .delivered))
+        }
+        if mark != .failed { steps.append(SendStep(title: "Read", time: nil, detail: "Read receipts are not sent outside", state: .unknown, role: .read)) }
+        let byYou = max(0, (d.tries ?? 0) - 1)
+        return SendDetails(title: title, mark: mark, subtitle: "Message to \(name) · " + dayWord(d.at), steps: steps, actions: mark == .failed,
+                           tries: SendMark.triesLine(total: max(tries, byYou + 1), byYou: byYou), connection: (engine?.online ?? true) ? "Online" : "None",
+                           warning: nil, why: dmWhy(d, pending: false))
     }
 
     private func failedTitle(_ w: SendWhy, kind: Int? = nil) -> String {
