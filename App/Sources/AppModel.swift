@@ -221,9 +221,13 @@ final class AppModel: ObservableObject {
     /// The shared read state (SPEC 19.27), per session.
     var readSync: ReadSync?
     var readState: ReadState { readSync?.state ?? .empty }
-    /// Receipts (docs/receipts.md): the pending write, the last write per group, the channel on screen.
+    /// Receipts (docs/receipts.md): the pending write, active pass guard, the last write per group, the channel on screen.
     var receiptTimer: Task<Void, Never>?
+    var receiptWriting = false
+    var receiptDirty = false
     var receiptWrites = [String: Date]()
+    var encNewsRunning = false
+    var encNewsAgain = false
     var openChannelId: String?
     /// My settings across devices (§5): read receipts on by default.
     @Published var receiptSettings = MySettings() { didSet { dms?.receiptsOff = !receiptSettings.readReceipts } }
@@ -625,7 +629,12 @@ final class AppModel: ObservableObject {
         e.onEOSE = { [weak rs, weak self] t in
             if t == .main {
                 rs?.relayAnswered()
-                if sealedDev != nil { Task { @MainActor in self?.sealedNews([]) } }
+                if sealedDev != nil {
+                    Task { @MainActor in
+                        self?.sealedNews([])
+                        self?.encNews()
+                    }
+                }
             }
             // the groups relay answered: does it still have the groups this device knows?
             if t == .groups {
@@ -869,7 +878,11 @@ final class AppModel: ObservableObject {
     func resetLive() {
         receiptTimer?.cancel()
         receiptTimer = nil
+        receiptWriting = false
+        receiptDirty = false
         receiptWrites = [:]
+        encNewsRunning = false
+        encNewsAgain = false
         readSync?.flush()
         readSync = nil
         engine = nil

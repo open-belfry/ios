@@ -216,4 +216,33 @@ final class DmReceiptsTests: XCTestCase {
         e.receiptUpdate(item)
         XCTAssertTrue(e.outboxItems().isEmpty)
     }
+
+    /// An 8576 receipt that arrives BEFORE its conversation's message (e.g. newest-first paging or
+    /// cold start) waits and applies as soon as the message arrives, without creating a conversation
+    /// before then.
+    func testEarlyReceiptWaitsUntilConversationArrives() async throws {
+        let ana = try LocalSigner(secret: Keys.generateSecret())
+        let sam = try LocalSigner(secret: Keys.generateSecret())
+        let e = try engine(ana)
+        let dms = DirectMessages(engine: e)
+        let got = Got()
+        dms.onReceipt = { c, a, r, at in got.list.append((c, a, r, at)) }
+        let t = Int.now - 60
+        // 1. Receipt arrives first (no message in this conversation yet)
+        let r = receiptRumor(sam.pubkey, to: [ana.pubkey], delivered: t, read: .at(t), at: t + 10)
+        _ = e.add([try await GiftWrap.wrap(r, to: ana.pubkey, signer: sam, receipt: true)], verify: false)
+        await dms.process()
+        XCTAssertTrue(got.list.isEmpty, "must not fire before conversation exists")
+        XCTAssertTrue(dms.threads().isEmpty, "must not create a conversation")
+        // 2. Message arrives later: the waiting receipt is replayed and delivered
+        let msg = GiftWrap.rumor(kind: 14, pubkey: ana.pubkey, tags: [["p", sam.pubkey]], content: "Hello", createdAt: t)
+        _ = e.add([try await GiftWrap.wrap(msg, to: ana.pubkey, signer: ana)], verify: false)
+        await dms.process()
+        XCTAssertEqual(got.list.count, 1)
+        XCTAssertEqual(got.list.first?.conv, "n:" + sam.pubkey)
+        XCTAssertEqual(got.list.first?.r, Receipt(delivered: t, read: .at(t)))
+        // 3. Re-running process does not replay it twice
+        await dms.process()
+        XCTAssertEqual(got.list.count, 1)
+    }
 }

@@ -68,7 +68,7 @@ struct SendMarkButton: View {
         .accessibilityIdentifier(mark == .failed ? "send-why" : "send-mark")
         .sheet(isPresented: $open) {
             let again: () async -> Void = retry ?? { await model.retrySend(id) }
-            SendDetailsSheet(details: model.sendDetails(id, tries: tries, mark: mark, group: group), retry: canRetry ? again : nil, discard: discard)
+            SendDetailsSheet(id: id, tries: tries, fallbackMark: mark, group: group, retry: canRetry ? again : nil, discard: discard)
         }
         .task {
             guard openAtStart else { return }
@@ -118,12 +118,39 @@ struct ReceiptPerson: Hashable {
 }
 
 struct SendDetailsSheet: View {
+    @EnvironmentObject var model: AppModel
     @Environment(\.dismiss) private var dismiss
-    let details: SendDetails
+    let id: String
+    let tries: Int
+    let fallbackMark: SendMark
+    var group: String? = nil
     var retry: (() async -> Void)? = nil
     var discard: (() -> Void)? = nil
 
+    private var liveMark: SendMark {
+        if let d = model.dms?.item(id) {
+            if d.failed != nil { return .failed }
+            if d.pending == true { return .clock }
+            if d.kind == 1301 {
+                if let r = model.dms?.report(d.emailId) {
+                    return SendMark.email(pending: false, failed: false, report: r, recipients: model.dms?.mailRecipients(d.rid) ?? [], off: model.readReceiptsOff)
+                }
+                return .one
+            }
+            return model.dmReceiptMark(d)
+        }
+        if let item = model.engine?.outboxItems().first(where: { $0.localId == id }) {
+            return item.status == .failed ? .failed : .clock
+        }
+        if let g = group, let m = model.derive.message(g, id) ?? model.derive.threadReply(g, id) {
+            return model.channelReceiptMark(g, m)
+        }
+        return fallbackMark
+    }
+
     var body: some View {
+        let _ = model.version
+        let details = model.sendDetails(id, tries: tries, mark: liveMark, group: group)
         NavigationStack {
             VStack(spacing: 0) {
             // the state's mark at the left of the title, left-aligned (ticks-sheet-*); above the list,

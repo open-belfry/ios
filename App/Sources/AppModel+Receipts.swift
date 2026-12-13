@@ -135,25 +135,35 @@ extension AppModel {
 
     /// My 8576 per people conversation whose values moved (§3: as `writeReceipts`, one per
     /// conversation per 10 s; never Notes, e-mail, or a conversation with nothing from someone else
-    /// in 7 days). Nothing while the gate is closed.
+    /// in 7 days). Only other people's messages move delivered/read.
     @MainActor func writeDmReceipts() async {
         guard Receipts.privateSending, let engine, let dms else { return }
         let r = readState
+        let marks = dms.readMarks
         let now = Int.now
+        var retryLater = false
         for t in dms.threads() where !MailThreads.isMail(t.conv) && !Notes.isNotes(t.conv, me: me) {
-            let list = dms.thread(t.conv).filter { $0.pending != true && $0.failed == nil }
-            guard list.contains(where: { !$0.mine && $0.at > now - ReceiptBook.recent }), let newest = list.map(\.at).max() else { continue }
+            let theirs = dms.thread(t.conv).filter { !$0.mine && $0.pending != true && $0.failed == nil && ($0.kind == 14 || $0.kind == DmFiles.kind) }
+            guard let delivered = theirs.map(\.at).max(), delivered > now - ReceiptBook.recent else { continue }
+            let readMark = max(r.d[t.conv] ?? 0, marks[t.conv] ?? 0)
+            let readAt = theirs.filter { $0.at <= readMark }.map(\.at).max() ?? 0
             let key = ReceiptBook.conv(t.conv)
-            let mine = Receipt(delivered: newest, read: readReceiptsOff ? .off : .at(r.d[t.conv] ?? 0))
+            let mine = Receipt(delivered: delivered, read: readReceiptsOff ? .off : .at(readAt))
             guard let due = engine.receipts.due(key, me: me, local: mine) else { continue }
             if let last = receiptWrites[key], Date().timeIntervalSince(last) < ReceiptBook.groupGap {
-                receiptsChanged()
+                retryLater = true
                 continue
             }
-            receiptWrites[key] = Date()
-            if await dms.sendReceipt(due, in: t.conv) { engine.receipts.didSend(key, due) }
-            try? await Task.sleep(nanoseconds: UInt64(ReceiptBook.anyGap * 1_000_000_000))
+            if await dms.sendReceipt(due, in: t.conv) {
+                receiptWrites[key] = Date()
+                engine.receipts.didSend(key, due)
+                try? await Task.sleep(nanoseconds: UInt64(ReceiptBook.anyGap * 1_000_000_000))
+            } else {
+                // lists/keys may still be loading: try again on the next pass without a 10 s lockout
+                retryLater = true
+            }
         }
+        if retryLater { receiptDirty = true }
     }
 
     /// The Delivered and Read steps of a channel message (canvas Messages v30: nobody yet =
@@ -210,16 +220,28 @@ extension AppModel {
     /// Read receipts are off (Me › Privacy, §5).
     var readReceiptsOff: Bool { !receiptSettings.readReceipts }
 
-    /// Called after every change of the log or the read state: queues my 38576 for the groups whose
-    /// values moved, 3 s after the last change, at most one per group per 10 s and one group a second.
+    /// Called after every change of the log or the read state: schedules a debounced pass without
+    /// cancelling an already-running write pass (so enqueuing a receipt never cancels remaining
+    /// channel or DM receipts).
     func receiptsChanged() {
         guard let engine, !guestReading, !(engine.guestMode.reading), !isDemo else { return }
+        if receiptWriting {
+            receiptDirty = true
+            return
+        }
         receiptTimer?.cancel()
         receiptTimer = Task { @MainActor [weak self] in
             try? await Task.sleep(nanoseconds: UInt64(ReceiptBook.debounce * 1_000_000_000))
-            if Task.isCancelled { return }
-            await self?.writeReceipts()
-            await self?.writeDmReceipts()
+            guard let self, !Task.isCancelled else { return }
+            self.receiptWriting = true
+            self.receiptDirty = false
+            await self.writeDmReceipts()
+            await self.writeReceipts()
+            self.receiptWriting = false
+            if self.receiptDirty {
+                self.receiptDirty = false
+                self.receiptsChanged()
+            }
         }
     }
 
@@ -245,16 +267,19 @@ extension AppModel {
             let mine = Receipts.mine(newest: newest, read: r.c[g.id] ?? 0, threads: threads, off: readReceiptsOff)
             guard let due = engine.receipts.due(g.id, me: me, local: mine) else { continue }
             if let last = receiptWrites[g.id], Date().timeIntervalSince(last) < ReceiptBook.groupGap {
-                receiptsChanged() // try again after the gap
+                receiptDirty = true // try again after the gap
                 continue
             }
             // a newer receipt replaces one of the same group still waiting in the outbox
             for item in engine.outboxItems() where item.signed == nil && ((item.kind == Receipts.groupKind && item.tags.contains(["d", g.id])) || (item.kind == Receipts.privateKind && item.tags.contains(["h", g.id]))) {
                 engine.cancel(item.localId)
             }
-            // a private group written encrypted (§3, behind the gate): an 8576 inside its 8572, and
-            // no 38576 there (it would tell the relay who read what); gate off: as before
-            if Receipts.privateSending, encEngine?.encryptedGroup(g.id) == true {
+            // a private group written encrypted (§3): an 8576 inside its 8572, and NEVER a clear
+            // 38576 for a private group even if encEngine isn't attached yet
+            if g.isPod && g.isPrivate {
+                guard Receipts.privateSending, encEngine?.encryptedGroup(g.id) == true else { continue }
+                engine.enqueue(Draft(kind: Receipts.privateKind, tags: Receipts.rumorTags(place: [["h", g.id]], due)))
+            } else if Receipts.privateSending, encEngine?.encryptedGroup(g.id) == true {
                 engine.enqueue(Draft(kind: Receipts.privateKind, tags: Receipts.rumorTags(place: [["h", g.id]], due)))
             } else {
                 engine.enqueue(Draft(kind: Receipts.groupKind, tags: Receipts.groupTags(g.id, due)))

@@ -60,7 +60,7 @@ public struct DmReactions: Codable, Hashable, Sendable {
         if rumor.kind == 7 {
             // readers key on the last e tag
             guard let target = rumor.tags.last(where: { $0.first == "e" && $0.count > 1 })?[1] else { return true }
-            let raw = rumor.content
+            let raw = rumor.content.trimmingCharacters(in: .whitespacesAndNewlines)
             let emoji = raw.isEmpty || raw == "+" ? "👍" : raw
             guard emoji.utf16.count <= 16 else { return true }
             if takenBack[rumor.id]?.contains(rumor.pubkey) == true { return true }

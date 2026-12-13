@@ -340,12 +340,12 @@ struct ThreadRow: View {
                         Text("Locked on this device").font(.subheadline)
                     }
                     .foregroundStyle(.secondary)
-                } else if !mail, model.sealedConv(thread.conv) == nil, let w = model.typing.typers(Typing.place(conv: thread.conv)).first {
-                    // "writing…" in blue in place of the last message; a group says who (board
-                    // messages/writing-list); never in a sealed conversation
-                    Text(MailThreads.peers(thread.conv).filter({ $0 != model.me }).count == 1 ? "writing…" : "\(model.firstName(w)) is writing…")
-                        .font(.subheadline).foregroundStyle(.blue).lineLimit(1)
-                        .accessibilityIdentifier("row-typing")
+                } else if !mail, !Notes.isNotes(thread.conv, me: model.me) {
+                    // "writing…" in blue in place of the last message; observes TypingCenter live (board msgf_writing-list)
+                    WritingRowSwitch(center: model.typing, place: Typing.place(conv: thread.conv),
+                                     oneToOne: MailThreads.peers(thread.conv).filter({ $0 != model.me }).count == 1) {
+                        Text(oneLine(mail)).font(.subheadline).foregroundStyle(thread.unread > 0 ? .primary : .secondary).lineLimit(1)
+                    }
                 } else {
                     // one line: an e-mail thread's subject, else the last message
                     Text(oneLine(mail)).font(.subheadline).foregroundStyle(thread.unread > 0 ? .primary : .secondary).lineLimit(1)
@@ -553,6 +553,13 @@ struct ConversationView: View {
                     }
                 }
                 if locked { LockedThreadBlock(since: since, showHow: { how = true }, devices: model.sealed.unlockers) }
+                // iOS Messages-style incoming bubble where the next message will appear (canvas msgf_writing-dm)
+                if !mail, !notes, !locked {
+                    TypingBubble(center: model.typing, place: Typing.place(conv: conv),
+                                 faces: MailThreads.peers(conv).filter({ $0 != model.me }).count > 1) { active in
+                        if active { DispatchQueue.main.async { withAnimation(.snappy) { proxy.scrollTo("conv-end", anchor: .bottom) } } }
+                    }
+                }
             }
             .padding()
             // the end, outside the lazy stack: what arrives after the screen opened (files, my
@@ -573,32 +580,33 @@ struct ConversationView: View {
                     // the face and the name push the profile; the small lock by the name of a sealed
                     // conversation pushes the Encryption screen (board messages/encryption-thread)
                     VStack(spacing: 1) {
-                        // writing: the name moves up and "writing…" in blue sits under it (board messages/writing-dm)
+                        // avatar stays visible; "writing…" in blue sits under the name (canvas msgf_writing-dm)
                         WritingGate(center: model.typing, place: Typing.place(conv: conv)) { writing in
-                        if !writing {
-                            Button { model.openProfile = peer } label: { Avatar(pubkey: peer, size: 26) }
-                                .buttonStyle(.plain)
-                                .accessibilityHidden(true)
-                        }
-                        HStack(spacing: 0) {
-                            // face, name, lock, ›: the same header sealed or not
-                            Button { model.openProfile = peer } label: {
-                                Text(convName(model, conv)).font(.caption.weight(.semibold)).foregroundStyle(.primary).lineLimit(1)
+                            HStack(spacing: 6) {
+                                Button { model.openProfile = peer } label: { Avatar(pubkey: peer, size: 28) }
+                                    .buttonStyle(.plain)
+                                    .accessibilityHidden(true)
+                                VStack(alignment: .leading, spacing: 0) {
+                                    HStack(spacing: 0) {
+                                        Button { model.openProfile = peer } label: {
+                                            Text(convName(model, conv)).font(.subheadline.weight(.semibold)).foregroundStyle(.primary).lineLimit(1)
+                                        }
+                                        .buttonStyle(.plain)
+                                        .accessibilityLabel("Open \(convName(model, conv))’s profile")
+                                        .accessibilityIdentifier("dm-header")
+                                        if sealed != nil || model.sealed.notAllowed { SealedLock { hideKeyboard(); encryption = true }.frame(width: 18, height: 16) }
+                                        Button { model.openProfile = peer } label: {
+                                            Image(systemName: "chevron.right").font(.system(size: 8, weight: .bold)).foregroundStyle(.tertiary)
+                                                .padding(.leading, 3).frame(height: 16).contentShape(Rectangle())
+                                        }
+                                        .buttonStyle(.plain)
+                                        .accessibilityHidden(true)
+                                    }
+                                    if writing {
+                                        Text("writing…").font(.caption2.weight(.medium)).foregroundStyle(.blue).accessibilityIdentifier("writing-header")
+                                    }
+                                }
                             }
-                            .buttonStyle(.plain)
-                            .accessibilityLabel("Open \(convName(model, conv))’s profile")
-                            .accessibilityIdentifier("dm-header")
-                            if sealed != nil || model.sealed.notAllowed { SealedLock { hideKeyboard(); encryption = true }.frame(width: 18, height: 16) }
-                            Button { model.openProfile = peer } label: {
-                                Image(systemName: "chevron.right").font(.system(size: 8, weight: .bold)).foregroundStyle(.tertiary)
-                                    .padding(.leading, 3).frame(height: 16).contentShape(Rectangle())
-                            }
-                            .buttonStyle(.plain)
-                            .accessibilityHidden(true)
-                        }
-                        if writing {
-                            Text("writing…").font(.caption2).foregroundStyle(.blue).accessibilityIdentifier("writing-header")
-                        }
                         }
                     }
                 }
@@ -621,6 +629,8 @@ struct ConversationView: View {
                         if mail, !MailThreads.isNewMail(conv), !MailThreads.address(conv).isEmpty {
                             Text(MailThreads.address(conv)).font(.caption).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
                                 .accessibilityIdentifier("mail-thread-address")
+                        } else if !mail, !notes {
+                            WritingSwitch(center: model.typing, place: Typing.place(conv: conv)) { EmptyView() }
                         }
                     }
                 }
@@ -679,7 +689,6 @@ struct ConversationView: View {
                     .composerBackground(compact: false)
             } else {
             VStack(spacing: 6) {
-                if !mail, !notes, model.sealedConv(conv) == nil { TypingLine(center: model.typing, place: Typing.place(conv: conv), faces: false).padding(.horizontal, -12) }
                 // a refusal to send unlocked is a quiet grey line, the text stays in the box; a failure is red
                 if let error { Text(error).font(.caption).foregroundStyle([DirectMessages.cantCheck, Sealed.tooLong, Notes.notYet].contains(error) ? Color.secondary : Color.red).multilineTextAlignment(.center) }
                 // the link being typed: its preview, read from this phone, its picture encrypted

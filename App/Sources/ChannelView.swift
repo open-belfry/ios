@@ -127,6 +127,13 @@ struct ChannelView: View {
                             }
                         }
                     }
+                    // inline writing bubble at the end of the feed (canvas msgf_writing-channel)
+                    if !embedded {
+                        TypingBubble(center: model.typing, place: Typing.place(group: id, root: nil), faces: true) { active in
+                            if active && feedPos.atBottom { feedPos.toEnd(animated: true) }
+                        }
+                        .padding(.horizontal, 16)
+                    }
                     // the end of the feed: the composer is a safe-area inset of this scroll view, so
                     // scrolling here with .bottom stops right above it (no padding: it showed as a gap)
                     Color.clear.frame(height: 1).id("bottom")

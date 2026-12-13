@@ -23,6 +23,7 @@ public final class DirectMessages: @unchecked Sendable {
     /// Reactions to direct messages (SPEC 19.50): never messages, never unread.
     private var reactions = DmReactions()
     private var busy = false
+    private var processAgain = false
     public var myAddress: String?
     /// Sealed conversations (docs/sealed.md): set by the app for a member's session. From that
     /// moment every queued wrap is checked before it leaves (also the ones a restart found queued).
@@ -56,6 +57,8 @@ public final class DirectMessages: @unchecked Sendable {
     private var waitingReactions = [String: Waiting]()
     /// Receipts (8576, receipts.md §3) opened in this pass: placed once the pass has taken its messages.
     private var receiptRumors = [NostrEvent]()
+    /// Early 8576 receipts whose conversation's messages haven't arrived yet (kept up to 30 days / 500 entries).
+    private var waitingReceipts = [String: Waiting]()
 
     /// The conversation of the message a reaction (or the reaction a take-back) points at, as
     /// this device holds it. Call with the lock held.
@@ -173,6 +176,7 @@ public final class DirectMessages: @unchecked Sendable {
         reactions = db.get("dm-reactions", as: DmReactions.self) ?? DmReactions()
         for (rid, json) in db.get("dm-queued", as: [String: String].self) ?? [:] { if let r = NostrEvent.from(json: json) { queued[rid] = r } }
         waitingReactions = db.get("dm-waiting-reactions", as: [String: Waiting].self) ?? [:]
+        waitingReceipts = db.get("dm-waiting-receipts", as: [String: Waiting].self) ?? [:]
         channelMail = db.get("dm-channel-mail", as: [String: String].self) ?? [:]
         adoptOrphans()
         // from the first moment: every queued wrap is looked at before it leaves
@@ -184,11 +188,12 @@ public final class DirectMessages: @unchecked Sendable {
 
     func save() {
         lock.lock()
-        let list = Array(items.values), s = Array(seen), rp = reports, rx = reactions, wr = waitingReactions
+        let list = Array(items.values), s = Array(seen), rp = reports, rx = reactions, wr = waitingReactions, wrc = waitingReceipts
         lock.unlock()
         let enc = JSONEncoder()
         var pairs = [(String, Data)]()
         if let d = try? enc.encode(wr) { pairs.append(("dm-waiting-reactions", d)) }
+        if let d = try? enc.encode(wrc) { pairs.append(("dm-waiting-receipts", d)) }
         if let d = try? enc.encode(rx) { pairs.append(("dm-reactions", d)) }
         if let d = try? enc.encode(list) { pairs.append(("dm-items", d)) }
         if let d = try? enc.encode(s) { pairs.append(("dm-seen", d)) }
@@ -208,18 +213,40 @@ public final class DirectMessages: @unchecked Sendable {
 
     // ---- reading ----------------------------------------------------------------------------------
 
-    /// Unwraps every gift wrap (and kind 4) not read yet, newest first.
+    /// Unwraps every gift wrap (and kind 4) not read yet, newest first. Re-runs if new events
+    /// arrived while a pass was already in progress, and processes fast local-crypto events
+    /// (format-3 8572 and v1 sealed 1059) before slow remote-signer NIP-17/kind-4 unwraps.
     public func process() async {
         lock.lock()
-        if busy { lock.unlock(); return }
+        if busy { processAgain = true; lock.unlock(); return }
         busy = true
         lock.unlock()
+        defer { lock.lock(); busy = false; processAgain = false; lock.unlock() }
+        while true {
+            lock.lock(); processAgain = false; lock.unlock()
+            await processPass()
+            lock.lock()
+            let more = processAgain
+            if !more { busy = false }
+            lock.unlock()
+            if !more { return }
+        }
+    }
+
+    private func processPass() async {
         rejudgeClear()
-        defer { lock.lock(); busy = false; lock.unlock() }
-        let todo = engine.snapshot().filter { e in
-            engine.pending(e.id) == nil && !seen.contains(e.id) &&
+        let snap = engine.snapshot()
+        lock.lock()
+        let unseen = snap.filter { e in
+            !seen.contains(e.id) &&
                 ((e.kind == 1059 && e.tags.contains { $0.first == "p" && $0.count > 1 && $0[1] == me }) || e.kind == 4 || (e.kind == Enc.msg && e.hasTag("p", me)))
-        }.sorted { $0.createdAt > $1.createdAt }
+        }
+        lock.unlock()
+        let filtered = unseen.filter { engine.pending($0.id) == nil }
+        // local-crypto events (format 3 and v1 sealed) first so remote-signer NIP-17 unwraps never delay live DMs or receipts
+        let localFirst = filtered.filter { $0.kind == Enc.msg || ($0.kind == 1059 && Sealed.lb(of: $0) != nil) }.sorted { $0.createdAt > $1.createdAt }
+        let remoteLater = filtered.filter { $0.kind != Enc.msg && !($0.kind == 1059 && Sealed.lb(of: $0) != nil) }.sorted { $0.createdAt > $1.createdAt }
+        let todo = localFirst + remoteLater
         var changed = false
         var done = 0
         var locked = 0
@@ -232,7 +259,8 @@ public final class DirectMessages: @unchecked Sendable {
                 switch await enc.open(e) {
                 case .keep(let unreadable): if unreadable && !Enc.silent(e) { locked += 1 }; continue
                 case .drop: break
-                case .rumor(let r, _): take(r, sharedBy: nil)
+                case .rumor(let r, _):
+                    if let landed = take(r, sharedBy: nil) { onMessage?(landed.conv, landed.from) }
                 }
                 lock.lock(); seen.insert(e.id); lock.unlock()
                 changed = true
@@ -250,8 +278,9 @@ public final class DirectMessages: @unchecked Sendable {
                     if Enc.silent(e) {} else if s.isLocked(e) { locked += 1 } else if s.isUnknown(e) { unknown += 1 }
                     continue
                 case .drop: break
-                case .rumor(let rumor): take(rumor, sharedBy: nil)
-                case .shared(let list, let by): for r in list { take(r, sharedBy: by) }
+                case .rumor(let rumor):
+                    if let landed = take(rumor, sharedBy: nil) { onMessage?(landed.conv, landed.from) }
+                case .shared(let list, let by): for r in list { _ = take(r, sharedBy: by) }
                 }
                 lock.lock(); seen.insert(e.id); lock.unlock()
                 changed = true
@@ -331,7 +360,7 @@ public final class DirectMessages: @unchecked Sendable {
                 changed = true
             }
         }
-        placeReceipts()
+        if placeReceipts() { changed = true }
         let outboxDms = Set(engine.outboxItems().compactMap(\.dm))
         lock.lock()
         if settleWaiting() { changed = true }
@@ -374,38 +403,41 @@ public final class DirectMessages: @unchecked Sendable {
         if changed { save() }
     }
 
-    private func take(_ rumor: NostrEvent, sharedBy: String?) {
+    @discardableResult
+    private func take(_ rumor: NostrEvent, sharedBy: String?) -> (conv: String, from: String)? {
         lock.lock()
         defer { lock.unlock() }
         // a receipt (receipts.md §3): never a message; one that came as shared history proves nothing
         if rumor.kind == Receipts.privateKind {
             if sharedBy == nil { receiptRumors.append(rumor) }
-            return
+            return nil
         }
         if rumor.kind == 7 || rumor.kind == 5 {
             // shared history is not proven: its reactions count only on messages that are themselves
             // shared, and its take-backs only for reactions that came the same way; they never
             // touch a real reaction
-            guard sharedBy != nil else { reactions.apply(rumor); return }
+            guard sharedBy != nil else { reactions.apply(rumor); return nil }
             let targets = rumor.tagValues("e")
             if rumor.kind == 7 {
-                guard let t = targets.last, items[t]?.sharedBy != nil else { return }
+                guard let t = targets.last, items[t]?.sharedBy != nil else { return nil }
                 sharedReactions.insert(rumor.id)
                 reactions.apply(rumor)
             } else if !targets.isEmpty, targets.allSatisfy(sharedReactions.contains) {
                 reactions.apply(rumor)
             }
-            return
+            return nil
         }
-        if sharedBy != nil, items[rumor.id] != nil { return }
+        if sharedBy != nil, items[rumor.id] != nil { return nil }
         let known: [(messageId: String?, conv: String)] = rumor.kind == 1301
             ? items.values.compactMap { $0.messageId != nil && MailThreads.isMail($0.conv) ? (messageId: $0.messageId, conv: $0.conv) : nil }
             : []
-        guard var d = DmReader.dm(from: rumor, me: me, bridge: bridge, known: known) else { return }
+        guard var d = DmReader.dm(from: rumor, me: me, bridge: bridge, known: known) else { return nil }
         d.sharedBy = sharedBy
         if d.kind == 14 || d.kind == DmFiles.kind { d.rumor = Sealed.json(rumor) }
         if let old = items[d.rid] { d.mine = d.mine || old.mine; d.pending = old.pending; d.failed = old.failed }
         items[d.rid] = d
+        if sharedBy == nil, !d.mine, d.kind == 14 || d.kind == DmFiles.kind { return (d.conv, d.from) }
+        return nil
     }
 
     /// The sealed messages of CONV as rumors, oldest first (what Share history sends).
@@ -760,20 +792,56 @@ public final class DirectMessages: @unchecked Sendable {
     /// A receipt of AUTHOR opened in people conversation CONV, dated AT (any thread).
     public var onReceipt: ((_ conv: String, _ author: String, _ receipt: Receipt, _ at: Int) -> Void)?
 
-    /// The receipts this pass opened, given to `onReceipt`: each belongs to the conversation whose
-    /// people are exactly its p tags plus its author, and only when this device has that
-    /// conversation (it never creates one; any other is dropped). Never Notes, never e-mail.
-    private func placeReceipts() {
+    /// The receipts this pass opened (and any waiting from earlier passes), given to `onReceipt`:
+    /// each belongs to the conversation whose people are exactly its p tags plus its author, and
+    /// only when this device has that conversation (it never creates one). Unmatched receipts wait
+    /// up to 30 days (newest-first paging may deliver a receipt before its message). Returns true
+    /// when `waitingReceipts` changed.
+    @discardableResult
+    private func placeReceipts() -> Bool {
+        let now = Int.now
         lock.lock()
-        let list = receiptRumors
+        let fresh = receiptRumors
         receiptRumors = []
-        let have = list.isEmpty ? [] : Set(items.values.map(\.conv))
-        lock.unlock()
-        for r in list {
-            guard let conv = Receipts.peopleConv(r, me: me, have: have), !Notes.isNotes(conv, me: me),
-                  let v = Receipts.receipt(of: r.tags) else { continue }
-            onReceipt?(conv, r.pubkey, v, r.createdAt)
+        let have = Set(items.values.map(\.conv))
+        var waitingChanged = false
+        var matched = [(conv: String, author: String, receipt: Receipt, at: Int)]()
+        func handle(_ r: NostrEvent, fromWaiting id: String?) {
+            if let conv = Receipts.peopleConv(r, me: me, have: have), !Notes.isNotes(conv, me: me),
+               let v = Receipts.receipt(of: r.tags) {
+                matched.append((conv, r.pubkey, v, r.createdAt))
+                if let id { waitingReceipts[id] = nil; waitingChanged = true }
+                return
+            }
+            // keep unmatched valid people receipts so they apply once their conversation loads
+            guard id == nil else { return }
+            let p = r.tagValues("p")
+            let all = Set(p + [r.pubkey])
+            guard r.kind == Receipts.privateKind, r.tag("h") == nil, all.contains(me), all.count > 1,
+                  all.allSatisfy(isHex64), Receipts.receipt(of: r.tags) != nil else { return }
+            let rid = r.id.isEmpty ? r.computedId : r.id
+            if waitingReceipts[rid] == nil {
+                waitingReceipts[rid] = Waiting(json: Sealed.json(r), at: now)
+                waitingChanged = true
+            }
         }
+        if !waitingReceipts.isEmpty {
+            for (id, w) in waitingReceipts.sorted(by: { $0.value.at < $1.value.at }) {
+                if now - w.at > 30 * 86400 { waitingReceipts[id] = nil; waitingChanged = true; continue }
+                guard let r = NostrEvent.from(json: w.json) else { waitingReceipts[id] = nil; waitingChanged = true; continue }
+                handle(r, fromWaiting: id)
+            }
+        }
+        for r in fresh { handle(r, fromWaiting: nil) }
+        if waitingReceipts.count > 500 {
+            for (id, _) in waitingReceipts.sorted(by: { $0.value.at < $1.value.at }).prefix(waitingReceipts.count - 500) {
+                waitingReceipts[id] = nil
+                waitingChanged = true
+            }
+        }
+        lock.unlock()
+        for m in matched { onReceipt?(m.conv, m.author, m.receipt, m.at) }
+        return waitingChanged
     }
 
     /// Sends my receipt R in people conversation CONV as its messages go (§3): format 3 under the
@@ -830,18 +898,24 @@ public final class DirectMessages: @unchecked Sendable {
     /// wrapped in a kind 21059 ephemeral gift wrap (real time) to each of them; no copy to me.
     /// Dropped when the signer takes over 3 s.
     public func sendTyping(in conv: String, stop: Bool) async {
-        if engine.localOnly || MailThreads.isMail(conv) { return }
-        // never in a sealed conversation (the lead, 2026-11-21: docs/typing.md, not sealed yet)
-        if sealed?.isSealed(conv) == true { return }
+        if engine.localOnly || MailThreads.isMail(conv) || Notes.isNotes(conv, me: me) { return }
         let others = MailThreads.peers(conv).filter { $0 != me }
         guard !others.isEmpty, others.allSatisfy(isHex64) else { return }
         let now = Int.now
         let rumor = GiftWrap.rumor(kind: Typing.kind, pubkey: me, tags: Typing.dmTags(others: others, stop: stop), content: "", createdAt: now)
-        // a format-3 conversation: kind 28572 with the key held for it, or nothing (docs/typing.md §7)
-        if let enc, enc.isEncrypted(others + [me]) {
-            for ev in enc.typingForPeople(rumor, people: others) ?? [] { await engine.publishTyping(ev, to: .main) }
-            return
+        // format 3 first (docs/typing.md §7): kind 28572 with a key held for it, or nothing (never
+        // fall through to clear 21059 on a format-3 belfry or an already-encrypted conversation)
+        if !engine.isGuestSession, let enc {
+            let people = others + [me]
+            let isEnc = enc.isEncrypted(people)
+            let wantsEnc3 = enc.writes3 && !others.contains(where: { enc.isGuest($0) })
+            if isEnc || wantsEnc3 {
+                for ev in enc.typingForPeople(rumor, people: others) ?? [] { await engine.publishTyping(ev, to: .main) }
+                return
+            }
         }
+        // never in a v1 sealed conversation (docs/typing.md)
+        if sealed?.isSealed(conv) == true { return }
         let signer = engine.signer
         for p in others {
             guard let w = try? await withTimeout(Typing.signerWait, "timeout: typing", {
@@ -855,7 +929,7 @@ public final class DirectMessages: @unchecked Sendable {
         }
     }
 
-    /// A 21059 wrap to me: the typing rumor inside and its conversation (nil: not one for me).
+    /// A 21059 wrap or 28572 to me: the typing rumor inside and its conversation (nil: not one for me).
     public func openTyping(_ wrap: NostrEvent) async -> (conv: String, author: String, createdAt: Int, stop: Bool)? {
         // format 3 (docs/typing.md §7): a 28572 for me opens only with a key held here
         if wrap.kind == Enc.typing {
@@ -865,11 +939,12 @@ public final class DirectMessages: @unchecked Sendable {
             return (MailThreads.nostrConv(author: o.seen.from, pTags: peers, me: me), o.seen.from, o.seen.at, o.seen.stop)
         }
         guard wrap.kind == Typing.wrapKind, wrap.hasTag("p", me),
+              Typing.accepted(createdAt: TimeInterval(wrap.createdAt), now: Date().timeIntervalSince1970),
               let o = try? await withTimeout(Typing.signerWait, "timeout: typing", { try await GiftWrap.unwrap(wrap, signer: self.engine.signer) }),
               o.rumor.kind == Typing.kind else { return nil }
         let r = o.rumor
         let conv = MailThreads.nostrConv(author: r.pubkey, pTags: r.tagValues("p"), me: me)
-        // a sealed conversation shows no typing
+        // a sealed or format-3 conversation shows no clear 21059 typing
         if sealed?.isSealed(conv) == true { return nil }
         return (conv, r.pubkey, r.createdAt, Typing.isStop(r.tags))
     }
@@ -1373,7 +1448,8 @@ public final class DirectMessages: @unchecked Sendable {
     /// The belfry's opened reports (kind 8577, docs/receipts.md §4) for my delivered e-mails of the
     /// last 30 days not yet opened by all: read like the 7679, one per recipient, first opening only.
     func checkOpened() async {
-        guard let b = bridge, !engine.localOnly, !receiptsOff else { return }
+        let authors = Array(Set([bridge, engine.config.belfryKey].compactMap { $0 }.filter(isHex64)))
+        guard !authors.isEmpty, !engine.localOnly, !receiptsOff else { return }
         let since = Int.now - 30 * 86400
         lock.lock()
         let ids = items.values.filter { d in
@@ -1383,7 +1459,7 @@ public final class DirectMessages: @unchecked Sendable {
         }.compactMap(\.emailId)
         lock.unlock()
         guard !ids.isEmpty else { return }
-        let found = await engine.query(.main, [["kinds": [Receipts.openedKind], "authors": [b], "#r": Array(ids.suffix(50))]])
+        let found = await engine.query(.main, [["kinds": [Receipts.openedKind], "authors": authors, "#r": Array(ids.suffix(50))]])
         var changed = false
         for e in found {
             let opened: String?

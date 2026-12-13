@@ -51,6 +51,10 @@ struct ThreadView: View {
                     ForEach(replies) { r in
                         ReplyRow(group: group, r: r, flash: flash == r.id) { hold(r) }.padding(.horizontal).id(r.id)
                     }
+                    TypingBubble(center: model.typing, place: Typing.place(group: group, root: rootId), faces: true) { active in
+                        if active && feedPos.atBottom { feedPos.toEnd(animated: true) }
+                    }
+                    .padding(.horizontal, 16)
                     // the end (the composer sits under the scroll view)
                     Color.clear.frame(height: 1).id("bottom")
                 }
@@ -105,7 +109,8 @@ struct ThreadView: View {
         .toolbar {
             ToolbarItem(placement: .principal) {
                 OneHeader(title: ChannelHeaderItems.threadTitle(model, group: group, root: rootId),
-                          items: ChannelHeaderItems.thread(model, group: group, root: rootId), chevron: false)
+                          items: ChannelHeaderItems.thread(model, group: group, root: rootId), chevron: false,
+                          typingPlace: Typing.place(group: group, root: rootId))
                     .allowsHitTesting(false)
                     .accessibilityIdentifier("thread-header")
             }

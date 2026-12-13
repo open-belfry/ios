@@ -100,6 +100,7 @@ struct OneHeader: View {
         let right: CGFloat = trailing == 0 ? 16 : trailing == 1 ? 64 : 120
         return max(120, UIScreen.main.bounds.width - left - right - 12)
     }
+    @EnvironmentObject private var model: AppModel
     let title: String
     let items: [HeaderItem]
     var glyph: AnyView? = nil
@@ -107,6 +108,7 @@ struct OneHeader: View {
     var open: Bool = false
     /// The width it takes in the bar (`gap`); nil: its own width, centred.
     var width: CGFloat? = nil
+    var typingPlace: String? = nil
     var tap: () -> Void = {}
 
     var body: some View {
@@ -118,7 +120,13 @@ struct OneHeader: View {
                         if let glyph { glyph }
                         Text(title).font(.headline).foregroundStyle(.primary).lineLimit(1).truncationMode(.tail)
                     }
-                    if !items.isEmpty { IconRow(items: items, font: .caption2) }
+                    if let typingPlace {
+                        WritingSwitch(center: model.typing, place: typingPlace) {
+                            if !items.isEmpty { IconRow(items: items, font: .caption2) }
+                        }
+                    } else if !items.isEmpty {
+                        IconRow(items: items, font: .caption2)
+                    }
                 }
                 Spacer(minLength: 0)
                 if chevron {

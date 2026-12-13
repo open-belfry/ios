@@ -73,6 +73,7 @@ public final class EncEngine: @unchecked Sendable {
     private var wanted = Set<String>()
     public private(set) var partners = [String]()
     private var dRead = [String: (at: Date, found: Bool)]()
+    private var listFetchAt = [String: Date]()
     private var cantCheck = Set<String>()
     private var strangeEntries = Set<String>()
     private let startedAt = Date()
@@ -94,7 +95,7 @@ public final class EncEngine: @unchecked Sendable {
     private var world = World()
     public func setWorld(_ w: World) {
         lock.lock(); let changed = w.privateIds != world.privateIds; world = w; lock.unlock()
-        if changed { engine.refreshFilters() }
+        if changed { engine.refreshFilters(.groups) }
     }
     public func isPrivate(_ h: String) -> Bool { lock.withLock { world.privateIds.contains(h) } }
     /// §26: private now, or ever encrypted on this device (a key of the group seen here).
@@ -207,16 +208,23 @@ public final class EncEngine: @unchecked Sendable {
     public func setPartners(_ ps: [String]) {
         let next = Array(Set(ps)).sorted()
         lock.lock(); let same = next == partners; partners = next; lock.unlock()
-        if !same { engine.refreshFilters() }
+        if !same { engine.refreshFilters(.main) }
     }
 
     /// The subscription's filters for the community relay (lists, my keys, messages, packs, asks).
+    /// Once an initial catch-up succeeded, scope 8571/8572/8573 by `since` so filter refreshes don't
+    /// replay 2000 historical messages down the live socket (`catchUp()` handles gaps).
     public func mainFilters() -> [[String: Any]] {
         guard let b = belfry else { return [] }
         lock.lock(); let ps = Array(Set([me] + partners + wanted)); lock.unlock()
+        var msgFilter: [String: Any] = ["kinds": [Enc.key, Enc.msg, Enc.pack], "#p": [me], "limit": 2000]
+        if engine.db.get("enc-caught-up", as: Int.self) != nil {
+            let latest = engine.latestEncForMe()
+            if latest > 0 { msgFilter["since"] = max(0, latest - 3600) }
+        }
         return [
             ["kinds": [Enc.list], "authors": [b], "#p": ps, "limit": 2000],
-            ["kinds": [Enc.key, Enc.msg, Enc.pack], "#p": [me], "limit": 2000],
+            msgFilter,
             ["kinds": [Enc.ask, Enc.answer], "#p": [me], "limit": 200],
         ]
     }
@@ -244,7 +252,11 @@ public final class EncEngine: @unchecked Sendable {
     /// Per private group: its 8571 and 8572 on the groups relay.
     public func groupFilters() -> [[String: Any]] {
         let ids = privateGroups()
-        return ids.isEmpty ? [] : [["kinds": [Enc.key, Enc.msg], "#h": ids, "limit": 2000]]
+        guard !ids.isEmpty else { return [] }
+        var f: [String: Any] = ["kinds": [Enc.key, Enc.msg], "#h": ids, "limit": 2000]
+        let latest = engine.latestEncForGroups()
+        if latest > 0 { f["since"] = max(0, latest - 3600) }
+        return [f]
     }
 
     /// Tests: every list counts as read whole on this connection (a local-only engine has none).
@@ -264,11 +276,25 @@ public final class EncEngine: @unchecked Sendable {
         return true
     }
     private func want(_ accounts: [String]) {
+        let now = Date()
         lock.lock()
         let fresh = accounts.filter { Enc.isKey($0) && !wanted.contains($0) && !partners.contains($0) }
         for a in fresh { wanted.insert(a) }
+        // also fetch lists for existing partners when a message/envelope is waiting on a newer list
+        let toFetch = accounts.filter { a in
+            Enc.isKey(a) && (fresh.contains(a) || now.timeIntervalSince(listFetchAt[a] ?? .distantPast) > 10)
+        }
+        for a in toFetch { listFetchAt[a] = now }
         lock.unlock()
-        if !fresh.isEmpty { engine.refreshFilters(); Task { _ = await readLists(fresh, timeout: 5) } }
+        if !fresh.isEmpty { engine.refreshFilters(.main) }
+        if !toFetch.isEmpty {
+            Task {
+                if await readLists(toFetch, timeout: 5) {
+                    takeEnvelopes()
+                    onKeys?()
+                }
+            }
+        }
     }
 
     public enum Listed: String, Sendable { case yes, notYet, held, full }
@@ -323,10 +349,11 @@ public final class EncEngine: @unchecked Sendable {
         lock.lock(); var K = byAlias[d]; lock.unlock()
         if K == nil { takeEnvelopes(); lock.lock(); K = byAlias[d]; lock.unlock() }
         guard let K, let key = (lock.withLock { keys[K] }) else {
-            // its envelopes, asked by #d once a minute; "can't be read on this device" only after a
-            // complete read found envelopes and none with my entry
+            // its envelopes, asked by #d: 5s retry while none found yet (relay race / pre-AUTH),
+            // 60s once envelopes were found without my entry ("can't be read on this device")
             let r = lock.withLock { dRead[d] }
-            if r == nil || Date().timeIntervalSince(r!.at) > 60 {
+            let cooldown: TimeInterval = (r?.found == true) ? 60 : 5
+            if r == nil || Date().timeIntervalSince(r!.at) > cooldown {
                 lock.withLock { dRead[d] = (Date(), r?.found ?? false) }
                 Task {
                     guard let got = await engine.queryPaged(.main, [["kinds": [Enc.key], "#p": [me], "#d": [d]]], timeout: 5) else { return }
@@ -461,14 +488,26 @@ public final class EncEngine: @unchecked Sendable {
     }
 
     /// The 28572 for private group H (signed by the signer): only with the group key this device
-    /// would use now, already judged against the group's devices; no 39002 read, no new key.
+    /// would use now, matching current members' current device lists; no 39002 read, no new key.
     public func typingForGroup(_ h: String, rumor: NostrEvent) -> EventTemplate? {
         guard rumor.kind == Typing.kind, groupEncrypts(h), listedHere() == .yes else { return nil }
+        guard let members = lock.withLock({ world.members[h] }), members.contains(me) else { return nil }
+        var devs = [String]()
+        for a in members.sorted() {
+            switch devices(a) {
+            case .unknown: return nil
+            case .service: devs.append(a)
+            case .chain(let c):
+                if isGuest(a) { continue }
+                if c.fork || c.invalidAbove { return nil }
+                devs += Enc.receivers(c.current)
+            }
+        }
+        let set = Enc.deviceSet(devs)
         let now = Int(Date().timeIntervalSince1970)
-        let held = lock.withLock { keys.values.filter { $0.held.conv == "g:" + h && $0.unconfirmedGroup == nil && !$0.held.lists.isEmpty } }
-        // the newest such key, not older than 30 days (§5)
-        guard let k = held.max(by: { $0.held.at < $1.held.at }), now - k.held.at <= 30 * 86400 else { return nil }
-        return try? Enc.groupMessage(device: device, rumor: Enc.withId(rumor), K: k.held.K, group: h, kind: Enc.typing)
+        guard let key = lock.withLock({ Enc.pickKey(keys.values.map(\.held), conv: "g:" + h, lists: set, now: now) }),
+              lock.withLock({ keys[key.K]?.unconfirmedGroup == nil }) else { return nil }
+        return try? Enc.groupMessage(device: device, rumor: Enc.withId(rumor), K: key.K, group: h, kind: Enc.typing)
     }
 
     /// A 28572: the typing rumor and where, when it opens and is accepted with a key this device

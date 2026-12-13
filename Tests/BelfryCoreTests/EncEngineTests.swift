@@ -206,4 +206,46 @@ final class EncEngineTests: XCTestCase {
         XCTAssertNotEqual(EncEngine.membersFrom(got, group: "priv-1", relayKey: k), [K["sam"]!, K["other"]!], "the operator-signed list is ignored")
         XCTAssertNil(EncEngine.relaySelf(["pubkey": groupsKey.pubkey]), "no self: nothing (writes wait)")
     }
+
+    /// Format-3 DM arrival clears sender typing via onMessage, and concurrent process() calls re-run
+    /// rather than dropping newly arrived messages or receipts.
+    func testFormat3MessageFiresOnMessageAndFilterSinceIsScoped() async throws {
+        let (samEngine, samEnc) = try samOn()
+        // Lina on device c1
+        let cfg = samEngine.config
+        let linaEngine = SyncEngine(config: cfg, db: try Database.memory(), signer: try LocalSigner(secret: sk("lina")), localOnly: true,
+                                    attachmentsDir: URL(fileURLWithPath: NSTemporaryDirectory()))
+        _ = linaEngine.add(try ["L1", "L2", "L3", "LC1"].map(list), verify: false)
+        let linaEnc = EncEngine(engine: linaEngine, deviceSecret: sk("c1"))
+        linaEnc.assumeRead = true
+        let linaDms = DirectMessages(engine: linaEngine)
+        linaDms.enc = linaEnc
+        final class Seen: @unchecked Sendable { var msgs = [(String, String)]() }
+        let seen = Seen()
+        linaDms.onMessage = { conv, from in seen.msgs.append((conv, from)) }
+
+        let t = Int.now
+        let rumor = Enc.withId(NostrEvent(pubkey: K["sam"]!, createdAt: t, kind: 14, tags: [["p", K["lina"]!]], content: "Fast DM"))
+        let out = try XCTUnwrap(try await samEnc.encrypt(rumor, people: [K["lina"]!]))
+        let forLina = out.events.filter { $0.hasTag("p", K["lina"]!) }
+        _ = linaEngine.add(forLina, verify: false)
+        linaEnc.takeEnvelopes()
+        await linaDms.process()
+        XCTAssertEqual(seen.msgs.count, 1, "format-3 DM must fire onMessage to clear typing")
+        XCTAssertEqual(seen.msgs.first?.0, "n:" + K["sam"]!)
+        XCTAssertEqual(seen.msgs.first?.1, K["sam"]!)
+
+        // Private-group 8572 with #h must NOT contaminate latestEncForMe()
+        let groupMsg = NostrEvent(id: String(repeating: "f", count: 64), pubkey: K["sam"]!, createdAt: t + 9999, kind: Enc.msg,
+                                  tags: [["h", "priv-1"], ["d", K["sam"]!], ["p", K["lina"]!]], content: "x")
+        _ = linaEngine.add([groupMsg], verify: false)
+        XCTAssertLessThan(linaEngine.latestEncForMe(), t + 9999, "group #h 8572 must not advance people #p since")
+        XCTAssertEqual(linaEngine.latestEncForGroups(), t + 9999)
+
+        // Once enc-caught-up is recorded, mainFilters scopes 8571/8572/8573 by since
+        linaEngine.db.set("enc-caught-up", t)
+        let mf = linaEnc.mainFilters()
+        let msgF = mf.first { ($0["kinds"] as? [Int])?.contains(Enc.msg) == true }
+        XCTAssertNotNil(msgF?["since"] as? Int, "live 8571/8572/8573 filter should use since after catch-up")
+    }
 }

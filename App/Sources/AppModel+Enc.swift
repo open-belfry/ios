@@ -108,20 +108,37 @@ extension AppModel {
     }
 
     /// Lists, keys, messages or packs arrived: envelopes taken, private groups' messages opened into
-    /// the store, direct messages processed.
+    /// the store, direct messages processed immediately without blocking on slow catch-up or HTTP.
     func encNews() {
         guard let enc = encEngine, let e = engine else { ensureEnc(); return }
         updateEncWorld(derive)
+        // catch-up and removed-device check run independently so live 8572 DMs and receipts open at once
         let d = dms
         Task.detached { [weak self] in
             await enc.catchUp()
-            enc.takeEnvelopes()
             await self?.checkEncRemoved()
+        }
+        if encNewsRunning {
+            encNewsAgain = true
+            return
+        }
+        encNewsRunning = true
+        encNewsAgain = false
+        Task.detached { [weak self] in
+            enc.takeEnvelopes()
             let add = enc.openGroupMessages()
             if !add.isEmpty { e.add(add, verify: false) }
             await d?.process()
             d?.retryHeld()
-            await MainActor.run { self?.refreshSealed() }
+            await MainActor.run {
+                guard let self else { return }
+                self.encNewsRunning = false
+                self.refreshSealed()
+                if self.encNewsAgain {
+                    self.encNewsAgain = false
+                    self.encNews()
+                }
+            }
         }
     }
 }

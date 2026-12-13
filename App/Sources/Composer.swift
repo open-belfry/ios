@@ -175,14 +175,6 @@ struct Composer: View {
         .padding(.bottom, compact ? 0 : 8)
         .composerBackground(compact: compact)
         .sensoryFeedback(.impact(weight: .light), trigger: sent)
-        // who types here: a 22 pt strip kept above the composer, so the line never moves the feed
-        // and never covers a message (SPEC 19.66)
-        .padding(.top, !compact && !group.isEmpty ? TypingLine.height : 0)
-        .overlay(alignment: .top) {
-            if !compact, !group.isEmpty {
-                TypingLine(center: model.typing, place: Typing.place(group: group, root: typingRoot))
-            }
-        }
         .onChange(of: model.launchEventForm) { _, on in
             if on, !compact, !threadMode { model.launchEventForm = false; makeEvent = true }
         }
@@ -200,6 +192,9 @@ struct Composer: View {
             if !compact, !group.isEmpty { model.engine?.watchTyping(group: group) }
             if autoFocus { focused = true }
             if !compact && !threadMode && model.launchEventForm { model.launchEventForm = false; makeEvent = true }
+        }
+        .onDisappear {
+            if !compact, !group.isEmpty { model.engine?.watchTyping(group: nil) }
         }
         .task {
             // screenshots: a picked name with spaces, marked in the field (the demo's people may

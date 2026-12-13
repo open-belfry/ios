@@ -114,10 +114,12 @@ import SwiftUI
     private func changed() {
         version += 1
         expiry?.cancel()
-        board.prune(now: now)
-        // read again when the next person stops showing
+        let t = now
+        board.prune(now: t)
+        guard let next = board.nextExpiry(now: t) else { expiry = nil; return }
+        let wait = max(0.05, next - t + 0.05)
         expiry = Task { [weak self] in
-            try? await Task.sleep(nanoseconds: UInt64(Typing.showFor * 1_000_000_000) + 100_000_000)
+            try? await Task.sleep(nanoseconds: UInt64(wait * 1_000_000_000))
             guard !Task.isCancelled else { return }
             self?.changed()
         }
@@ -148,6 +150,21 @@ enum WritingWords {
         default: return "\(who.count) people are writing…"
         }
     }
+
+    @MainActor static func list(_ model: AppModel, _ who: [String], oneToOne: Bool) -> String {
+        if who.isEmpty { return "" }
+        if oneToOne { return "writing…" }
+        switch who.count {
+        case 1: return model.firstName(who[0]) + " is writing…"
+        case 2: return model.firstName(who[0]) + " and " + model.firstName(who[1]) + " are writing…"
+        default: return "\(who.count) people are writing…"
+        }
+    }
+
+    @MainActor static func names(_ model: AppModel, _ who: [String]) -> String {
+        if who.count <= 2 { return who.map(model.name).joined(separator: ", ") }
+        return who.prefix(2).map(model.name).joined(separator: ", ") + " +\(who.count - 2)"
+    }
 }
 
 /// A header's second line: who writes here, in blue, in place of what it shows otherwise.
@@ -157,7 +174,7 @@ struct WritingSwitch<Idle: View>: View {
     let place: String
     /// A person's conversation says only "writing…".
     var short = false
-    var font: Font = .caption2
+    var font: Font = .caption2.weight(.medium)
     @ViewBuilder var idle: () -> Idle
 
     var body: some View {
@@ -170,6 +187,25 @@ struct WritingSwitch<Idle: View>: View {
     }
 }
 
+/// A Messages-list row's second line: blue "writing…" when someone writes in PLACE, else IDLE.
+/// Observes TypingCenter directly so typing redraws the row without bumping AppModel.version.
+struct WritingRowSwitch<Idle: View>: View {
+    @EnvironmentObject var model: AppModel
+    @ObservedObject var center: TypingCenter
+    let place: String
+    let oneToOne: Bool
+    @ViewBuilder var idle: () -> Idle
+
+    var body: some View {
+        let who = center.typers(place)
+        if who.isEmpty { idle() } else {
+            Text(WritingWords.list(model, who, oneToOne: oneToOne))
+                .font(.subheadline.weight(.medium)).foregroundStyle(.blue).lineLimit(1)
+                .accessibilityIdentifier("row-typing")
+        }
+    }
+}
+
 /// Draws CONTENT knowing whether someone writes in PLACE (redrawn when that changes).
 struct WritingGate<Content: View>: View {
     @ObservedObject var center: TypingCenter
@@ -178,48 +214,67 @@ struct WritingGate<Content: View>: View {
     var body: some View { content(!center.typers(place).isEmpty) }
 }
 
-/// Above the composer, where the message will appear: the writers' pictures (overlapping; none in
-/// a person's conversation) and a bubble with three moving dots.
-struct TypingLine: View {
+/// Inline feed writing bubble (canvas msgf_writing-dm, msgf_writing-channel, msgf_writing-channel-several):
+/// collapses to zero height when nobody writes; in a 1:1 DM shows an iOS Messages-style incoming grey
+/// pill bubble with three bouncing 8pt dots; in channels/group DMs shows full avatar(s), writer name(s),
+/// and the bouncing dots pill where the next message will appear.
+struct TypingBubble: View {
     @EnvironmentObject var model: AppModel
     @ObservedObject var center: TypingCenter
     let place: String
     var faces = true
+    var onAppearChange: ((Bool) -> Void)? = nil
     @State private var said = ""
-    static let height: CGFloat = 30
 
     var body: some View {
         let who = center.typers(place)
         let line = WritingWords.line(model, who)
-        HStack(spacing: 6) {
+        SwiftUI.Group {
             if !who.isEmpty {
                 if faces {
-                    HStack(spacing: -8) {
-                        ForEach(Array(who.prefix(3)), id: \.self) { pk in
-                            Avatar(pubkey: pk, size: 22)
-                                .overlay(Circle().strokeBorder(Color(.systemBackground), lineWidth: 1.5))
+                    HStack(alignment: .top, spacing: 10) {
+                        if who.count == 1 {
+                            Avatar(pubkey: who[0], size: 36)
+                        } else {
+                            ZStack {
+                                Avatar(pubkey: who[0], size: 24)
+                                    .overlay(Circle().strokeBorder(Color(.systemBackground), lineWidth: 2))
+                                    .frame(width: 36, height: 36, alignment: .topLeading)
+                                Avatar(pubkey: who[1], size: 24)
+                                    .overlay(Circle().strokeBorder(Color(.systemBackground), lineWidth: 2))
+                                    .frame(width: 36, height: 36, alignment: .bottomTrailing)
+                            }
+                            .frame(width: 36, height: 36)
                         }
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text(WritingWords.names(model, who))
+                                .font(.subheadline.weight(.semibold))
+                                .lineLimit(1)
+                            TypingDots()
+                                .padding(.horizontal, 12)
+                                .padding(.vertical, 10)
+                                .background(Color(uiColor: .secondarySystemBackground), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                        }
+                        Spacer(minLength: 0)
+                    }
+                    .padding(.vertical, 4)
+                } else {
+                    HStack {
+                        TypingDots()
+                            .padding(.horizontal, 14)
+                            .padding(.vertical, 10)
+                            .background(Color(uiColor: .secondarySystemBackground), in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+                        Spacer(minLength: 0)
                     }
                 }
-                TypingDots()
-                    .foregroundStyle(.secondary)
-                    .padding(.horizontal, 10).frame(height: 22)
-                    .background(Color(.secondarySystemBackground), in: Capsule())
             }
-            Spacer(minLength: 0)
         }
-        .frame(height: TypingLine.height)
-        .padding(.horizontal, 16)
-        // the page's own colour under it: a message scrolled behind never shows through
-        .background(Color(.systemBackground))
-        .opacity(who.isEmpty ? 0 : 1)
-        .allowsHitTesting(false)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(line)
         .accessibilityHidden(who.isEmpty)
         .accessibilityIdentifier("typing-line")
+        .onChange(of: !who.isEmpty) { _, active in onAppearChange?(active) }
         .onChange(of: line) { _, l in
-            // VoiceOver: politely, once per change of names
             guard !l.isEmpty, l != said else { return }
             said = l
             let a = NSAttributedString(string: l, attributes: [.accessibilitySpeechAnnouncementPriority: UIAccessibilityPriority.low])
@@ -228,18 +283,27 @@ struct TypingLine: View {
     }
 }
 
-/// Three dots that light in turn over 1.2 s; still when the system asks for reduced motion.
+/// Three 8pt dots that smoothly bounce and brighten in a 1.2s wave (canvas msgf_writing-dm .bdots);
+/// still when the system asks for reduced motion.
 struct TypingDots: View {
     @Environment(\.accessibilityReduceMotion) private var still
     var body: some View {
-        TimelineView(.animation(minimumInterval: 0.1, paused: still)) { ctx in
-            let t = ctx.date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: 1.2)
-            HStack(spacing: 3) {
+        TimelineView(.animation(paused: still)) { ctx in
+            let now = ctx.date.timeIntervalSinceReferenceDate
+            HStack(spacing: 4) {
                 ForEach(0..<3, id: \.self) { i in
-                    Circle().frame(width: 5, height: 5)
-                        .opacity(still ? 0.6 : (Int(t / 0.4) == i ? 1 : 0.35))
+                    let phase = ((now - Double(i) * 0.15).truncatingRemainder(dividingBy: 1.2) + 1.2)
+                        .truncatingRemainder(dividingBy: 1.2) / 1.2
+                    // 0..0.6 smooth sine arch peaking at 0.3, resting 0.6..1.0 (matches CSS @keyframes bd)
+                    let wave: Double = (still || phase >= 0.6) ? 0 : sin((phase / 0.6) * .pi)
+                    Circle()
+                        .fill(Color(uiColor: .secondaryLabel))
+                        .frame(width: 8, height: 8)
+                        .opacity(still ? 0.55 : (0.35 + 0.65 * wave))
+                        .offset(y: still ? 0 : CGFloat(-3.0 * wave))
                 }
             }
+            .frame(height: 20)
         }
         .accessibilityHidden(true)
     }

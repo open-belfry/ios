@@ -114,6 +114,11 @@ public struct TypingBoard: Sendable {
         (places[place] ?? [:]).values.map(\.until).filter { $0 > now }.min()
     }
 
+    /// When the next person stops showing in ANY place (nil: nobody types anywhere).
+    public func nextExpiry(now: TimeInterval) -> TimeInterval? {
+        places.values.flatMap(\.values).map(\.until).filter { $0 > now }.min()
+    }
+
     /// Drops what has expired everywhere.
     public mutating func prune(now: TimeInterval) {
         for (k, v) in places { let live = v.filter { $0.value.until > now }; places[k] = live.isEmpty ? nil : live }

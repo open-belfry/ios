@@ -26,6 +26,8 @@ public final class SyncEngine: @unchecked Sendable {
     private var events = [String: NostrEvent]()
     private var maxAtByKind = [Int: Int]()
     private var maxProfileExtrasAt = 0
+    private var maxEncForMeAt = 0
+    private var maxEncGroupAt = 0
     private var outbox = [String: OutboxItem]()
     private var relays = [Target: Relay]()
     private var attempts = [Target: Int]()
@@ -94,6 +96,8 @@ public final class SyncEngine: @unchecked Sendable {
             if e.pubkey == me && e.createdAt > lastCreatedAt { lastCreatedAt = e.createdAt }
             if e.createdAt > (maxAtByKind[e.kind] ?? 0) { maxAtByKind[e.kind] = e.createdAt }
             if e.kind == 30078 && e.createdAt > maxProfileExtrasAt && e.hasTag("d", Derive.profileD) { maxProfileExtrasAt = e.createdAt }
+            if (e.kind == Enc.key || e.kind == Enc.msg || e.kind == Enc.pack), e.createdAt > maxEncForMeAt, e.hasTag("p", me), e.tag("h") == nil { maxEncForMeAt = e.createdAt }
+            if (e.kind == Enc.key || e.kind == Enc.msg), e.createdAt > maxEncGroupAt, e.tag("h") != nil { maxEncGroupAt = e.createdAt }
         }
         for o in db.outbox() { outbox[o.localId] = o }
         if let b = signer as? BunkerSigner {
@@ -158,10 +162,13 @@ public final class SyncEngine: @unchecked Sendable {
         if let refuse = encRefuse { ok = ok.filter { !refuse($0) } }
         lock.lock()
         let unseen = ok.filter { events[$0.id] == nil }
+        let me = signer.pubkey
         for e in unseen {
             events[e.id] = e
             if e.createdAt > (maxAtByKind[e.kind] ?? 0) { maxAtByKind[e.kind] = e.createdAt }
             if e.kind == 30078 && e.createdAt > maxProfileExtrasAt && e.hasTag("d", Derive.profileD) { maxProfileExtrasAt = e.createdAt }
+            if (e.kind == Enc.key || e.kind == Enc.msg || e.kind == Enc.pack), e.createdAt > maxEncForMeAt, e.hasTag("p", me), e.tag("h") == nil { maxEncForMeAt = e.createdAt }
+            if (e.kind == Enc.key || e.kind == Enc.msg), e.createdAt > maxEncGroupAt, e.tag("h") != nil { maxEncGroupAt = e.createdAt }
         }
         // groups this device hears of for the first time (added to a closed group, a new channel)
         var learned = [String]()
@@ -169,7 +176,6 @@ public final class SyncEngine: @unchecked Sendable {
         let askHistory = !learned.isEmpty && authedAnswer.contains(.groups)
         // my own events from another device: what I write next comes after them (a profile of
         // the same second would tie, and the lower id would win over mine)
-        let me = signer.pubkey
         if let newest = unseen.filter({ $0.pubkey == me }).map(\.createdAt).max(), newest > lastCreatedAt { lastCreatedAt = newest }
         lock.unlock()
         guard !unseen.isEmpty else { return [] }
@@ -194,6 +200,11 @@ public final class SyncEngine: @unchecked Sendable {
         for k in kinds { if let v = maxAtByKind[k], v > m { m = v } }
         return m
     }
+
+    /// Newest format-3 people event (8571/8572/8573) addressed to me (excludes private-group #h events).
+    public func latestEncForMe() -> Int { lock.withLock { maxEncForMeAt } }
+    /// Newest format-3 private-group event (8571/8572 with #h).
+    public func latestEncForGroups() -> Int { lock.withLock { maxEncGroupAt } }
 
     // ---- the outbox -------------------------------------------------------------------------------
 
@@ -936,9 +947,14 @@ public final class SyncEngine: @unchecked Sendable {
         if !out.isEmpty {
             maxAtByKind = [:]
             maxProfileExtrasAt = 0
+            maxEncForMeAt = 0
+            maxEncGroupAt = 0
+            let me = signer.pubkey
             for e in events.values {
                 if e.createdAt > (maxAtByKind[e.kind] ?? 0) { maxAtByKind[e.kind] = e.createdAt }
                 if e.kind == 30078 && e.createdAt > maxProfileExtrasAt && e.hasTag("d", Derive.profileD) { maxProfileExtrasAt = e.createdAt }
+                if (e.kind == Enc.key || e.kind == Enc.msg || e.kind == Enc.pack), e.createdAt > maxEncForMeAt, e.hasTag("p", me), e.tag("h") == nil { maxEncForMeAt = e.createdAt }
+                if (e.kind == Enc.key || e.kind == Enc.msg), e.createdAt > maxEncGroupAt, e.tag("h") != nil { maxEncGroupAt = e.createdAt }
             }
         }
         lock.unlock()
@@ -979,10 +995,10 @@ public final class SyncEngine: @unchecked Sendable {
         return Array(out.values)
     }
 
-    /// The live subscriptions asked again with today's filters (new people to follow lists of).
-    public func refreshFilters() {
+    /// The live subscriptions asked again with today's filters (pass TARGET to refresh only one relay).
+    public func refreshFilters(_ target: Target? = nil) {
         lock.lock(); let rs = relays; lock.unlock()
-        for (t, r) in rs where r.isUp { subscribe(t, r) }
+        for (t, r) in rs where r.isUp && (target == nil || target == t) { subscribe(t, r) }
     }
 
     func subscribe(_ t: Target, _ r: Relay) {
@@ -1052,7 +1068,7 @@ public final class SyncEngine: @unchecked Sendable {
         lock.unlock()
         guard !paused, let r, r.isUp else { return }
         do { try await r.publish(ev, timeout: 5) } catch let e as BelfryError {
-            if !e.relayMessage.hasPrefix("timeout") {
+            if e.relayMessage.lowercased().hasPrefix("rate-limited") {
                 lock.lock(); typingPausedUntil[t] = Date().addingTimeInterval(Typing.refusedPause); lock.unlock()
             }
         } catch {}
