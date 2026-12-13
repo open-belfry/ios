@@ -14,6 +14,13 @@ public struct MySettings: Equatable, Sendable {
 
     public init(readReceipts: Bool = true) { self.readReceipts = readReceipts }
 
+    /// Message requests for outside conversations (vectors/outside-requests.json): what I decided
+    /// per outside person, kept as an unknown key would be (its JSON text in `extra`).
+    public var outsidePeople: OutsidePeople {
+        get { extra["outside_people"].flatMap { JSON.parse($0) }.map { OutsideRequests.read($0) } ?? [:] }
+        set { extra["outside_people"] = newValue.isEmpty ? nil : OutsideRequests.json(newValue) }
+    }
+
     public static func parse(_ json: String) -> MySettings? {
         guard let data = json.data(using: .utf8), let o = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return nil }
         var s = MySettings()

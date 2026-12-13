@@ -609,7 +609,7 @@ struct RootView: View {
                 let m = model.derive.messages(generalId).last { if case .memberMail = $0.special { return true } else { return false } }
                 if let m, case .memberMail(let subject, let o?) = m.special { model.fullMail = FullMailRef(subject: subject, original: o) }
             }
-        case "meplace", "typingsetting", "enconlydevice":
+        case "meplace", "typingsetting", "enconlydevice", "outsideprivacy":
             selection = .channel(generalId)
             DispatchQueue.main.asyncAfter(deadline: .now() + 2) { path.append(PlaceRoute.me) }
         case "feed", "bellsheet", "belleverything", "reactors", "thread", "details", "invite", "invitesearch", "inviteexternal", "actions", "pulldown", "pullfull", "menu", "delete", "edit", "threadscreen", "threadlong", "reflink", "chsearch", "add", "composer", "composermention", "encelsewhere", "encelsewheredone", "typing", "typingtwo", "typingmany": selection = .channel(generalId)
@@ -742,7 +742,7 @@ struct RootView: View {
                 model.openEvent = "repair-cafe"
             }
         case "membersinvite": selection = .members
-        case "messages", "newmessage", "messagesagents", "messagesnoagent", "notesempty", "notesunsealed", "conversation", "ogdm", "mail", "mailpictures", "sendstill", "sendnotyet", "sendwhy", "tickssheet", "dmfiles", "dmfilessending", "typingdm", "typinglist", "dmthread": selection = .messages
+        case "messages", "newmessage", "messagesagents", "messagesnoagent", "notesempty", "notesunsealed", "conversation", "ogdm", "mail", "mailpictures", "sendstill", "sendnotyet", "sendwhy", "tickssheet", "dmfiles", "dmfilessending", "typingdm", "typinglist", "dmthread", "outsiderow", "outsiderequests", "outsiderequest", "outsideblock", "outsidethread", "outsidethreaddark", "outsidemarks", "outsidefailed", "outsidelock", "outsidenew": selection = .messages
         // boards messages/encryption-*: MessagesView and ConversationView open the rest
         case "e3notes", "e3noteswho", "e3who", "e3card", "e3cardremove", "e3earlier", "e3earlierthread", "e3asked", "e3fork", "e3strange", "e3full": selection = .messages
         case "encthread", "encdevices", "encgroup", "encmail", "encmaildevices", "encnewdevice", "encdeviceadded", "encdeviceswaiting", "encwaitinglist", "encchecking", "enchow", "encfresh", "encfreshconfirm", "encallow", "encallowfull", "encallowwaiting", "encwaiting", "encheld", "encshare", "enclocked", "encshared", "encsharedwhy": selection = .messages

@@ -82,6 +82,10 @@ public struct Dm: Codable, Hashable, Sendable, Identifiable {
     /// Kind 15: the file it carries (nil with `unreadable`: a tag missing or malformed).
     public var file: DmFile?
     public var unreadable: Bool?
+    /// An outside conversation (docs/outside-messages.md §3): the id their client knows it by (an
+    /// answer's `e`), and how it came or goes: "nip17" | "nip04".
+    public var outsideId: String?
+    public var outside: String?
     /// Several files and a caption sent together (16 hex).
     public var group: String?
     /// A reply in the thread of this rumor id (["e", root, "", "root"], one-shape.md §3).
@@ -141,8 +145,19 @@ public struct DeliveryReport: Codable, Hashable, Sendable {
 
 public enum DmReader {
     /// A rumor as a Dm (SPEC 10). KNOWN: mails already placed (for thread assignment).
-    public static func dm(from rumor: NostrEvent, me: String, bridge: String?, known: [(messageId: String?, conv: String)]) -> Dm? {
+    /// BELFRYKEY + TRUSTED (opened in format 3): an outside copy may be believed (Outside.read).
+    public static func dm(from rumor: NostrEvent, me: String, bridge: String?, known: [(messageId: String?, conv: String)],
+                          belfryKey: String? = nil, trusted: Bool = false) -> Dm? {
         let mine = rumor.pubkey == me
+        switch Outside.read(rumor, me: me, belfryKey: belfryKey, trusted: trusted) {
+        case .forged: return nil
+        case .conv(let c, let mineOut):
+            var d = Dm(rid: rumor.id, conv: c, from: mineOut ? me : Outside.key(c), mine: mineOut, at: rumor.createdAt, kind: 14, text: rumor.content)
+            d.outside = rumor.tag("outside") == "nip04" ? "nip04" : "nip17"
+            if !mineOut { d.outsideId = rumor.tag("outside-id") }
+            return d
+        case .none: break
+        }
         if rumor.kind == 14 || rumor.kind == DmFiles.kind {
             let conv = MailThreads.nostrConv(author: rumor.pubkey, pTags: rumor.tagValues("p"), me: me)
             var d = Dm(rid: rumor.id, conv: conv, from: rumor.pubkey, mine: mine, at: rumor.createdAt, kind: rumor.kind, text: rumor.content)

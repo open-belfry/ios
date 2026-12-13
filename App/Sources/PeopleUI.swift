@@ -615,7 +615,7 @@ struct AccountSheet: View {
         if pushed {
             content
                 .navigationDestination(isPresented: $privacy) { PrivacyScreen() }
-                .onAppear { if model.launch.screen == "typingsetting" { DispatchQueue.main.asyncAfter(deadline: .now() + 1) { privacy = true } } }
+                .onAppear { if ["typingsetting", "outsideprivacy"].contains(model.launch.screen ?? "") { DispatchQueue.main.asyncAfter(deadline: .now() + 1) { privacy = true } } }
         } else {
             NavigationStack { content.toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } } }
         }
