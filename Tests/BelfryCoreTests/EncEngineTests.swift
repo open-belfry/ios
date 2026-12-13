@@ -226,7 +226,8 @@ final class EncEngineTests: XCTestCase {
 
         let t = Int.now
         let rumor = Enc.withId(NostrEvent(pubkey: K["sam"]!, createdAt: t, kind: 14, tags: [["p", K["lina"]!]], content: "Fast DM"))
-        let out = try XCTUnwrap(try await samEnc.encrypt(rumor, people: [K["lina"]!]))
+        let encrypted = try await samEnc.encrypt(rumor, people: [K["lina"]!])
+        let out = try XCTUnwrap(encrypted)
         let forLina = out.events.filter { $0.hasTag("p", K["lina"]!) }
         _ = linaEngine.add(forLina, verify: false)
         linaEnc.takeEnvelopes()
