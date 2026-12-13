@@ -338,11 +338,11 @@ extension AppModel {
         guard seen != e.id else { return }
         Task { @MainActor [weak self] in
             guard let self, self.engine === engine, let plain = try? await engine.signer.nip44Decrypt(peer: me, payload: e.content),
-                  self.engine === engine, let v = MySettings.parse(plain) else { return }
+                  self.engine === engine, let got = MySettings.parse(plain) else { return }
             self.settingsSeenCache = (eid, e.id)
             engine.db.set(AppModel.settingsSeenKey, e.id)
             // outside_people: merged per person, never undone by a device that hadn't seen another's choice
-            var v = v
+            var v = got
             v.outsidePeople = OutsideRequests.merge(self.receiptSettings.outsidePeople, v.outsidePeople)
             if v != self.receiptSettings {
                 self.receiptSettings = v
