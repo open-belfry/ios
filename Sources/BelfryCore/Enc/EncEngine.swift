@@ -248,7 +248,7 @@ public final class EncEngine: @unchecked Sendable {
         lock.lock(); let ps = Array(Set([me] + partners + wanted)); lock.unlock()
         var msgFilter: [String: Any] = ["kinds": [Enc.key, Enc.msg, Enc.pack], "#p": [me], "limit": 2000]
         if engine.db.get("enc-caught-up", as: Int.self) != nil {
-            let latest = min(engine.latestEncForMe(), Int.now)
+            let latest = engine.latestEncForMe()
             if latest > 0 { msgFilter["since"] = max(0, latest - 3600) }
         }
         return [
@@ -284,7 +284,7 @@ public final class EncEngine: @unchecked Sendable {
         let ids = privateGroups()
         guard !ids.isEmpty else { return [] }
         var f: [String: Any] = ["kinds": [Enc.key, Enc.msg], "#h": ids, "limit": 2000]
-        let latest = min(engine.latestEncForGroups(), Int.now)
+        let latest = engine.latestEncForGroups()
         if latest > 0 { f["since"] = max(0, latest - 3600) }
         return [f]
     }

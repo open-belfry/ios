@@ -861,7 +861,7 @@ public final class SyncEngine: @unchecked Sendable {
 
     func sinceFor(_ t: Target, _ kinds: [Int], back: Int) -> Int {
         lock.lock(); let full = fullSync.contains(t); lock.unlock()
-        return full ? 0 : max(0, min(latest(kinds), Int.now) - back)
+        return full ? 0 : max(0, latest(kinds) - back)
     }
 
     /// FROMSTART: the first subscription after AUTH (everything from 0, see `Relay.refilter`).
@@ -869,10 +869,9 @@ public final class SyncEngine: @unchecked Sendable {
         let kinds = t == .groups ? SyncEngine.kindsGroups : SyncEngine.kindsMain
         let since = fromStart ? 0 : sinceFor(t, kinds, back: 3600)
         if t == .groups { return [["kinds": kinds, "since": since, "limit": 2000], SyncEngine.metadataFilter] + SyncEngine.charterFilters + [SyncEngine.joiningFilter] }
-        let now = Int.now
-        let wraps = max(0, min(latest([1059]), now) - 3 * 86400)
-        let old = max(0, min(latest([4]), now) - 3600)
-        let extras = since == 0 ? 0 : max(0, min(latestProfileExtras(), now) - 3600)
+        let wraps = max(0, latest([1059]) - 3 * 86400)
+        let old = max(0, latest([4]) - 3600)
+        let extras = since == 0 ? 0 : max(0, latestProfileExtras() - 3600)
         return [
             ["kinds": kinds, "since": since, "limit": 2000],
             ["kinds": [30078], "#d": [Derive.profileD], "since": extras, "limit": 2000],
