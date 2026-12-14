@@ -49,15 +49,15 @@ final class LiveSubTests: XCTestCase {
     func testOutboxSendsKeyEnvelopesBeforeMessagesAndPacksBeforeAnswersOnTie() async {
         // Deliberately invert localId order so localId alone would send 8572 before 8571 and 8575 before 8573
         let items = [
-            OutboxItem(localId: "a-msg", target: .main, kind: Enc.msg, tags: [], content: "", createdAt: 1000, status: .queued, dm: "r1"),
-            OutboxItem(localId: "z-key", target: .main, kind: Enc.key, tags: [], content: "", createdAt: 1000, status: .queued, dm: "r1"),
-            OutboxItem(localId: "a-ans", target: .main, kind: Enc.answer, tags: [], content: "", createdAt: 1000, status: .queued, dm: nil),
-            OutboxItem(localId: "z-pack", target: .main, kind: Enc.pack, tags: [], content: "", createdAt: 1000, status: .queued, dm: nil),
+            OutboxItem(localId: "a-msg", target: .main, kind: Enc.msg, content: "", tags: [], createdAt: 1000, status: .queued, dm: "r1"),
+            OutboxItem(localId: "z-key", target: .main, kind: Enc.key, content: "", tags: [], createdAt: 1000, status: .queued, dm: "r1"),
+            OutboxItem(localId: "a-ans", target: .main, kind: Enc.answer, content: "", tags: [], createdAt: 1000, status: .queued, dm: nil),
+            OutboxItem(localId: "z-pack", target: .main, kind: Enc.pack, content: "", tags: [], createdAt: 1000, status: .queued, dm: nil),
         ]
         var order = [Int]()
         _ = await OutboxPass.run(items) { item in
             order.append(item.kind)
-            return .sent(nil)
+            return .ok(nil)
         }
         XCTAssertEqual(order, [Enc.key, Enc.msg, Enc.pack, Enc.answer])
     }
