@@ -122,14 +122,24 @@ struct AddressScreen: View {
                 .frame(width: 64, height: 64)
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 8) {
-                Text(community.map { "Log in to \($0.name)" } ?? "Your community's chat")
+                // ONB-91 (Xavier's words): the start screen, Add an account, or a belfry's own Log in
+                Text(community.map { "Log in to \($0.name)" } ?? (adding ? "Add an account" : "Open Belfry"))
                     .font(.largeTitle.bold())
-                Text("Type your address in your community. A 6-digit code goes to your e-mail; no password.")
-                    .foregroundStyle(.secondary)
+                if community != nil {
+                    Text("Type your address in your community. A 6-digit code goes to your e-mail; no password.")
+                        .foregroundStyle(.secondary)
+                } else if adding {
+                    Text("Scan the QR code to add your account or enter your address in your community or invitation link. A 6-digit code will be sent to the email associated with your account.")
+                        .foregroundStyle(.secondary)
+                } else {
+                    Text("Connect with your community")
+                        .font(.title3)
+                        .foregroundStyle(.secondary)
+                }
             }
             VStack(alignment: .leading, spacing: 8) {
-                Text("Your address").font(.subheadline.weight(.semibold))
-                TextField("name@" + (domainHint ?? "belfry.sh"), text: $address)
+                Text(fieldLabel).font(.subheadline.weight(.semibold))
+                TextField(domainHint.map { "username@" + $0 } ?? "username@yourcommunity.tld", text: $address)
                     .font(.body)
                     .textContentType(.username)
                     .keyboardType(.emailAddress)
@@ -141,7 +151,7 @@ struct AddressScreen: View {
                     .background(.quaternary.opacity(0.5), in: RoundedRectangle(cornerRadius: 10))
                     .onSubmit(go)
                     .disabled(model.busy)
-                    .accessibilityLabel("Your address")
+                    .accessibilityLabel(fieldLabel)
                     .onChange(of: address) { _, _ in
                         if model.launch.signin == nil { offerBrowser = false }
                     }
@@ -158,7 +168,7 @@ struct AddressScreen: View {
             Button(action: go) {
                 HStack {
                     if model.busy { ProgressView().tint(Theme.onAccent) }
-                    Text(offerBrowser ? "Sign in with the browser" : "Continue")
+                    Text(offerBrowser ? "Sign in with the browser" : "Send me a code")
                         .frame(maxWidth: .infinity)
                 }
                 .padding(.vertical, 6)
@@ -170,17 +180,15 @@ struct AddressScreen: View {
                 .foregroundStyle(.secondary)
             Divider()
             VStack(alignment: .leading, spacing: 18) {
+                // onboarding/add-account: Scan a QR code first; the start screen: the browser first
+                if addingNew { scanRow }
                 if !offerBrowser {
                     ActionButtonRow(icon: "globe", title: "Sign in with the browser instead", detail: "On your community's own sign-in page") {
                         await browser()
                     }
                     .disabled(model.busy)
                 }
-                Button { hideKeyboard(); scanning = true } label: {
-                    ActionRow(icon: "qrcode.viewfinder", title: "Scan an invitation", detail: "The QR code someone shows you")
-                }
-                .buttonStyle(.plain)
-                .disabled(model.busy)
+                if !addingNew { scanRow }
                 if !adding {
                     Button { model.startDemo() } label: {
                         ActionRow(icon: "person.2", title: "Try the demo", detail: "A made-up community. Everything in it stays on this device.")
@@ -207,12 +215,30 @@ struct AddressScreen: View {
         }
     }
 
+    /// Add an account from the account menu (not a belfry's own Log in).
+    private var addingNew: Bool { adding && community == nil }
+    private var fieldLabel: String { addingNew ? "Address or invitation link" : "Your address" }
+
+    private var scanRow: some View {
+        Button { hideKeyboard(); scanning = true } label: {
+            ActionRow(icon: "qrcode.viewfinder", title: "Scan a QR code", detail: "Scan a QR code to join a community or connect an existing account")
+        }
+        .buttonStyle(.plain)
+        .disabled(model.busy)
+    }
+
     private func go() {
         guard !model.busy else { return }
         focused = false
         error = nil
         model.signInError = nil
         if model.launch.signin != nil { return }
+        // an invitation link typed or pasted (onboarding/add-account): opened as a scanned one is
+        let typed = address.trimmingCharacters(in: .whitespacesAndNewlines)
+        if typed.lowercased().hasPrefix("https://"), let url = URL(string: typed) {
+            model.handle(url: url)
+            return
+        }
         model.busy = true
         Task { @MainActor in
             if offerBrowser {
@@ -238,7 +264,7 @@ struct AddressScreen: View {
         model.signInError = nil
         let typed = fullAddress.lowercased()
         guard let domain = MemberAddress.parse(typed)?.domain ?? (Discovery.isDomain(typed) ? typed : nil) else {
-            error = "Type your address first, like name@belfry.sh."
+            error = "Type your address first, like username@yourcommunity.tld."
             return
         }
         focused = false

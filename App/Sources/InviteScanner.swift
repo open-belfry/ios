@@ -37,7 +37,7 @@ struct InviteScanner: View {
                         .transition(.opacity)
                 }
             }
-            .navigationTitle("Scan an invitation")
+            .navigationTitle("Scan a QR code")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } } }
             .task { _ = await AVCaptureDevice.requestAccess(for: .video) }
