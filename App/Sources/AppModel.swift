@@ -1138,7 +1138,10 @@ final class AppModel: ObservableObject {
     }
 
     func commentTodo(_ t: TodoTask, in group: String, text: String, attachments: [Attachment] = []) {
-        engine?.enqueue(Actions.commentTask(group, taskId: t.id, text: text), attachments: attachments)
+        // as a kind 9 (CH-101): the a of a named event / proposal, the composer's preview (none in a private group)
+        var d = Actions.commentTask(group, taskId: t.id, text: text, eventTags: derive.eventTagsFor(text.sliceUnits(2000), mainRelay: config.mainRelay))
+        d.tags += takePreview(group)
+        engine?.enqueue(d, attachments: attachments)
     }
 
     func createPod(name: String, about: String, parent: String, closed: Bool, prompt: String) -> String {

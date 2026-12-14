@@ -300,9 +300,10 @@ public extension Actions {
     /// A to-do comment (CH-101): as a kind 9 for files and mentions: the file's address in the text +
     /// one `imeta` per file (added at send time by the outbox), `nostr:npub…` + one `p` per person,
     /// channel references in the text; after ["e", task] and the group's tags.
-    static func commentTask(_ group: String, taskId: String, text: String) -> Draft {
+    /// EVENTTAGS: the `a` of an event / proposal named in the text, as a kind 9 carries (CH-101).
+    static func commentTask(_ group: String, taskId: String, text: String, eventTags: [Tag] = []) -> Draft {
         let t = text.sliceUnits(2000)
-        return Draft(kind: 2103, content: t, tags: [["e", taskId]] + taskTags(group) + Mentions.tags(t))
+        return Draft(kind: 2103, content: t, tags: [["e", taskId]] + taskTags(group) + Mentions.tags(t) + eventTags)
     }
 
     // ---- proposals ----
