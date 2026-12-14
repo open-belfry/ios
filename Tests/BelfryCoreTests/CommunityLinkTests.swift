@@ -10,11 +10,14 @@ final class CommunityLinkTests: XCTestCase {
         XCTAssertEqual(p("https://chat.riverside.example/"), "riverside.example")
         XCTAssertEqual(p("https://chat.riverside.example"), "riverside.example")
         XCTAssertEqual(p("https://CHAT.Riverside.Example/"), "riverside.example")
+        XCTAssertEqual(p("https://chat.riverside.example/start"), "riverside.example")
+        XCTAssertEqual(p("https://chat.riverside.example/start/"), "riverside.example")
     }
 
     func testAnythingElseIsNotACommunityCode() {
         for s in ["http://chat.riverside.example/", "https://riverside.example/", "https://chat.riverside.example/join/abc",
                   "https://chat.riverside.example/channels/x", "https://chat.riverside.example/?x=1",
+                  "https://chat.riverside.example/start?x=1", "https://chat.riverside.example/start/x",
                   "https://chat.riverside.example/#join/abc", "https://chat.riverside.example:8443/",
                   "https://me@chat.riverside.example/", "https://chat.localhost/"] {
             XCTAssertNil(p(s), s)

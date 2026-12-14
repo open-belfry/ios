@@ -180,8 +180,9 @@ show the sign-in's code screen / the older-belfry state with made-up values (not
   session key, later the bunker address) lives in the Keychain (service
   `sh.belfry.app.session.keys`, account `native-signin`) for at most 15 minutes. Never test it
   against a live belfry with a real member's name: it mails that person a code.
-- Universal links: `applinks:chat.belfry.sh`, `chat.enspiral.eu`, `chat.belfry.brussels`, `chat.opensourcevillage.org` (2026-11-17; the staging host left) (project.yml
-  entitlement) for `/join/<token>` and `/events/<link>`; the chat hosts must serve
+- Universal links: `applinks:chat.belfry.sh`, `chat.enspiral.eu`, `chat.belfry.brussels`, `chat.opensourcevillage.org` (2026-11-17; the staging host left), `chat.votc.commonshub.dev` (2026-12-14) (project.yml
+  entitlement) for `/join/<token>`, `/events/<link>`, `/login/…`, `/g/…`, `/u/…` and `/start` (a community's
+  homepage QR, CommunityLink; the root `/` is not claimed); the chat hosts must serve
   apple-app-site-association (SERVER-NEEDS 5). A guest's join session key lives in the Keychain
   (service `sh.belfry.app.session.keys`, account `join-<token>`) until the join works.
 - Join sheet code step: after an attempt whose answer was lost (offline / failed), an expired /
