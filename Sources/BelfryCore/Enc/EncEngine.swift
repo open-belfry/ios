@@ -928,7 +928,7 @@ public final class EncEngine: @unchecked Sendable {
             throw Held.noList(me)
         }
         guard let got = await engine.queryPaged(.main, [["kinds": [Enc.key], "#p": [me]]], timeout: 8, maxPages: 100, total: 30) else {
-            throw Held.cantCheck
+            throw Held.noList(nil)
         }
         _ = engine.add(got); takeEnvelopes()
         let pgroups = privateGroups()
