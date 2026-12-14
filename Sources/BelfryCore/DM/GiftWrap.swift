@@ -92,6 +92,8 @@ public struct Dm: Codable, Hashable, Sendable, Identifiable {
     public var root: String?
     /// A large e-mail kept on the file server: fetched and opened on this device when it is shown.
     public var large: LargeMail?
+    /// Format 3: the device that sealed it (MSG-106: in Notes, a receipt from that device never counts).
+    public var device: String?
 
     public var id: String { rid }
 

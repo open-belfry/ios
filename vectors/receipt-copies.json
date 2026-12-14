@@ -310,5 +310,286 @@
     ]
    ]
   }
- ]
+ ],
+ "notes": {
+  "about": "Notes to myself (MSG-106, receipts.md \u00a73, owner 2026-12-14). Written by belfry-ios 2026-12-14 for web, iPhone and Android. My other devices answer a note with an 8576 whose one p = me, silent + receipt tags, in format 3 only. Receipts count PER DEVICE: the key is the signer of the receipt's seal; 'sent_by' is the device that sealed the note, and its receipt never counts. Marks: one = at the belfry (and an account with one device), two = at least one other device received it, blue = at least one other device showed it. The Read receipts setting does not apply. A note whose sealing device is unknown shows one tick. a = me; 5\u2026 = the device that sent the note; 6\u2026, 7\u2026 = my other devices.",
+  "marks": [
+   {
+    "name": "one device only: one tick",
+    "input": {
+     "where": "note",
+     "sent": "ok",
+     "at": 1000,
+     "receipts": {},
+     "sent_by": "5555555555555555555555555555555555555555555555555555555555555555"
+    },
+    "expect": "one"
+   },
+   {
+    "name": "only the sending device answered: it never counts",
+    "input": {
+     "where": "note",
+     "sent": "ok",
+     "at": 1000,
+     "receipts": {
+      "5555555555555555555555555555555555555555555555555555555555555555": {
+       "delivered": 1000,
+       "read": 1000
+      }
+     },
+     "sent_by": "5555555555555555555555555555555555555555555555555555555555555555"
+    },
+    "expect": "one"
+   },
+   {
+    "name": "another device received it: two",
+    "input": {
+     "where": "note",
+     "sent": "ok",
+     "at": 1000,
+     "receipts": {
+      "6666666666666666666666666666666666666666666666666666666666666666": {
+       "delivered": 1000,
+       "read": 900
+      }
+     },
+     "sent_by": "5555555555555555555555555555555555555555555555555555555555555555"
+    },
+    "expect": "two"
+   },
+   {
+    "name": "another device showed it: blue",
+    "input": {
+     "where": "note",
+     "sent": "ok",
+     "at": 1000,
+     "receipts": {
+      "6666666666666666666666666666666666666666666666666666666666666666": {
+       "delivered": 1000,
+       "read": 1000
+      }
+     },
+     "sent_by": "5555555555555555555555555555555555555555555555555555555555555555"
+    },
+    "expect": "blue"
+   },
+   {
+    "name": "another device's receipt is older than the note: one",
+    "input": {
+     "where": "note",
+     "sent": "ok",
+     "at": 1000,
+     "receipts": {
+      "6666666666666666666666666666666666666666666666666666666666666666": {
+       "delivered": 999,
+       "read": 999
+      }
+     },
+     "sent_by": "5555555555555555555555555555555555555555555555555555555555555555"
+    },
+    "expect": "one"
+   },
+   {
+    "name": "one other device received, another showed: blue (at least one)",
+    "input": {
+     "where": "note",
+     "sent": "ok",
+     "at": 1000,
+     "receipts": {
+      "6666666666666666666666666666666666666666666666666666666666666666": {
+       "delivered": 1000,
+       "read": 0
+      },
+      "7777777777777777777777777777777777777777777777777777777777777777": {
+       "delivered": 1200,
+       "read": 1200
+      }
+     },
+     "sent_by": "5555555555555555555555555555555555555555555555555555555555555555"
+    },
+    "expect": "blue"
+   },
+   {
+    "name": "my Read receipts off: does not apply to Notes",
+    "input": {
+     "where": "note",
+     "sent": "ok",
+     "at": 1000,
+     "receipts": {
+      "6666666666666666666666666666666666666666666666666666666666666666": {
+       "delivered": 1000,
+       "read": 1000
+      }
+     },
+     "sent_by": "5555555555555555555555555555555555555555555555555555555555555555",
+     "my_receipts_off": true
+    },
+    "expect": "blue"
+   },
+   {
+    "name": "a device that says read off still counts as received",
+    "input": {
+     "where": "note",
+     "sent": "ok",
+     "at": 1000,
+     "receipts": {
+      "6666666666666666666666666666666666666666666666666666666666666666": {
+       "delivered": 1000,
+       "read": "off"
+      }
+     },
+     "sent_by": "5555555555555555555555555555555555555555555555555555555555555555"
+    },
+    "expect": "two"
+   },
+   {
+    "name": "the sending device is not known: one",
+    "input": {
+     "where": "note",
+     "sent": "ok",
+     "at": 1000,
+     "receipts": {
+      "6666666666666666666666666666666666666666666666666666666666666666": {
+       "delivered": 1000,
+       "read": 1000
+      }
+     }
+    },
+    "expect": "one"
+   },
+   {
+    "name": "queued: the clock",
+    "input": {
+     "where": "note",
+     "sent": "queued",
+     "at": 1000,
+     "receipts": {
+      "6666666666666666666666666666666666666666666666666666666666666666": {
+       "delivered": 1000,
+       "read": 1000
+      }
+     },
+     "sent_by": "5555555555555555555555555555555555555555555555555555555555555555"
+    },
+    "expect": "clock"
+   },
+   {
+    "name": "failed",
+    "input": {
+     "where": "note",
+     "sent": "failed",
+     "at": 1000,
+     "receipts": {},
+     "sent_by": "5555555555555555555555555555555555555555555555555555555555555555"
+    },
+    "expect": "failed"
+   }
+  ],
+  "rumor": [
+   {
+    "name": "a Notes receipt: author me, one p = me",
+    "pubkey": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "tags": [
+     [
+      "p",
+      "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+     ],
+     [
+      "delivered",
+      "1000"
+     ],
+     [
+      "read",
+      "1000"
+     ]
+    ],
+    "note": true
+   },
+   {
+    "name": "a people receipt is not a Notes receipt",
+    "pubkey": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "tags": [
+     [
+      "p",
+      "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+     ],
+     [
+      "delivered",
+      "1000"
+     ],
+     [
+      "read",
+      "1000"
+     ]
+    ],
+    "note": false
+   },
+   {
+    "name": "me and someone else: not Notes",
+    "pubkey": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "tags": [
+     [
+      "p",
+      "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+     ],
+     [
+      "p",
+      "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+     ],
+     [
+      "delivered",
+      "1000"
+     ],
+     [
+      "read",
+      "1000"
+     ]
+    ],
+    "note": false
+   },
+   {
+    "name": "a private group's receipt (h) is not Notes",
+    "pubkey": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "tags": [
+     [
+      "p",
+      "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+     ],
+     [
+      "h",
+      "garden"
+     ],
+     [
+      "delivered",
+      "1000"
+     ],
+     [
+      "read",
+      "1000"
+     ]
+    ],
+    "note": false
+   },
+   {
+    "name": "written by someone else to me: not Notes",
+    "pubkey": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+    "tags": [
+     [
+      "p",
+      "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+     ],
+     [
+      "delivered",
+      "1000"
+     ],
+     [
+      "read",
+      "1000"
+     ]
+    ],
+    "note": false
+   }
+  ],
+  "outer_note": "The outer 8572 of a Notes receipt is my own copy: the same tags as my own copy of a note, already silent, then [\"receipt\",\"1\"] (see 'outer' above, 'my own copy')."
+ }
 }

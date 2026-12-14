@@ -61,6 +61,7 @@ extension AppModel {
 
     /// Lightweight mark-only computation for DM bubbles.
     func dmReceiptMark(_ dm: Dm) -> SendMark {
+        if Notes.isNotes(dm.conv, me: me) { return noteReceipts(dm).mark }
         let d = derive
         let people = MailThreads.peers(dm.conv).filter { $0 != me && !d.isAgent($0) }
         let key = ReceiptBook.conv(dm.conv)
@@ -102,7 +103,26 @@ extension AppModel {
 
     /// One of my messages in a people conversation as its receipts say (§3). The same shape as a
     /// channel's: the people are the conversation's others (no agents).
+    /// A note as my other devices' receipts say (MSG-106, receipts.md §3): per device, the sending
+    /// device never counts, the Read receipts setting does not apply.
+    func noteReceipts(_ dm: Dm) -> ChannelReceipts {
+        let key = ReceiptBook.conv(dm.conv)
+        let book = engine?.receipts.receipts(key) ?? [:]
+        var input = ReceiptMarkInput(where: .note, sent: .ok, at: dm.at, others: [])
+        input.sentBy = dm.device
+        input.receipts = book
+        var out = ChannelReceipts(mark: Receipts.mark(input), people: [])
+        let devices = book.filter { $0.key != dm.device }
+        out.delivered = devices.filter { $0.value.delivered >= dm.at || ($0.value.read != .off && Self.readValue($0.value) >= dm.at) }.map(\.key).sorted()
+        out.everyone = devices.map(\.key).sorted()
+        out.read = devices.filter { Self.readValue($0.value) >= dm.at }.map(\.key).sorted()
+        return out
+    }
+
+    private static func readValue(_ r: Receipt) -> Int { if case .at(let v) = r.read { return v }; return 0 }
+
     func dmReceipts(_ dm: Dm) -> ChannelReceipts {
+        if Notes.isNotes(dm.conv, me: me) { return noteReceipts(dm) }
         let d = derive
         let people = MailThreads.peers(dm.conv).filter { $0 != me && !d.isAgent($0) }.sorted()
         let key = ReceiptBook.conv(dm.conv)
@@ -142,13 +162,20 @@ extension AppModel {
         let marks = dms.readMarks
         let now = Int.now
         var retryLater = false
-        for t in dms.threads() where !MailThreads.isMail(t.conv) && !Notes.isNotes(t.conv, me: me) {
-            let theirs = dms.thread(t.conv).filter { !$0.mine && $0.pending != true && $0.failed == nil && ($0.kind == 14 || $0.kind == DmFiles.kind) }
+        let myDevice = encEngine?.devicePub
+        for t in dms.threads() where !MailThreads.isMail(t.conv) {
+            let notes = Notes.isNotes(t.conv, me: me)
+            // Notes (MSG-106): what my OTHER devices sealed moves this device's receipt; format 3 only
+            if notes && myDevice == nil { continue }
+            let theirs = dms.thread(t.conv).filter { d in
+                (notes ? (d.device != nil && d.device != myDevice) : !d.mine) && d.pending != true && d.failed == nil && (d.kind == 14 || d.kind == DmFiles.kind)
+            }
             guard let delivered = theirs.map(\.at).max(), delivered > now - ReceiptBook.recent else { continue }
             let readMark = max(r.d[t.conv] ?? 0, marks[t.conv] ?? 0)
             let readAt = theirs.filter { $0.at <= readMark }.map(\.at).max() ?? 0
             let key = ReceiptBook.conv(t.conv)
-            let mine = Receipt(delivered: delivered, read: readReceiptsOff ? .off : .at(readAt))
+            // the Read receipts setting does not apply to Notes: these are my own devices
+            let mine = Receipt(delivered: delivered, read: readReceiptsOff && !notes ? .off : .at(readAt))
             guard let due = engine.receipts.due(key, me: me, local: mine) else { continue }
             if let last = receiptWrites[key], Date().timeIntervalSince(last) < ReceiptBook.groupGap {
                 retryLater = true

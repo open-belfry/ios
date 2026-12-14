@@ -68,7 +68,8 @@ public final class EncEngine: @unchecked Sendable {
     }
 
     public enum Opened: Equatable {
-        case rumor(NostrEvent, conv: String)
+        /// DEVICE: the signer of its seal (receipts.md §3: in Notes a receipt counts per device)
+        case rumor(NostrEvent, conv: String, device: String)
         /// its key or the author's lists aren't here yet: kept, tried again (never marked seen)
         case keep(unreadable: Bool, why: String = "")
         case drop
@@ -395,7 +396,7 @@ public final class EncEngine: @unchecked Sendable {
         }
         if v == .no { return .drop }
         lock.withLock { noteConv(key.held.conv, key.held.at) }
-        return .rumor(o.rumor, conv: key.held.conv)
+        return .rumor(o.rumor, conv: key.held.conv, device: o.seal.pubkey)
     }
 
     /// Is this people conversation encrypted here (§18.6), by its accounts.

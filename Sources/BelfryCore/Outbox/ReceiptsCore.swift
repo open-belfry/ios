@@ -42,6 +42,8 @@ public struct ReceiptMarkInput: Sendable {
     public var receipts: [String: Receipt] = [:]
     public var myReceiptsOff = false
     public var email: Email?
+    /// Notes (MSG-106): the device that sealed the note; `receipts` are keyed by device there.
+    public var sentBy: String?
 
     public init(where w: Where, sent: Sent, at: Int, others: [String]) {
         self.where = w; self.sent = sent; self.at = at; self.others = others
@@ -92,6 +94,11 @@ public enum Receipts {
         let conv = MailThreads.nostrConv(author: rumor.pubkey, pTags: p, me: me)
         return have.contains(conv) && !MailThreads.isMail(conv) ? conv : nil
     }
+    /// A Notes receipt (§3, MSG-106): written by me, its one p = me, no h.
+    public static func isNoteReceipt(_ rumor: NostrEvent, me: String) -> Bool {
+        rumor.kind == privateKind && rumor.pubkey == me && rumor.tag("h") == nil && rumor.tagValues("p") == [me]
+    }
+
     /// The belfry's e-mail opened report (§4).
     public static let openedKind = 8577
     public static let maxMembers = SendMark.receiptsLimit
@@ -102,7 +109,16 @@ public enum Receipts {
         case .queued: return .clock
         case .ok: break
         }
-        if m.where == .note { return .one }
+        if m.where == .note {
+            // MSG-106 (receipts.md §3): per device of mine; the sending device never counts; the
+            // Read receipts setting does not apply. Two = another device has it, blue = one showed it.
+            // a note whose device isn't known (kept before this was read) shows no more than one tick
+            guard let by = m.sentBy else { return .one }
+            let others = m.receipts.filter { $0.key != by }.values
+            let read = others.contains { $0.read.value >= m.at }
+            if read { return .read }
+            return others.contains { $0.delivered >= m.at } ? .two : .one
+        }
         if m.where == .email {
             guard let e = m.email else { return .one }
             if e.status == "failed" { return .failed }

@@ -62,6 +62,8 @@ public final class DirectMessages: @unchecked Sendable {
     private var heldSince = [String: Date]()
     /// The keys-and-lists stamp each held message was last tried with (tried again when it moves).
     private var heldStamp = [String: String]()
+    /// Notes' receipts this pass opened, with the device that sealed each (MSG-106).
+    private var noteReceipts = [(rumor: NostrEvent, device: String)]()
     /// Early 8576 receipts whose conversation's messages haven't arrived yet (kept up to 30 days / 500 entries).
     private var waitingReceipts = [String: Waiting]()
 
@@ -273,12 +275,12 @@ public final class DirectMessages: @unchecked Sendable {
                     if engine.arrived(e.id) != nil, lock.withLock({ keptNoted.insert(e.id).inserted }) { engine.arrivals.note("kept \(e.kind) · \(why)") }
                     continue
                 case .drop: break
-                case .rumor(let r, _):
+                case .rumor(let r, _, let device):
                     if let got = engine.arrived(e.id) {
                         let now = Date()
                         engine.arrivals.note("shown \(e.kind)→\(r.kind) · made \(SyncEngine.clock(e.createdAt)) · after \(SendTrace.secs(now.timeIntervalSince1970 - Double(e.createdAt))) (\(SendTrace.secs(now.timeIntervalSince(got))) after arrival)")
                     }
-                    if let landed = take(r, sharedBy: nil, trusted: true) { onMessage?(landed.conv, landed.from) }
+                    if let landed = take(r, sharedBy: nil, trusted: true, device: device) { onMessage?(landed.conv, landed.from) }
                 }
                 lock.lock(); seen.insert(e.id); lock.unlock()
                 changed = true
@@ -422,12 +424,15 @@ public final class DirectMessages: @unchecked Sendable {
     }
 
     @discardableResult
-    func take(_ rumor: NostrEvent, sharedBy: String?, trusted: Bool = false) -> (conv: String, from: String)? {
+    func take(_ rumor: NostrEvent, sharedBy: String?, trusted: Bool = false, device: String? = nil) -> (conv: String, from: String)? {
         lock.lock()
         defer { lock.unlock() }
         // a receipt (receipts.md §3): never a message; one that came as shared history proves nothing
         if rumor.kind == Receipts.privateKind {
-            if sharedBy == nil { receiptRumors.append(rumor) }
+            if sharedBy == nil {
+                // Notes (MSG-106): counted per device, the seal's signer (format 3 only)
+                if let device, Receipts.isNoteReceipt(rumor, me: me) { noteReceipts.append((rumor, device)) } else { receiptRumors.append(rumor) }
+            }
             return nil
         }
         if rumor.kind == 7 || rumor.kind == 5 {
@@ -452,8 +457,9 @@ public final class DirectMessages: @unchecked Sendable {
         // outside copies (§3): believed only as format 3 opened here, never as shared history
         guard var d = DmReader.dm(from: rumor, me: me, bridge: bridge, known: known, belfryKey: engine.config.belfryKey, trusted: trusted && sharedBy == nil) else { return nil }
         d.sharedBy = sharedBy
+        d.device = device
         if d.kind == 14 || d.kind == DmFiles.kind { d.rumor = Sealed.json(rumor) }
-        if let old = items[d.rid] { d.mine = d.mine || old.mine; d.pending = old.pending; d.failed = old.failed; d.sentAt = old.sentAt ?? d.sentAt; d.tries = old.tries ?? d.tries }
+        if let old = items[d.rid] { d.mine = d.mine || old.mine; d.pending = old.pending; d.failed = old.failed; d.sentAt = old.sentAt ?? d.sentAt; d.tries = old.tries ?? d.tries; d.device = old.device ?? d.device }
         items[d.rid] = d
         if sharedBy == nil, !d.mine, d.kind == 14 || d.kind == DmFiles.kind { return (d.conv, d.from) }
         return nil
@@ -839,6 +845,8 @@ public final class DirectMessages: @unchecked Sendable {
         lock.lock()
         let fresh = receiptRumors
         receiptRumors = []
+        let notes = noteReceipts
+        noteReceipts = []
         let have = Set(items.values.map(\.conv))
         var waitingChanged = false
         var matched = [(conv: String, author: String, receipt: Receipt, at: Int)]()
@@ -875,6 +883,11 @@ public final class DirectMessages: @unchecked Sendable {
                 waitingChanged = true
             }
         }
+        // Notes (MSG-106): one receipt per device of mine, into Notes' book under the device's key
+        let notesConv = Notes.conv(me)
+        if have.contains(notesConv) {
+            for n in notes { if let v = Receipts.receipt(of: n.rumor.tags) { matched.append((notesConv, n.device, v, n.rumor.createdAt)) } }
+        }
         lock.unlock()
         for m in matched { onReceipt?(m.conv, m.author, m.receipt, m.at) }
         return waitingChanged
@@ -886,10 +899,18 @@ public final class DirectMessages: @unchecked Sendable {
     /// the signer away…): the caller tries again at the next change. Never shown, never kept here.
     public func sendReceipt(_ r: Receipt, in conv: String) async -> Bool {
         guard Receipts.privateSending, !engine.localOnly, !engine.guestMode.reading else { return false }
-        guard !MailThreads.isMail(conv), !Notes.isNotes(conv, me: me), !Outside.isOutside(conv) else { return false }
+        guard !MailThreads.isMail(conv), !Outside.isOutside(conv) else { return false }
+        let notes = Notes.isNotes(conv, me: me)
         let to = MailThreads.peers(conv).filter { $0 != me }
-        guard !to.isEmpty, to.allSatisfy(isHex64) else { return false }
-        let rumor = GiftWrap.rumor(kind: Receipts.privateKind, pubkey: me, tags: Receipts.rumorTags(place: to.map { ["p", $0] }, r), content: "")
+        guard !to.isEmpty || notes, to.allSatisfy(isHex64) else { return false }
+        // Notes (MSG-106): its one p = me, format 3 only (format 1 has no device in the seal)
+        let rumor = GiftWrap.rumor(kind: Receipts.privateKind, pubkey: me, tags: Receipts.rumorTags(place: (notes ? [me] : to).map { ["p", $0] }, r), content: "")
+        if notes {
+            guard !engine.isGuestSession, let enc, await enc.sendFormat() == 3,
+                  let out = try? await enc.encrypt(rumor, people: [], receipt: true) else { return false }
+            for e in out.events { engine.enqueueSigned(e, target: .main, dm: nil) }
+            return true
+        }
         // format 3 first, as `deliver`: unknown format, no engine, or anything held = no receipt
         if !engine.isGuestSession {
             let encConv = enc?.isEncrypted(Array(Set(to + [me]))) == true
@@ -1017,6 +1038,7 @@ public final class DirectMessages: @unchecked Sendable {
         if !pv.isEmpty { d.previewTags = pv }
         d.group = group
         d.root = root
+        if Notes.isNotes(conv, me: me) { d.device = enc?.devicePub }
         d.pending = engine.localOnly ? nil : true
         if sealed?.isSealed(conv) == true { d.rumor = Sealed.json(rumor) }
         lock.lock(); items[rumor.id] = d; lock.unlock()

@@ -246,3 +246,66 @@ final class DmReceiptsTests: XCTestCase {
         XCTAssertEqual(got.list.count, 1)
     }
 }
+
+/// Notes to myself (MSG-106, receipts.md §3): receipts count per device, the seal's signer; the
+/// sending device never counts; vectors/receipt-copies.json `notes`.
+final class NoteReceiptsTests: XCTestCase {
+    private let marks: [String: SendMark] = ["clock": .clock, "one": .one, "two": .two, "half": .someRead, "blue": .read, "failed": .failed]
+
+    func testNotesVector() throws {
+        let v = try vector("receipt-copies").dict("notes")
+        let cases = v.list("marks")
+        XCTAssertEqual(cases.count, 11)
+        for c in cases {
+            let i = c.dict("input")
+            var m = ReceiptMarkInput(where: .note, sent: try XCTUnwrap(ReceiptMarkInput.Sent(rawValue: i.str("sent") ?? "")), at: i.int("at") ?? 0, others: [])
+            m.sentBy = i.str("sent_by")
+            m.myReceiptsOff = i["my_receipts_off"] as? Bool ?? false
+            for (k, x) in i.dict("receipts") {
+                let d = x as? [String: Any] ?? [:]
+                let read: Receipt.Read = (d["read"] as? String) == "off" ? .off : .at((d["read"] as? NSNumber)?.intValue ?? 0)
+                m.receipts[k] = Receipt(delivered: (d["delivered"] as? NSNumber)?.intValue ?? 0, read: read)
+            }
+            XCTAssertEqual(Receipts.mark(m), marks[c.str("expect") ?? ""], c.str("name") ?? "")
+        }
+        let rumors = v.list("rumor")
+        XCTAssertEqual(rumors.count, 5)
+        let me = String(repeating: "a", count: 64)
+        for c in rumors {
+            let r = GiftWrap.rumor(kind: Receipts.privateKind, pubkey: c.str("pubkey") ?? "", tags: (c["tags"] as? [[String]]) ?? [], content: "", createdAt: 1)
+            XCTAssertEqual(Receipts.isNoteReceipt(r, me: me), c["note"] as? Bool, c.str("name") ?? "")
+        }
+    }
+
+    /// A note and a receipt opened from format 3: the note keeps the device that sealed it, the
+    /// receipt lands in Notes under the device that sealed it (never under my account).
+    func testANotesReceiptLandsPerDevice() async throws {
+        let ana = try LocalSigner(secret: Keys.generateSecret())
+        let db = try Database(path: NSTemporaryDirectory() + "belfry-notercpt-\(UUID().uuidString).sqlite")
+        let e = SyncEngine(config: .defaults(domain: "example.org"), db: db, signer: ana, localOnly: true,
+                           attachmentsDir: URL(fileURLWithPath: NSTemporaryDirectory()))
+        let dms = DirectMessages(engine: e)
+        let got = DmReceiptsTests.Got()
+        dms.onReceipt = { c, a, r, at in got.list.append((c, a, r, at)) }
+        let phone = String(repeating: "5", count: 64), pad = String(repeating: "6", count: 64)
+        let t = Int.now - 100
+        let note = GiftWrap.rumor(kind: 14, pubkey: ana.pubkey, tags: [["p", ana.pubkey]], content: "Milk", createdAt: t)
+        _ = dms.take(note, sharedBy: nil, trusted: true, device: phone)
+        XCTAssertEqual(dms.thread(Notes.conv(ana.pubkey)).first?.device, phone)
+        let r = GiftWrap.rumor(kind: Receipts.privateKind, pubkey: ana.pubkey,
+                               tags: [["p", ana.pubkey]] + Receipts.valueTags(Receipt(delivered: t, read: .at(t))), content: "", createdAt: t + 5)
+        _ = dms.take(r, sharedBy: nil, trusted: true, device: pad)
+        await dms.process()
+        XCTAssertEqual(got.list.count, 1)
+        XCTAssertEqual(got.list.first?.conv, Notes.conv(ana.pubkey))
+        XCTAssertEqual(got.list.first?.author, pad)
+        XCTAssertEqual(dms.thread(Notes.conv(ana.pubkey)).count, 1, "a receipt is never a note")
+        // the mark: the pad showed it, the phone sent it
+        var m = ReceiptMarkInput(where: .note, sent: .ok, at: t, others: [])
+        m.sentBy = phone
+        m.receipts = [pad: Receipt(delivered: t, read: .at(t))]
+        XCTAssertEqual(Receipts.mark(m), .read)
+        m.receipts = [phone: Receipt(delivered: t, read: .at(t))]
+        XCTAssertEqual(Receipts.mark(m), .one)
+    }
+}
