@@ -147,18 +147,6 @@ final class DmReceiptsTests: XCTestCase {
             XCTAssertEqual(Receipts.outerTags(tags(c["message"])), tags(c["receipt"]), c.str("name") ?? "")
             XCTAssertTrue(Enc.silent(tags: tags(c["receipt"])), c.str("name") ?? "")
         }
-        // what a device answers: read only from its own mark, never the synced read state
-        let send = v.list("send")
-        XCTAssertEqual(send.count, 5)
-        for c in send {
-            let notes = c.list("notes").map { (at: $0.int("at") ?? 0, device: $0.str("device")) }
-            let got = Receipts.noteReceipt(notes: notes, myDevice: c.str("my_device") ?? "", shown: c.int("shown") ?? 0)
-            if let e = c["expect"] as? [String: Any] {
-                XCTAssertEqual(got, Receipt(delivered: (e["delivered"] as? NSNumber)?.intValue ?? -1, read: .at((e["read"] as? NSNumber)?.intValue ?? -1)), c.str("name") ?? "")
-            } else {
-                XCTAssertNil(got, c.str("name") ?? "")
-            }
-        }
         let rumors = v.list("rumor")
         XCTAssertEqual(rumors.count, 3)
         for c in rumors {
@@ -280,6 +268,18 @@ final class NoteReceiptsTests: XCTestCase {
                 m.receipts[k] = Receipt(delivered: (d["delivered"] as? NSNumber)?.intValue ?? 0, read: read)
             }
             XCTAssertEqual(Receipts.mark(m), marks[c.str("expect") ?? ""], c.str("name") ?? "")
+        }
+        // what a device answers: read only from its own mark, never the synced read state
+        let send = v.list("send")
+        XCTAssertEqual(send.count, 5)
+        for c in send {
+            let notes = c.list("notes").map { (at: $0.int("at") ?? 0, device: $0.str("device")) }
+            let got = Receipts.noteReceipt(notes: notes, myDevice: c.str("my_device") ?? "", shown: c.int("shown") ?? 0)
+            if let e = c["expect"] as? [String: Any] {
+                XCTAssertEqual(got, Receipt(delivered: (e["delivered"] as? NSNumber)?.intValue ?? -1, read: .at((e["read"] as? NSNumber)?.intValue ?? -1)), c.str("name") ?? "")
+            } else {
+                XCTAssertNil(got, c.str("name") ?? "")
+            }
         }
         let rumors = v.list("rumor")
         XCTAssertEqual(rumors.count, 5)
