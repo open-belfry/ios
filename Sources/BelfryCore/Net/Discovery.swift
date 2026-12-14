@@ -52,7 +52,7 @@ public struct BelfryConfig: Codable, Hashable, Sendable {
     /// Which reading of belfry.json made this copy: a stored copy of an earlier reading is read
     /// again in full (no If-None-Match), so a key this version learnt to read is not missed.
     public var reading: Int?
-    public static let reading = 3
+    public static let reading = 4
 
     public var agents: [String: String] { agentsMap ?? [:] }
 
@@ -75,9 +75,11 @@ public struct BelfryConfig: Codable, Hashable, Sendable {
     public static func defaults(domain raw: String) -> BelfryConfig {
         let d = raw.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         let api = "https://belfry.\(d)/api/v1"
+        // SRV-78: the members-only relay is relay.members.<domain>; the old name belfry.sh has only relay.belfry.sh
+        let members = d == "belfry.sh" ? "wss://relay.belfry.sh" : "wss://relay.members.\(d)"
         return BelfryConfig(
             domain: d, name: d,
-            groupsRelay: "wss://groups-relay.\(d)", mainRelay: "wss://relay.\(d)", signerRelays: ["wss://bunker.\(d)"],
+            groupsRelay: "wss://groups-relay.\(d)", mainRelay: members, signerRelays: ["wss://bunker.\(d)"],
             blossom: "https://blossom.\(d)", apiBase: api, channelInvites: api + "/channel-invites",
             authorize: "https://belfry.\(d)/connect/authorize", token: "https://belfry.\(d)/connect/token",
             revoke: "https://belfry.\(d)/connect/revoke", logout: "https://belfry.\(d)/connect/logout",
@@ -85,14 +87,30 @@ public struct BelfryConfig: Codable, Hashable, Sendable {
         )
     }
 
-    /// The discovery document over the defaults (SPEC 1 table).
-    public static func from(domain: String, document doc: [String: Any]) -> BelfryConfig {
+    /// The discovery document over the defaults (SPEC 1 table). CURRENT: the copy held before this
+    /// reading, whose community relay stays when the document names one that isn't the belfry's own.
+    public static func from(domain: String, document doc: [String: Any], current: BelfryConfig? = nil) -> BelfryConfig {
         var c = defaults(domain: domain)
         func s(_ v: Any?) -> String? { (v as? String).flatMap { $0.isEmpty ? nil : $0.trimmingCharacters(in: CharacterSet(charactersIn: "/")) } }
         if let n = s(doc["name"]) { c.name = n }
+        if let d = doc["domains"] as? [String: Any] {
+            func names(_ v: Any?) -> [String]? {
+                let l = (v as? [String] ?? []).map { $0.lowercased() }.filter { Discovery.isDomain($0) }
+                return l.isEmpty ? nil : l
+            }
+            if let p = (d["primary"] as? String)?.lowercased(), Discovery.isDomain(p) { c.primary = p }
+            c.also = names(d["also"]); c.redirects = names(d["redirects"])
+        }
         let relays = doc["relays"] as? [String: Any] ?? [:]
-        if let g = s(relays["groups"]) { c.groupsRelay = g }
-        if let m = s(relays["community"]) { c.mainRelay = m }
+        // SRV-78: both relays only as wss://host[:port] on one of the belfry's own hosts (normalised);
+        // any other value is ignored and the relay held stays (the default at a first reading)
+        func raw(_ v: Any?) -> String? { (v as? String).map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.flatMap { $0.isEmpty ? nil : $0 } }
+        if let g = raw(relays["groups"]) {
+            if let n = c.ownRelay(g) { c.groupsRelay = n } else if let keep = current?.groupsRelay { c.groupsRelay = keep }
+        }
+        if let m = raw(relays["community"]) {
+            if let n = c.ownRelay(m) { c.mainRelay = n } else if let keep = current?.mainRelay { c.mainRelay = keep }
+        }
         if let sr = relays["signer"] as? [String], !sr.isEmpty { c.signerRelays = sr }
         if let b = s(doc["blossom"]) { c.blossom = b }
         let api = doc["api"] as? [String: Any] ?? [:]
@@ -124,20 +142,48 @@ public struct BelfryConfig: Codable, Hashable, Sendable {
         if let f = ((doc["encrypted"] as? [String: Any])?["format"] as? NSNumber)?.intValue, f == 1 || f == 3 { c.encryptedFormat = f }
         if let o = doc["outside"] as? [String: Any], (o["messages"] as? Bool) == true { c.outsideMessages = true }
         c.reading = BelfryConfig.reading
-        if let d = doc["domains"] as? [String: Any] {
-            func names(_ v: Any?) -> [String]? {
-                let l = (v as? [String] ?? []).map { $0.lowercased() }.filter { Discovery.isDomain($0) }
-                return l.isEmpty ? nil : l
-            }
-            if let p = (d["primary"] as? String)?.lowercased(), Discovery.isDomain(p) { c.primary = p }
-            c.also = names(d["also"]); c.redirects = names(d["redirects"])
-        }
         if let b = doc["branding"] as? [String: Any] {
             let clean = Branding.clean(b)
             c.branding = clean.isEmpty ? nil : clean
         }
         return c
     }
+
+    /// A relay address as wss://host[:port] (host lowercased), or nil when it is anything else: another
+    /// scheme, a user part, a path beyond "/", a query or a fragment (SRV-78).
+    public static func normalRelay(_ url: String) -> String? {
+        guard let u = URLComponents(string: url.trimmingCharacters(in: .whitespacesAndNewlines)), u.scheme?.lowercased() == "wss",
+              u.user == nil, u.password == nil, u.query == nil, u.fragment == nil, u.path.isEmpty || u.path == "/",
+              let host = u.host?.lowercased(), !host.isEmpty else { return nil }
+        return "wss://" + host + (u.port.map { ":\($0)" } ?? "")
+    }
+
+    /// URL normalised, when it is a relay on one of this belfry's own names or their subdomains (SRV-78).
+    public func ownRelay(_ url: String) -> String? {
+        guard let n = BelfryConfig.normalRelay(url), let host = URLComponents(string: n)?.host else { return nil }
+        return ownDomains.contains { host == $0 || host.hasSuffix("." + $0) } ? n : nil
+    }
+
+    public func ownsRelay(_ url: String) -> Bool { ownRelay(url) != nil }
+
+    /// The relays this copy connects to are the ones OTHER connects to (compared normalised: a
+    /// trailing slash or a capital is never a move).
+    public func sameRelays(_ other: BelfryConfig) -> Bool {
+        func n(_ u: String) -> String { BelfryConfig.normalRelay(u) ?? u }
+        return n(mainRelay) == n(other.mainRelay) && n(groupsRelay) == n(other.groupsRelay)
+    }
+}
+
+/// SRV-78 loop guard: the session is opened again on moved relays at most once per account per run
+/// of the app (a copy that fails to save, or values that keep alternating, never reopen it again).
+public struct RelayMoves: Sendable {
+    private var done = Set<String>()
+    public init() {}
+    /// True the first time for ACCOUNT, false after.
+    public mutating func mayReopen(_ account: String) -> Bool { done.insert(account).inserted }
+}
+
+extension BelfryConfig {
 
     /// The web chat's link to a channel (the member invite link).
     public func channelLink(_ id: String) -> String {
@@ -225,7 +271,7 @@ public enum Discovery {
 
     /// belfry.json is revalidated, never trusted from a cache (SPEC 19.15): `Cache-Control:
     /// no-cache` and `If-None-Match` with the ETag of the copy held. nil = 304, the copy is current.
-    public static func revalidate(domain: String, etag: String?, session: URLSession = .shared) async throws -> BelfryConfig? {
+    public static func revalidate(domain: String, etag: String?, current: BelfryConfig? = nil, session: URLSession = .shared) async throws -> BelfryConfig? {
         guard let url = URL(string: "https://\(domain)/.well-known/belfry.json") else { throw BelfryError.invalid("bad domain") }
         var req = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 15)
         req.setValue("application/json", forHTTPHeaderField: "Accept")
@@ -237,7 +283,7 @@ public enum Discovery {
         guard http?.statusCode == 200, let doc = try JSONSerialization.jsonObject(with: data) as? [String: Any] else {
             throw BelfryError.network("no belfry.json")
         }
-        var c = BelfryConfig.from(domain: domain, document: doc)
+        var c = BelfryConfig.from(domain: domain, document: doc, current: current)
         c.etag = http?.value(forHTTPHeaderField: "ETag")
         return c
     }

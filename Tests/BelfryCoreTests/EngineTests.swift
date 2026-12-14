@@ -93,7 +93,7 @@ final class EngineTests: XCTestCase {
         XCTAssertEqual(c.domain, "example.org")
         XCTAssertEqual(c.name, "Example")
         XCTAssertEqual(c.groupsRelay, "wss://g.example.org")
-        XCTAssertEqual(c.mainRelay, "wss://relay.example.org")
+        XCTAssertEqual(c.mainRelay, "wss://relay.members.example.org")
         XCTAssertEqual(c.apiBase, "https://belfry.example.org/api/v1")
         XCTAssertEqual(c.channelInvites, "https://belfry.example.org/api/v1/channel-invites")
         XCTAssertEqual(c.authorize, "https://belfry.example.org/connect/authorize")

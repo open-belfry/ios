@@ -98,6 +98,13 @@ extension DirectMessages {
         Task { for id in ids { await self.run(id) } }
     }
 
+    /// A file's rumor (kind 15): its usual tags, then LAST the thread's ["e", root, "", "root"]
+    /// (Android 0.18.0's form); never a p for a mention.
+    static func fileRumor(me: String, people: [String], file: DmFile, root: String?, createdAt: Int) -> NostrEvent {
+        GiftWrap.rumor(kind: DmFiles.kind, pubkey: me, tags: DmFiles.tags(others: people, file: file) + (root.map { [DmThreads.rootTag($0)] } ?? []),
+                       content: file.url, createdAt: createdAt)
+    }
+
     /// Every file still waiting goes again (after a restart, Retry, back online).
     public func resumeFiles() {
         lock.lock()
@@ -149,7 +156,7 @@ extension DirectMessages {
                     updateQueue { $0[id] = done }
                 }
                 let to = MailThreads.peers(q.conv).filter { $0 != me }
-                let rumor = GiftWrap.rumor(kind: DmFiles.kind, pubkey: me, tags: DmFiles.tags(others: tagged(q.conv), file: q.file) + (q.root.map { [DmThreads.rootTag($0)] } ?? []), content: q.file.url, createdAt: q.createdAt)
+                let rumor = DirectMessages.fileRumor(me: me, people: tagged(q.conv), file: q.file, root: q.root, createdAt: q.createdAt)
                 if q.rid == nil {
                     q.rid = rumor.id
                     let named = q

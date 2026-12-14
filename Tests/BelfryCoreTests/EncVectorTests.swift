@@ -254,6 +254,40 @@ final class EncVectorTests: XCTestCase {
         }
     }
 
+    /// CH-101 in a private group (the lead, 2026-12-14): a to-do comment with a mention and a file,
+    /// written as the app writes it (commentTask + the outbox's imeta + the file's URL in the text)
+    /// and wrapped as `wrapForGroup` does: the outer 8572 has exactly one p (the person mentioned),
+    /// no text in the clear; read back, the rumor is the 2103 whole and its file opens.
+    func testTodoCommentInAPrivateGroup() throws {
+        let gk = Enc.newKey(sk("group-key-1"))
+        let gf = v.dict("group_file")
+        let fileRumor = try Enc.openGroupMessage(k: gf.str("k")!, try event(gf["message"])).rumor
+        let im = try XCTUnwrap(fileRumor.tags.first { $0.first == "imeta" })
+        let url = try XCTUnwrap(im.first { $0.hasPrefix("url ") }.map { String($0.dropFirst(4)) })
+        let lina = try XCTUnwrap(Bech32.npub(K["lina"]!))
+        let group = "pod-garden-7f3a", task = String(repeating: "a", count: 64)
+        var d = Actions.commentTask(group, taskId: task, text: "nostr:\(lina) the new lock is in the shed \(url)")
+        d.tags.append(im)
+        let rumor = Enc.withId(NostrEvent(pubkey: K["sam"]!, createdAt: 1_700_000_000, kind: d.kind, tags: d.tags, content: d.content))
+        let t = try Enc.groupMessage(device: sk("d2"), rumor: rumor, K: gk.K, group: group, mentions: EncEngine.npubsIn(rumor.content))
+        XCTAssertEqual(t.kind, Enc.msg)
+        XCTAssertEqual(t.tags.filter { $0.first == "p" }, [["p", K["lina"]!]], "one p: the person mentioned (push)")
+        XCTAssertFalse(t.tags.contains { $0.first == "imeta" || $0.first == "e" }, "nothing of the comment outside")
+        for clear in ["the new lock", "shed", url, task] { XCTAssertFalse(t.content.contains(clear), clear) }
+        let outer = try Enc.signWith(sk("sam"), kind: t.kind, createdAt: t.createdAt, tags: t.tags, content: t.content, aux: aux)
+        let back = try Enc.openGroupMessage(k: gk.k, outer).rumor
+        XCTAssertEqual(back.id, rumor.id)
+        XCTAssertEqual(back.kind, 2103)
+        XCTAssertEqual(back.tags, [["e", task], ["t", Derive.listIdFor(group)], ["h", group], ["p", K["lina"]!], im])
+        // the file opens from the comment's own imeta
+        var f = [String: String]()
+        for p in try XCTUnwrap(back.tags.first { $0.first == "imeta" }).dropFirst() {
+            if let sp = p.firstIndex(of: " ") { f[String(p[..<sp])] = String(p[p.index(after: sp)...]) }
+        }
+        let file = DmFile(url: f["url"] ?? "", mime: f["m"] ?? "", key: f["decryption-key"]!, nonce: f["decryption-nonce"]!, x: f["x"]!, ox: f["ox"]!, size: Int(f["size"] ?? "0") ?? 0)
+        XCTAssertEqual(DmFiles.open(file, downloaded: try XCTUnwrap(Data(hex: gf.str("ciphertext_hex")!)))?.hex, gf.str("plain_hex"))
+    }
+
     func testGroupEnvelopesAndMessageByteForByte() throws {
         let gk = Enc.newKey(sk("group-key-1"))
         let many = (0..<300).map { Enc.pub(sk("g\($0)")) }

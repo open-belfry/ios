@@ -67,7 +67,8 @@ struct BelfryApp: App {
                 if phase == .background { model.flushHeldDecisions(); model.backgroundFlush() }
                 if phase == .active {
                     model.wake()
-                    if model.phase == .ready { Task { await model.checkPush() } }
+                    // belfry.json again (ETag; at most every 30 s): a moved relay is used without a restart (SRV-78)
+                    if model.phase == .ready { Task { await model.checkPush(); await model.revalidateConfig() } }
                 }
             }
         }

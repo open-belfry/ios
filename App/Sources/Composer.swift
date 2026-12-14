@@ -37,6 +37,8 @@ struct Composer: View {
     // switches an ability off only where its wire can't carry it.
     /// Files, photos, audio (the ＋ menu and pasted pictures). Off: outside Nostr, e-mail.
     var files = true
+    /// "Audio recording" in the ＋ (off on a to-do comment until all three apps add it: the lead, 2026-12-14).
+    var audio = true
     /// @ people and # channels as they are typed. Off: outside Nostr, e-mail.
     var mentions = true
     var channels = true
@@ -336,7 +338,7 @@ struct Composer: View {
                 Button { choose(.photo) } label: { Label("Photos", systemImage: "photo.on.rectangle") }
                 if !guest {
                     Button { choose(.file) } label: { Label("File", systemImage: "doc") }
-                    Button { choose(.audio) } label: { Label("Audio recording", systemImage: "mic") }
+                    if audio { Button { choose(.audio) } label: { Label("Audio recording", systemImage: "mic") } }
                 }
             }
             if !threadMode {

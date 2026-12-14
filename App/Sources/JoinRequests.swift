@@ -339,7 +339,10 @@ extension AppModel {
         guard let t = r.thread else { return }
         let clean = String(text.jsTrim().prefix(2000))
         guard !clean.isEmpty || !attachments.isEmpty else { return }
-        engine?.enqueue(Actions.postThreadReply(t.group, rootId: t.id, rootPubkey: t.author, rootKind: t.kind, text: clean), attachments: attachments)
+        // the composer's preview, as on any thread reply (CH-101; none in a private group)
+        var d = Actions.postThreadReply(t.group, rootId: t.id, rootPubkey: t.author, rootKind: t.kind, text: clean)
+        d.tags += takePreview(t.group)
+        engine?.enqueue(d, attachments: attachments)
     }
 }
 

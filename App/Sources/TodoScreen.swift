@@ -252,7 +252,7 @@ struct TodoScreen: View {
     /// per to-do. A comment is a 2103 carrying them as a 9 does (CH-101). No typing: no place for it.
     private func commentBar(_ t: TodoTask) -> some View {
         Composer(group: key.group, placeholder: "Comment", threadMode: true, draftKey: "todo:\(key.group):\(t.id)", typing: false,
-                 fieldId: "todo-comment") { text, files, _ in
+                 audio: false, fieldId: "todo-comment") { text, files, _ in
             model.commentTodo(t, in: key.group, text: text, attachments: files)
         }
     }

@@ -407,6 +407,8 @@ final class AppModel: ObservableObject {
         return v
     }
     private var configCheckedAt = Date.distantPast
+    /// SRV-78: a reopen on moved relays, once per account per run (never reset with the session).
+    private var relayMoves = RelayMoves()
     /// When belfry.json was last read successfully (a 304 counts): the format is fresh for 5 minutes.
     var configReadAt = Date.distantPast
     /// Format 3: when the removed check last ran, and what to say after a removal (encrypted/removed-device)
@@ -759,9 +761,15 @@ final class AppModel: ObservableObject {
         configCheckedAt = Date()
         let current = config
         do {
-            if let fresh = try await Discovery.revalidate(domain: current.domain, etag: current.reading == BelfryConfig.reading ? current.etag : nil) {
+            if let fresh = try await Discovery.revalidate(domain: current.domain, etag: current.reading == BelfryConfig.reading ? current.etag : nil, current: current) {
                 guard self.engine === engine else { return }
                 engine.db.set("config", fresh)
+                // SRV-78: other relays: the session again on them (same store, same outbox)
+                if !fresh.sameRelays(engine.config), let s = session, relayMoves.mayReopen("\(Keychain.slot)|\(current.domain)") {
+                    configReadAt = Date()
+                    open(s, config: fresh)
+                    return
+                }
                 config = fresh
                 version += 1
                 updateAddress()
@@ -1138,7 +1146,10 @@ final class AppModel: ObservableObject {
     }
 
     func commentTodo(_ t: TodoTask, in group: String, text: String, attachments: [Attachment] = []) {
-        engine?.enqueue(Actions.commentTask(group, taskId: t.id, text: text), attachments: attachments)
+        // as a kind 9 (CH-101): the a of a named event / proposal, the composer's preview (none in a private group)
+        var d = Actions.commentTask(group, taskId: t.id, text: text, eventTags: derive.eventTagsFor(text.sliceUnits(2000), mainRelay: config.mainRelay))
+        d.tags += takePreview(group)
+        engine?.enqueue(d, attachments: attachments)
     }
 
     func createPod(name: String, about: String, parent: String, closed: Bool, prompt: String) -> String {

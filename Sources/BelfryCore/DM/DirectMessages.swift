@@ -984,6 +984,14 @@ public final class DirectMessages: @unchecked Sendable {
     /// ROOT: a reply in that message's thread (["e", root, "", "root"]), wrapped like any other.
     /// PREVIEW: the link preview's tags (SPEC 19.69), put inside the rumor; its picture is
     /// encrypted (a direct message's files always are), so the wrap tells nobody the link.
+    /// A text message's rumor (kind 14): one p per person of the conversation, never one for a
+    /// mention (`nostr:npub…` stays in the text: the lead, 2026-12-14); the files' group; the
+    /// thread's marked root e; the preview's tags.
+    static func textRumor(me: String, people: [String], text: String, group: String?, root: String?, preview: [Tag], createdAt: Int) -> NostrEvent {
+        GiftWrap.rumor(kind: 14, pubkey: me, tags: people.map { ["p", $0] } + (group.map { [["group", $0]] } ?? []) + (root.map { [DmThreads.rootTag($0)] } ?? []) + preview,
+                       content: text, createdAt: createdAt)
+    }
+
     public func send(_ text: String, in conv: String, group: String? = nil, root: String? = nil, preview: [Tag] = []) async throws {
         try engine.guestMode.check()
         onSend?()
@@ -991,8 +999,8 @@ public final class DirectMessages: @unchecked Sendable {
         guard to.allSatisfy(isHex64) else { throw BelfryError.invalid("This is not a valid Nostr key.") }
         // a preview's picture in the clear never goes in a direct message
         let pv = DirectMessages.privatePreview(preview)
-        let rumor = GiftWrap.rumor(kind: 14, pubkey: me, tags: tagged(conv).map { ["p", $0] } + (group.map { [["group", $0]] } ?? []) + (root.map { [DmThreads.rootTag($0)] } ?? []) + pv,
-                                   content: text, createdAt: group == nil ? .now : engine.nextCreatedAt())
+        let rumor = DirectMessages.textRumor(me: me, people: tagged(conv), text: text, group: group, root: root, preview: pv,
+                                             createdAt: group == nil ? .now : engine.nextCreatedAt())
         var d = Dm(rid: rumor.id, conv: conv, from: me, mine: true, at: rumor.createdAt, kind: 14, text: text)
         if !pv.isEmpty { d.previewTags = pv }
         d.group = group
