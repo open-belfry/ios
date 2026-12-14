@@ -407,6 +407,8 @@ final class AppModel: ObservableObject {
         return v
     }
     private var configCheckedAt = Date.distantPast
+    /// SRV-78: a reopen on moved relays, once per account per run (never reset with the session).
+    private var relayMoves = RelayMoves()
     /// When belfry.json was last read successfully (a 304 counts): the format is fresh for 5 minutes.
     var configReadAt = Date.distantPast
     /// Format 3: when the removed check last ran, and what to say after a removal (encrypted/removed-device)
@@ -763,7 +765,7 @@ final class AppModel: ObservableObject {
                 guard self.engine === engine else { return }
                 engine.db.set("config", fresh)
                 // SRV-78: other relays: the session again on them (same store, same outbox)
-                if !fresh.sameRelays(engine.config), let s = session {
+                if !fresh.sameRelays(engine.config), let s = session, relayMoves.mayReopen("\(Keychain.slot)|\(current.domain)") {
                     configReadAt = Date()
                     open(s, config: fresh)
                     return

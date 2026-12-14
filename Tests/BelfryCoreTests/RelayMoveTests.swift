@@ -14,17 +14,49 @@ final class RelayMoveTests: XCTestCase {
     }
 
     func testOwnHostsOnly() {
-        let doc: (String) -> [String: Any] = { ["relays": ["community": $0], "domains": ["primary": "new.org", "also": ["x.org"], "redirects": ["old.org"]]] }
-        for ok in ["wss://relay.members.x.org", "wss://relay.x.org/", "wss://x.org", "wss://relay.new.org", "wss://relay.old.org", "WSS://Relay.Members.X.org"] {
-            XCTAssertEqual(BelfryConfig.from(domain: "x.org", document: doc(ok)).mainRelay, ok.trimmingCharacters(in: CharacterSet(charactersIn: "/")), ok)
+        let doc: (String) -> [String: Any] = { ["relays": ["community": $0, "groups": $0], "domains": ["primary": "new.org", "also": ["x.org"], "redirects": ["old.org"]]] }
+        let ok = ["wss://relay.members.x.org": "wss://relay.members.x.org", "wss://relay.x.org/": "wss://relay.x.org", "wss://x.org": "wss://x.org",
+                  "wss://relay.new.org": "wss://relay.new.org", "wss://relay.old.org": "wss://relay.old.org",
+                  "WSS://Relay.Members.X.org": "wss://relay.members.x.org", "wss://relay.x.org:4443/": "wss://relay.x.org:4443",
+                  " wss://relay.x.org ": "wss://relay.x.org"]
+        for (given, kept) in ok {
+            let c = BelfryConfig.from(domain: "x.org", document: doc(given))
+            XCTAssertEqual(c.mainRelay, kept, given)
+            XCTAssertEqual(c.groupsRelay, kept, given)
         }
-        let held = BelfryConfig.defaults(domain: "x.org").with(mainRelay: "wss://relay.x.org")
+        var held = BelfryConfig.defaults(domain: "x.org")
+        held.mainRelay = "wss://relay.x.org"; held.groupsRelay = "wss://groups.x.org"
         for bad in ["ws://relay.x.org", "https://relay.x.org", "wss://evil.org", "wss://x.org.evil.org", "wss://evilx.org",
-                    "wss://user@relay.x.org", "relay.x.org", "wss://"] {
-            // ignored: the address held stays, or the default at a first reading
-            XCTAssertEqual(BelfryConfig.from(domain: "x.org", document: doc(bad), current: held).mainRelay, "wss://relay.x.org", bad)
-            XCTAssertEqual(BelfryConfig.from(domain: "x.org", document: doc(bad)).mainRelay, "wss://relay.members.x.org", bad)
+                    "wss://user@relay.x.org", "relay.x.org", "wss://", "wss://relay.x.org/path", "wss://relay.x.org//",
+                    "wss://relay.x.org/?a=1", "wss://relay.x.org?a=1", "wss://relay.x.org#f", "wss://relay.x.org/#"] {
+            // ignored: the relays held stay, or the defaults at a first reading
+            let kept = BelfryConfig.from(domain: "x.org", document: doc(bad), current: held)
+            XCTAssertEqual(kept.mainRelay, "wss://relay.x.org", bad)
+            XCTAssertEqual(kept.groupsRelay, "wss://groups.x.org", bad)
+            let first = BelfryConfig.from(domain: "x.org", document: doc(bad))
+            XCTAssertEqual(first.mainRelay, "wss://relay.members.x.org", bad)
+            XCTAssertEqual(first.groupsRelay, "wss://groups-relay.x.org", bad)
         }
+    }
+
+    func testATrailingSlashIsNoMove() {
+        var a = BelfryConfig.defaults(domain: "x.org"); a.mainRelay = "wss://relay.x.org/"; a.groupsRelay = "wss://Groups-Relay.x.org"
+        let b = BelfryConfig.from(domain: "x.org", document: ["relays": ["community": "wss://relay.x.org", "groups": "wss://groups-relay.x.org/"]], current: a)
+        XCTAssertTrue(b.sameRelays(a))
+        XCTAssertEqual(b.mainRelay, "wss://relay.x.org")
+        XCTAssertEqual(BelfryConfig.normalRelay("wss://R.x.org:443/"), "wss://r.x.org:443")
+        XCTAssertNil(BelfryConfig.normalRelay("wss://r.x.org/a"))
+    }
+
+    func testReopenedOncePerAccountPerRun() {
+        var moves = RelayMoves()
+        XCTAssertTrue(moves.mayReopen("slot1|x.org"))
+        // values that keep alternating, or a copy that failed to save: no second reopen
+        XCTAssertFalse(moves.mayReopen("slot1|x.org"))
+        XCTAssertFalse(moves.mayReopen("slot1|x.org"))
+        XCTAssertTrue(moves.mayReopen("slot2|y.org"))
+        var nextRun = RelayMoves() // a new run of the app
+        XCTAssertTrue(nextRun.mayReopen("slot1|x.org"))
     }
 
     func testAChangedRelayIsSeen() {

@@ -102,11 +102,14 @@ public struct BelfryConfig: Codable, Hashable, Sendable {
             c.also = names(d["also"]); c.redirects = names(d["redirects"])
         }
         let relays = doc["relays"] as? [String: Any] ?? [:]
-        if let g = s(relays["groups"]) { c.groupsRelay = g }
-        // SRV-78: the members-only relay only on one of the belfry's own hosts, over wss; any other
-        // address is ignored and the one held stays (the default at a first reading)
-        if let m = s(relays["community"]) {
-            if c.ownsRelay(m) { c.mainRelay = m } else if let keep = current?.mainRelay { c.mainRelay = keep }
+        // SRV-78: both relays only as wss://host[:port] on one of the belfry's own hosts (normalised);
+        // any other value is ignored and the relay held stays (the default at a first reading)
+        func raw(_ v: Any?) -> String? { (v as? String).map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.flatMap { $0.isEmpty ? nil : $0 } }
+        if let g = raw(relays["groups"]) {
+            if let n = c.ownRelay(g) { c.groupsRelay = n } else if let keep = current?.groupsRelay { c.groupsRelay = keep }
+        }
+        if let m = raw(relays["community"]) {
+            if let n = c.ownRelay(m) { c.mainRelay = n } else if let keep = current?.mainRelay { c.mainRelay = keep }
         }
         if let sr = relays["signer"] as? [String], !sr.isEmpty { c.signerRelays = sr }
         if let b = s(doc["blossom"]) { c.blossom = b }
@@ -146,17 +149,41 @@ public struct BelfryConfig: Codable, Hashable, Sendable {
         return c
     }
 
-    /// URL is a wss:// address on one of this belfry's own names or their subdomains (SRV-78).
-    public func ownsRelay(_ url: String) -> Bool {
-        guard let u = URLComponents(string: url), u.scheme?.lowercased() == "wss", u.user == nil, u.password == nil,
-              let host = u.host?.lowercased(), !host.isEmpty else { return false }
-        return ownDomains.contains { host == $0 || host.hasSuffix("." + $0) }
+    /// A relay address as wss://host[:port] (host lowercased), or nil when it is anything else: another
+    /// scheme, a user part, a path beyond "/", a query or a fragment (SRV-78).
+    public static func normalRelay(_ url: String) -> String? {
+        guard let u = URLComponents(string: url.trimmingCharacters(in: .whitespacesAndNewlines)), u.scheme?.lowercased() == "wss",
+              u.user == nil, u.password == nil, u.query == nil, u.fragment == nil, u.path.isEmpty || u.path == "/",
+              let host = u.host?.lowercased(), !host.isEmpty else { return nil }
+        return "wss://" + host + (u.port.map { ":\($0)" } ?? "")
     }
 
-    /// The relays this copy connects to are the ones OTHER connects to.
-    public func sameRelays(_ other: BelfryConfig) -> Bool {
-        mainRelay == other.mainRelay && groupsRelay == other.groupsRelay
+    /// URL normalised, when it is a relay on one of this belfry's own names or their subdomains (SRV-78).
+    public func ownRelay(_ url: String) -> String? {
+        guard let n = BelfryConfig.normalRelay(url), let host = URLComponents(string: n)?.host else { return nil }
+        return ownDomains.contains { host == $0 || host.hasSuffix("." + $0) } ? n : nil
     }
+
+    public func ownsRelay(_ url: String) -> Bool { ownRelay(url) != nil }
+
+    /// The relays this copy connects to are the ones OTHER connects to (compared normalised: a
+    /// trailing slash or a capital is never a move).
+    public func sameRelays(_ other: BelfryConfig) -> Bool {
+        func n(_ u: String) -> String { BelfryConfig.normalRelay(u) ?? u }
+        return n(mainRelay) == n(other.mainRelay) && n(groupsRelay) == n(other.groupsRelay)
+    }
+}
+
+/// SRV-78 loop guard: the session is opened again on moved relays at most once per account per run
+/// of the app (a copy that fails to save, or values that keep alternating, never reopen it again).
+public struct RelayMoves: Sendable {
+    private var done = Set<String>()
+    public init() {}
+    /// True the first time for ACCOUNT, false after.
+    public mutating func mayReopen(_ account: String) -> Bool { done.insert(account).inserted }
+}
+
+extension BelfryConfig {
 
     /// The web chat's link to a channel (the member invite link).
     public func channelLink(_ id: String) -> String {
