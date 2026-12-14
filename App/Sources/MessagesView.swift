@@ -524,7 +524,11 @@ struct ConversationView: View {
                 }
                 // format 3: where the messages from before encryption end (encrypted/not-before)
                 let firstEnc: String? = model.sealed.format3 ? since.flatMap { s in split.main.contains { $0.at < s } ? split.main.first { $0.at >= s }?.rid : nil } : nil
-                ForEach(rows(split.main, locked ? nil : sealed)) { r in
+                let rowList = rows(split.main, locked ? nil : sealed)
+                // MSG-107: the date line between days, as in a channel (Notes and threads too)
+                let dayStarts = DayStarts.of(rowList.map { ($0.id, $0.at) })
+                ForEach(rowList) { r in
+                    if dayStarts.contains(r.id) { DaySeparator(at: r.at) }
                     switch r {
                     case .dm(let d):
                         if d.rid == firstEnc {

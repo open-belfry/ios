@@ -122,14 +122,22 @@ struct AddressScreen: View {
                 .frame(width: 64, height: 64)
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 8) {
-                Text(community.map { "Log in to \($0.name)" } ?? "Your community's chat")
+                // ONB-91 (Xavier's words): the start screen, Add an account, or a belfry's own Log in
+                Text(community.map { "Log in to \($0.name)" } ?? (adding ? "Add an account" : "Open Belfry"))
                     .font(.largeTitle.bold())
-                Text("Type your address in your community. A 6-digit code goes to your e-mail; no password.")
+                if community == nil && !adding {
+                    Text("Connect with your community")
+                        .font(.title3)
+                        .foregroundStyle(.secondary)
+                }
+                Text(community == nil && adding
+                     ? "Scan the QR code to add your account or enter your address in your community or invitation link. A 6-digit code will be sent to the email associated with your account."
+                     : "Type your address in your community. A 6-digit code goes to your e-mail; no password.")
                     .foregroundStyle(.secondary)
             }
             VStack(alignment: .leading, spacing: 8) {
                 Text("Your address").font(.subheadline.weight(.semibold))
-                TextField("name@" + (domainHint ?? "belfry.sh"), text: $address)
+                TextField(domainHint.map { "username@" + $0 } ?? "username@yourcommunity.tld", text: $address)
                     .font(.body)
                     .textContentType(.username)
                     .keyboardType(.emailAddress)
@@ -177,7 +185,7 @@ struct AddressScreen: View {
                     .disabled(model.busy)
                 }
                 Button { hideKeyboard(); scanning = true } label: {
-                    ActionRow(icon: "qrcode.viewfinder", title: "Scan an invitation", detail: "The QR code someone shows you")
+                    ActionRow(icon: "qrcode.viewfinder", title: "Scan a QR code", detail: "Scan a QR code to join a community or connect an existing account")
                 }
                 .buttonStyle(.plain)
                 .disabled(model.busy)
@@ -238,7 +246,7 @@ struct AddressScreen: View {
         model.signInError = nil
         let typed = fullAddress.lowercased()
         guard let domain = MemberAddress.parse(typed)?.domain ?? (Discovery.isDomain(typed) ? typed : nil) else {
-            error = "Type your address first, like name@belfry.sh."
+            error = "Type your address first, like username@yourcommunity.tld."
             return
         }
         focused = false

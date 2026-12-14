@@ -34,8 +34,11 @@ struct ThreadView: View {
         let replies = d.threadReplies(group, rootId)
         ScrollViewReader { proxy in
             ScrollView {
+                // MSG-107: the date line between days
+                let dayStarts = DayStarts.of(([root].compactMap { $0 } + replies).map { ($0.ev.id, $0.ev.createdAt) })
                 LazyVStack(alignment: .leading, spacing: 10) {
                     if let root {
+                        if dayStarts.contains(root.ev.id) { DaySeparator(at: root.ev.createdAt) }
                         MessageRow(m: root, group: group, first: true, reactions: d.reactions(group)[root.id] ?? [], thread: nil, threadOpen: false,
                                    announce: d.isAnnouncement(root, d.group(group)), todo: d.todosBySource(group)[root.id],
                                    onThread: {}, onOpenThread: {}, onReply: {}, onHold: { hold(root) })
@@ -49,6 +52,7 @@ struct ThreadView: View {
                         ContentUnavailableView("This message is gone", systemImage: "bubble.left")
                     }
                     ForEach(replies) { r in
+                        if dayStarts.contains(r.ev.id) { DaySeparator(at: r.ev.createdAt) }
                         ReplyRow(group: group, r: r, flash: flash == r.id) { hold(r) }.padding(.horizontal).id(r.id)
                     }
                     TypingBubble(center: model.typing, place: Typing.place(group: group, root: rootId), faces: true) { active in

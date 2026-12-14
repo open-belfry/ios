@@ -52,8 +52,11 @@ struct DmThreadView: View {
         let locked = model.lockedHere(conv)
         ScrollViewReader { proxy in
             ScrollView {
+                // MSG-107: the date line between days
+                let dayStarts = DayStarts.of(([top].compactMap { $0 } + replies).map { ($0.rid, $0.at) })
                 LazyVStack(alignment: .leading, spacing: 10) {
                     if let top {
+                        if dayStarts.contains(top.rid) { DaySeparator(at: top.at) }
                         Bubble(dm: top)
                         Text(replies.count == 1 ? "1 reply" : "\(replies.count) replies")
                             .font(.footnote.weight(.semibold)).foregroundStyle(.secondary)
@@ -61,7 +64,10 @@ struct DmThreadView: View {
                             .padding(.vertical, 4)
                             .overlay(alignment: .bottom) { Divider() }
                     }
-                    ForEach(replies) { d in Bubble(dm: d) }
+                    ForEach(replies) { d in
+                        if dayStarts.contains(d.rid) { DaySeparator(at: d.at) }
+                        Bubble(dm: d)
+                    }
                 }
                 .padding()
                 Color.clear.frame(height: 1).id("thread-end")
