@@ -47,8 +47,8 @@ struct FindScreen: View {
                     .foregroundStyle(.secondary)
             }
             VStack(alignment: .leading, spacing: 8) {
-                Text("E-mail or domain").font(.subheadline.weight(.semibold))
-                TextField(text: $address, prompt: Text(verbatim: "username@yourcommunity.tld or yourcommunity.tld")) { Text("E-mail or domain") }
+                Text("Belfry address").font(.subheadline.weight(.semibold))
+                TextField(text: $address, prompt: Text(verbatim: "yourcommunity.tld")) { Text("Belfry address") }
                     .font(.body)
                     .textContentType(.URL)
                     .keyboardType(.emailAddress)
@@ -60,7 +60,7 @@ struct FindScreen: View {
                     .background(.quaternary.opacity(0.5), in: RoundedRectangle(cornerRadius: 10))
                     .onSubmit { Task { await go() } }
                     .disabled(model.busy)
-                    .accessibilityLabel("E-mail or domain")
+                    .accessibilityLabel("Belfry address")
                     .accessibilityIdentifier("find-address")
             }
             if let note = model.signInNote { Text(note).font(.callout).foregroundStyle(.secondary) }
@@ -81,7 +81,7 @@ struct FindScreen: View {
             Divider()
             VStack(alignment: .leading, spacing: 18) {
                 Button { hideKeyboard(); scanning = true } label: {
-                    ActionRow(icon: "qrcode.viewfinder", title: "Scan a QR code", detail: "An invitation, or the code your community’s chat shows to link a phone")
+                    ActionRow(icon: "qrcode.viewfinder", title: "Scan a QR code", detail: "Scan a QR code to join a community or connect an existing account")
                 }
                 .buttonStyle(.plain)
                 .disabled(model.busy)
