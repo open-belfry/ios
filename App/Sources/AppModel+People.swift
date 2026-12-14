@@ -20,10 +20,30 @@ extension AppModel {
         if let c = CardLink.parse(url) { openCard(PendingCard(domain: c.domain, id: c.id, confirm: CardLink.confirmToken(url))); return }
         if let a = LoginLink.parse(url) { pendingLinkSecret = LoginLink.linkSecret(url); Task { await logIn(with: a) }; return }
         if let p = ProfileLink.parse(url) { openProfileLink(p); return }
+        if let d = CommunityLink.parse(url) { openCommunityLink(d); return }
         guard let (domain, token) = InviteLink.parse(url) else { return }
         pendingInvite = PendingInvite(domain: domain, token: token)
         // signed out: straight to the channel in guest mode (one loading screen, no name asked)
         if phase == .signedOut, pendingCode == nil, !inviteSignInFirst { inviteProblem = nil; openInvite(pendingInvite!) }
+    }
+
+    /// A community's QR code (its homepage, `https://chat.<domain>/`): its belfry.json read as for a
+    /// typed domain, then signed out: its Welcome; an account there: that account; else Add an
+    /// account at its Welcome. Nothing of the scanned text but the domain is used or shown.
+    func openCommunityLink(_ domain: String) {
+        Task { @MainActor in
+            guard let c = try? await Discovery.fetch(domain: domain) else { showToast(NoLink.notFound); return }
+            if phase == .signedOut {
+                pendingWelcome = c
+                return
+            }
+            if let a = accounts.anyIn(c.domain, names: c.ownDomains) {
+                if a.slot != accounts.current { switchAccount(a.slot) }
+                return
+            }
+            startAddingAccount()
+            pendingWelcome = c
+        }
     }
 
     /// A profile link (UI-68): the person's profile, found by their username on this belfry
