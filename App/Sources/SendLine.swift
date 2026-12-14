@@ -149,6 +149,7 @@ struct DiagnosticsScreen: View {
         TimelineView(.periodic(from: .now, by: 2)) { _ in
             let sockets = model.engine?.socketStates() ?? []
             let lines = model.engine?.trace.lines() ?? []
+            let arrivals = model.engine?.arrivals.lines() ?? []
             List {
                 Section {
                     ForEach(sockets, id: \.name) { s in
@@ -175,8 +176,20 @@ struct DiagnosticsScreen: View {
                 } header: { Text("Last sends") } footer: {
                     Text("How long each step of a send took. No message, name or key is kept.")
                 }
+                // MSG-105: when what is addressed to this account arrived and when it showed
                 Section {
-                    CopyRow(text: report(sockets, lines), title: "Copy")
+                    if arrivals.isEmpty {
+                        Text("Nothing has arrived for you since the app started.").foregroundStyle(.secondary)
+                    } else {
+                        ForEach(Array(arrivals.enumerated().reversed()), id: \.offset) { _, l in
+                            Text(l).font(.caption.monospaced()).textSelection(.enabled)
+                        }
+                    }
+                } header: { Text("Last arrivals") } footer: {
+                    Text("When each encrypted message, key or wrap for you was made, arrived and showed, and any subscription the relay closed. Kinds and times only: no message, name or key.")
+                }
+                Section {
+                    CopyRow(text: report(sockets, lines, arrivals), title: "Copy")
                 }
             }
         }
@@ -184,9 +197,9 @@ struct DiagnosticsScreen: View {
         .navigationBarTitleDisplayMode(.inline)
     }
 
-    private func report(_ sockets: [(name: String, state: String, quiet: Int?)], _ lines: [String]) -> String {
+    private func report(_ sockets: [(name: String, state: String, quiet: Int?)], _ lines: [String], _ arrivals: [String]) -> String {
         let head = "Belfry for iPhone \(AboutScreen.version) (\(AboutScreen.build))"
         let s = sockets.map { "\($0.name): \($0.state)" + ($0.quiet.map { ", quiet \($0) s" } ?? "") }
-        return ([head] + s + [""] + model.sealed.upkeepLines + [""] + lines).joined(separator: "\n")
+        return ([head] + s + [""] + model.sealed.upkeepLines + [""] + lines + ["", "Arrivals:"] + arrivals).joined(separator: "\n")
     }
 }

@@ -57,6 +57,11 @@ public final class DirectMessages: @unchecked Sendable {
     private var waitingReactions = [String: Waiting]()
     /// Receipts (8576, receipts.md §3) opened in this pass: placed once the pass has taken its messages.
     private var receiptRumors = [NostrEvent]()
+    /// MSG-105: arrivals already said to be kept (one line each), held sends since when.
+    private var keptNoted = Set<String>()
+    private var heldSince = [String: Date]()
+    /// The keys-and-lists stamp each held message was last tried with (tried again when it moves).
+    private var heldStamp = [String: String]()
     /// Early 8576 receipts whose conversation's messages haven't arrived yet (kept up to 30 days / 500 entries).
     private var waitingReceipts = [String: Waiting]()
 
@@ -263,9 +268,16 @@ public final class DirectMessages: @unchecked Sendable {
             if e.kind == Enc.msg {
                 guard let enc else { continue }
                 switch await enc.open(e) {
-                case .keep(let unreadable): if unreadable && !Enc.silent(e) { locked += 1 }; continue
+                case .keep(let unreadable, let why):
+                    if unreadable && !Enc.silent(e) { locked += 1 }
+                    if engine.arrived(e.id) != nil, lock.withLock({ keptNoted.insert(e.id).inserted }) { engine.arrivals.note("kept \(e.kind) · \(why)") }
+                    continue
                 case .drop: break
                 case .rumor(let r, _):
+                    if let got = engine.arrived(e.id) {
+                        let now = Date()
+                        engine.arrivals.note("shown \(e.kind)→\(r.kind) · made \(SyncEngine.clock(e.createdAt)) · after \(SendTrace.secs(now.timeIntervalSince1970 - Double(e.createdAt))) (\(SendTrace.secs(now.timeIntervalSince(got))) after arrival)")
+                    }
                     if let landed = take(r, sharedBy: nil, trusted: true) { onMessage?(landed.conv, landed.from) }
                 }
                 lock.lock(); seen.insert(e.id); lock.unlock()
@@ -1014,7 +1026,9 @@ public final class DirectMessages: @unchecked Sendable {
         } catch let h as EncEngine.Held {
             // format 3: never sent unencrypted; kept in the conversation with its text, faded, with
             // Try again · Delete (Encrypted canvas, encrypted/state-held)
-            lock.lock(); items[rumor.id]?.failed = h.errorDescription; items[rumor.id]?.pending = false; items[rumor.id]?.rumor = Sealed.json(rumor); lock.unlock()
+            engine.trace.note("held · \(h.code)")
+            lock.lock(); items[rumor.id]?.failed = h.errorDescription; items[rumor.id]?.pending = false; items[rumor.id]?.rumor = Sealed.json(rumor)
+            heldSince[rumor.id] = heldSince[rumor.id] ?? Date(); heldStamp[rumor.id] = enc?.changeStamp(); lock.unlock()
             save()
             return
         } catch {
@@ -1333,13 +1347,19 @@ public final class DirectMessages: @unchecked Sendable {
     /// Held format-3 messages tried again (lists or keys changed: "It will be sent when they are", §17.5).
     /// Backing off: each held message at most every 2, 4, 8… minutes (up to an hour).
     private var heldTries = [String: (at: Date, n: Int)]()
+    /// MSG-105: a held message is tried again at once (at most every 5 s) when keys or lists moved
+    /// since its last try; the backoff stays the fallback. Only WHEN changes: `retry` sends it
+    /// through `deliver` with every check of the first send.
     public func retryHeld() {
+        let stamp = enc?.changeStamp()
         lock.lock()
         let now = Date()
         let held = items.values.filter { $0.mine && $0.failed != nil && ($0.kind == 14 || $0.kind == 1301) && $0.rumor != nil }.filter { d in
             guard let t = heldTries[d.rid] else { return true }
+            if let stamp, heldStamp[d.rid] != stamp, now.timeIntervalSince(t.at) >= 5 { return true }
             return now.timeIntervalSince(t.at) >= min(3600, 120 * pow(2, Double(t.n)))
         }
+        for d in held { heldStamp[d.rid] = stamp }
         for d in held { heldTries[d.rid] = (now, (heldTries[d.rid]?.n ?? -1) + 1) }
         lock.unlock()
         for d in held where heldByEncryption(d) { retry(d) }
@@ -1396,7 +1416,11 @@ public final class DirectMessages: @unchecked Sendable {
                     } else {
                         try await deliver(rumor, to: MailThreads.peers(d.conv).filter { $0 != me }, conv: d.conv)
                     }
+                    if let since = lock.withLock({ heldSince.removeValue(forKey: d.rid) }) {
+                        engine.trace.note("held message out after \(SendTrace.secs(Date().timeIntervalSince(since)))")
+                    }
                 } catch {
+                    if let h = error as? EncEngine.Held { engine.trace.note("still held · \(h.code)") }
                     let why = d.kind == 1301 ? DirectMessages.mailWhy(error) : ((error as? LocalizedError)?.errorDescription ?? "Not sent")
                     lock.lock()
                     items[d.rid]?.failed = why; items[d.rid]?.pending = false

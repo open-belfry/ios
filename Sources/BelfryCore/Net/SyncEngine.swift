@@ -50,6 +50,18 @@ public final class SyncEngine: @unchecked Sendable {
     private var incomingScheduled = false
     /// Each send's steps and timing (SPEC 19.50): the line under a message, About → Diagnostics.
     public let trace = SendTrace()
+    /// MSG-105: when what is addressed to me arrives and when it shows, CLOSED subscriptions (About →
+    /// Diagnostics). Kinds, times and delays only: no content, no key, nobody's pubkey.
+    public let arrivals = SendTrace()
+    private var arrivedAt = [String: Date]()
+    /// Kinds whose arrival is timed: format 3's keys, messages, packs; gift wraps.
+    static let timedKinds: Set<Int> = [Enc.key, Enc.msg, Enc.pack, 1059]
+    /// The time an event addressed to me arrived on a live socket in this run (nil: not timed).
+    public func arrived(_ id: String) -> Date? { lock.withLock { arrivedAt[id] } }
+    public static func clock(_ at: Int) -> String {
+        let f = DateFormatter(); f.dateFormat = "HH:mm:ss"
+        return f.string(from: Date(timeIntervalSince1970: TimeInterval(at)))
+    }
     /// UI-75: what this app sent and received with each one's state (kv "sync-log").
     public let log: SyncLog
     private var logSaveDue = false
@@ -1081,6 +1093,17 @@ public final class SyncEngine: @unchecked Sendable {
     }
 
     private func bufferIncoming(_ ev: NostrEvent) {
+        // MSG-105: an event to me made in the last 10 minutes: its arrival timed (not catch-up's old ones)
+        let now = Date()
+        if SyncEngine.timedKinds.contains(ev.kind), ev.hasTag("p", me), Double(ev.createdAt) > now.timeIntervalSince1970 - 600 {
+            let fresh = lock.withLock { () -> Bool in
+                guard arrivedAt[ev.id] == nil else { return false }
+                if arrivedAt.count > 500 { arrivedAt.removeAll() }
+                arrivedAt[ev.id] = now
+                return true
+            }
+            if fresh { arrivals.note("in \(ev.kind) · made \(SyncEngine.clock(ev.createdAt)) · after \(SendTrace.secs(now.timeIntervalSince1970 - Double(ev.createdAt)))") }
+        }
         lock.lock()
         incoming.append(ev)
         let full = incoming.count >= 100
@@ -1236,7 +1259,55 @@ public final class SyncEngine: @unchecked Sendable {
 
     func closed(_ t: Target, _ sub: String, _ reason: String) {
         if reason.hasPrefix("auth-required") { return } // the relay resubscribes after AUTH
+        arrivals.note("closed \(sub) · \(SyncEngine.reasonPrefix(reason))")
         if t == .groups { noteRefusal(reason) }
+        // MSG-105: a live subscription the relay closed is asked for again (never left dead while
+        // the socket answers pings): after 2 s, doubling to 60 s; a second CLOSED within a minute
+        // reconnects; rate limits and refusals (whitelist, restricted, blocked) wait 2 minutes
+        guard sub.hasPrefix("live-") else { return }
+        let now = Date()
+        let (n, delay, reconnect) = lock.withLock { () -> (Int, TimeInterval, Bool) in
+            let prev = liveClosed[t]
+            let n = prev.map { now.timeIntervalSince($0.at) < 60 ? $0.n + 1 : 1 } ?? 1
+            liveClosed[t] = (n, now)
+            return (n, SyncEngine.closedDelay(reason, n: n), n >= 2)
+        }
+        DispatchQueue.global().asyncAfter(deadline: .now() + delay) { [weak self] in
+            guard let self else { return }
+            self.lock.lock()
+            let r = self.relays[t]
+            let still = self.liveClosed[t]?.n == n && !self.stopped
+            self.lock.unlock()
+            guard still, let r, r.isUp else { return }
+            if reconnect && !SyncEngine.slowClose(reason) {
+                self.arrivals.note("\(t.rawValue): closed again, reconnecting")
+                self.lock.lock(); if self.relays[t] === r { self.relays[t] = nil }; self.lock.unlock()
+                r.close()
+                Task { await self.connect(t) }
+            } else {
+                self.subscribe(t, r)
+            }
+        }
+    }
+
+    /// The CLOSED subscriptions per relay: how many in a row (within a minute of each other) and when.
+    private var liveClosed = [Target: (n: Int, at: Date)]()
+
+    /// The words of a CLOSED reason before its first ":" (at most 40 characters): no names, no keys.
+    public static func reasonPrefix(_ reason: String) -> String {
+        let p = reason.split(separator: ":", maxSplits: 1).first.map(String.init) ?? ""
+        let w = p.trimmingCharacters(in: .whitespaces)
+        return w.isEmpty ? "(no reason)" : String(w.prefix(40))
+    }
+
+    /// A rate limit or a refusal (whitelist, restricted, blocked): asked again only after 2 minutes.
+    static func slowClose(_ reason: String) -> Bool {
+        Rx("^(rate-limited|restricted|blocked)|whitelist|rate.limit", [.caseInsensitive]).test(reason)
+    }
+
+    /// How long before a closed live subscription is asked for again: 2 s doubling to 60 s, 2 min slow.
+    static func closedDelay(_ reason: String, n: Int) -> TimeInterval {
+        slowClose(reason) ? 120 : min(60, 2 * pow(2, Double(max(0, n - 1))))
     }
 
     func noteRefusal(_ reason: String) {
