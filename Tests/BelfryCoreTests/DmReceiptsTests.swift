@@ -147,6 +147,18 @@ final class DmReceiptsTests: XCTestCase {
             XCTAssertEqual(Receipts.outerTags(tags(c["message"])), tags(c["receipt"]), c.str("name") ?? "")
             XCTAssertTrue(Enc.silent(tags: tags(c["receipt"])), c.str("name") ?? "")
         }
+        // what a device answers: read only from its own mark, never the synced read state
+        let send = v.list("send")
+        XCTAssertEqual(send.count, 5)
+        for c in send {
+            let notes = c.list("notes").map { (at: $0.int("at") ?? 0, device: $0.str("device")) }
+            let got = Receipts.noteReceipt(notes: notes, myDevice: c.str("my_device") ?? "", shown: c.int("shown") ?? 0)
+            if let e = c["expect"] as? [String: Any] {
+                XCTAssertEqual(got, Receipt(delivered: (e["delivered"] as? NSNumber)?.intValue ?? -1, read: .at((e["read"] as? NSNumber)?.intValue ?? -1)), c.str("name") ?? "")
+            } else {
+                XCTAssertNil(got, c.str("name") ?? "")
+            }
+        }
         let rumors = v.list("rumor")
         XCTAssertEqual(rumors.count, 3)
         for c in rumors {
@@ -255,12 +267,13 @@ final class NoteReceiptsTests: XCTestCase {
     func testNotesVector() throws {
         let v = try vector("receipt-copies").dict("notes")
         let cases = v.list("marks")
-        XCTAssertEqual(cases.count, 11)
+        XCTAssertEqual(cases.count, 14)
         for c in cases {
             let i = c.dict("input")
             var m = ReceiptMarkInput(where: .note, sent: try XCTUnwrap(ReceiptMarkInput.Sent(rawValue: i.str("sent") ?? "")), at: i.int("at") ?? 0, others: [])
             m.sentBy = i.str("sent_by")
             m.myReceiptsOff = i["my_receipts_off"] as? Bool ?? false
+            m.myDevices = (i["my_devices"] as? [String]).map(Set.init)
             for (k, x) in i.dict("receipts") {
                 let d = x as? [String: Any] ?? [:]
                 let read: Receipt.Read = (d["read"] as? String) == "off" ? .off : .at((d["read"] as? NSNumber)?.intValue ?? 0)

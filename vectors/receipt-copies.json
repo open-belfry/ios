@@ -312,7 +312,7 @@
   }
  ],
  "notes": {
-  "about": "Notes to myself (MSG-106, receipts.md \u00a73, owner 2026-12-14). Written by belfry-ios 2026-12-14 for web, iPhone and Android. My other devices answer a note with an 8576 whose one p = me, silent + receipt tags, in format 3 only. Receipts count PER DEVICE: the key is the signer of the receipt's seal; 'sent_by' is the device that sealed the note, and its receipt never counts. Marks: one = at the belfry (and an account with one device), two = at least one other device received it, blue = at least one other device showed it. The Read receipts setting does not apply. A note whose sealing device is unknown shows one tick. a = me; 5\u2026 = the device that sent the note; 6\u2026, 7\u2026 = my other devices.",
+  "about": "Notes to myself (MSG-106, receipts.md \u00a73, owner 2026-12-14). Written by belfry-ios 2026-12-14 for web, iPhone and Android. My other devices answer a note with an 8576 whose one p = me, silent + receipt tags, in format 3 only. Receipts count PER DEVICE: the key is the signer of the receipt's seal; 'sent_by' is the device that sealed the note, and its receipt never counts. Marks: one = at the belfry (and an account with one device), two = at least one other device received it, blue = at least one other device showed it. The Read receipts setting does not apply. A note whose sealing device is unknown shows one tick. a = me; 5\u2026 = the device that sent the note; 6\u2026, 7\u2026 = my other devices. 'my_devices' (when given): the devices on my CURRENT list; a receipt from any other device (one removed) never counts; an empty list counts none. 'send': what a device answers: delivered = its newest note from my other devices; read = the newest of those at or before 'shown', that device's OWN mark of what it put on screen; 'synced_read' (the shared read state, belfry:read) is never used.",
   "marks": [
    {
     "name": "one device only: one tick",
@@ -483,6 +483,67 @@
      "sent_by": "5555555555555555555555555555555555555555555555555555555555555555"
     },
     "expect": "failed"
+   },
+   {
+    "name": "a removed device's receipt never counts",
+    "input": {
+     "where": "note",
+     "sent": "ok",
+     "at": 1000,
+     "receipts": {
+      "6666666666666666666666666666666666666666666666666666666666666666": {
+       "delivered": 1000,
+       "read": 1000
+      }
+     },
+     "sent_by": "5555555555555555555555555555555555555555555555555555555555555555",
+     "my_devices": [
+      "5555555555555555555555555555555555555555555555555555555555555555",
+      "7777777777777777777777777777777777777777777777777777777777777777"
+     ]
+    },
+    "expect": "one"
+   },
+   {
+    "name": "a removed device read it, a current one received it: two",
+    "input": {
+     "where": "note",
+     "sent": "ok",
+     "at": 1000,
+     "receipts": {
+      "6666666666666666666666666666666666666666666666666666666666666666": {
+       "delivered": 1000,
+       "read": 1000
+      },
+      "7777777777777777777777777777777777777777777777777777777777777777": {
+       "delivered": 1000,
+       "read": 900
+      }
+     },
+     "sent_by": "5555555555555555555555555555555555555555555555555555555555555555",
+     "my_devices": [
+      "5555555555555555555555555555555555555555555555555555555555555555",
+      "7777777777777777777777777777777777777777777777777777777777777777"
+     ]
+    },
+    "expect": "two"
+   },
+   {
+    "name": "my list not known yet: nothing counts",
+    "input": {
+     "where": "note",
+     "sent": "ok",
+     "at": 1000,
+     "receipts": {
+      "6666666666666666666666666666666666666666666666666666666666666666": {
+       "delivered": 1000,
+       "read": 1000
+      }
+     },
+     "sent_by": "5555555555555555555555555555555555555555555555555555555555555555",
+     "my_devices": []
+    },
+    "expect": "one"
    }
   ],
   "rumor": [
@@ -590,6 +651,98 @@
     "note": false
    }
   ],
-  "outer_note": "The outer 8572 of a Notes receipt is my own copy: the same tags as my own copy of a note, already silent, then [\"receipt\",\"1\"] (see 'outer' above, 'my own copy')."
+  "outer_note": "The outer 8572 of a Notes receipt is my own copy: the same tags as my own copy of a note, already silent, then [\"receipt\",\"1\"] (see 'outer' above, 'my own copy').",
+  "send": [
+   {
+    "name": "read up to what this device showed",
+    "my_device": "6666666666666666666666666666666666666666666666666666666666666666",
+    "shown": 1050,
+    "synced_read": 1100,
+    "notes": [
+     {
+      "at": 1000,
+      "device": "5555555555555555555555555555555555555555555555555555555555555555"
+     },
+     {
+      "at": 1100,
+      "device": "5555555555555555555555555555555555555555555555555555555555555555"
+     }
+    ],
+    "expect": {
+     "delivered": 1100,
+     "read": 1000
+    }
+   },
+   {
+    "name": "another device read everything, this one showed nothing: read stays 0",
+    "my_device": "6666666666666666666666666666666666666666666666666666666666666666",
+    "shown": 0,
+    "synced_read": 1100,
+    "notes": [
+     {
+      "at": 1000,
+      "device": "5555555555555555555555555555555555555555555555555555555555555555"
+     },
+     {
+      "at": 1100,
+      "device": "7777777777777777777777777777777777777777777777777777777777777777"
+     }
+    ],
+    "expect": {
+     "delivered": 1100,
+     "read": 0
+    }
+   },
+   {
+    "name": "this device's own notes are never answered",
+    "my_device": "6666666666666666666666666666666666666666666666666666666666666666",
+    "shown": 2000,
+    "synced_read": 2000,
+    "notes": [
+     {
+      "at": 1000,
+      "device": "6666666666666666666666666666666666666666666666666666666666666666"
+     }
+    ],
+    "expect": null
+   },
+   {
+    "name": "a note whose device isn't known is never answered",
+    "my_device": "6666666666666666666666666666666666666666666666666666666666666666",
+    "shown": 2000,
+    "synced_read": 2000,
+    "notes": [
+     {
+      "at": 1000,
+      "device": null
+     }
+    ],
+    "expect": null
+   },
+   {
+    "name": "showed everything: read = the newest from another device",
+    "my_device": "6666666666666666666666666666666666666666666666666666666666666666",
+    "shown": 2000,
+    "synced_read": 0,
+    "notes": [
+     {
+      "at": 1000,
+      "device": "5555555555555555555555555555555555555555555555555555555555555555"
+     },
+     {
+      "at": 1500,
+      "device": "6666666666666666666666666666666666666666666666666666666666666666"
+     },
+     {
+      "at": 1100,
+      "device": "7777777777777777777777777777777777777777777777777777777777777777"
+     }
+    ],
+    "expect": {
+     "delivered": 1100,
+     "read": 1100
+    }
+   }
+  ]
  }
 }

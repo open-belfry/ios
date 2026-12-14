@@ -44,6 +44,9 @@ public struct ReceiptMarkInput: Sendable {
     public var email: Email?
     /// Notes (MSG-106): the device that sealed the note; `receipts` are keyed by device there.
     public var sentBy: String?
+    /// Notes: the devices on my CURRENT list; a receipt sealed by any other device (one removed)
+    /// never counts. nil: not given (vectors written before this rule); the app always gives it.
+    public var myDevices: Set<String>?
 
     public init(where w: Where, sent: Sent, at: Int, others: [String]) {
         self.where = w; self.sent = sent; self.at = at; self.others = others
@@ -99,6 +102,16 @@ public enum Receipts {
         rumor.kind == privateKind && rumor.pubkey == me && rumor.tag("h") == nil && rumor.tagValues("p") == [me]
     }
 
+    /// What THIS device answers in Notes (MSG-106): delivered = the newest note it has from my other
+    /// devices; read = the newest of those at or before SHOWN, this device's own mark of what it
+    /// put on screen (never the synced read state: one device reading is not every device reading).
+    /// nil: nothing from another device here.
+    public static func noteReceipt(notes: [(at: Int, device: String?)], myDevice: String, shown: Int) -> Receipt? {
+        let theirs = notes.filter { $0.device != nil && $0.device != myDevice }.map(\.at)
+        guard let delivered = theirs.max() else { return nil }
+        return Receipt(delivered: delivered, read: .at(theirs.filter { $0 <= shown }.max() ?? 0))
+    }
+
     /// The belfry's e-mail opened report (§4).
     public static let openedKind = 8577
     public static let maxMembers = SendMark.receiptsLimit
@@ -114,7 +127,7 @@ public enum Receipts {
             // Read receipts setting does not apply. Two = another device has it, blue = one showed it.
             // a note whose device isn't known (kept before this was read) shows no more than one tick
             guard let by = m.sentBy else { return .one }
-            let others = m.receipts.filter { $0.key != by }.values
+            let others = m.receipts.filter { $0.key != by && (m.myDevices?.contains($0.key) ?? true) }.values
             let read = others.contains { $0.read.value >= m.at }
             if read { return .read }
             return others.contains { $0.delivered >= m.at } ? .two : .one

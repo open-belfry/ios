@@ -109,10 +109,13 @@ extension AppModel {
         let key = ReceiptBook.conv(dm.conv)
         let book = engine?.receipts.receipts(key) ?? [:]
         var input = ReceiptMarkInput(where: .note, sent: .ok, at: dm.at, others: [])
+        // only devices on my current list count (a removed device's receipts don't); list unknown: none
+        let current = Set(encEngine?.devicesOf(me)?.devices ?? [])
         input.sentBy = dm.device
+        input.myDevices = current
         input.receipts = book
         var out = ChannelReceipts(mark: Receipts.mark(input), people: [])
-        let devices = book.filter { $0.key != dm.device }
+        let devices = book.filter { $0.key != dm.device && current.contains($0.key) }
         out.delivered = devices.filter { $0.value.delivered >= dm.at || ($0.value.read != .off && Self.readValue($0.value) >= dm.at) }.map(\.key).sorted()
         out.everyone = devices.map(\.key).sorted()
         out.read = devices.filter { Self.readValue($0.value) >= dm.at }.map(\.key).sorted()
@@ -171,11 +174,18 @@ extension AppModel {
                 (notes ? (d.device != nil && d.device != myDevice) : !d.mine) && d.pending != true && d.failed == nil && (d.kind == 14 || d.kind == DmFiles.kind)
             }
             guard let delivered = theirs.map(\.at).max(), delivered > now - ReceiptBook.recent else { continue }
-            let readMark = max(r.d[t.conv] ?? 0, marks[t.conv] ?? 0)
-            let readAt = theirs.filter { $0.at <= readMark }.map(\.at).max() ?? 0
             let key = ReceiptBook.conv(t.conv)
-            // the Read receipts setting does not apply to Notes: these are my own devices
-            let mine = Receipt(delivered: delivered, read: readReceiptsOff && !notes ? .off : .at(readAt))
+            let mine: Receipt
+            if notes, let myDevice {
+                // Notes: read only for what THIS device showed (its own mark, never the synced read
+                // state); the Read receipts setting does not apply: these are my own devices
+                guard let n = Receipts.noteReceipt(notes: theirs.map { ($0.at, $0.device) }, myDevice: myDevice, shown: marks[t.conv] ?? 0) else { continue }
+                mine = n
+            } else {
+                let readMark = max(r.d[t.conv] ?? 0, marks[t.conv] ?? 0)
+                let readAt = theirs.filter { $0.at <= readMark }.map(\.at).max() ?? 0
+                mine = Receipt(delivered: delivered, read: readReceiptsOff ? .off : .at(readAt))
+            }
             guard let due = engine.receipts.due(key, me: me, local: mine) else { continue }
             if let last = receiptWrites[key], Date().timeIntervalSince(last) < ReceiptBook.groupGap {
                 retryLater = true

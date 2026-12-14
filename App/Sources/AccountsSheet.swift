@@ -65,7 +65,7 @@ struct AccountsSheet: View {
                     DispatchQueue.main.asyncAfter(deadline: .now() + (pushed ? 0 : 0.4)) { model.startAddingAccount() }
                 } label: { twoLines("person.crop.circle.badge.plus", "Add an account", "Another belfry, or another you here") }
                     .buttonStyle(.plain)
-                Button { hideKeyboard(); scanning = true } label: { twoLines("qrcode.viewfinder", "Scan an invite", nil) }
+                Button { hideKeyboard(); scanning = true } label: { twoLines("qrcode.viewfinder", "Scan a QR code", nil) }
                     .buttonStyle(.plain)
                 // the open account on another device (board home/link-device): a member with an address here
                 if let a = model.linkAddress {
@@ -215,7 +215,7 @@ struct LinkDeviceScreen: View {
                 .frame(maxWidth: .infinity)
                 .listRowBackground(Color.clear)
             } footer: {
-                Text("Scan this with the Belfry app on your other phone or tablet (Accounts › Scan an invite, or its camera) to log in there as \(address.description). For security it asks for the 6-digit code we send to your e-mail: nothing secret is in this code.")
+                Text("Scan this with the Belfry app on your other phone or tablet (Accounts › Scan a QR code, or its camera) to log in there as \(address.description). For security it asks for the 6-digit code we send to your e-mail: nothing secret is in this code.")
             }
             Section { CopyRow(text: LoginLink.link(address), title: "Copy link") }
         }
