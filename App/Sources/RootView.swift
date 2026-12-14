@@ -598,7 +598,7 @@ struct RootView: View {
             selection = .channel(generalId)
             DispatchQueue.main.asyncAfter(deadline: .now() + 2) { model.openProfile = model.me } // ProfileView opens the sheet
         case "mailfeed", "inboxpull", "inboxemails", "unverified", "unverifiedthread": selection = .channel("hello-79f0")
-        case "mailthread", "mailreply", "mailcomment", "mailpulled":
+        case "mailthread", "mailreply", "mailcomment", "mailpulled", "mailthreadlock":
             selection = .channel("hello-79f0")
             DispatchQueue.main.asyncAfter(deadline: .now() + 2) {
                 if let t = model.derive.shownMailThreads("hello-79f0").first { model.openThread = ThreadRoute(group: "hello-79f0", root: t.id) }
@@ -742,10 +742,10 @@ struct RootView: View {
                 model.openEvent = "repair-cafe"
             }
         case "membersinvite": selection = .members
-        case "messages", "newmessage", "messagesagents", "messagesnoagent", "notesempty", "notesunsealed", "conversation", "ogdm", "mail", "mailpictures", "sendstill", "sendnotyet", "sendwhy", "tickssheet", "dmfiles", "dmfilessending", "typingdm", "typinglist", "dmthread", "outsiderow", "outsiderequests", "outsiderequest", "outsideblock", "outsidethread", "outsidethreaddark", "outsidemarks", "outsidefailed", "outsidelock", "outsidenew": selection = .messages
+        case "messages", "newmessage", "messagesagents", "messagesnoagent", "notesempty", "notesunsealed", "conversation", "ogdm", "mail", "mailpictures", "sendstill", "sendnotyet", "sendwhy", "tickssheet", "dmfiles", "dmfilessending", "typingdm", "typinglist", "dmthread", "outsiderow", "outsiderequests", "outsiderequest", "outsideblock", "outsidethread", "outsidethreaddark", "outsidemarks", "outsidefailed", "outsidelock", "outsidenew", "maillock": selection = .messages
         // boards messages/encryption-*: MessagesView and ConversationView open the rest
         case "e3notes", "e3noteswho", "e3who", "e3card", "e3cardremove", "e3earlier", "e3earlierthread", "e3asked", "e3fork", "e3strange", "e3full": selection = .messages
-        case "encthread", "encdevices", "encgroup", "encmail", "encmaildevices", "encnewdevice", "encdeviceadded", "encdeviceswaiting", "encwaitinglist", "encchecking", "enchow", "encfresh", "encfreshconfirm", "encallow", "encallowfull", "encallowwaiting", "encwaiting", "encheld", "encshare", "enclocked", "encshared", "encsharedwhy": selection = .messages
+        case "encthread", "e2elock", "encdevices", "encgroup", "encmail", "encmaildevices", "encnewdevice", "encdeviceadded", "encdeviceswaiting", "encwaitinglist", "encchecking", "enchow", "encfresh", "encfreshconfirm", "encallow", "encallowfull", "encallowwaiting", "encwaiting", "encheld", "encshare", "enclocked", "encshared", "encsharedwhy": selection = .messages
         case "encremove", "encdevicesnotallowed", "encdevicesadded":
             selection = .channel(generalId)
             DispatchQueue.main.asyncAfter(deadline: .now() + 2) { push(PlaceRoute.devices) }

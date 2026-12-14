@@ -28,6 +28,8 @@ struct QueuedFile: Codable, Hashable, Sendable {
     var uploaded = false
     /// Its rumor's id once uploaded (the bubble's and the trace's id from then on).
     var rid: String?
+    /// The thread it was sent in: the root's id, the same e as a kind 14 reply.
+    var root: String?
     var key: String { rid ?? localId }
 }
 
@@ -66,7 +68,7 @@ extension DirectMessages {
     /// Sends FILES to CONV, each its own kind 15 (several, or with a CAPTION: one group, created_at
     /// strictly increasing, the caption a kind 14 after them). Over 25 MB (5 MB for a guest) nothing
     /// is sent: it throws "This file is too large (25 MB at most)".
-    public func sendFiles(_ files: [OutgoingFile], caption: String? = nil, in conv: String, guest: Bool = false) async throws {
+    public func sendFiles(_ files: [OutgoingFile], caption: String? = nil, in conv: String, root: String? = nil, guest: Bool = false) async throws {
         try engine.guestMode.check()
         let limit = guest ? DmFiles.guestMaxBytes : DmFiles.maxBytes
         guard files.allSatisfy({ $0.data.count <= limit }) else { throw BelfryError.invalid(DmFiles.tooLarge(guest: guest)) }
@@ -80,17 +82,19 @@ extension DirectMessages {
             let ox = Crypto.sha256(o.data).hex
             try o.data.write(to: plainPath(ox))
             let f = DmFile(url: "", mime: o.mime, key: "", nonce: "", x: "", ox: ox, size: o.data.count, name: o.name, dim: o.dim, duration: o.duration, group: group)
-            let q = QueuedFile(localId: "local-" + Crypto.random(8).hex, conv: conv, file: f, createdAt: engine.nextCreatedAt())
+            var q = QueuedFile(localId: "local-" + Crypto.random(8).hex, conv: conv, file: f, createdAt: engine.nextCreatedAt())
+            q.root = root
             var d = Dm(rid: q.localId, conv: conv, from: me, mine: true, at: q.createdAt, kind: DmFiles.kind, text: DmFiles.lastLine([f]))
             d.file = f
             d.group = group
+            d.root = root
             d.pending = true
             lock.lock(); items[q.localId] = d; lock.unlock()
             updateQueue { $0[q.localId] = q }
             ids.append(q.localId)
         }
         save()
-        if !text.isEmpty { try await send(text, in: conv, group: group) }
+        if !text.isEmpty { try await send(text, in: conv, group: group, root: root) }
         Task { for id in ids { await self.run(id) } }
     }
 
@@ -145,7 +149,7 @@ extension DirectMessages {
                     updateQueue { $0[id] = done }
                 }
                 let to = MailThreads.peers(q.conv).filter { $0 != me }
-                let rumor = GiftWrap.rumor(kind: DmFiles.kind, pubkey: me, tags: DmFiles.tags(others: tagged(q.conv), file: q.file), content: q.file.url, createdAt: q.createdAt)
+                let rumor = GiftWrap.rumor(kind: DmFiles.kind, pubkey: me, tags: DmFiles.tags(others: tagged(q.conv), file: q.file) + (q.root.map { [DmThreads.rootTag($0)] } ?? []), content: q.file.url, createdAt: q.createdAt)
                 if q.rid == nil {
                     q.rid = rumor.id
                     let named = q
@@ -156,6 +160,7 @@ extension DirectMessages {
                 var d = items.removeValue(forKey: id) ?? items[rumor.id] ?? Dm(rid: rumor.id, conv: q.conv, from: me, mine: true, at: q.createdAt, kind: DmFiles.kind, text: "")
                 d.rid = rumor.id
                 d.file = q.file
+                d.root = q.root
                 d.text = DmFiles.lastLine([q.file])
                 d.pending = local ? nil : true
                 d.failed = nil

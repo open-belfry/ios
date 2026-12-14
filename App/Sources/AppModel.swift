@@ -81,6 +81,8 @@ final class AppModel: ObservableObject {
     var remoteEvents = [String: (at: Date, event: ApiEvent)]()
     /// Text to put in a channel's composer (an event's URL after making it from the channel's ＋).
     @Published var composerPrefill = [String: String]()
+    /// A composer's text to put back, by its draft key (a conversation's send refused after it left the box).
+    @Published var composerRestore = [String: String]()
     @Published var config: BelfryConfig = .defaults(domain: "belfry.sh") {
         didSet { if config.branding != oldValue.branding { Theme.branding = config.branding }; if config.outsideMessages != oldValue.outsideMessages { syncOutside() } }
     }
@@ -1135,8 +1137,8 @@ final class AppModel: ObservableObject {
         engine?.enqueue(Actions.assignTask(group, task: t, to: to, me: me))
     }
 
-    func commentTodo(_ t: TodoTask, in group: String, text: String) {
-        engine?.enqueue(Actions.commentTask(group, taskId: t.id, text: text))
+    func commentTodo(_ t: TodoTask, in group: String, text: String, attachments: [Attachment] = []) {
+        engine?.enqueue(Actions.commentTask(group, taskId: t.id, text: text), attachments: attachments)
     }
 
     func createPod(name: String, about: String, parent: String, closed: Bool, prompt: String) -> String {

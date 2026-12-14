@@ -101,14 +101,12 @@ struct TodoScreen: View {
     let key: TodoKey
     /// Back to the channel at its message's thread (from a channel's To-dos); nil elsewhere.
     var go: ((LogGo) -> Void)? = nil
-    @State private var comment = ""
     @State private var askDelete = false
     @State private var picking = false
     @State private var dueOpen = false
     @State private var editOpen = false
     /// nil = the default for this to-do (mid while it needs me, else folded).
     @State private var level: TodoLevel?
-    @FocusState private var commentFocused: Bool
 
     var body: some View {
         let _ = model.version
@@ -250,26 +248,13 @@ struct TodoScreen: View {
         .accessibilityIdentifier("todo-more")
     }
 
+    /// The one composer (UI-84), as in a thread: photos, files, audio, @ people, # channels, a draft
+    /// per to-do. A comment is a 2103 carrying them as a 9 does (CH-101). No typing: no place for it.
     private func commentBar(_ t: TodoTask) -> some View {
-        HStack(alignment: .bottom, spacing: 8) {
-            TextField("Comment", text: $comment, axis: .vertical).font(.body).lineLimit(1...5)
-                .focused($commentFocused)
-                .fixedSize(horizontal: false, vertical: true)
-                .padding(.horizontal, 12).padding(.vertical, 8)
-                .background(Color(uiColor: .secondarySystemBackground), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
-                .accessibilityIdentifier("todo-comment")
-            BusyButton {
-                let text = comment.jsTrim()
-                guard !text.isEmpty else { return }
-                model.commentTodo(t, in: key.group, text: text)
-                comment = ""
-            } label: { Image(systemName: "arrow.up.circle.fill").font(.title) }
-            .buttonStyle(.borderless)
-            .disabled(comment.jsTrim().isEmpty)
-            .accessibilityLabel("Send the comment")
+        Composer(group: key.group, placeholder: "Comment", threadMode: true, draftKey: "todo:\(key.group):\(t.id)", typing: false,
+                 fieldId: "todo-comment") { text, files, _ in
+            model.commentTodo(t, in: key.group, text: text, attachments: files)
         }
-        .padding(.horizontal).padding(.vertical, 8)
-        .background(.bar)
     }
 
     private var channelName: String {
@@ -617,7 +602,8 @@ struct TodoLineRow: View {
                     if text.isEmpty, let added = TodoEntry.addedLine(line.media) {
                         Text(added).font(.footnote).foregroundStyle(.secondary)
                     } else {
-                        Text(MarkdownText.plainLinks(text)).font(.body)
+                        // names for nostr:npub, # channels, references: a message's own text view
+                        MessageText(text: text)
                     }
                     MediaBlock(media: line.media)
                     if !reactions.isEmpty {

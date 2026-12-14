@@ -31,6 +31,27 @@ struct Composer: View {
     /// A reading guest in a topic reached by a printed card (docs/cards.md §3): text and photos
     /// only: no pickers, no ＋ menu, nothing said about typing.
     var plain = false
+    /// Says "writing…" to the place (SPEC 19.66); off where no reader shows it (a to-do).
+    var typing = true
+    // The one composer (UI-84, 2026-12-14): every place a person writes uses this view; a place
+    // switches an ability off only where its wire can't carry it.
+    /// Files, photos, audio (the ＋ menu and pasted pictures). Off: outside Nostr, e-mail.
+    var files = true
+    /// @ people and # channels as they are typed. Off: outside Nostr, e-mail.
+    var mentions = true
+    var channels = true
+    /// Who @ offers (a conversation's people); nil: everyone known here.
+    var mentionable: [String]? = nil
+    /// A ＋ menu of the place's own (a conversation's encrypted files): in place of the channel's.
+    var plusMenu: AnyView? = nil
+    /// The link preview of what is typed: the channel's, encrypted for a conversation, or none.
+    var preview: ComposerPreview = .channel
+    /// Where "writing…" goes when this is not a channel (a conversation: Typing.place(conv:)).
+    var typingPlace: String? = nil
+    /// The field's accessibility identifier.
+    var fieldId: String? = nil
+    /// Lines of the place's own over the field (a refusal, a new e-mail's subject).
+    var above: AnyView? = nil
     let onSend: (String, [Attachment], Bool) -> Void
     @State private var text = ""
     @State private var picked = [(name: String, pubkey: String)]()
@@ -63,7 +84,8 @@ struct Composer: View {
         let d = model.derive
         let g = model.group(group)
         VStack(spacing: 6) {
-            if !plain, let q = Mentions.query(beforeCaret: text) {
+            if let above { above }
+            if !plain, mentions, let q = Mentions.query(beforeCaret: text) {
                 let list = people(q)
                 if !list.isEmpty {
                     VStack(spacing: 0) {
@@ -85,7 +107,7 @@ struct Composer: View {
                     }
                     .background(.thinMaterial, in: RoundedRectangle(cornerRadius: 12))
                 }
-            } else if !plain, !threadMode, let q = ChannelRefs.query(beforeCaret: text) {
+            } else if !plain, channels, let q = ChannelRefs.query(beforeCaret: text) {
                 let list = d.channelCandidates(q)
                 if !list.isEmpty {
                     VStack(spacing: 0) {
@@ -118,7 +140,7 @@ struct Composer: View {
             }
             // the link being typed: its preview, read from this phone, with ✕ (channels/og-composer)
             if let link = previewLink, link != previewOff {
-                ComposerLinkPreview(center: model.linkPreviews, link: link) { previewOff = link }
+                ComposerLinkPreview(center: model.linkPreviews, link: link, mode: preview.isEncrypted ? .encrypted : .plain) { previewOff = link }
             }
             if !attachments.isEmpty {
                 FlowRow(spacing: 6) {
@@ -142,14 +164,17 @@ struct Composer: View {
                 }
             }
             HStack(alignment: .bottom, spacing: 8) {
-                if plain || (threadMode && model.derive.amGuest) { photoButton } else if !compact { addMenu }
+                if let plusMenu { plusMenu }
+                else if !files {}
+                else if plain || (threadMode && model.derive.amGuest) { photoButton } else if !compact || threadMode { addMenu }
                 // iMessage's shape: a capsule that grows with the lines, Send inside its trailing edge
                 HStack(alignment: .bottom, spacing: 0) {
                     // picked @names and #channels are marked in the text as it is typed
                     MessageField(text: $text, focused: $focused,
                                  marks: picked.map { "@" + $0.name } + refs.map(\.label),
                                  tint: UIColor(tint ?? Color.brand), label: announce ? "Announcement" : placeholder,
-                                 onPasteImages: { attachImages($0) })
+                                 identifier: fieldId ?? "composer-field",
+                                 onPasteImages: files ? { attachImages($0) } : nil)
                         .overlay(alignment: .topLeading) {
                             if text.isEmpty {
                                 Text(announce ? "Announcement" : placeholder).font(.body).foregroundStyle(.tertiary)
@@ -178,10 +203,15 @@ struct Composer: View {
         .onChange(of: model.launchEventForm) { _, on in
             if on, !compact, !threadMode { model.launchEventForm = false; makeEvent = true }
         }
+        // a send that failed after leaving (a conversation): its text back in the box
+        .onChange(of: draftKey.flatMap { model.composerRestore[$0] }) { _, v in
+            if let v, let k = draftKey { text = v; model.composerRestore[k] = nil; focused = true }
+        }
         .onChange(of: model.composerPrefill[group]) { _, v in
             if let v, !compact, !threadMode { text = text.isEmpty ? v + " " : text + " " + v; model.composerPrefill[group] = nil }
         }
         .onAppear {
+            if let k = draftKey, let v = model.composerRestore[k] { text = v; model.composerRestore[k] = nil }
             if let k = draftKey, text.isEmpty, let saved = Drafts.get(k) {
                 let picks = Drafts.getPicks(k)
                 picked = picks.people
@@ -222,8 +252,7 @@ struct Composer: View {
         .onChange(of: text) { old, t in
             if let k = draftKey { Drafts.set(k, t); Drafts.setPicks(k, text: t, people: picked, refs: refs) }
             // typing (SPEC 19.66): never for a draft put back
-            if !plain, !compact, !group.isEmpty {
-                let place = Typing.place(group: group, root: typingRoot)
+            if !plain, !compact, typing, let place = typingPlaceNow {
                 if restoring { restoring = false }
                 else if t.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { if !old.isEmpty, sending == false { model.typing.cleared(place: place) } }
                 else { model.typing.key(place: place, text: t) }
@@ -249,8 +278,19 @@ struct Composer: View {
 
     /// The outside link of what is typed that gets a preview (channels, threads, open groups).
     private var previewLink: String? {
-        guard tint == nil, !group.isEmpty else { return nil }
-        return model.composerPreviewLink(text, group: group)
+        switch preview {
+        case .off: return nil
+        case .encrypted(let conv): return model.dmPreviewLink(text, conv: conv)
+        case .channel:
+            guard tint == nil, !group.isEmpty else { return nil }
+            return model.composerPreviewLink(text, group: group)
+        }
+    }
+
+    /// Where "writing…" goes: the given place, else the channel (or its thread).
+    private var typingPlaceNow: String? {
+        if let typingPlace { return typingPlace }
+        return group.isEmpty ? nil : Typing.place(group: group, root: typingRoot)
     }
 
     private var canSend: Bool { !(text.jsTrim().isEmpty && attachments.isEmpty) }
@@ -356,6 +396,11 @@ struct Composer: View {
 
     func people(_ q: String) -> [(pubkey: String, name: String)] {
         let ql = q.lowercased()
+        if let scope = mentionable {
+            let d = model.derive
+            return Array(scope.filter { $0 != model.me }.map { (pubkey: $0, name: d.displayName($0)) }
+                .filter { p in ql.isEmpty || p.name.lowercased().split(separator: " ").contains { $0.hasPrefix(ql) } }.prefix(6))
+        }
         return Array(model.derive.people.filter { p in ql.isEmpty || p.name.lowercased().split(separator: " ").contains { $0.hasPrefix(ql) } }.prefix(6))
     }
 
@@ -384,11 +429,19 @@ struct Composer: View {
         guard !typed.isEmpty || !attachments.isEmpty else { return }
         let t = ChannelRefs.substitute(Mentions.substitute(typed, picked: picked), picked: refs)
         sending = true
-        // the preview goes with the message (or "none" after ✕)
-        let pt = model.previewTags(typed, group: group, off: previewOff)
-        model.outgoingPreview = pt.isEmpty ? nil : (group, pt)
+        // the preview goes with the message (or "none" after ✕): the sender takes it with takePreview
+        switch preview {
+        case .channel:
+            let pt = model.previewTags(typed, group: group, off: previewOff)
+            model.outgoingPreview = pt.isEmpty ? nil : (group, pt)
+        case .encrypted(let conv):
+            let pt = model.dmPreviewTags(typed, conv: conv, off: previewOff)
+            model.outgoingPreview = pt.isEmpty ? nil : (conv, pt)
+        case .off:
+            model.outgoingPreview = nil
+        }
         previewOff = nil
-        model.typing.sent(place: Typing.place(group: group, root: typingRoot))
+        if let place = typingPlaceNow { model.typing.sent(place: place) }
         onSend(t, attachments, canAnnounce && announce)
         text = ""
         DispatchQueue.main.async { sending = false }
@@ -482,6 +535,15 @@ struct OutsiderNote: View {
 }
 
 enum CreateKind: String, Identifiable { case todo, pod, proposal; var id: String { rawValue } }
+/// The link preview a composer shows and sends (UI-84).
+enum ComposerPreview: Equatable {
+    case channel
+    /// A conversation's: read on this phone, its picture encrypted (SPEC 19.65).
+    case encrypted(conv: String)
+    case off
+    var isEncrypted: Bool { if case .encrypted = self { return true } else { return false } }
+}
+
 enum AddChoice { case photo, file, announcement, event, audio, meeting, dropLink, create(CreateKind) }
 
 /// Unsent text on this phone, per channel and per thread (and per form).

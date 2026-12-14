@@ -486,8 +486,10 @@ struct InlineThread: View {
             }
             ForEach(shown) { r in ReplyRow(group: group, r: r, onHold: { onHold(r) }) }
             if !model.guestReading && !model.locked(group) {
-                Composer(group: group, placeholder: shown.isEmpty ? "Reply (starts a thread)" : "Reply in the thread", compact: true) { text, _, _ in
-                    model.reply(text, in: group, to: root)
+                // a 1111 like a thread reply (the lead, 2026-12-14): files, and the thread's own draft
+                Composer(group: group, placeholder: shown.isEmpty ? "Reply (starts a thread)" : "Reply in the thread", compact: true,
+                         threadMode: true, draftKey: "t:\(group):\(root.id)") { text, files, _ in
+                    model.reply(text, in: group, to: root, attachments: files)
                 }
             }
             HStack(spacing: 16) {

@@ -162,8 +162,9 @@ public enum DmReader {
             let conv = MailThreads.nostrConv(author: rumor.pubkey, pTags: rumor.tagValues("p"), me: me)
             var d = Dm(rid: rumor.id, conv: conv, from: rumor.pubkey, mine: mine, at: rumor.createdAt, kind: rumor.kind, text: rumor.content)
             d.group = DmFiles.hex(rumor.tag("group"), bytes: 8)
+            // a thread reply's e: on a 14, and on a 15 sent in a thread (the lead, 2026-12-14)
+            d.root = DmThreads.root(rumor.tags)
             if rumor.kind == 14 {
-                d.root = DmThreads.root(rumor.tags)
                 let pt = LinkPreviews.wireTags(rumor.tags)
                 if !pt.isEmpty { d.previewTags = pt }
             }

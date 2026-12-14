@@ -335,11 +335,11 @@ extension AppModel {
 
     /// A reply in the request's thread (a 1111, the outbox); the person asking reads it on their
     /// waiting screen and by e-mail (§4).
-    func replyOnRequest(_ r: JoinRequest, _ text: String) {
+    func replyOnRequest(_ r: JoinRequest, _ text: String, attachments: [Attachment] = []) {
         guard let t = r.thread else { return }
         let clean = String(text.jsTrim().prefix(2000))
-        guard !clean.isEmpty else { return }
-        engine?.enqueue(Actions.postThreadReply(t.group, rootId: t.id, rootPubkey: t.author, rootKind: t.kind, text: clean))
+        guard !clean.isEmpty || !attachments.isEmpty else { return }
+        engine?.enqueue(Actions.postThreadReply(t.group, rootId: t.id, rootPubkey: t.author, rootKind: t.kind, text: clean), attachments: attachments)
     }
 }
 

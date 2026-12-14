@@ -331,6 +331,8 @@ struct DmAddMenu: View {
     @EnvironmentObject var model: AppModel
     let conv: String
     @Binding var error: String?
+    /// A thread's root: the files go in that thread (the e of a kind 14 reply, Android 0.18.0's form).
+    var root: String? = nil
     @State private var photoPicker = false
     @State private var photos = [PhotosPickerItem]()
     @State private var filePicker = false
@@ -392,8 +394,22 @@ struct DmAddMenu: View {
         if files.contains(where: { $0.data.count > limit }) { error = DmFiles.tooLarge(guest: guest); return }
         error = nil
         Task { @MainActor in
-            do { try await dms.sendFiles(files, in: conv, guest: guest) }
+            do { try await dms.sendFiles(files, in: conv, root: root, guest: guest) }
             catch { self.error = (error as? BelfryError)?.errorDescription ?? "Not sent. Try again." }
         }
+    }
+}
+
+extension OutgoingFile {
+    /// The composer's attachments (pasted pictures) as files for an encrypted conversation.
+    @MainActor static func from(_ attached: [Attachment]) -> [OutgoingFile] {
+        attached.compactMap { a in
+            guard let data = try? Data(contentsOf: AppModel.attachmentsDir.appendingPathComponent(a.file)) else { return nil }
+            return OutgoingFile(data: data, mime: a.mime, name: a.mime.hasPrefix("image/") ? nil : a.name, dim: dim(a))
+        }
+    }
+    private static func dim(_ a: Attachment) -> String? {
+        guard let w = a.width, let h = a.height else { return nil }
+        return "\(w)x\(h)"
     }
 }

@@ -133,7 +133,7 @@ struct Enc3NotesHeader: View {
             VStack(spacing: 1) {
                 HStack(spacing: 4) {
                     Text("Notes to myself").font(.headline).foregroundStyle(.primary).lineLimit(1)
-                    Image(systemName: "lock.fill").font(.system(size: 10, weight: .semibold)).foregroundStyle(.secondary)
+                    DoubleLockIcon(size: 13).foregroundStyle(.secondary)
                 }
                 Text(Enc3Words.notesLine(model.sealed.myDevices.count)).font(.caption).foregroundStyle(.secondary).lineLimit(1)
             }

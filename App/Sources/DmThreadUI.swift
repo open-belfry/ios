@@ -41,7 +41,6 @@ struct DmThreadView: View {
     @EnvironmentObject var model: AppModel
     let conv: String
     let root: String
-    @State private var text = ""
     @State private var error: String?
     @State private var sending = 0
 
@@ -105,46 +104,31 @@ struct DmThreadView: View {
                 HeaderItem.count("comments", "bubble.left", replies.count, "reply", "replies")].compactMap { $0 }
     }
 
+    /// The one composer (UI-84): @ people (text only, never a p tag in a rumor), # channels, its
+    /// draft, and files (kind 15 with the root's e, the caption a kind 14 with the same e).
     private var composer: some View {
-        let can = !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-        return VStack(spacing: 6) {
-            if let error { Text(error).font(.caption).foregroundStyle([DirectMessages.cantCheck, Sealed.tooLong].contains(error) ? Color.secondary : Color.red).multilineTextAlignment(.center) }
-            HStack(alignment: .bottom, spacing: 0) {
-                TextField("Reply in the thread", text: $text, axis: .vertical)
-                    .font(.body)
-                    .lineLimit(1...8)
-                    .padding(.leading, 14).padding(.trailing, 6).padding(.vertical, 8)
-                    .frame(minHeight: 38)
-                    .accessibilityIdentifier("dm-thread-field")
-                Button(action: send) {
-                    Image(systemName: "arrow.up").font(.system(size: 15, weight: .bold))
-                        .foregroundStyle(can ? Theme.onAccent : Color.secondary)
-                        .frame(width: 30, height: 30)
-                        .background(can ? Theme.accent : Color.secondary.opacity(0.18), in: Circle())
-                }
-                .buttonStyle(.plain)
-                .padding(4)
-                .disabled(!can)
-                .accessibilityLabel("Send")
-            }
-            .composerField()
-            .fixedSize(horizontal: false, vertical: true)
-        }
-        .padding(.horizontal, 12).padding(.top, 6).padding(.bottom, 8)
-        .composerBackground(compact: false)
-        .sensoryFeedback(.impact(weight: .light), trigger: sending)
+        Composer(group: "", placeholder: "Reply in the thread", draftKey: "dt:\(conv):\(root)", typing: false,
+                 mentionable: MailThreads.peers(conv), plusMenu: AnyView(DmAddMenu(conv: conv, error: $error, root: root)),
+                 preview: .off, fieldId: "dm-thread-field",
+                 above: AnyView(Group {
+                     if let error { Text(error).font(.caption).foregroundStyle([DirectMessages.cantCheck, Sealed.tooLong].contains(error) ? Color.secondary : Color.red).multilineTextAlignment(.center) }
+                 })) { t, files, _ in send(t, files) }
+            .sensoryFeedback(.impact(weight: .light), trigger: sending)
     }
 
     /// The text leaves the box at once (a double tap can't send twice); a refusal puts it back.
-    private func send() {
-        let t = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !t.isEmpty, let dms = model.dms else { return }
+    private func send(_ typed: String, _ attached: [Attachment]) {
+        let t = typed.trimmingCharacters(in: .whitespacesAndNewlines)
+        let files = OutgoingFile.from(attached)
+        guard !t.isEmpty || !files.isEmpty, let dms = model.dms else { return }
         error = nil
         sending += 1
-        text = ""
         Task {
-            do { try await dms.send(t, in: conv, root: root) } catch {
-                text = t
+            do {
+                if files.isEmpty { try await dms.send(t, in: conv, root: root) }
+                else { try await dms.sendFiles(files, caption: t.isEmpty ? nil : t, in: conv, root: root, guest: model.derive.amGuest) }
+            } catch {
+                model.composerRestore["dt:\(conv):\(root)"] = t
                 self.error = (error as? BelfryError)?.errorDescription ?? "Not sent. Try again."
             }
         }

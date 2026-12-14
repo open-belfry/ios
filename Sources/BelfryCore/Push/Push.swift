@@ -52,6 +52,8 @@ public enum PushRoute: Hashable, Sendable {
     case channel(String, message: String?)
     /// A thread reply: the channel with the thread of ROOT open.
     case thread(String, root: String)
+    /// A mention in a to-do's comment (CH-101): the to-do's screen, not the channel.
+    case todo(String, task: String)
     case messages
     case home
 }
@@ -84,6 +86,7 @@ public enum Push {
         if parts.count == 2 { return .channel(id, message: nil) }
         if parts[2] == "m", isHex64(parts[3]) { return .channel(id, message: parts[3]) }
         if parts[2] == "thread", isHex64(parts[3]) { return .thread(id, root: parts[3]) }
+        if parts[2] == "todo", isHex64(parts[3]) { return .todo(id, task: parts[3]) }
         return .home
     }
 

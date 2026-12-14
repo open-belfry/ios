@@ -456,29 +456,14 @@ struct RequestReplies: View {
 struct RequestReplyBar: View {
     @EnvironmentObject var model: AppModel
     let r: JoinRequest
-    @State private var text = ""
-    @FocusState private var focused: Bool
+    /// The one composer (UI-84): a reply on a request is a 1111 like a thread reply (files, @, #, its draft).
     var body: some View {
-        HStack(alignment: .bottom, spacing: 8) {
-            TextField(placeholder, text: $text, axis: .vertical)
-                .font(.body)
-                .lineLimit(1...5)
-                .focused($focused)
-                .padding(.horizontal, 14).padding(.vertical, 8)
-                .background(Color.secondary.opacity(0.12), in: RoundedRectangle(cornerRadius: 19, style: .continuous))
-                .accessibilityIdentifier("request-reply-field")
-            Button {
-                model.replyOnRequest(r, text)
-                text = ""
-            } label: {
-                Image(systemName: "arrow.up.circle.fill").font(.system(size: 32))
+        if let t = r.thread {
+            Composer(group: t.group, placeholder: placeholder, threadMode: true, draftKey: "t:\(t.group):\(t.id)", typingRoot: t.id) { text, files, _ in
+                model.replyOnRequest(r, text, attachments: files)
             }
-            .disabled(text.jsTrim().isEmpty)
-            .accessibilityLabel("Send")
-            .accessibilityIdentifier("request-reply-send")
+            .accessibilityIdentifier("request-reply-field")
         }
-        .padding(.horizontal, 12).padding(.vertical, 8)
-        .background(.bar)
     }
 
     /// "Reply to Lina" (the first name)

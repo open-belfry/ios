@@ -152,13 +152,13 @@ struct MessagesView: View {
             if screen == "newmessage" || screen == "outsidenew" { newOne = true }
             // boards messages/outside-*: the requests, a request opened, the conversation
             if screen.hasPrefix("outside") { Task { @MainActor in await Demo.openOutside(screen, model: model, requests: { navigate(OutsideRequestsScreen.route) }, open: { navigate($0) }) } }
-            if ["conversation", "mail", "encmail", "encmaildevices", "sendstill", "sendnotyet", "sendwhy", "tickssheet", "dmfiles", "dmfilessending", "ogdm"].contains(screen) {
+            if ["conversation", "mail", "maillock", "encmail", "encmaildevices", "sendstill", "sendnotyet", "sendwhy", "tickssheet", "dmfiles", "dmfilessending", "ogdm"].contains(screen) {
                 // the demo's e-mail may still be on its way in: look a few times
                 Task { @MainActor in
                     for _ in 0..<6 {
                         try? await Task.sleep(nanoseconds: 700_000_000)
                         let list = model.dms?.threads() ?? []
-                        let wantsMail = ["mail", "encmail", "encmaildevices"].contains(screen)
+                        let wantsMail = ["mail", "maillock", "encmail", "encmaildevices"].contains(screen)
                         // the send screens: the conversation holding the demo's message not out yet (Ana's)
                         let sending = ["sendstill", "sendnotyet", "sendwhy"].contains(screen)
                         let pick = wantsMail ? list.first { MailThreads.isMail($0.conv) }
@@ -190,7 +190,7 @@ struct MessagesView: View {
             // format 3 (Encrypted canvas): Notes to myself, Lina's conversation
             if ["e3notes", "e3noteswho"].contains(screen) { DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) { navigate(Notes.conv(model.me)) } }
             if ["e3who", "e3earlierthread", "e3asked"].contains(screen) { DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) { navigate("n:" + Demo.signer("lina").pubkey) } }
-            if ["encthread", "encdevices", "encdeviceswaiting", "encshare", "encwaiting", "encheld"].contains(screen) {
+            if ["encthread", "e2elock", "encdevices", "encdeviceswaiting", "encshare", "encwaiting", "encheld"].contains(screen) {
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) { navigate("n:" + Demo.signer("lina").pubkey) }
             }
             if screen == "encgroup" { DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) { navigate(Demo.groupConv(me: model.me)) } }
@@ -413,21 +413,13 @@ struct ConversationView: View {
     @State private var moved: String?
     var conv: String { moved ?? opened }
     init(conv: String) { opened = conv }
-    @State private var text = ""
     @State private var subject = ""
     @State private var error: String?
     @State private var sending = 0
-    private struct PastedPhoto: Identifiable {
-        let id = UUID().uuidString
-        let file: OutgoingFile
-        let thumb: UIImage
-    }
-    @State private var composerFocused = false
-    @State private var pastedPhotos = [PastedPhoto]()
-    /// The link whose preview was closed with ✕ (sent with ["preview","none"]).
-    @State private var previewOff: String?
     /// The Encryption screen, pushed by the lock and by a device line.
     @State private var encryption = false
+    /// The end-to-end lock sheet (MSG-104: it opens first; its last row pushes `encryption`'s screen).
+    @State private var e2eLock = false
     /// The amber line's sheet: share history with someone's new device.
     @State private var sharing: DeviceNotice?
     @State private var how = false
@@ -474,7 +466,6 @@ struct ConversationView: View {
         guard let sealed, !sealed.notices.isEmpty else { return out }
         return (out + sealed.notices.map { Row.notice($0) }).sorted { $0.at < $1.at }
     }
-    @State private var lastSending = 0
 
     var body: some View {
         let _ = model.version
@@ -609,7 +600,7 @@ struct ConversationView: View {
                                         .buttonStyle(.plain)
                                         .accessibilityLabel("Open \(convName(model, conv))’s profile")
                                         .accessibilityIdentifier("dm-header")
-                                        if sealed != nil || model.sealed.notAllowed { SealedLock { hideKeyboard(); encryption = true }.frame(width: 18, height: 16) }
+                                        if sealed != nil || model.sealed.notAllowed { SealedLock { hideKeyboard(); e2eLock = true }.frame(width: 18, height: 16) }
                                         Button { model.openProfile = peer } label: {
                                             Image(systemName: "chevron.right").font(.system(size: 8, weight: .bold)).foregroundStyle(.tertiary)
                                                 .padding(.leading, 3).frame(height: 16).contentShape(Rectangle())
@@ -627,7 +618,7 @@ struct ConversationView: View {
                 }
             } else if notes, model.sealed.format3 {
                 // format 3: "Encrypted for your N devices" under the name; a tap: Who can read this
-                ToolbarItem(placement: .principal) { Enc3NotesHeader { hideKeyboard(); encryption = true } }
+                ToolbarItem(placement: .principal) { Enc3NotesHeader { hideKeyboard(); e2eLock = true } }
             } else if sealed != nil || model.sealed.notAllowed || (notes && model.notesLocked) || (mail && !MailThreads.isNewMail(conv)) {
                 // a group, an e-mail thread: its title with the lock (always while this device is not allowed);
                 // an e-mail thread names the address its replies go to under the subject (Xavier,
@@ -639,9 +630,10 @@ struct ConversationView: View {
                                 .font(.headline).lineLimit(1)
                             if mail, !MailThreads.isNewMail(conv), !model.sealed.notAllowed {
                                 // MSG-103: an e-mail thread carries the through-the-belfry lock, never the end-to-end one
-                                BelfryLockButton(kind: .mail(name: convName(model, conv), address: MailThreads.address(conv), team: false), size: 12)
+                                BelfryLockButton(kind: .mail(name: convName(model, conv), address: MailThreads.address(conv), team: false), size: 12,
+                                                 openAtStart: model.launch.screen == "maillock")
                             } else if sealed != nil || model.sealed.notAllowed || (notes && model.notesLocked) {
-                                SealedLock { hideKeyboard(); encryption = true }.frame(width: 24, height: mail ? 22 : 30)
+                                SealedLock { hideKeyboard(); e2eLock = true }.frame(width: 24, height: mail ? 22 : 30)
                             }
                         }
                         if mail, !MailThreads.isNewMail(conv), !MailThreads.address(conv).isEmpty {
@@ -656,19 +648,21 @@ struct ConversationView: View {
         }
         .navigationDestination(item: $threadOf) { r in DmThreadView(conv: r.conv, root: r.root) }
         .navigationDestination(isPresented: $encryption) { EncryptionScreen(conv: conv) }
+        .lockPathSheet(.e2e, isPresented: $e2eLock, who: conv)
         .navigationDestination(isPresented: $how) { UnlockHowScreen() }
         .sheet(item: $sharing) { n in ShareHistorySheet(conv: conv, notice: n) }
         .task {
             // screenshots (boards messages/encryption-*)
             let screen = model.launch.screen ?? ""
             // a send that was refused (board messages/encryption-held): the text kept, the grey line
-            if screen == "encheld" { text = "I'll bring the ladder at 8:30."; error = DirectMessages.cantCheck }
+            if screen == "encheld" { model.composerRestore["d:" + conv] = "I'll bring the ladder at 8:30."; error = DirectMessages.cantCheck }
             // one shape (board one-shape/dm-thread): the first message with replies, its thread
             if screen == "dmthread" {
                 try? await Task.sleep(nanoseconds: 700_000_000)
                 if let r = DmThreads.split(model.dms?.thread(conv) ?? []).replies.keys.sorted().first { threadOf = DmThreadRoute(conv: conv, root: r) }
                 return
             }
+            if screen == "e2elock" { try? await Task.sleep(nanoseconds: 900_000_000); e2eLock = true; return }
             guard ["encdevices", "encdeviceswaiting", "encgroup", "encmaildevices", "encshare", "e3noteswho", "e3who"].contains(screen) else { return }
             try? await Task.sleep(nanoseconds: 700_000_000) // after the push: the picture is taken 6 s after launch
             if screen == "encshare" { sharing = sealed?.notices.first { $0.what == .locked } } else { encryption = true }
@@ -678,13 +672,6 @@ struct ConversationView: View {
         // Notes on an account that can seal and has no lock yet: the first-device path runs now
         .task { if notes, sealed == nil, let se = model.sealedEngine, se.mayStart { await se.maintain(); model.refreshSealed() } }
         .task { if sealed != nil, let se = model.sealedEngine { await se.refresh(MailThreads.peers(conv)); model.refreshSealed() } }
-        .onChange(of: text) { old, t in
-            guard !mail, !outside else { return }
-            let place = Typing.place(conv: conv)
-            if t.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { if !old.isEmpty, sending == lastSending { model.typing.cleared(place: place) } }
-            else { model.typing.key(place: place, text: t) }
-            lastSending = sending
-        }
         .onDisappear { if model.visibleConversation == conv { model.visibleConversation = nil } }
         .onChange(of: list.count) { _, _ in model.markConversationRead(conv) }
         .bottomBar {
@@ -713,75 +700,16 @@ struct ConversationView: View {
                     .padding(.horizontal, 16).padding(.vertical, 14)
                     .composerBackground(compact: false)
             } else {
-            VStack(spacing: 6) {
-                // a refusal to send unlocked is a quiet grey line, the text stays in the box; a failure is red
-                if let error { Text(error).font(.caption).foregroundStyle([DirectMessages.cantCheck, Sealed.tooLong, Notes.notYet].contains(error) ? Color.secondary : Color.red).multilineTextAlignment(.center) }
-                // the link being typed: its preview, read from this phone, its picture encrypted
-                if !outside, let link = model.dmPreviewLink(text, conv: conv), link != previewOff {
-                    ComposerLinkPreview(center: model.linkPreviews, link: link, mode: .encrypted) { previewOff = link }
-                }
-                if MailThreads.isNewMail(conv) {
-                    TextField("Subject", text: $subject).font(.body)
-                        .padding(.horizontal, 14).frame(minHeight: 38)
-                        .composerField()
-                .fixedSize(horizontal: false, vertical: true)
-                }
-                if !pastedPhotos.isEmpty {
-                    FlowRow(spacing: 6) {
-                        ForEach(pastedPhotos) { p in
-                            HStack(spacing: 6) {
-                                Image(uiImage: p.thumb).resizable().scaledToFill()
-                                    .frame(width: 24, height: 24).clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
-                                Text("Photo").lineLimit(1).font(.caption)
-                                Button { pastedPhotos.removeAll { $0.id == p.id } } label: { Image(systemName: "xmark.circle.fill") }
-                                    .accessibilityLabel("Remove photo")
-                            }
-                            .padding(6).background(.thinMaterial, in: Capsule())
-                        }
-                    }
-                }
-                // the channel composer's shape: a capsule field with Send inside it
-                let can = !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !pastedPhotos.isEmpty
-                HStack(alignment: .bottom, spacing: 8) {
-                if !mail, !outside { DmAddMenu(conv: conv, error: $error) }
-                HStack(alignment: .bottom, spacing: 0) {
-                    if mail {
-                        TextField(MailThreads.isNewMail(conv) ? "Write an e-mail" : "Reply by e-mail", text: $text, axis: .vertical)
-                            .font(.body)
-                            .lineLimit(1...8)
-                            .padding(.leading, 14).padding(.trailing, 6).padding(.vertical, 8)
-                            .frame(minHeight: 38)
-                    } else {
-                        let ph = notes ? "Note to myself" : "Message"
-                        MessageField(text: $text, focused: $composerFocused, marks: [], tint: UIColor(Color.brand),
-                                     label: ph, identifier: "dm-field", onPasteImages: { pasteImages($0) })
-                            .overlay(alignment: .topLeading) {
-                                if text.isEmpty {
-                                    Text(ph).font(.body).foregroundStyle(.tertiary)
-                                        .lineLimit(1).allowsHitTesting(false).accessibilityHidden(true)
-                                }
-                            }
-                            .padding(.leading, 14).padding(.trailing, 6).padding(.vertical, 8)
-                            .frame(minHeight: 38)
-                    }
-                    Button(action: send) {
-                        Image(systemName: "arrow.up").font(.system(size: 15, weight: .bold))
-                            .foregroundStyle(can ? Theme.onAccent : Color.secondary)
-                            .frame(width: 30, height: 30)
-                            .background(can ? Theme.accent : Color.secondary.opacity(0.18), in: Circle())
-                    }
-                    .buttonStyle(.plain)
-                    .padding(4)
-                    .disabled(!can)
-                    .accessibilityLabel("Send")
-                }
-                .composerField()
-                .fixedSize(horizontal: false, vertical: true)
-                }
-            }
-            .padding(.horizontal, 12).padding(.top, 6).padding(.bottom, 8)
-            .composerBackground(compact: false)
-            .sensoryFeedback(.impact(weight: .light), trigger: sending)
+                // the one composer (UI-84): what this conversation's wire can carry (the lead, 2026-12-14)
+                let rich = !mail && !outside
+                Composer(group: "", placeholder: mail ? (MailThreads.isNewMail(conv) ? "Write an e-mail" : "Reply by e-mail") : notes ? "Note to myself" : "Message",
+                         draftKey: "d:" + conv, typing: rich, files: rich, mentions: rich, channels: rich,
+                         mentionable: MailThreads.peers(conv),
+                         plusMenu: rich ? AnyView(DmAddMenu(conv: conv, error: $error)) : nil,
+                         preview: rich ? .encrypted(conv: conv) : .off,
+                         typingPlace: rich ? Typing.place(conv: conv) : nil,
+                         fieldId: "dm-field",
+                         above: AnyView(composerAbove)) { t, files, _ in send(t, files) }
             }
         }
     }
@@ -791,43 +719,31 @@ struct ConversationView: View {
         threadOf = DmThreadRoute(conv: conv, root: d.rid)
     }
 
-    private func pasteImages(_ images: [UIImage]) {
-        guard !images.isEmpty else { return }
-        // nothing but text goes outside (MSG-102)
-        if Outside.isOutside(conv) { error = "Files can’t be sent outside yet."; return }
-        let guest = model.derive.amGuest
-        let limit = guest ? DmFiles.guestMaxBytes : DmFiles.maxBytes
-        UIImpactFeedbackGenerator(style: .light).impactOccurred()
-        Task {
-            for img in images {
-                let encoded: (Data, String)? = await Task.detached(priority: .userInitiated) {
-                    guard let jpeg = img.jpegData(compressionQuality: 0.85) else { return nil }
-                    return (jpeg, "\(Int(img.size.width * img.scale))x\(Int(img.size.height * img.scale))")
-                }.value
-                guard let (jpeg, dim) = encoded else { continue }
-                if jpeg.count > limit { error = DmFiles.tooLarge(guest: guest); continue }
-                let file = OutgoingFile(data: jpeg, mime: "image/jpeg", name: nil, dim: dim)
-                pastedPhotos.append(PastedPhoto(file: file, thumb: img))
-            }
+    /// Over the composer: a refusal (grey) or a failure (red); a new e-mail's subject.
+    @ViewBuilder private var composerAbove: some View {
+        if let error { Text(error).font(.caption).foregroundStyle([DirectMessages.cantCheck, Sealed.tooLong, Notes.notYet].contains(error) ? Color.secondary : Color.red).multilineTextAlignment(.center) }
+        if MailThreads.isNewMail(conv) {
+            TextField("Subject", text: $subject).font(.body)
+                .padding(.horizontal, 14).frame(minHeight: 38)
+                .composerField()
+                .fixedSize(horizontal: false, vertical: true)
         }
     }
 
-    func send() {
+    /// TEXT and FILES from the composer: an e-mail, an outside answer, files (encrypted, kind 15) or a message.
+    func send(_ text: String, _ attached: [Attachment]) {
         let t = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        let files = pastedPhotos.map(\.file)
+        let files = OutgoingFile.from(attached)
         guard (!t.isEmpty || !files.isEmpty), let dms = model.dms else { return }
+        let key = "d:" + conv
         if MailThreads.isNewMail(conv), subject.trimmingCharacters(in: .whitespaces).isEmpty {
             error = "Give it a subject: it names the thread."
+            model.composerRestore[key] = t
             return
         }
         error = nil
-        model.typing.sent(place: Typing.place(conv: conv))
         sending += 1
-        text = ""
-        let keptPhotos = pastedPhotos
-        pastedPhotos = []
-        let preview = model.dmPreviewTags(t, conv: conv, off: previewOff)
-        previewOff = nil
+        let preview = model.takePreview(conv)
         // a new e-mail lives in the thread its subject names (Xavier, 2026-12-08: after Send the
         // subject stayed and the e-mail wasn't there): the screen moves to it at once
         let fresh = MailThreads.isNewMail(conv)
@@ -844,15 +760,17 @@ struct ConversationView: View {
                 } else if Outside.isOutside(at) {
                     try await dms.sendOutside(t, in: at)
                 } else if !files.isEmpty {
-                    try await dms.sendFiles(files, caption: t.isEmpty ? nil : t, in: conv, guest: model.derive.amGuest)
+                    if let big = files.first(where: { $0.data.count > (model.derive.amGuest ? DmFiles.guestMaxBytes : DmFiles.maxBytes) }) {
+                        _ = big; throw BelfryError.invalid(DmFiles.tooLarge(guest: model.derive.amGuest))
+                    }
+                    try await dms.sendFiles(files, caption: t.isEmpty ? nil : t, in: at, guest: model.derive.amGuest)
                 } else {
-                    try await dms.send(t, in: conv, preview: preview)
+                    try await dms.send(t, in: at, preview: preview)
                 }
             } catch {
                 // refused before it was kept (no address, no bridge): back on the new e-mail, text kept
                 if fresh { moved = nil }
-                text = t
-                pastedPhotos = keptPhotos
+                model.composerRestore["d:" + at] = t
                 self.error = (error as? BelfryError)?.errorDescription ?? "Not sent. Try again."
             }
         }

@@ -80,6 +80,10 @@ final class PushVectorTests: XCTestCase {
                 XCTAssertEqual(o.str("kind"), "thread", name)
                 XCTAssertEqual(id, o.str("channel"), name)
                 XCTAssertEqual(root, o.str("root"), name)
+            case .todo(let id, let task):
+                XCTAssertEqual(o.str("kind"), "todo", name)
+                XCTAssertEqual(id, o.str("channel"), name)
+                XCTAssertEqual(task, o.str("task"), name)
             case .messages: XCTAssertEqual(o.str("kind"), "dms", name)
             case .home: XCTAssertEqual(o.str("kind"), "home", name)
             }
@@ -100,5 +104,12 @@ final class PushVectorTests: XCTestCase {
         XCTAssertFalse(Push.isOwnEcho(type: "dm", lastSent: 1000, now: 1031))
         XCTAssertFalse(Push.isOwnEcho(type: "mention", lastSent: 1000, now: 1001))
         XCTAssertFalse(Push.isOwnEcho(type: "dm", lastSent: 0, now: 10))
+    }
+
+    /// CH-101: a mention in a to-do comment opens the to-do (url …/#/c/<group>/todo/<to-do id>).
+    func testTodoMentionRoute() {
+        let t = String(repeating: "c", count: 64)
+        XCTAssertEqual(Push.route("https://chat.belfry.sh/#/c/general/todo/\(t)", domain: "belfry.sh"), .todo("general", task: t))
+        XCTAssertEqual(Push.route("https://chat.belfry.sh/#/c/general/todo/nothex", domain: "belfry.sh"), .home)
     }
 }

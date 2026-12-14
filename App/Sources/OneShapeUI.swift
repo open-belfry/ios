@@ -27,6 +27,8 @@ struct HeaderItem: Identifiable, Hashable {
     var tint: Color? = nil
     /// A sender's face before the text (CH-99), in place of an icon.
     var face: HeaderFace? = nil
+    /// The through-the-belfry lock right after the text (an e-mail thread's sender, MSG-103).
+    var lock = false
     var id: String { key }
 
     static func count(_ key: String, _ icon: String, _ n: Int, _ one: String, _ many: String) -> HeaderItem? {
@@ -42,6 +44,8 @@ struct IconRow: View {
     var font: Font = .caption
     /// The width the row may take; nil = a header's (the screen minus the bar's side buttons).
     var budget: CGFloat? = nil
+    /// A tap on an item's lock (its sheet); nil: the lock is only drawn.
+    var lockTap: (() -> Void)? = nil
 
     var body: some View {
         line(fitted)
@@ -51,7 +55,7 @@ struct IconRow: View {
 
     /// Points per character of the row's small type, plus the icon and the chip's padding.
     static func width(_ it: HeaderItem) -> Double {
-        Double(it.text.count) * 6.6 + (it.icon == nil && it.face == nil ? 0 : 15) + (it.chip ? 12 : 0)
+        Double(it.text.count) * 6.6 + (it.icon == nil && it.face == nil ? 0 : 15) + (it.chip ? 12 : 0) + (it.lock ? 16 : 0)
     }
 
     private var fitted: [HeaderItem] {
@@ -78,6 +82,17 @@ struct IconRow: View {
                 if let f = it.face { SenderFace(address: f.address, name: f.name, unverified: f.unverified, size: 14) }
                 else if let icon = it.icon { Image(systemName: icon).imageScale(.small) }
                 if !it.text.isEmpty { Text(it.text) }
+                if it.lock {
+                    if let lockTap {
+                        Button(action: lockTap) {
+                            BelfryLockIcon(size: 11).foregroundStyle(.secondary).frame(width: 18, height: 18).contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityIdentifier("belfry-lock")
+                    } else {
+                        BelfryLockIcon(size: 11).foregroundStyle(.secondary)
+                    }
+                }
             }
             .foregroundStyle(it.tint ?? (it.accent ? Color.brand : Color.secondary))
             .fontWeight(it.accent ? .semibold : .regular)
@@ -109,6 +124,8 @@ struct OneHeader: View {
     /// The width it takes in the bar (`gap`); nil: its own width, centred.
     var width: CGFloat? = nil
     var typingPlace: String? = nil
+    /// A tap on the row's lock (`HeaderItem.lock`): its sheet, not the pull-down.
+    var lockTap: (() -> Void)? = nil
     var tap: () -> Void = {}
 
     var body: some View {
@@ -122,10 +139,10 @@ struct OneHeader: View {
                     }
                     if let typingPlace {
                         WritingSwitch(center: model.typing, place: typingPlace) {
-                            if !items.isEmpty { IconRow(items: items, font: .caption2) }
+                            if !items.isEmpty { IconRow(items: items, font: .caption2, lockTap: lockTap) }
                         }
                     } else if !items.isEmpty {
-                        IconRow(items: items, font: .caption2)
+                        IconRow(items: items, font: .caption2, lockTap: lockTap)
                     }
                 }
                 Spacer(minLength: 0)
@@ -142,5 +159,8 @@ struct OneHeader: View {
         .frame(width: width ?? OneHeader.gap(leading: 1, trailing: 0), alignment: .leading)
         .accessibilityElement(children: .combine)
         .accessibilityHint("Shows more")
+        .accessibilityActions {
+            if let lockTap { Button("Through your belfry: how it travels", action: lockTap) }
+        }
     }
 }
