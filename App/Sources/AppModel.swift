@@ -759,9 +759,15 @@ final class AppModel: ObservableObject {
         configCheckedAt = Date()
         let current = config
         do {
-            if let fresh = try await Discovery.revalidate(domain: current.domain, etag: current.reading == BelfryConfig.reading ? current.etag : nil) {
+            if let fresh = try await Discovery.revalidate(domain: current.domain, etag: current.reading == BelfryConfig.reading ? current.etag : nil, current: current) {
                 guard self.engine === engine else { return }
                 engine.db.set("config", fresh)
+                // SRV-78: other relays: the session again on them (same store, same outbox)
+                if !fresh.sameRelays(engine.config), let s = session {
+                    configReadAt = Date()
+                    open(s, config: fresh)
+                    return
+                }
                 config = fresh
                 version += 1
                 updateAddress()
