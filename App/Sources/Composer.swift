@@ -211,6 +211,7 @@ struct Composer: View {
             if let v, !compact, !threadMode { text = text.isEmpty ? v + " " : text + " " + v; model.composerPrefill[group] = nil }
         }
         .onAppear {
+            if let k = draftKey, let v = model.composerRestore[k] { text = v; model.composerRestore[k] = nil }
             if let k = draftKey, text.isEmpty, let saved = Drafts.get(k) {
                 let picks = Drafts.getPicks(k)
                 picked = picks.people

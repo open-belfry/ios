@@ -655,10 +655,7 @@ struct ConversationView: View {
             // screenshots (boards messages/encryption-*)
             let screen = model.launch.screen ?? ""
             // a send that was refused (board messages/encryption-held): the text kept, the grey line
-            if screen == "encheld" {
-                try? await Task.sleep(nanoseconds: 600_000_000)
-                model.composerRestore["d:" + conv] = "I'll bring the ladder at 8:30."; error = DirectMessages.cantCheck
-            }
+            if screen == "encheld" { model.composerRestore["d:" + conv] = "I'll bring the ladder at 8:30."; error = DirectMessages.cantCheck }
             // one shape (board one-shape/dm-thread): the first message with replies, its thread
             if screen == "dmthread" {
                 try? await Task.sleep(nanoseconds: 700_000_000)
