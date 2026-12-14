@@ -42,6 +42,7 @@ targets:
           - applinks:chat.enspiral.eu
           - applinks:chat.opensourcevillage.org
           - applinks:chat.belfry.brussels
+          - applinks:chat.votc.commonshub.dev
     info:
       path: App/Info.plist
       properties:

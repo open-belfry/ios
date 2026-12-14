@@ -54,7 +54,11 @@ struct SignInView: View {
                     }
                 }
             }
-            .onAppear { if path.isEmpty, let p = NoLinkStep.shot(model.launch.signin) { path = p } }
+            .onAppear {
+                if path.isEmpty, let p = NoLinkStep.shot(model.launch.signin) { path = p }
+                showPendingWelcome()
+            }
+            .onChange(of: model.pendingWelcome) { _, _ in showPendingWelcome() }
             // a request of this phone waits at a belfry: its pending screen, straight away
             .task {
                 guard path.isEmpty, finds, model.launch.signin == nil, model.pendingCode == nil,
@@ -68,6 +72,13 @@ struct SignInView: View {
                 }
             }
         }
+    }
+
+    /// A community's QR code: that community's Welcome, as if its domain had been typed.
+    private func showPendingWelcome() {
+        guard let c = model.pendingWelcome else { return }
+        model.pendingWelcome = nil
+        path = [.welcome(c)]
     }
 
     private func page<V: View>(hideBack: Bool = false, @ViewBuilder _ content: () -> V) -> some View {

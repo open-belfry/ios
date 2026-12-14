@@ -47,7 +47,7 @@ struct InviteScanner: View {
     private func check(_ text: String) {
         // an invitation, or a "Link your phone" code of the web chat (SPEC 19.56)
         if (text as NSString).length <= 512, let u = URL(string: text.trimmingCharacters(in: .whitespacesAndNewlines)),
-           InviteLink.parse(u) != nil || LoginLink.parse(u) != nil {
+           InviteLink.parse(u) != nil || LoginLink.parse(u) != nil || CommunityLink.parse(u) != nil {
             UINotificationFeedbackGenerator().notificationOccurred(.success)
             found(u)
             return

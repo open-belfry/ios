@@ -167,6 +167,20 @@ public struct SessionInfo: Hashable, Sendable, Identifiable, Codable {
 }
 
 /// A guest link's token, from https://chat.<domain>/join/<token> (or …/#/join/<token>).
+/// A community's own QR code (its homepage): `https://chat.<domain>/start` (a universal link; the
+/// browser is sent on to the chat), or scanned, the bare `https://chat.<domain>/`; nothing after
+/// it. Only the domain is taken; the app opens that community's start as if it had been typed.
+public enum CommunityLink {
+    public static func parse(_ url: URL) -> String? {
+        guard url.scheme == "https", url.user == nil, url.password == nil, url.port == nil,
+              url.query == nil, (url.fragment ?? "").isEmpty,
+              ["", "/", "/start", "/start/"].contains(url.path),
+              let host = url.host?.lowercased(), host.hasPrefix("chat.") else { return nil }
+        let domain = String(host.dropFirst(5))
+        return Discovery.isDomain(domain) ? domain : nil
+    }
+}
+
 public enum InviteLink {
     public static let tokenRx = Rx("^[A-Za-z0-9_-]{20,}$")
     public static func isToken(_ s: String) -> Bool { tokenRx.test(s) }

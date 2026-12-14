@@ -91,6 +91,13 @@ public struct AccountList: Codable, Hashable, Sendable {
         return (slot, true)
     }
 
+    /// An account in the belfry DOMAIN names (NAMES: its other names): the open one if it is
+    /// there, else a member's before a guest's (a community's QR code switches to it).
+    public func anyIn(_ domain: String, names: Set<String> = []) -> AccountEntry? {
+        let here = accounts.filter { $0.isIn(domain, names: names) }
+        return here.first { $0.slot == current } ?? here.first { !$0.guest } ?? here.first
+    }
+
     /// The account of PUBKEY in the belfry DOMAIN names (NAMES: its other names), if it is here.
     public func have(pubkey: String, domain: String, names: Set<String> = []) -> AccountEntry? {
         accounts.first { $0.pubkey == pubkey && $0.isIn(domain, names: names) }

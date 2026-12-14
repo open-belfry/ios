@@ -95,6 +95,8 @@ struct AccountsSheet: View {
         .sheet(isPresented: $scanning) {
             InviteScanner { url in
                 scanning = false
+                // as a sheet (iPad): closed first, so what the code opens (Add an account) can show
+                if !pushed { dismiss() }
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { model.handle(url: url) }
             }
         }
