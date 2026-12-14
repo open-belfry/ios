@@ -89,6 +89,7 @@ extension DirectMessages {
             d.group = group
             d.root = root
             d.pending = true
+            d.device = enc?.devicePub
             lock.lock(); items[q.localId] = d; lock.unlock()
             updateQueue { $0[q.localId] = q }
             ids.append(q.localId)
@@ -171,6 +172,7 @@ extension DirectMessages {
                 d.text = DmFiles.lastLine([q.file])
                 d.pending = local ? nil : true
                 d.failed = nil
+                if d.device == nil { d.device = enc?.devicePub }
                 // the rumor stays with the message: a wrap queued before a restart can be checked again
                 d.rumor = Sealed.json(rumor)
                 items[rumor.id] = d

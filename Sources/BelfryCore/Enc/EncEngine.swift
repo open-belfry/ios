@@ -86,10 +86,11 @@ public final class EncEngine: @unchecked Sendable {
     private var envSeen = Set<String>()
     private var packSeen = Set<String>()
     private var opened = Set<String>()
-    private var listsRead = [String: Int]()
+    private var listsRead = [String: (conn: Int, at: Int)]()
     private var wanted = Set<String>()
     public private(set) var partners = [String]()
-    private var dRead = [String: (at: Date, found: Bool)]()
+    private var dRead = [String: (at: Date, found: Bool, tries: Int)]()
+    private var groupKeyRead = [String: Date]()
     private var listFetchAt = [String: Date]()
     private var cantCheck = Set<String>()
     private var strangeEntries = Set<String>()
@@ -196,12 +197,18 @@ public final class EncEngine: @unchecked Sendable {
         // a group's first key: clear events after it go (§17.2)
         if c.hasPrefix("g:") { let e = engine; DispatchQueue.global().async { e.recheckRefused() } }
     }
-    /// §17.12: the first valid declaration of a K stays; only "unconfirmed" may clear.
+    /// §17.12: the first valid declaration of a K stays; only "unconfirmed" clears or a live
+    /// envelope upgrades metadata of a key previously loaded from a pack.
     @discardableResult
     private func holdKey(_ r: KeyRec) -> Bool {
         if var had = keys[r.held.K] {
-            if had.unconfirmed != nil && r.unconfirmed == nil { had.unconfirmed = nil; keys[r.held.K] = had }
-            return false
+            var updated = false
+            if had.unconfirmed != nil && r.unconfirmed == nil { had.unconfirmed = nil; updated = true }
+            if !had.held.mine && r.held.mine { had.held.mine = true; updated = true }
+            if had.held.lists.isEmpty && !r.held.lists.isEmpty { had.held.lists = r.held.lists; updated = true }
+            if had.claimed == nil && r.claimed != nil { had.claimed = r.claimed; updated = true }
+            if updated { keys[r.held.K] = had }
+            return updated
         }
         keys[r.held.K] = r
         byAlias[Enc.alias(r.held.K, me)] = r.held.K
@@ -241,7 +248,7 @@ public final class EncEngine: @unchecked Sendable {
         lock.lock(); let ps = Array(Set([me] + partners + wanted)); lock.unlock()
         var msgFilter: [String: Any] = ["kinds": [Enc.key, Enc.msg, Enc.pack], "#p": [me], "limit": 2000]
         if engine.db.get("enc-caught-up", as: Int.self) != nil {
-            let latest = engine.latestEncForMe()
+            let latest = min(engine.latestEncForMe(), Int.now)
             if latest > 0 { msgFilter["since"] = max(0, latest - 3600) }
         }
         return [
@@ -265,7 +272,8 @@ public final class EncEngine: @unchecked Sendable {
             ["kinds": [Enc.key, Enc.msg, Enc.pack, Enc.ask, Enc.answer], "#p": [me], "since": since],
         ], timeout: 8, maxPages: 1000, total: 60) else { lock.withLock { caughtUpOn = nil }; return }
         _ = engine.add(got)
-        lock.withLock { for a in ps { listsRead[a] = conn } }
+        let readAt = Int(Date().timeIntervalSince1970)
+        lock.withLock { for a in ps { listsRead[a] = (conn, readAt) } }
         engine.db.set("enc-caught-up", started)
         takeEnvelopes()
         onKeys?()
@@ -276,25 +284,28 @@ public final class EncEngine: @unchecked Sendable {
         let ids = privateGroups()
         guard !ids.isEmpty else { return [] }
         var f: [String: Any] = ["kinds": [Enc.key, Enc.msg], "#h": ids, "limit": 2000]
-        let latest = engine.latestEncForGroups()
+        let latest = min(engine.latestEncForGroups(), Int.now)
         if latest > 0 { f["since"] = max(0, latest - 3600) }
         return [f]
     }
 
     /// Tests: every list counts as read whole on this connection (a local-only engine has none).
     var assumeRead = false
-    private func readOnThisConnection(_ a: String) -> Bool {
+    private func readOnThisConnection(_ a: String, after eventAt: Int? = nil) -> Bool {
         if assumeRead { return true }
         guard let c = engine.connection(.main) else { return false }
         lock.lock(); defer { lock.unlock() }
-        return listsRead[a] == c
+        guard let rec = listsRead[a], rec.conn == c else { return false }
+        if let eventAt { return rec.at > eventAt + Enc.skew }
+        return true
     }
     /// Read ACCOUNTS' lists whole on this connection; true when the read completed (after AUTH only).
     func readLists(_ accounts: [String], timeout: TimeInterval) async -> Bool {
         guard let b = belfry, !accounts.isEmpty, let conn = engine.connection(.main) else { return false }
         guard let got = await engine.queryPaged(.main, [["kinds": [Enc.list], "authors": [b], "#p": accounts]], timeout: timeout, maxPages: 20, total: timeout) else { return false }
         _ = engine.add(got)
-        lock.lock(); for a in accounts { listsRead[a] = conn }; lock.unlock()
+        let readAt = Int(Date().timeIntervalSince1970)
+        lock.lock(); for a in accounts { listsRead[a] = (conn, readAt) }; lock.unlock()
         return true
     }
     private func want(_ accounts: [String]) {
@@ -376,13 +387,24 @@ public final class EncEngine: @unchecked Sendable {
             let r = lock.withLock { dRead[d] }
             let cooldown: TimeInterval = (r?.found == true) ? 60 : 5
             if r == nil || Date().timeIntervalSince(r!.at) > cooldown {
-                lock.withLock { dRead[d] = (Date(), r?.found ?? false) }
-                Task {
-                    guard let got = await engine.queryPaged(.main, [["kinds": [Enc.key], "#p": [me], "#d": [d]]], timeout: 5) else { return }
-                    _ = engine.add(got)
-                    let mineIn = got.contains { env in ((try? Enc.openPeopleEnvelope(device: device, env)) ?? nil) != nil }
-                    lock.withLock { dRead[d] = (Date(), !got.isEmpty && !mineIn) }
-                    takeEnvelopes()
+                let tries = (r?.tries ?? 0) + 1
+                lock.withLock { dRead[d] = (Date(), r?.found ?? false, tries) }
+                Task { [weak self] in
+                    guard let self else { return }
+                    guard let got = await self.engine.queryPaged(.main, [["kinds": [Enc.key], "#p": [self.me], "#d": [d]]], timeout: 5) else {
+                        // query failed/timed out (e.g. pre-AUTH): don't throttle for 60s; retry once after cooldown
+                        if tries < 3 {
+                            DispatchQueue.global().asyncAfter(deadline: .now() + 5.5) { [weak self] in self?.onKeys?() }
+                        }
+                        return
+                    }
+                    _ = self.engine.add(got)
+                    let mineIn = got.contains { env in ((try? Enc.openPeopleEnvelope(device: self.device, env)) ?? nil) != nil }
+                    self.lock.withLock { self.dRead[d] = (Date(), !got.isEmpty && !mineIn, tries) }
+                    self.takeEnvelopes()
+                    if got.isEmpty && tries < 3 {
+                        DispatchQueue.global().asyncAfter(deadline: .now() + 5.5) { [weak self] in self?.onKeys?() }
+                    }
                 }
             }
             return .keep(unreadable: r?.found ?? false, why: (r?.found ?? false) ? "its key has no entry for this device" : "its key is not here yet")
@@ -390,7 +412,9 @@ public final class EncEngine: @unchecked Sendable {
         guard let o = try? Enc.openPeopleMessage(k: key.held.k, e) else { return .drop }
         let v = Enc.acceptPeopleMessage(outer: e, seal: o.seal, rumor: o.rumor, keyPeople: key.held.conv, devices: devices(o.rumor.pubkey))
         if v == .wait {
-            if readOnThisConnection(o.rumor.pubkey), let c = chain(o.rumor.pubkey), !c.gaps, !c.lists.contains(where: { $0.devices.contains(o.seal.pubkey) }) { return .drop }
+            // Only drop if lists were fetched AFTER this message could have been created on this connection;
+            // otherwise a newly added device whose 8572 arrived before its 8570 would be permanently dropped.
+            if readOnThisConnection(o.rumor.pubkey, after: e.createdAt), let c = chain(o.rumor.pubkey), !c.gaps, !c.lists.contains(where: { $0.devices.contains(o.seal.pubkey) }) { return .drop }
             want([o.rumor.pubkey])
             return .keep(unreadable: false, why: "waiting for the sender's device list")
         }
@@ -582,10 +606,40 @@ public final class EncEngine: @unchecked Sendable {
     }
     /// The group key named by an 8572: held, or opened from the group's envelopes.
     private func groupKey(_ h: String, _ K: String) -> KeyRec? {
-        if let held = lock.withLock({ keys[K] }) { return held.held.conv == "g:" + h ? held : nil }
+        if var held = lock.withLock({ keys[K] }) {
+            guard held.held.conv == "g:" + h else { return nil }
+            // Re-check multi-chunk 8571 set if earlier check couldn't add up (e.g. chunk 2 arrived later)
+            if held.claimed != nil && held.held.lists.isEmpty && held.unconfirmedGroup == nil {
+                let envs = envelopes(h, K)
+                if !envs.isEmpty {
+                    judgeSet(h, &held, envs)
+                    if !held.held.lists.isEmpty { lock.withLock { keys[K] = held }; save() }
+                }
+            }
+            return held
+        }
         // every envelope that opens is judged: a decoy with the same d never hides the real key (§17.12)
+        let localEnvs = envelopes(h, K)
+        if localEnvs.isEmpty {
+            let keyId = h + ":" + K
+            let shouldAsk = lock.withLock { () -> Bool in
+                if let at = groupKeyRead[keyId], Date().timeIntervalSince(at) < 30 { return false }
+                groupKeyRead[keyId] = Date()
+                return true
+            }
+            if shouldAsk {
+                Task { [weak self] in
+                    guard let self, let got = await self.engine.queryPaged(.groups, [["kinds": [Enc.key], "#h": [h], "#d": [K]]], timeout: 5) else { return }
+                    if !got.isEmpty {
+                        _ = self.engine.add(got)
+                        self.onKeys?()
+                    }
+                }
+            }
+            return nil
+        }
         var got: Enc.GroupKey?
-        for env in envelopes(h, K) {
+        for env in localEnvs {
             guard let g = try? Enc.openGroupEnvelope(device: device, env, group: h) else { continue }
             let v = Enc.acceptGroupKey(g, devices: devices(g.account))
             if v == .wait { want([g.account]); continue }
@@ -594,7 +648,7 @@ public final class EncEngine: @unchecked Sendable {
         guard let g = got else { return nil }
         let mine = chain(me)?.lists.contains { $0.devices.contains(g.maker) } ?? false
         var rec = KeyRec(held: Enc.HeldKey(K: K, k: g.k, conv: "g:" + h, mine: mine, service: g.account == groupsKey || g.account == belfry, lists: "", group: true, at: g.at), claimed: g.set)
-        judgeSet(h, &rec, envelopes(h, K))
+        judgeSet(h, &rec, localEnvs)
         lock.withLock { _ = holdKey(rec) }
         save()
         return rec
@@ -735,22 +789,45 @@ public final class EncEngine: @unchecked Sendable {
     private var firstN = 0
     private var answeredHere = [String: String]()
 
-    /// How many messages for me this device can't open (format-3 copies whose key it has no copy of).
+    /// How many messages for me this device can't open (format-3 copies whose key it has no copy of),
+    /// including unreadable private-group messages.
     public func unresolvedCount() -> Int {
         // a silent copy (a receipt, receipts.md §3) that can't be opened yet is never counted
-        engine.snapshot().filter { $0.kind == Enc.msg && $0.hasTag("p", me) && !Enc.silent($0) }.filter { e in Enc.named(e).map { d in lock.withLock { byAlias[d] == nil } } ?? false }.count
+        let snap = engine.snapshot()
+        let dmCount = snap.filter { $0.kind == Enc.msg && $0.tag("h") == nil && $0.hasTag("p", me) && !Enc.silent($0) }
+            .filter { e in Enc.named(e).map { d in lock.withLock { byAlias[d] == nil } } ?? false }.count
+        let groupCount = snap.filter { $0.kind == Enc.msg && !Enc.silent($0) }
+            .filter { e in
+                guard let h = e.tag("h"), encryptedGroup(h), let K = Enc.named(e) else { return false }
+                return lock.withLock { keys[K] == nil }
+            }.count
+        return dmCount + groupCount
     }
-    public var askedAt: Int? { asked?.at }
+    public var askedAt: Int? { lock.withLock { asked?.at } }
+    /// Whether asking again is currently permitted (§7.3: never asked, >=24 h ago, or a new device joined).
+    public var canAskForEarlier: Bool {
+        let now = Int(Date().timeIntervalSince1970)
+        let mine = chain(me)?.current.devices ?? []
+        return lock.withLock {
+            guard let a = asked else { return true }
+            return now - a.at >= 86400 || !mine.allSatisfy({ a.devices.contains($0) })
+        }
+    }
     /// §7.3: ask my other devices for earlier messages. Again only after 24 h, or when another of my devices appeared.
     @discardableResult
     public func askForEarlier() throws -> Bool {
         let now = Int(Date().timeIntervalSince1970)
         let mine = chain(me)?.current.devices ?? []
-        if let a = asked, now - a.at < 86400, mine.allSatisfy({ a.devices.contains($0) }) { return false }
+        let allowed = lock.withLock { () -> Bool in
+            if let a = asked, now - a.at < 86400, mine.allSatisfy({ a.devices.contains($0) }) { return false }
+            return true
+        }
+        guard allowed else { return false }
         let ev = try Enc.askEvent(device: device, account: me, at: now)
         engine.enqueueSigned(ev, target: .main, dm: nil)
-        asked = AskedRec(at: now, devices: mine, id: ev.id)
-        engine.db.set("enc-asked", asked)
+        let rec = AskedRec(at: now, devices: mine, id: ev.id)
+        lock.withLock { asked = rec }
+        engine.db.set("enc-asked", rec)
         return true
     }
 
@@ -758,13 +835,22 @@ public final class EncEngine: @unchecked Sendable {
     private func takePacks() -> Bool {
         let m = me
         // a pack that arrives before this device is on my list waits (never marked seen before)
-        guard let c = chain(m), !c.gaps, c.current.devices.contains(devicePub) else { return false }
+        guard let c = chain(m), !c.gaps, c.current.devices.contains(devicePub) else {
+            if engine.snapshot().contains(where: { $0.kind == Enc.pack && $0.hasTag("d", devicePub) }) { want([m]) }
+            return false
+        }
         var changed = false
         var v1 = [(lb: String, secret: String)]()
         for e in engine.snapshot() where e.kind == Enc.pack && e.hasTag("d", devicePub) {
             if lock.withLock({ packSeen.contains(e.id) }) { continue }
+            guard let o = Enc.openPack(device: device, account: m, e, chain: c) else {
+                // Only permanently mark seen if our own list chain was fetched fresh after this pack;
+                // otherwise wait for the latest 8570 chain so we don't drop a valid pack forever.
+                if readOnThisConnection(m, after: e.createdAt) { lock.withLock { _ = packSeen.insert(e.id) } }
+                else { want([m]) }
+                continue
+            }
             lock.withLock { _ = packSeen.insert(e.id) }
-            guard let o = Enc.openPack(device: device, account: m, e, chain: c) else { continue }
             for k in o.keys {
                 switch k {
                 case .people(let r):
@@ -788,20 +874,49 @@ public final class EncEngine: @unchecked Sendable {
     public func addedDevices() -> [AddedDevice] {
         guard let c = chain(me), firstN > 0, c.current.devices.contains(devicePub) else { return [] }
         let snap = engine.snapshot()
-        var asks = [String: String]()
-        for e in snap where e.kind == Enc.ask { if let a = Enc.readAsk(e, account: me, chain: c) { asks[a.device] = a.id } }
+        var asksById = [String: (device: String, at: Int)]()
+        var latestAsk = [String: (id: String, at: Int)]()
+        for e in snap where e.kind == Enc.ask {
+            if let a = Enc.readAsk(e, account: me, chain: c) {
+                asksById[a.id] = (a.device, e.createdAt)
+                if let prev = latestAsk[a.device], prev.at > e.createdAt { continue }
+                latestAsk[a.device] = (a.id, e.createdAt)
+            }
+        }
+        var latestAnswerAt = [String: Int]()
         for e in snap where e.kind == Enc.answer {
             let askId = e.tag("e")
-            let about = askId.flatMap { id in asks.first { $0.value == id }?.key }
-            if let a = Enc.readAnswer(e, account: me, chain: c, about: about), let d = a.device ?? about, answeredHere[d] == nil { answeredHere[d] = a.answer }
+            let about = askId.flatMap { asksById[$0]?.device }
+            if let a = Enc.readAnswer(e, account: me, chain: c, about: about), let d = a.device ?? about {
+                if (latestAnswerAt[d] ?? -1) < e.createdAt { latestAnswerAt[d] = e.createdAt }
+                lock.withLock { if answeredHere[d] == nil { answeredHere[d] = a.answer } }
+            }
         }
+        var seenDevs = Set<String>()
         var out = [AddedDevice]()
+        let answered = lock.withLock { answeredHere }
+        // First include devices added after firstN (passive card + active ask)
         for ch in Enc.changes(c) where ch.n > firstN {
             let at = c.list(ch.list)?.createdAt ?? 0
-            for d in ch.added where d != devicePub && c.current.devices.contains(d) && Enc.listedBefore(c, older: devicePub, device: d) && answeredHere[d] == nil {
-                out.append(AddedDevice(device: d, at: at, reader: false, ask: asks[d], gone: false))
+            for d in ch.added where d != devicePub && !seenDevs.contains(d) && c.current.devices.contains(d) && Enc.listedBefore(c, older: devicePub, device: d) {
+                let ask = latestAsk[d]
+                // Re-show the card if a newer 8574 ask arrived after the last 8575 answer
+                let reasked = ask.map { $0.at > (latestAnswerAt[d] ?? 0) && answered[d] != "removed" } ?? false
+                guard answered[d] == nil || reasked else { continue }
+                seenDevs.insert(d)
+                out.append(AddedDevice(device: d, at: at, reader: false, ask: ask?.id, gone: false))
             }
-            for d in ch.readersAdded where c.current.readers.contains(d) && answeredHere[d] == nil { out.append(AddedDevice(device: d, at: at, reader: true, ask: nil, gone: false)) }
+            for d in ch.readersAdded where !seenDevs.contains(d) && c.current.readers.contains(d) && answered[d] == nil {
+                seenDevs.insert(d)
+                out.append(AddedDevice(device: d, at: at, reader: true, ask: nil, gone: false))
+            }
+        }
+        // Also surface explicit 8574 asks from newer devices added before firstN
+        for (d, ask) in latestAsk where d != devicePub && !seenDevs.contains(d) && c.current.devices.contains(d) && Enc.listedBefore(c, older: devicePub, device: d) {
+            let reasked = ask.at > (latestAnswerAt[d] ?? 0) && answered[d] != "removed"
+            guard answered[d] == nil || reasked else { continue }
+            seenDevs.insert(d)
+            out.append(AddedDevice(device: d, at: ask.at, reader: false, ask: ask.id, gone: false))
         }
         return out
     }
@@ -812,7 +927,17 @@ public final class EncEngine: @unchecked Sendable {
         guard await readLists([me], timeout: 5), let c = chain(me), c.current.devices.contains(to.device), !to.reader, !c.current.readers.contains(to.device) else {
             throw Held.noList(me)
         }
-        if let got = await engine.queryPaged(.main, [["kinds": [Enc.key], "#p": [me]]], timeout: 8, maxPages: 100, total: 30) { _ = engine.add(got); takeEnvelopes() }
+        guard let got = await engine.queryPaged(.main, [["kinds": [Enc.key], "#p": [me]]], timeout: 8, maxPages: 100, total: 30) else {
+            throw Held.cantCheck
+        }
+        _ = engine.add(got); takeEnvelopes()
+        let pgroups = privateGroups()
+        if !pgroups.isEmpty, let ggot = await engine.queryPaged(.groups, [["kinds": [Enc.key], "#h": pgroups]], timeout: 8, maxPages: 50, total: 15) {
+            _ = engine.add(ggot)
+            for e in ggot where e.kind == Enc.key {
+                if let h = e.tag("h"), let K = Enc.named(e) { _ = groupKey(h, K) }
+            }
+        }
         var list = [Enc.PackKey]()
         for k in lock.withLock({ Array(keys.values) }) {
             if k.held.group { list.append(.group(k: k.held.k, K: k.held.K, group: String(k.held.conv.dropFirst(2)))) }
@@ -824,16 +949,16 @@ public final class EncEngine: @unchecked Sendable {
     }
     /// A reader's card seen (OK): gone on this device; no answer is sent.
     public func dismiss(_ device: String) {
-        answeredHere[device] = "seen"
-        engine.db.set("enc-answered", answeredHere)
+        let map = lock.withLock { () -> [String: String] in answeredHere[device] = "seen"; return answeredHere }
+        engine.db.set("enc-answered", map)
     }
 
     /// §7.7 the answer, for every device of mine at once.
     public func answer(_ to: AddedDevice, _ what: String) throws {
         let ev = try Enc.answerEvent(device: device, account: me, to: to.ask.map { .ask($0) } ?? .device(to.device), what: what)
         engine.enqueueSigned(ev, target: .main, dm: nil)
-        answeredHere[to.device] = what
-        engine.db.set("enc-answered", answeredHere)
+        let map = lock.withLock { () -> [String: String] in answeredHere[to.device] = what; return answeredHere }
+        engine.db.set("enc-answered", map)
         onKeys?()
     }
 

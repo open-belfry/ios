@@ -53,7 +53,7 @@ public final class DirectMessages: @unchecked Sendable {
     private var queued = [String: NostrEvent]()
     /// Old-style reactions and take-backs whose message is not on the device yet: the opened
     /// rumor, kept with the conversation data (`dm-waiting-reactions`) for at most 30 days.
-    struct Waiting: Codable { var json: String; var at: Int }
+    struct Waiting: Codable { var json: String; var at: Int; var device: String? = nil }
     private var waitingReactions = [String: Waiting]()
     /// Receipts (8576, receipts.md §3) opened in this pass: placed once the pass has taken its messages.
     private var receiptRumors = [NostrEvent]()
@@ -346,10 +346,22 @@ public final class DirectMessages: @unchecked Sendable {
                         // §17.2 (format 3): clear, in a conversation encrypted before it: "Not encrypted"
                         if let x = d, clearAfterKey(x.conv, x.at) { d?.clear = true }
                     }
-                } else if e.pubkey == me || e.hasTag("p", me), let bunker = engine.signer as? BunkerSigner {
+                } else if e.pubkey == me || e.hasTag("p", me) {
+                    guard let bunker = engine.signer as? BunkerSigner else { continue }
                     let peer = e.pubkey == me ? (e.tag("p") ?? me) : e.pubkey
-                    let text = (try? await bunker.nip04Decrypt(peer: peer, payload: e.content)) ?? "(an old-style message this app cannot read)"
+                    guard isHex64(peer) else {
+                        lock.lock(); seen.insert(e.id); lock.unlock()
+                        continue
+                    }
+                    let text: String
+                    do {
+                        text = try await bunker.nip04Decrypt(peer: peer, payload: e.content)
+                    } catch {
+                        if DirectMessages.isTransientSignerError(error) { break }
+                        text = "(an old-style message this app cannot read)"
+                    }
                     d = Dm(rid: e.id, conv: "n:" + peer, from: e.pubkey, mine: e.pubkey == me, at: e.createdAt, kind: 4, text: text)
+                    if let since = sealed?.sealedSince("n:" + peer), e.createdAt >= since { d?.unsealed = true }
                     if clearAfterKey("n:" + peer, e.createdAt) { d?.clear = true }
                 }
                 lock.lock()
@@ -375,7 +387,7 @@ public final class DirectMessages: @unchecked Sendable {
                 // kept as it goes: a restart never asks the signer again for what was opened
                 if done % 20 == 0 { save() }
             } catch {
-                if "\(error)".contains("timeout") { break } // the signer is away: next time
+                if DirectMessages.isTransientSignerError(error) { break } // the signer is away or disconnected: next time
                 lock.lock(); seen.insert(e.id); lock.unlock()
                 changed = true
             }
@@ -397,6 +409,15 @@ public final class DirectMessages: @unchecked Sendable {
         lock.unlock()
         if !stale.isEmpty { db.set("dm-queued", left) }
         if changed { save() } else if was != locked || wasUnknown != unknown { onChange?() }
+    }
+
+    /// Transient signer / transport failures (timeout, dropped socket, offline) should NOT permanently
+    /// mark a NIP-17 wrap or NIP-04 message as seen; retry on the next pass instead.
+    static func isTransientSignerError(_ error: Error) -> Bool {
+        let s = "\(error)".lowercased()
+        return s.contains("timeout") || s.contains("connection closed") || s.contains("not connected")
+            || s.contains("offline") || s.contains("cancelled") || s.contains("canceled")
+            || s.contains("network")
     }
 
     /// A sealed rumor, opened: a message, a reaction, or (SHAREDBY) a piece of shared history,
@@ -870,23 +891,42 @@ public final class DirectMessages: @unchecked Sendable {
             }
         }
         if !waitingReceipts.isEmpty {
+            let notesConv = Notes.conv(me)
             for (id, w) in waitingReceipts.sorted(by: { $0.value.at < $1.value.at }) {
                 if now - w.at > 30 * 86400 { waitingReceipts[id] = nil; waitingChanged = true; continue }
                 guard let r = NostrEvent.from(json: w.json) else { waitingReceipts[id] = nil; waitingChanged = true; continue }
+                if let dev = w.device {
+                    if have.contains(notesConv) {
+                        if let v = Receipts.receipt(of: r.tags) { matched.append((notesConv, dev, v, r.createdAt)) }
+                        waitingReceipts[id] = nil
+                        waitingChanged = true
+                    }
+                    continue
+                }
                 handle(r, fromWaiting: id)
             }
         }
         for r in fresh { handle(r, fromWaiting: nil) }
+        // Notes (MSG-106): one receipt per device of mine, into Notes' book under the device's key;
+        // queue if Notes hasn't loaded yet so early receipts aren't dropped forever.
+        let notesConv = Notes.conv(me)
+        if have.contains(notesConv) {
+            for n in notes { if let v = Receipts.receipt(of: n.rumor.tags) { matched.append((notesConv, n.device, v, n.rumor.createdAt)) } }
+        } else {
+            for n in notes {
+                guard Receipts.receipt(of: n.rumor.tags) != nil else { continue }
+                let rid = n.rumor.id.isEmpty ? n.rumor.computedId : n.rumor.id
+                if waitingReceipts[rid] == nil {
+                    waitingReceipts[rid] = Waiting(json: Sealed.json(n.rumor), at: now, device: n.device)
+                    waitingChanged = true
+                }
+            }
+        }
         if waitingReceipts.count > 500 {
             for (id, _) in waitingReceipts.sorted(by: { $0.value.at < $1.value.at }).prefix(waitingReceipts.count - 500) {
                 waitingReceipts[id] = nil
                 waitingChanged = true
             }
-        }
-        // Notes (MSG-106): one receipt per device of mine, into Notes' book under the device's key
-        let notesConv = Notes.conv(me)
-        if have.contains(notesConv) {
-            for n in notes { if let v = Receipts.receipt(of: n.rumor.tags) { matched.append((notesConv, n.device, v, n.rumor.createdAt)) } }
         }
         lock.unlock()
         for m in matched { onReceipt?(m.conv, m.author, m.receipt, m.at) }
@@ -1003,6 +1043,7 @@ public final class DirectMessages: @unchecked Sendable {
         let conv = MailThreads.nostrConv(author: r.pubkey, pTags: r.tagValues("p"), me: me)
         // a sealed or format-3 conversation shows no clear 21059 typing
         if sealed?.isSealed(conv) == true { return nil }
+        if enc?.isEncrypted(Array(Set(MailThreads.peers(conv) + [me]))) == true { return nil }
         return (conv, r.pubkey, r.createdAt, Typing.isStop(r.tags))
     }
 
@@ -1243,7 +1284,10 @@ public final class DirectMessages: @unchecked Sendable {
             lock.unlock()
             if had { db.set("dm-queued", all) }
         }
-        let left = jobs.filter { $0.dm == rid && $0.tags.contains { $0.first == "p" && $0.count > 1 && $0[1] != me } }
+        let isNote = lock.withLock { items[rid].map { Notes.isNotes($0.conv, me: me) } ?? false }
+        let left = jobs.filter { job in
+            job.dm == rid && (isNote || job.tags.contains { $0.first == "p" && $0.count > 1 && $0[1] != me })
+        }
         guard left.isEmpty else { return }
         let now = Int.now
         lock.lock()

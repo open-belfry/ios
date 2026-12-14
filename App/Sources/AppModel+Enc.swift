@@ -31,8 +31,14 @@ extension AppModel {
         // version-1 secrets go in the key packs this device shares, and are taken from those it gets
         enc.v1Provider = { [weak self] in self?.sealedEngine?.v1Secrets() ?? [] }
         enc.onV1Secrets = { [weak self] list in Task { @MainActor in self?.sealedEngine?.takeV1Secrets(list) } }
-        enc.onKeys = { [weak d, weak self] in
-            Task { await d?.process() }
+        enc.onKeys = { [weak d, weak enc, weak e, weak self] in
+            Task {
+                if let enc, let e {
+                    let add = enc.openGroupMessages()
+                    if !add.isEmpty { e.add(add, verify: false) }
+                }
+                await d?.process()
+            }
             Task { @MainActor in self?.version += 1; self?.refreshSealed() }
         }
         updateEncWorld(derive)
@@ -189,7 +195,7 @@ extension AppModel {
         st.enc3Fork = w.fork
         st.enc3Strange = w.strange > 0
         st.enc3Full = enc.listedHere() == .full
-        st.enc3Asked = enc.askedAt ?? 0
+        st.enc3Asked = enc.canAskForEarlier ? 0 : (enc.askedAt ?? 0)
         let notes = Notes.conv(me)
         st.convs[notes] = SealedConv(others: [])
         let se = sealedEngine
