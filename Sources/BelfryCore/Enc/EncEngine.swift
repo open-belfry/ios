@@ -35,6 +35,22 @@ public final class EncEngine: @unchecked Sendable {
     /// Why a message could not be encrypted now: held on the device with its text kept (§9, §17).
     public enum Held: Error, Equatable, LocalizedError {
         public var errorDescription: String? { text { _ in "This person" } }
+        /// Its case alone (Diagnostics: never a name or key).
+        public var code: String {
+            switch self {
+            case .noList: return "no list"
+            case .notListed: return "this device not listed"
+            case .noDevice: return "no device"
+            case .tooMany: return "too many devices"
+            case .full: return "20 devices"
+            case .fork: return "list fork"
+            case .guest: return "guest"
+            case .cantCheckGroup: return "group not checked"
+            case .mail: return "mail"
+            case .format: return "format unknown"
+            case .noBelfry: return "no belfry key"
+            }
+        }
         case noList(String?), notListed, noDevice(String), tooMany, full, fork(String), guest, cantCheckGroup, mail, format, noBelfry
         public func text(_ name: (String) -> String) -> String {
             switch self {
@@ -54,7 +70,7 @@ public final class EncEngine: @unchecked Sendable {
     public enum Opened: Equatable {
         case rumor(NostrEvent, conv: String)
         /// its key or the author's lists aren't here yet: kept, tried again (never marked seen)
-        case keep(unreadable: Bool)
+        case keep(unreadable: Bool, why: String = "")
         case drop
     }
 
@@ -203,6 +219,11 @@ public final class EncEngine: @unchecked Sendable {
         return Enc.chainOf(lists, belfry: b, account: account).map { .chain($0) } ?? .unknown
     }
     func chain(_ a: String) -> Enc.Chain? { if case .chain(let c) = devices(a) { return c }; return nil }
+
+    /// Changes when keys or lists may have changed (MSG-105: held messages are tried again at once).
+    public func changeStamp() -> String {
+        "\(lock.withLock { keys.count })|\(engine.latest([Enc.list, Enc.key, Enc.pack]))"
+    }
 
     /// The people I talk to: their lists are kept on the live subscription.
     public func setPartners(_ ps: [String]) {
@@ -363,14 +384,14 @@ public final class EncEngine: @unchecked Sendable {
                     takeEnvelopes()
                 }
             }
-            return .keep(unreadable: r?.found ?? false)
+            return .keep(unreadable: r?.found ?? false, why: (r?.found ?? false) ? "its key has no entry for this device" : "its key is not here yet")
         }
         guard let o = try? Enc.openPeopleMessage(k: key.held.k, e) else { return .drop }
         let v = Enc.acceptPeopleMessage(outer: e, seal: o.seal, rumor: o.rumor, keyPeople: key.held.conv, devices: devices(o.rumor.pubkey))
         if v == .wait {
             if readOnThisConnection(o.rumor.pubkey), let c = chain(o.rumor.pubkey), !c.gaps, !c.lists.contains(where: { $0.devices.contains(o.seal.pubkey) }) { return .drop }
             want([o.rumor.pubkey])
-            return .keep(unreadable: false)
+            return .keep(unreadable: false, why: "waiting for the sender's device list")
         }
         if v == .no { return .drop }
         lock.withLock { noteConv(key.held.conv, key.held.at) }
