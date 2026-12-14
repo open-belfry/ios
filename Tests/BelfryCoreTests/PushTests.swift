@@ -80,6 +80,10 @@ final class PushVectorTests: XCTestCase {
                 XCTAssertEqual(o.str("kind"), "thread", name)
                 XCTAssertEqual(id, o.str("channel"), name)
                 XCTAssertEqual(root, o.str("root"), name)
+            case .todo(let id, let task):
+                XCTAssertEqual(o.str("kind"), "todo", name)
+                XCTAssertEqual(id, o.str("channel"), name)
+                XCTAssertEqual(task, o.str("task"), name)
             case .messages: XCTAssertEqual(o.str("kind"), "dms", name)
             case .home: XCTAssertEqual(o.str("kind"), "home", name)
             }

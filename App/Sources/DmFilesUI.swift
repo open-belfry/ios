@@ -402,7 +402,7 @@ struct DmAddMenu: View {
 
 extension OutgoingFile {
     /// The composer's attachments (pasted pictures) as files for an encrypted conversation.
-    static func from(_ attached: [Attachment]) -> [OutgoingFile] {
+    @MainActor static func from(_ attached: [Attachment]) -> [OutgoingFile] {
         attached.compactMap { a in
             guard let data = try? Data(contentsOf: AppModel.attachmentsDir.appendingPathComponent(a.file)) else { return nil }
             return OutgoingFile(data: data, mime: a.mime, name: a.mime.hasPrefix("image/") ? nil : a.name, dim: dim(a))
