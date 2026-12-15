@@ -58,11 +58,15 @@ struct TabBar: View {
         .glass(in: Capsule())
         .padding(.horizontal, 16)
         .padding(.bottom, 2)
+        // co-host invitations for Calendar's dot, before Calendar is ever opened (not for guests)
+        .task { if !guest { await model.loadCohostInvites() } }
     }
 
     private func item(_ t: AppTab) -> some View {
         let on = model.tab == t
         let n = count(t)
+        // Calendar: a dot while Invited holds invitations not seen there (board events/cohost-cal-many)
+        let dot = t == .calendar && !(model.derive.amGuest || model.guestReading) && model.newInvitedCount > 0
         return Button {
             if t == .town, !(model.derive.amGuest || model.guestReading) {
                 // Town always opens the belfry's main channel, never the last open one; a second
@@ -76,6 +80,7 @@ struct TabBar: View {
                 Image(systemName: on ? t.selectedIcon : t.icon).font(.system(size: 18, weight: .medium))
                     .frame(height: 22)
                     .overlay(alignment: .topTrailing) { badge(n) }
+                    .overlay(alignment: .topTrailing) { if t == .calendar && dot { invitedDot } }
                 Text(t.title).font(.caption2.weight(on ? .semibold : .regular)).lineLimit(1).minimumScaleFactor(0.8)
             }
             .foregroundStyle(on ? Color.brand : Color.primary)
@@ -84,7 +89,7 @@ struct TabBar: View {
             .contentShape(Capsule())
         }
         .buttonStyle(.plain)
-        .accessibilityLabel(n > 0 ? "\(t.title), \(n) new" : t.title)
+        .accessibilityLabel(n > 0 ? "\(t.title), \(n) new" : (t == .calendar && dot ? "\(t.title), new invitations" : t.title))
         .accessibilityAddTraits(on ? .isSelected : [])
         .accessibilityIdentifier("tab-" + t.rawValue)
     }
@@ -96,6 +101,14 @@ struct TabBar: View {
         case .groups: return model.groupsUnread
         default: return 0
         }
+    }
+
+    private var invitedDot: some View {
+        Circle().fill(Color.red).frame(width: 9, height: 9)
+            .overlay(Circle().stroke(Color(.systemBackground), lineWidth: 1.5))
+            .offset(x: 6, y: -2)
+            .accessibilityHidden(true)
+            .accessibilityIdentifier("calendar-invited-dot")
     }
 
     @ViewBuilder private func badge(_ n: Int) -> some View {
@@ -215,7 +228,7 @@ struct PlaceDestinations: ViewModifier {
 
 /// Screens a place pushes by name (the Home tiles, the drawer's town rows, the person row).
 enum PlaceRoute: Hashable {
-    case messages, mentions, todos, members, charter, me, settings, archived, events, channels, accounts, about, almostIn, devices, linked, addChannel, newGroup, cohostInvites
+    case messages, mentions, todos, members, charter, me, settings, archived, events, channels, accounts, about, almostIn, devices, linked, addChannel, newGroup
 
     @MainActor @ViewBuilder var view: some View {
         switch self {
@@ -238,7 +251,6 @@ enum PlaceRoute: Hashable {
         case .channels: ChannelsSettings()
         case .addChannel: AddChannelScreen()
         case .newGroup: NewGroupScreen()
-        case .cohostInvites: CohostInvitesScreen()
         }
     }
 }

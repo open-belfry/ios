@@ -565,17 +565,12 @@ struct RootView: View {
         }
         switch model.launch.screen {
         case "home", "homecalm", "todaysheet", "todaypopover", "todaymenu2", "longfeedhome": model.tab = .home
-        case "calendar", "cohostcal", "cohostcalmany": model.tab = .calendar
-        // boards events/cohost-list, -list-undo, -list-open (demo invitations)
-        case "cohostlist", "cohostundo", "cohostopen":
+        case "calendar", "cohostcalmany", "cohostlist", "cohostundo": model.tab = .calendar
+        // board events/cohost-list-open: Invited, then its first co-host row's event (demo invitations)
+        case "cohostopen":
             model.tab = .calendar
-            DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) {
-                calendarPath.append(PlaceRoute.cohostInvites)
-                if model.launch.screen == "cohostopen" {
-                    DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) {
-                        if let first = model.pendingCohostInvites.first { calendarPath.append(EventRoute(key: first.link)) }
-                    }
-                }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 2) {
+                if let first = model.pendingCohostInvites.first { calendarPath.append(EventRoute(key: first.link)) }
             }
         case "groups": model.tab = .groups
         // boards groups/new, groups/new-pick (canvas v183)

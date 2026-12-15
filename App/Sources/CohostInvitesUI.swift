@@ -1,13 +1,15 @@
 import BelfryCore
 import SwiftUI
 
-// Co-host invitations where people look (boards events/cohost-cal-two, -cal-many, -list,
-// -list-swipe, -list-undo, -list-open; GET /me/cohost-invites, docs/checkin.md 2026-12-15): an
-// invitee outside the event's group may never open the event, so the Calendar says it. One or two:
-// a line each at the top of Calendar; three or more: one line with the count, pushing the list.
-// A row opens the event with its banner (events/cohost-banner); the list's swipe is the shortcut
-// (UI-78: Accept / Decline at once, Undo for 8 s, nothing sent meanwhile). Ignore stays on the
-// banner and is this device's own: one set of ignored invitation ids for the banner and the list.
+// Co-host invitations in Calendar's Invited (boards events/cohost-cal-many, -list, -list-swipe,
+// -list-undo, -list-open, redrawn on Xavier's comment 2026-12-15; GET /me/cohost-invites,
+// docs/checkin.md): an invitee outside the event's group may never open the event, so Calendar
+// says it. No line on top of Calendar: the Invited filter shows how many invitations are new
+// (event and co-host together; opening Invited clears it) and Calendar in the tab bar a dot.
+// Invited lists "To co-host" first, then the event invitations, each soonest first. A row opens
+// the event with its banner (events/cohost-banner); a co-host row's swipe is the shortcut (UI-78:
+// Accept / Decline at once, Undo for 8 s, nothing sent meanwhile). Ignore stays on the banner and
+// is this device's own: one set of ignored invitation ids for the banner and the list.
 
 extension AppModel {
     /// The invitations to show: this account's, not ignored here, not answered or held for Undo.
@@ -18,6 +20,28 @@ extension AppModel {
     }
 
     static func cohostKey(_ i: CohostInviteItem) -> String { "co:" + i.id }
+
+    /// What Invited holds now, by key: "co:<id>" per co-host invitation, "ev:<coord>" per event invitation.
+    var invitedKeys: Set<String> {
+        Set(pendingCohostInvites.map { "co:" + $0.id } + calendar(.invited).map { "ev:" + $0.coord })
+    }
+
+    /// Invitations not seen on Invited yet (this device, this account): the number on Invited and the tab's dot.
+    var newInvitedCount: Int {
+        let seen = Set(UserDefaults.standard.stringArray(forKey: Self.perAccount("invited-seen")) ?? [])
+        return invitedKeys.subtracting(seen).count
+    }
+
+    /// Invited is open: what it shows counts as seen.
+    func markInvitedSeen() {
+        let key = Self.perAccount("invited-seen")
+        let now = invitedKeys
+        let had = Set(UserDefaults.standard.stringArray(forKey: key) ?? [])
+        guard !now.isSubset(of: had) else { return }
+        // only what is still invited is kept, so the list stays short
+        UserDefaults.standard.set(Array(now), forKey: key)
+        objectWillChange.send()
+    }
 
     /// The stored list at once, then the belfry's answer (never for guests or while reading as one).
     func loadCohostInvites() async {
@@ -69,7 +93,6 @@ extension AppModel {
     private func demoCohostInvites() -> [CohostInviteItem] {
         let n: Int
         switch launch.screen ?? "" {
-        case "cohostcal": n = 2
         case "cohostcalmany", "cohostlist", "cohostundo", "cohostopen": n = 8
         default: n = 0
         }
@@ -102,109 +125,6 @@ struct InviterFace: View {
     }
 }
 
-/// The top of Calendar (boards events/cohost-cal-two, -cal-many): a line per invitation when
-/// there are one or two, else one line with the count (the Members pending line's shape).
-struct CohostCalendarLines: View {
-    @EnvironmentObject var model: AppModel
-
-    var body: some View {
-        let list = model.pendingCohostInvites
-        if !list.isEmpty {
-            Section {
-                if list.count <= 2 {
-                    ForEach(list) { i in
-                        NavigationLink(value: EventRoute(key: i.link)) {
-                            HStack(spacing: 12) {
-                                InviterFace(i: i, size: 32)
-                                VStack(alignment: .leading, spacing: 1) {
-                                    Text(verbatim: "\(i.by) invited you to co-host").font(.body)
-                                    Text(verbatim: cohostSubline(i)).font(.subheadline).foregroundStyle(.secondary)
-                                }
-                            }
-                        }
-                        .accessibilityIdentifier("cohost-line")
-                    }
-                } else {
-                    NavigationLink(value: PlaceRoute.cohostInvites) {
-                        HStack(spacing: 12) {
-                            FacePile(list: Array(list.prefix(3)))
-                            Text("\(list.count) invitations to co-host").font(.body)
-                            Spacer(minLength: 8)
-                            CountBadge(n: list.count, tint: .red).accessibilityHidden(true)
-                        }
-                    }
-                    .accessibilityIdentifier("cohost-pending")
-                }
-            }
-        }
-    }
-
-    private func cohostSubline(_ i: CohostInviteItem) -> String {
-        guard let s = i.start else { return i.title }
-        let day = Date(timeIntervalSince1970: TimeInterval(s)).formatted(.dateTime.weekday(.abbreviated).day().month(.abbreviated))
-        return i.title + " · " + day
-    }
-}
-
-/// Up to three inviters' faces, overlapping.
-private struct FacePile: View {
-    let list: [CohostInviteItem]
-    var body: some View {
-        HStack(spacing: -8) {
-            ForEach(list) { i in
-                InviterFace(i: i, size: 26).overlay(Circle().stroke(Color(.systemBackground), lineWidth: 2))
-            }
-        }
-        .accessibilityHidden(true)
-    }
-}
-
-/// Invitations to co-host (board events/cohost-list): soonest first, a row per event (the date,
-/// its title, who invited and when); no buttons; a tap opens the event, a swipe answers with Undo.
-struct CohostInvitesScreen: View {
-    @EnvironmentObject var model: AppModel
-
-    var body: some View {
-        let _ = model.version
-        let list = model.pendingCohostInvites
-        List {
-            Section {
-                ForEach(list) { i in
-                    NavigationLink(value: EventRoute(key: i.link)) { CohostInviteRow(i: i) }
-                        .swipeActions(edge: .leading, allowsFullSwipe: true) {
-                            Button { withAnimation { model.answerCohostSwiped(i, accept: true) } } label: {
-                                Label("Accept", systemImage: "checkmark")
-                            }
-                            .tint(.green)
-                            .accessibilityIdentifier("cohost-swipe-accept")
-                        }
-                        .swipeActions(edge: .trailing, allowsFullSwipe: true) {
-                            Button { withAnimation { model.answerCohostSwiped(i, accept: false) } } label: {
-                                Label("Decline", systemImage: "xmark")
-                            }
-                            .tint(.red)
-                            .accessibilityIdentifier("cohost-swipe-decline")
-                        }
-                }
-                if list.isEmpty { Text("No invitations to co-host.").foregroundStyle(.secondary) }
-            }
-        }
-        .listStyle(.insetGrouped)
-        .navigationTitle("Invitations to co-host")
-        .navigationBarTitleDisplayMode(.inline)
-        .safeAreaInset(edge: .bottom) { DecisionUndoBar().animation(.snappy, value: model.heldDecisions.count) }
-        .refreshable { await model.loadCohostInvites() }
-        .task {
-            await model.loadCohostInvites()
-            // screenshots (demo data only): the Undo bar after accepting the first one
-            if model.launch.screen == "cohostundo", model.engine?.localOnly == true, let first = model.pendingCohostInvites.first {
-                try? await Task.sleep(nanoseconds: 700_000_000)
-                withAnimation { model.answerCohostSwiped(first, accept: true) }
-            }
-        }
-    }
-}
-
 /// "now", "12 min ago", "2 h ago", "yesterday", "Fri", "Nov 6": when it was sent (board events/cohost-list).
 extension CohostInviteRow {
     static func when(_ at: Int, now: Int = .now) -> String {
@@ -222,6 +142,8 @@ extension CohostInviteRow {
 /// One invitation: the date chip (month over day), the event's title, the inviter and when.
 struct CohostInviteRow: View {
     let i: CohostInviteItem
+    /// an event invitation's inviter (their face from their profile)
+    var pubkey: String? = nil
 
     var body: some View {
         HStack(spacing: 12) {
@@ -240,7 +162,7 @@ struct CohostInviteRow: View {
             VStack(alignment: .leading, spacing: 3) {
                 Text(verbatim: i.title).font(.body.weight(.semibold)).lineLimit(2)
                 HStack(spacing: 6) {
-                    InviterFace(i: i, size: 18)
+                    if let pubkey { Avatar(pubkey: pubkey, size: 18) } else { InviterFace(i: i, size: 18) }
                     Text(verbatim: i.by + " · " + CohostInviteRow.when(i.at)).font(.subheadline).foregroundStyle(.secondary).lineLimit(1)
                 }
             }
@@ -248,5 +170,59 @@ struct CohostInviteRow: View {
         .padding(.vertical, 2)
         .accessibilityElement(children: .combine)
         .accessibilityIdentifier("cohost-row")
+    }
+}
+
+/// Invited (boards events/cohost-list, -list-swipe, -list-undo): "To co-host" first, then the
+/// event invitations, each soonest first; a row opens the event; a co-host row's swipe answers.
+struct InvitedSections: View {
+    @EnvironmentObject var model: AppModel
+
+    var body: some View {
+        let co = model.pendingCohostInvites
+        let evs = model.calendar(.invited).sorted { $0.start < $1.start }
+        if co.isEmpty && evs.isEmpty {
+            Section {
+                Text("No invitations waiting.").font(.subheadline).foregroundStyle(.secondary)
+                    .frame(maxWidth: .infinity).padding(.vertical, 24)
+                    .listRowBackground(Color.clear)
+            }
+        }
+        if !co.isEmpty {
+            Section {
+                ForEach(co) { i in
+                    NavigationLink(value: EventRoute(key: i.link)) { CohostInviteRow(i: i) }
+                        .swipeActions(edge: .leading, allowsFullSwipe: true) {
+                            Button { withAnimation { model.answerCohostSwiped(i, accept: true) } } label: {
+                                Label("Accept", systemImage: "checkmark")
+                            }
+                            .tint(.green)
+                            .accessibilityIdentifier("cohost-swipe-accept")
+                        }
+                        .swipeActions(edge: .trailing, allowsFullSwipe: true) {
+                            Button { withAnimation { model.answerCohostSwiped(i, accept: false) } } label: {
+                                Label("Decline", systemImage: "xmark")
+                            }
+                            .tint(.red)
+                            .accessibilityIdentifier("cohost-swipe-decline")
+                        }
+                }
+            } header: { header("To co-host · \(co.count)") }
+        }
+        if !evs.isEmpty {
+            Section {
+                ForEach(evs) { e in
+                    NavigationLink(value: EventRoute(key: e.coord, ticket: nil)) {
+                        CohostInviteRow(i: CohostInviteItem(id: e.coord, d: e.d, link: e.link, title: e.title, start: e.start,
+                                                            by: model.derive.displayName(e.author), picture: nil, at: e.ev.createdAt),
+                                        pubkey: e.author)
+                    }
+                }
+            } header: { header("Invited · \(evs.count)") }
+        }
+    }
+
+    private func header(_ t: String) -> some View {
+        Text(verbatim: t).font(.title3.bold()).foregroundStyle(.primary).textCase(nil).padding(.horizontal, -4)
     }
 }
