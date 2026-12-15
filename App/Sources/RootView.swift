@@ -569,9 +569,12 @@ struct RootView: View {
         // board events/cohost-list-open: Invited, then its first co-host row's event (demo invitations)
         case "cohostopen":
             model.tab = .calendar
-            DispatchQueue.main.asyncAfter(deadline: .now() + 2) {
-                let open = model.pendingCohostInvites.first { i in model.derive.eventByLink(i.link).map { !$0.hosts.contains(model.me) } ?? false }
-                if let open { calendarPath.append(EventRoute(key: open.link)) }
+            Task { @MainActor in
+                // the demo's events come a moment after launch; open one Sam doesn't host (its banner shows)
+                func pick() -> CohostInviteItem? { model.pendingCohostInvites.first { i in model.derive.eventByLink(i.link).map { !$0.hosts.contains(model.me) } ?? false } }
+                for _ in 0..<50 where pick() == nil { try? await Task.sleep(nanoseconds: 100_000_000) }
+                try? await Task.sleep(nanoseconds: 500_000_000)
+                if let open = pick() { calendarPath.append(EventRoute(key: open.link)) }
             }
         case "groups": model.tab = .groups
         // boards groups/new, groups/new-pick (canvas v183)

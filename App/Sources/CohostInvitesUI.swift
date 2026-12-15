@@ -107,7 +107,7 @@ extension AppModel {
             let e = events[k % events.count]
             let start = e.start + (k / events.count) * 7 * 86400
             return CohostInviteItem(id: "demo-co-\(k)", d: e.d, link: e.link, title: e.title, start: start,
-                                    by: d.displayName(e.creator), picture: nil, at: Int.now - [7200, 86400, 86400, 7200, 4 * 86400][k % 5])
+                                    by: d.displayName(e.creator == me ? Demo.signer(["dev", "ben", "ana"][k % 3]).pubkey : e.creator), picture: nil, at: Int.now - [7200, 86400, 86400, 7200, 4 * 86400][k % 5])
         }
         return made.sorted { ($0.start ?? 0) < ($1.start ?? 0) }
     }

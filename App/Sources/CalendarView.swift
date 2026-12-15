@@ -93,10 +93,13 @@ struct CalendarView: View {
 
     /// Screenshots (demo invitations only): Invited open; cohostundo accepts the first co-host row.
     private func demoScreens() async {
-        guard model.engine?.localOnly == true, ["cohostlist", "cohostundo", "cohostopen"].contains(model.launch.screen ?? "") else { return }
+        guard model.isDemo || model.engine?.localOnly == true, ["cohostlist", "cohostundo", "cohostopen"].contains(model.launch.screen ?? "") else { return }
         list = .invited
-        guard model.launch.screen == "cohostundo", let first = model.pendingCohostInvites.first else { return }
-        try? await Task.sleep(nanoseconds: 900_000_000)
+        guard model.launch.screen == "cohostundo" else { return }
+        // the demo's events (and so its invitations) arrive a moment after launch
+        for _ in 0..<50 where model.pendingCohostInvites.isEmpty { try? await Task.sleep(nanoseconds: 100_000_000) }
+        try? await Task.sleep(nanoseconds: 600_000_000)
+        guard let first = model.pendingCohostInvites.first else { return }
         withAnimation { model.answerCohostSwiped(first, accept: true) }
     }
 
