@@ -6,8 +6,9 @@ import UniformTypeIdentifiers
 // Pictures show in the message (Xavier via the lead, 2026-11-22: "Images should be displayed
 // inline instead of linked as a file"): a channel message, a thread reply, an e-mail card or
 // thread in a channel, an e-mail in a Messages thread. One picture is large; several sent together
-// are a 2 × 2 grid ("+N" on the fourth), as in direct messages; a tap opens the zoom viewer. Other
-// files stay file rows, and so does a picture that can't be loaded or opened.
+// are ONE row, each in its own shape at one height, scrolling sideways (MSG-108, 2026-12-15; was a
+// 2 × 2 grid with "+N"); a tap opens the zoom viewer. Other files stay file rows, and so does a
+// picture that can't be loaded or opened.
 
 /// A message's attachments: its pictures (one large, or the grid), then everything else.
 struct MediaBlock: View {
@@ -27,51 +28,46 @@ struct MediaBlock: View {
     }
 }
 
-/// Several pictures of one message (boards messages/email-pictures, one-shape/email-pictures,
-/// canvas v179): two side by side; three = two and one wide under them; four or more = 2 × 2 with
-/// "+N" on the fourth. A tap opens the viewer at that picture.
+/// Several pictures of one message (MSG-108): one row, one height, each picture its own width from
+/// its imeta `dim` (known before it loads), the row scrolling sideways when it is wider than the
+/// message. A tap opens the viewer at that picture.
 struct PictureGrid: View {
     @EnvironmentObject var model: AppModel
     let pictures: [Media]
-    static let cell: CGFloat = 118
-    static let gap: CGFloat = 4
 
     var body: some View {
-        let c = PictureGrid.cell, g = PictureGrid.gap
-        let rest = pictures.count - 4
-        VStack(alignment: .leading, spacing: g) {
-            HStack(spacing: g) { tile(0, c); tile(1, c) }
-            if pictures.count == 3 { tile(2, c * 2 + g) }
-            else if pictures.count > 3 { HStack(spacing: g) { tile(2, c); tile(3, c, more: rest) } }
+        let widths = PictureRow.widths(pictures.map { ($0.w, $0.h) })
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: PictureRow.gap) {
+                ForEach(Array(pictures.enumerated()), id: \.offset) { i, _ in tile(i, widths[i]) }
+            }
         }
-        .frame(width: c * 2 + g, alignment: .leading)
+        .scrollBounceBehavior(.basedOnSize, axes: .horizontal)
+        .frame(height: PictureRow.height)
+        .frame(maxWidth: PictureRow.total(widths), alignment: .leading)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("picture-grid")
     }
 
-    private func tile(_ i: Int, _ width: CGFloat, more: Int = 0) -> some View {
+    private func tile(_ i: Int, _ width: Double) -> some View {
         let m = pictures[i]
         return CachedImage(url: URL(string: m.url)) { phase in
             switch phase {
+            // its own shape: only a picture without dim (4:3 until known) or past the bounds is trimmed
             case .success(let img): img.resizable().scaledToFill()
             case .failure: Image(systemName: "photo").font(.title2).foregroundStyle(.secondary)
             default: Color.secondary.opacity(0.12)
             }
         }
-        .frame(width: width, height: PictureGrid.cell)
+        .frame(width: width, height: PictureRow.height)
         .background(Color.secondary.opacity(0.12))
-        .overlay {
-            if more > 0 {
-                ZStack { Color.black.opacity(0.45); Text("+\(more)").font(.title2.weight(.semibold)).foregroundStyle(.white) }
-            }
-        }
         .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
         .contentShape(Rectangle())
         .onTapGesture {
             hideKeyboard()
             model.lightbox = Lightbox(urls: pictures.map(\.url), index: i)
         }
-        .accessibilityLabel(more > 0 ? "\(more + 1) more photos" : (m.name ?? "Photo \(i + 1) of \(pictures.count)"))
+        .accessibilityLabel(m.name ?? "Photo \(i + 1) of \(pictures.count)")
         .accessibilityAddTraits(.isButton)
         .accessibilityHint("Opens the photo")
     }

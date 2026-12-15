@@ -96,7 +96,6 @@ struct DmPicture: View {
     var height: CGFloat? = nil
     var all: [DmFile] = []
     var index = 0
-    var overlay: String? = nil
     @StateObject private var loader = DmFileLoader()
     @State private var open = false
 
@@ -115,10 +114,6 @@ struct DmPicture: View {
             } else {
                 Color(.secondarySystemBackground)
             }
-            if let overlay {
-                Color.black.opacity(0.45)
-                Text(overlay).font(.title2.weight(.semibold)).foregroundStyle(.white)
-            }
         }
         .frame(width: width, height: h)
         .background(Color(.secondarySystemBackground))
@@ -133,19 +128,23 @@ struct DmPicture: View {
     }
 }
 
-/// Several pictures sent together: a 2 × 2 grid, "+N" on the fourth.
+/// Several pictures sent together (MSG-108): one row, one height, each its own width from `dim`,
+/// scrolling sideways when wider than the bubble column.
 struct DmPictureGrid: View {
     let files: [DmFile]
     var body: some View {
-        let cell: CGFloat = 118
-        let shown = Array(files.prefix(4))
-        let rest = files.count - 4
-        LazyVGrid(columns: [GridItem(.fixed(cell), spacing: 4), GridItem(.fixed(cell), spacing: 4)], spacing: 4) {
-            ForEach(Array(shown.enumerated()), id: \.offset) { i, f in
-                DmPicture(file: f, width: cell, height: cell, all: files, index: i, overlay: i == 3 && rest > 0 ? "+\(rest)" : nil)
+        let widths = PictureRow.widths(files.map { PictureRow.dim($0.dim) })
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: PictureRow.gap) {
+                ForEach(Array(files.enumerated()), id: \.offset) { i, f in
+                    DmPicture(file: f, width: widths[i], height: PictureRow.height, all: files, index: i)
+                }
             }
         }
-        .frame(width: cell * 2 + 4)
+        .scrollBounceBehavior(.basedOnSize, axes: .horizontal)
+        .frame(height: PictureRow.height)
+        .frame(maxWidth: PictureRow.total(widths))
+        .accessibilityIdentifier("dm-picture-row")
     }
 }
 
