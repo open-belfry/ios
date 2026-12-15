@@ -77,7 +77,8 @@ final class ActivityAgentRunTests: XCTestCase {
             e(agent, 2100, t0, [["h", g], ["t", list], ["q", src], ["e", src, "", "mention"]] + (i % 2 == 0 ? [["p", sunny]] : []), "Leen: to-do \(i)")
         }
         evs += made
-        evs.append(e(agent, 9, t0, [["h", g], ["e", src, "", "reply"]], "done: the 22 to-dos are in the list"))
+        // a few seconds after its to-dos (at the same second the feed puts a message first, SPEC)
+        evs.append(e(agent, 9, t0 + 4, [["h", g], ["e", src, "", "reply"]], "done: the 22 to-dos are in the list"))
         evs += made.prefix(6).enumerated().map { i, m in e(sunny, 2101, t0 + 6000 + i, [["h", g], ["t", list], ["e", m.id], ["action", "done"]]) }
         let d = Derive(events: evs, context: WorldContext(me: me))
         let got = ActivityRuns.fold(d.feedRows(g, actions: true)).map { x -> String in

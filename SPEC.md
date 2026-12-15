@@ -3075,6 +3075,22 @@ to a member (never a guest, an agent, guest mode or the reader); elsewhere nothi
 - **The lock** (MSG-103): one through-the-belfry icon next to the name, for outside conversations
   and e-mail threads alike; its sheet has the approved words. The path sketch waits for Xavier.
 
+### 19.76 Personal to-dos (iOS, 2026-12-15; CH-102, open-belfry/server docs/encrypted.md §30; web chat 0b0c290; boards todos/my-todos-justme)
+
+- A personal to-do is the usual to-do (2100 = the to-do, its title as content; 2101 = claim / unclaim
+  / done / undone / delete with `e`; 2103 = a comment with `e`) carried as a RUMOR in Notes to myself,
+  by the same path as a note (format 3: the 8572 copy to my own account; format 2: the gift wrap to
+  myself). Written with `p` = me only, no `h`, no `t`.
+- Read only when the rumor's pubkey is mine, it has no `h`, and no `p` other than mine; anything else
+  of kinds 2100–2103 in a people conversation is dropped (`vectors/personal-todos.json`, the web's,
+  unchanged: five steps, three drops). Shared history never counts. Not messages: no unread, no bubble.
+- Shown: in My to-dos under "On you", first, with "Just me" where a channel's name goes (a tap opens
+  Notes to myself; the ring sends done / undone); in Notes to myself as a card at the 2100's time
+  (ring, title, "Just me · To-do", its comments). My to-dos' ＋ opens New to-do with "Where": "Just me"
+  first and chosen, then my channels and groups.
+- The first build that reads them opens again, once, every format 3 copy of mine it had marked seen
+  (kv `dm-personal-reread`), and takes only their to-do rumors from them.
+
 ### 19.77 Activity lines in a channel's feed, folding and reactions (iOS, 2026-11-30; the lead's one rule for iOS, Android and the web; requirements UI-45, CH-85, CH-86; boards channels/activity-*; `vectors/activity.json` written here: copy it to Android and the web)
 
 - **Which events get a line.** To-dos of the channel's list (`t` = its list, `h` = the channel): a 2100 (made: "Ana made a to-do: Water the seedlings"); a 2101 `claim` (took: "Ana took Water the seedlings"); a 2101 `assign` with a `p` (gave: "Lina gave Fix the gate latch to Ben", the person's first name); a 2101 `done` ("Emma marked Plant the garlic done"). An RSVP going / maybe to an event whose card was sent to the channel ("Ben is going: Soup night", "Ben might go: Soup night"; can't-go gets no line); in the event's own chat every answer is a plain line ("You're going", "Lina Moreau is going"). A vote on the channel's proposal ("Chloé voted: Buy a cargo bike"). Joins are their own lines. **Never** a line for 2101 `unassign`, `working`, `undone` / `reopen`, `edit`, `delete`, nor 2103 comments, nor deletions. No merging of steps (Android's 120 s merge goes; folding replaces it).

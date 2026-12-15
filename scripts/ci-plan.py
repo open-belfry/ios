@@ -20,7 +20,7 @@ SMOKE_TESTS = "testKeyboardComposer testMessageMenu"
 MAP = [
     (r"App/Sources/Theme", "brand.*|feed|home", ""),
     (r"App/Sources/(InviteSheet|AgentUI)", "invite.*|membersinvite.*|addagent|myprofile", ""),
-    (r"App/Sources/(CharterUI|AppModel\+Charter)", "charter|whoagreed|agreement|welcomecharter|guest-apply|home", ""),
+    (r"App/Sources/(CharterUI|AppModel\+Charter)", "charter|whoagreed|agreement|welcomecharter|guest-apply|home|mytodos.*", ""),
     (r"App/Sources/WelcomeUI", "welcome.*", ""),
     (r"App/Sources/(Composer|MessageField)", "composer.*|feed|thread|mailreply", "testKeyboardComposer testAddMenu testEventChatTyping"),
     (r"App/Sources/(ChannelView|MessageRow|MarkdownText|MessageButtons|RefBox)", "feed|reactors|thread|threadscreen|website|reqclose|reqcloseconfirm|composer|mailfeed|town|linkboxes", "testMessageMenu testKeyboardComposer testReactorsLongPress testTownOpensAtEnd testRefInThread"),
@@ -30,6 +30,7 @@ MAP = [
     (r"App/Sources/(OneShapeUI|ChannelHeader|ActivityPreview|ActivityRunsUI)", "activityfolded|activityopen|feed|thread|threadscreen|pulldown|mailfeed|inbox.*|town|todos", ""),
     (r"App/Sources/(PullDown|ChannelPlaces|ChannelDetails|NotifySheet)", "inbox.*|pull.*|member-pulldown|pinned|chsettings|chvisibility|chpublic|notify|members|membersinvitech|todos|files|log|closedrequests|steward.*", "testStewardOutside"),
     (r"App/Sources/(TodoScreen|AppModel\+Due|AssignUI)", "todo.*|mytodos", "testTodoAssign"),
+    (r"App/Sources/PersonalTodosUI", "mytodos.*|e3notes", ""),
     (r"App/Sources/(TownDrawer|Tabs)", ".*drawer|home|town|calendar|groups|messagestab", "testDrawerSwipe testMenuRows testHomeDrawer testCalendarAndGroupsDrawer"),
     (r"App/Sources/(Nav2UI|AppModel\+Nav)", "bellsheet|belleverything|addchannel.*|channelpreview|channelpin|member-channelpin|.*drawer|messagestab|feed", "testDrawerSwipe"),
     (r"App/Sources/(HomeView|AppModel\+Home)", "home|homedrawer|guest-home|guest-applied|mytodos", "testHomeDrawer"),
