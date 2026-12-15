@@ -54,6 +54,8 @@ public enum PushRoute: Hashable, Sendable {
     case thread(String, root: String)
     /// A mention in a to-do's comment (CH-101): the to-do's screen, not the channel.
     case todo(String, task: String)
+    /// An event (cohost_invite, event_invite: …/#/events/<link>): the event's screen, by its link.
+    case event(link: String)
     case messages
     case home
 }
@@ -77,11 +79,12 @@ public enum Push {
                            event: s("event").flatMap { isHex64($0) ? $0 : nil }, from: s("from").flatMap { isHex64($0) ? $0 : nil }, url: s("url"))
     }
 
-    /// Where URL leads, if it is https://chat.<DOMAIN>/#/c/<id>[/m/<event>] or …/#/dm; else home.
+    /// Where URL leads, if it is https://chat.<DOMAIN>/#/c/<id>[/m/<event>], …/#/events/<link> or …/#/dm; else home.
     public static func route(_ url: String?, domain: String) -> PushRoute {
         guard let url, let u = URL(string: url), u.scheme == "https", u.host?.lowercased() == "chat." + domain.lowercased() else { return .home }
         let parts = (u.fragment ?? "").split(separator: "/").map(String.init)
         if parts == ["dm"] { return .messages }
+        if parts.count == 2, parts[0] == "events", let link = parts[1].removingPercentEncoding, References.linkRx.test(link) { return .event(link: link) }
         guard parts.count == 2 || parts.count == 4, parts[0] == "c", let id = parts[1].removingPercentEncoding, channelIdRx.test(id) else { return .home }
         if parts.count == 2 { return .channel(id, message: nil) }
         if parts[2] == "m", isHex64(parts[3]) { return .channel(id, message: parts[3]) }

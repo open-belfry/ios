@@ -111,5 +111,11 @@ final class PushVectorTests: XCTestCase {
         let t = String(repeating: "c", count: 64)
         XCTAssertEqual(Push.route("https://chat.belfry.sh/#/c/general/todo/\(t)", domain: "belfry.sh"), .todo("general", task: t))
         XCTAssertEqual(Push.route("https://chat.belfry.sh/#/c/general/todo/nothex", domain: "belfry.sh"), .home)
+        // cohost_invite / event_invite (push.md): the event's screen by its link; anything else stays home
+        XCTAssertEqual(Push.route("https://chat.belfry.sh/#/events/Ab3_x-9", domain: "belfry.sh"), .event(link: "Ab3_x-9"))
+        XCTAssertEqual(Push.route("https://chat.belfry.sh/#/events/a%2Fb", domain: "belfry.sh"), .home)
+        XCTAssertEqual(Push.route("https://chat.belfry.sh/#/events/abc/t/CODE", domain: "belfry.sh"), .home)
+        XCTAssertEqual(Push.route("https://chat.belfry.sh/#/events/" + String(repeating: "a", count: 81), domain: "belfry.sh"), .home)
+        XCTAssertEqual(Push.route("https://chat.enspiral.eu/#/events/abc", domain: "belfry.sh"), .home)
     }
 }
