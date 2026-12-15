@@ -570,7 +570,8 @@ struct RootView: View {
         case "cohostopen":
             model.tab = .calendar
             DispatchQueue.main.asyncAfter(deadline: .now() + 2) {
-                if let first = model.pendingCohostInvites.first { calendarPath.append(EventRoute(key: first.link)) }
+                let open = model.pendingCohostInvites.first { i in model.derive.eventByLink(i.link).map { !$0.hosts.contains(model.me) } ?? false }
+                if let open { calendarPath.append(EventRoute(key: open.link)) }
             }
         case "groups": model.tab = .groups
         // boards groups/new, groups/new-pick (canvas v183)

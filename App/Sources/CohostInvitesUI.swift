@@ -97,14 +97,17 @@ extension AppModel {
         default: n = 0
         }
         let d = derive
-        let events = d.eventsIn(.upcoming, now: .now).filter { !$0.hosts.contains(me) && $0.creator != me }
+        // demo: Sam hosts most demo events; the ones he doesn't come first (their banner opens in cohostopen)
+        let upcoming = d.eventsIn(.upcoming, now: .now).filter { $0.creator != me }
+        let events = upcoming.filter { !$0.hosts.contains(me) } + upcoming.filter { $0.hosts.contains(me) }
         guard n > 0, !events.isEmpty else { return [] }
-        return (0..<n).map { k in
+        let made: [CohostInviteItem] = (0..<n).map { k in
             let e = events[k % events.count]
             let start = e.start + (k / events.count) * 7 * 86400
             return CohostInviteItem(id: "demo-co-\(k)", d: e.d, link: e.link, title: e.title, start: start,
                                     by: d.displayName(e.creator), picture: nil, at: Int.now - [7200, 86400, 86400, 7200, 4 * 86400][k % 5])
         }
+        return made.sorted { ($0.start ?? 0) < ($1.start ?? 0) }
     }
 }
 
