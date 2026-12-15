@@ -181,8 +181,14 @@ public final class Relay: NSObject, @unchecked Sendable, URLSessionWebSocketDele
 
     private func resubscribe() {
         lock.lock(); let all = subs; lock.unlock()
-        for (id, old) in all {
+        for id in all.keys.sorted() {
+            guard let old = all[id] else { continue }
             let f = refilter?(id) ?? old
+            if f.isEmpty {
+                lock.lock(); subs[id] = nil; lock.unlock()
+                send(["CLOSE", id])
+                continue
+            }
             lock.lock(); if subs[id] != nil { subs[id] = f }; lock.unlock()
             send(["REQ", id] + f)
         }

@@ -32,4 +32,41 @@ final class LiveSubTests: XCTestCase {
         XCTAssertEqual(EncEngine.Held.fork(key).code, "list fork")
         XCTAssertFalse(EncEngine.Held.noDevice(key).code.contains(key))
     }
+
+    func testLiveSubscriptionChunksStayWithinMaxFiltersPerReq() {
+        let fs: [[String: Any]] = (0..<15).map { ["kinds": [$0]] }
+        let chunks = SyncEngine.chunkFilters(fs)
+        XCTAssertEqual(chunks.count, 2)
+        XCTAssertEqual(chunks[0].count, SyncEngine.maxFiltersPerReq)
+        XCTAssertEqual(chunks[1].count, 5)
+        XCTAssertEqual(SyncEngine.liveSubId(.main, part: 0), "live-main")
+        XCTAssertEqual(SyncEngine.liveSubId(.main, part: 1), "live-main-2")
+        XCTAssertEqual(SyncEngine.livePartIndex("live-main", for: .main), 0)
+        XCTAssertEqual(SyncEngine.livePartIndex("live-main-2", for: .main), 1)
+        XCTAssertNil(SyncEngine.livePartIndex("live-groups", for: .main))
+    }
+
+    func testOutboxSendsKeyEnvelopesBeforeMessagesAndPacksBeforeAnswersOnTie() async {
+        // Deliberately invert localId order so localId alone would send 8572 before 8571 and 8575 before 8573
+        let items = [
+            OutboxItem(localId: "a-msg", target: .main, kind: Enc.msg, content: "", tags: [], createdAt: 1000, status: .queued, dm: "r1"),
+            OutboxItem(localId: "z-key", target: .main, kind: Enc.key, content: "", tags: [], createdAt: 1000, status: .queued, dm: "r1"),
+            OutboxItem(localId: "a-ans", target: .main, kind: Enc.answer, content: "", tags: [], createdAt: 1000, status: .queued, dm: nil),
+            OutboxItem(localId: "z-pack", target: .main, kind: Enc.pack, content: "", tags: [], createdAt: 1000, status: .queued, dm: nil),
+        ]
+        var order = [Int]()
+        _ = await OutboxPass.run(items) { item in
+            order.append(item.kind)
+            return .ok(nil)
+        }
+        XCTAssertEqual(order, [Enc.key, Enc.msg, Enc.pack, Enc.answer])
+    }
+
+    func testTransientSignerErrorsAreNotPermanent() {
+        XCTAssertTrue(DirectMessages.isTransientSignerError(BelfryError.signer("connection closed")))
+        XCTAssertTrue(DirectMessages.isTransientSignerError(BelfryError.signer("timeout: signer")))
+        XCTAssertFalse(DirectMessages.isTransientSignerError(BelfryError.invalid("bad mac")))
+        let me = String(repeating: "c", count: 64)
+        XCTAssertEqual(DmReactions.removeTags(reaction: "rx1", participants: [me], me: me), [["e", "rx1"], ["k", "7"], ["p", me]])
+    }
 }

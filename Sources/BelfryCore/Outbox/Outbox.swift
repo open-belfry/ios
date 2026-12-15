@@ -251,7 +251,21 @@ public enum OutboxPass {
         var relayDownForOthers = Set<Target>() // by anything else: direct messages still go
         var signerOut = false
         func replace(_ next: OutboxItem) { box = box.map { $0.localId == next.localId ? next : $0 } }
-        for first in items.sorted(by: { $0.createdAt != $1.createdAt ? $0.createdAt < $1.createdAt : $0.localId < $1.localId }) {
+        func kindOrder(_ kind: Int) -> Int {
+            switch kind {
+            case Enc.key: return 0
+            case Enc.msg: return 1
+            case Enc.pack: return 2
+            case Enc.answer: return 3
+            default: return 1
+            }
+        }
+        for first in items.sorted(by: {
+            if $0.createdAt != $1.createdAt { return $0.createdAt < $1.createdAt }
+            let ka = kindOrder($0.kind), kb = kindOrder($1.kind)
+            if ka != kb { return ka < kb }
+            return $0.localId < $1.localId
+        }) {
             var item = first
             if let current {
                 guard let now = current(first) else { box.removeAll { $0.localId == first.localId }; continue }

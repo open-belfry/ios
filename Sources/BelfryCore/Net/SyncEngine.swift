@@ -550,7 +550,12 @@ public final class SyncEngine: @unchecked Sendable {
                 if let why = localRefuse?(signed) { throw BelfryError.relay(why) }
                 return signed
             }
-            try await publish(item.target, signed, step: step)
+            do {
+                try await publish(item.target, signed, step: step)
+            } catch let e as BelfryError where Outbox.classify(e.relayMessage) == .duplicate {
+                onPublished?(signed)
+                throw e
+            }
             onPublished?(signed)
             return signed
         }
@@ -832,6 +837,28 @@ public final class SyncEngine: @unchecked Sendable {
 
     private lazy var fullSync: Set<Target> = Set((db.get("full-sync", as: [String].self) ?? []).compactMap { Target(rawValue: $0) })
 
+    /// Community relays (rnostr) cap filters per REQ at 10 (docs/encrypted.md; web sync.ts MAX_FILTERS).
+    public static let maxFiltersPerReq = 10
+
+    /// Splits a filter list into chunks of at most `max` filters so no single REQ exceeds relay limits.
+    public static func chunkFilters(_ fs: [[String: Any]], max: Int = maxFiltersPerReq) -> [[[String: Any]]] {
+        guard !fs.isEmpty else { return [] }
+        let step = Swift.max(1, max)
+        return stride(from: 0, to: fs.count, by: step).map { Array(fs[$0..<min($0 + step, fs.count)]) }
+    }
+
+    public static func liveSubId(_ t: Target, part: Int) -> String {
+        part == 0 ? "live-" + t.rawValue : "live-\(t.rawValue)-\(part + 1)"
+    }
+
+    static func livePartIndex(_ id: String, for t: Target) -> Int? {
+        let base = "live-" + t.rawValue
+        if id == base { return 0 }
+        let prefix = base + "-"
+        guard id.hasPrefix(prefix), let n = Int(id.dropFirst(prefix.count)), n >= 2 else { return nil }
+        return n - 1
+    }
+
     func sinceFor(_ t: Target, _ kinds: [Int], back: Int) -> Int {
         lock.lock(); let full = fullSync.contains(t); lock.unlock()
         return full ? 0 : max(0, latest(kinds) - back)
@@ -1013,8 +1040,27 @@ public final class SyncEngine: @unchecked Sendable {
         for (t, r) in rs where r.isUp && (target == nil || target == t) { subscribe(t, r) }
     }
 
+    private var livePartCount = [Target: Int]()
+    private var livePendingEose = [Target: Set<String>]()
+
     func subscribe(_ t: Target, _ r: Relay) {
-        r.subscribe("live-" + t.rawValue, filters: filters(t) + (encFilters?(t) ?? []))
+        let all = filters(t) + (encFilters?(t) ?? [])
+        let parts = SyncEngine.chunkFilters(all)
+        let ids = parts.indices.map { SyncEngine.liveSubId(t, part: $0) }
+        let prevCount = lock.withLock { () -> Int in
+            let prev = livePartCount[t] ?? 0
+            livePartCount[t] = parts.count
+            livePendingEose[t] = Set(ids)
+            return prev
+        }
+        for (i, part) in parts.enumerated() {
+            r.subscribe(ids[i], filters: part)
+        }
+        if prevCount > parts.count {
+            for i in parts.count..<prevCount {
+                r.unsubscribe(SyncEngine.liveSubId(t, part: i))
+            }
+        }
         // typing in my direct conversations: ephemeral wraps to me, from a few seconds ago on
         // and format 3's 28572s to me (docs/typing.md §7)
         if t == .main { r.subscribe("typing-dm", filters: [["kinds": [Typing.wrapKind, Enc.typing], "#p": [me], "since": Int.now - 5]]) }
@@ -1147,12 +1193,19 @@ public final class SyncEngine: @unchecked Sendable {
             self.eose(t, sub, relay: r)
         }
         r.refilter = { [weak self] id in
-            guard let self, id == "live-" + t.rawValue else { return nil }
+            guard let self, let part = SyncEngine.livePartIndex(id, for: t) else { return nil }
             // from 0 until one answer after AUTH came in this run; a later reconnect asks from
             // `since`, which that answer made safe (replaying 2000 events at every reconnect kept
             // the phone busy and live events late)
-            self.lock.lock(); let had = self.authedAnswer.contains(t); self.lock.unlock()
-            return self.filters(t, fromStart: !had) + (self.encFilters?(t) ?? [])
+            let had = self.lock.withLock { self.authedAnswer.contains(t) }
+            let parts = SyncEngine.chunkFilters(self.filters(t, fromStart: !had) + (self.encFilters?(t) ?? []))
+            if part == 0 {
+                self.lock.withLock {
+                    self.livePartCount[t] = parts.count
+                    self.livePendingEose[t] = Set(parts.indices.map { SyncEngine.liveSubId(t, part: $0) })
+                }
+            }
+            return part < parts.count ? parts[part] : []
         }
     }
 
@@ -1234,7 +1287,19 @@ public final class SyncEngine: @unchecked Sendable {
             }
             return
         }
-        if sub.hasPrefix("live-"), r.authed { lock.lock(); authedAnswer.insert(t); if relays[t] === r { liveAnswer[t] = connNumber[t] }; lock.unlock() }
+        if sub.hasPrefix("live-"), r.authed {
+            let done = lock.withLock { () -> Bool in
+                if var pending = livePendingEose[t], !pending.isEmpty {
+                    pending.remove(sub)
+                    livePendingEose[t] = pending
+                    if !pending.isEmpty { return false }
+                }
+                authedAnswer.insert(t)
+                if relays[t] === r { liveAnswer[t] = connNumber[t] }
+                return true
+            }
+            guard done else { return }
+        }
         eose(t, sub)
     }
     static var authGrace: TimeInterval = 5

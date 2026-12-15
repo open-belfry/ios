@@ -127,6 +127,8 @@ public struct DmReactions: Codable, Hashable, Sendable {
 
     /// The rumor's tags for taking reaction REACTION back.
     public static func removeTags(reaction: String, participants: [String], me: String) -> [Tag] {
-        [["e", reaction], ["k", "7"]] + participants.filter { $0 != me }.map { ["p", $0] }
+        let others = participants.filter { $0 != me }
+        let pTags = (others.isEmpty && participants.contains(me) ? [me] : others).map { ["p", $0] }
+        return [["e", reaction], ["k", "7"]] + pTags
     }
 }
