@@ -89,8 +89,10 @@ jobs:
 
   sim:
     name: Simulator (${{ matrix.part.name }})
-    needs: plan
-    if: needs.plan.outputs.parts != '[]'
+    # after core and TestFlight (2026-12-15): the xcode-27 pool often has one machine free, and a job
+    # queued 15 min behind another is cancelled (core was, on main, five times in a day)
+    needs: [plan, core, testflight]
+    if: always() && needs.plan.result == 'success' && needs.plan.outputs.parts != '[]'
     strategy:
       fail-fast: false
       matrix:
