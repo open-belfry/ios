@@ -2999,6 +2999,11 @@ read it. No app sent or (on iPhone and the web) read kind 8576.
 
 Tests: `DmReceiptsTests`, `EncVectorTests` (a receipt's 8572s differ from a message's only by the outer tags).
 
+- **MSG-109** (receipts.md §1, server da0ab86; 2026-12-16): agents never count for the ticks, except
+  in a people conversation where every other participant is an agent (a DM with an agent): there
+  their 8576 receipts count like a person's. A person among the others, a group or a channel: never
+  (`Receipts.agentsCount`; vectors/receipts.json = chat 02b2627, sha256 bf4c0136…bf29).
+
 ### 19.73 Encryption screens, Xavier's board changes of 2026-12-07 (iOS; = belfry-android SPEC at d72a5b98; Messages v34–v38, Encrypted v50; ENC-26)
 
 - **No "Not sealed" mark** under a message ("It should always be sealed. So remove that."): no mark and

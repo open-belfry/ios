@@ -116,6 +116,13 @@ public enum Receipts {
     public static let openedKind = 8577
     public static let maxMembers = SendMark.receiptsLimit
 
+    /// MSG-109 (receipts.md §1, server da0ab86): in a people conversation whose other participants
+    /// are all agents, the agents' receipts count for the ticks. Groups and channels: never.
+    public static func agentsCount(_ m: ReceiptMarkInput) -> Bool {
+        let agents = Set(m.agents)
+        return m.where == .people && !m.others.isEmpty && m.others.allSatisfy { agents.contains($0) }
+    }
+
     public static func mark(_ m: ReceiptMarkInput) -> SendMark {
         switch m.sent {
         case .failed: return .failed
@@ -143,7 +150,9 @@ public enum Receipts {
             return !to.isEmpty && n == to.count ? .read : n > 0 ? .someRead : .two
         }
         if (m.where == .channel || m.where == .privateGroup) && (m.members ?? 0) > maxMembers { return .one }
-        let skip = Set(m.agents + m.reading)
+        // MSG-109 (§1): agents never count, except in a people conversation where every other
+        // participant is an agent (a DM with an agent): there they count like people
+        let skip = Set((Receipts.agentsCount(m) ? [] : m.agents) + m.reading)
         let people = m.others.filter { !skip.contains($0) }
         let delivered = people.filter { (m.receipts[$0]?.delivered ?? 0) >= m.at }
         if delivered.isEmpty { return .one }

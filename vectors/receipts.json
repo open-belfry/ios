@@ -1,5 +1,5 @@
 {
- "about": "The ticks under my messages (open-belfry/server docs/receipts.md, MSG-80…86; Messages canvas v23). Shared by web, iPhone and Android. Written by belfry-webapp 2026-11-30 from receipts.md b3c1fc5 + c8b006a. Times are unix seconds. Marks: clock, one, two, half (first tick blue), blue, failed. A receipt is {delivered, read: number|'off', threads: {root: seconds}} with the highest values ever seen per author.",
+ "about": "The ticks under my messages (open-belfry/server docs/receipts.md, MSG-80…86; Messages canvas v23). Shared by web, iPhone and Android. Written by belfry-webapp 2026-11-30 from receipts.md b3c1fc5 + c8b006a. Times are unix seconds. Marks: clock, one, two, half (first tick blue), blue, failed. A receipt is {delivered, read: number|'off', threads: {root: seconds}} with the highest values ever seen per author. MSG-109 (receipts.md §1, server da0ab86): in a private conversation (people) where every other person is an agent, the agents' receipts count like a person's; with any person among the others, and in groups and channels, agents never count.",
  "marks": [
   {
    "name": "queued at the relay: the clock",
@@ -702,6 +702,145 @@
     }
    },
    "expect": "two"
+  },
+  {
+   "name": "MSG-109 dm with only an agent: no receipt → one",
+   "input": {
+    "where": "people",
+    "sent": "ok",
+    "at": 1000,
+    "others": [
+     "9999999999999999999999999999999999999999999999999999999999999999"
+    ],
+    "agents": [
+     "9999999999999999999999999999999999999999999999999999999999999999"
+    ]
+   },
+   "expect": "one"
+  },
+  {
+   "name": "MSG-109 dm with only an agent: delivered → two grey",
+   "input": {
+    "where": "people",
+    "sent": "ok",
+    "at": 1000,
+    "others": [
+     "9999999999999999999999999999999999999999999999999999999999999999"
+    ],
+    "agents": [
+     "9999999999999999999999999999999999999999999999999999999999999999"
+    ],
+    "receipts": {
+     "9999999999999999999999999999999999999999999999999999999999999999": {
+      "delivered": 1000,
+      "read": 900,
+      "threads": {}
+     }
+    }
+   },
+   "expect": "two"
+  },
+  {
+   "name": "MSG-109 dm with only an agent: read → blue",
+   "input": {
+    "where": "people",
+    "sent": "ok",
+    "at": 1000,
+    "others": [
+     "9999999999999999999999999999999999999999999999999999999999999999"
+    ],
+    "agents": [
+     "9999999999999999999999999999999999999999999999999999999999999999"
+    ],
+    "receipts": {
+     "9999999999999999999999999999999999999999999999999999999999999999": {
+      "delivered": 1000,
+      "read": 1000,
+      "threads": {}
+     }
+    }
+   },
+   "expect": "blue"
+  },
+  {
+   "name": "MSG-109 conversation with a person and an agent: the agent doesn't count",
+   "input": {
+    "where": "people",
+    "sent": "ok",
+    "at": 1000,
+    "others": [
+     "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+     "9999999999999999999999999999999999999999999999999999999999999999"
+    ],
+    "agents": [
+     "9999999999999999999999999999999999999999999999999999999999999999"
+    ],
+    "receipts": {
+     "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa": {
+      "delivered": 1000,
+      "read": 900,
+      "threads": {}
+     },
+     "9999999999999999999999999999999999999999999999999999999999999999": {
+      "delivered": 1000,
+      "read": 1000,
+      "threads": {}
+     }
+    }
+   },
+   "expect": "two"
+  },
+  {
+   "name": "MSG-109 group with a person and an agent: the agent doesn't count",
+   "input": {
+    "where": "private-group",
+    "sent": "ok",
+    "at": 1000,
+    "others": [
+     "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+     "9999999999999999999999999999999999999999999999999999999999999999"
+    ],
+    "agents": [
+     "9999999999999999999999999999999999999999999999999999999999999999"
+    ],
+    "members": 3,
+    "receipts": {
+     "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa": {
+      "delivered": 1000,
+      "read": 900,
+      "threads": {}
+     },
+     "9999999999999999999999999999999999999999999999999999999999999999": {
+      "delivered": 1000,
+      "read": 1000,
+      "threads": {}
+     }
+    }
+   },
+   "expect": "two"
+  },
+  {
+   "name": "MSG-109 group with only an agent: agents never count in groups",
+   "input": {
+    "where": "private-group",
+    "sent": "ok",
+    "at": 1000,
+    "others": [
+     "9999999999999999999999999999999999999999999999999999999999999999"
+    ],
+    "agents": [
+     "9999999999999999999999999999999999999999999999999999999999999999"
+    ],
+    "members": 2,
+    "receipts": {
+     "9999999999999999999999999999999999999999999999999999999999999999": {
+      "delivered": 1000,
+      "read": 1000,
+      "threads": {}
+     }
+    }
+   },
+   "expect": "one"
   }
  ],
  "receipt_of": [
