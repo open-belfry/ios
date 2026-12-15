@@ -66,8 +66,9 @@ MAP = [
     (r"App/Sources/AppModel\+Push", "notifications", ""),
 ]
 DOCS = re.compile(r"(\.md$|^LICENSE|^\.gitignore$|^tools/)")
-CORE = re.compile(r"^(Sources/|Tests/|vectors/|Package\.(swift|resolved)$)")
-APP = re.compile(r"^(App/Sources/|App/NotificationService/|Sources/|project\.yml$|Package\.(swift|resolved)$)")
+# a change to the workflow itself runs the core tests and the app build (and TestFlight on main)
+CORE = re.compile(r"^(Sources/|Tests/|vectors/|\.github/workflows/|Package\.(swift|resolved)$)")
+APP = re.compile(r"^(App/Sources/|App/NotificationService/|Sources/|\.github/workflows/|project\.yml$|Package\.(swift|resolved)$)")
 PER_JOB = 45  # app launches one simulator job takes in about ten minutes
 
 

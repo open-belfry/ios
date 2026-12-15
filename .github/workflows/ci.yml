@@ -58,18 +58,22 @@ jobs:
     concurrency:
       group: ci-${{ github.ref }}-core
       cancel-in-progress: true
-    runs-on: macos-15
+    # xcode-27, as sim and testflight (the lead, 2026-12-15): macos-15 gave no runner five times in a day
+    runs-on: xcode-27
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
-      - name: Xcode
-        run: sudo xcode-select -s "$XCODE" && xcodebuild -version
+      - name: Xcode 27
+        run: |
+          XCODE=$(ls -d /Applications/Xcode_27*.app 2>/dev/null | grep -v -i beta | grep -E 'Xcode_27(\.[0-9]+)?\.app$' | sort -V | tail -1)
+          [ -n "$XCODE" ] || { echo "no Xcode 27 on this runner"; ls /Applications | grep -i xcode; exit 1; }
+          sudo xcode-select -s "$XCODE" && xcodebuild -version
       # the checkout path is in the cache (module cache, PCH): a moved repository (opencollective/belfry-ios
       # → open-belfry/ios, 2026-11-30) failed on the old path, so the key names the repository
       - uses: actions/cache@v4
         with:
           path: .build
-          key: spm-${{ github.event.repository.name }}-${{ runner.os }}-${{ hashFiles('Package.swift', 'Package.resolved') }}
+          key: spm-x27-${{ github.event.repository.name }}-${{ runner.os }}-${{ hashFiles('Package.swift', 'Package.resolved') }}
       - name: swift test
         run: |
           set -o pipefail

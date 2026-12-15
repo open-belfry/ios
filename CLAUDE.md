@@ -77,7 +77,7 @@ This Linux box has no Xcode. Push and let GitHub Actions build (`gh run watch`, 
   `scripts/ci-plan.py`. **Keep its MAP current** (file → the screens and UI tests it can touch)
   when a screen moves to another file or a screenshot scenario is added; shared files (Kit, Theme,
   RootView, AppModel, the core) get a small smoke set.
-- `core`: `swift test` on macos-15 (Xcode 16.4, Swift 6.1), only when `Sources/`, `Tests/`,
+- `core`: `swift test` on the xcode-27 runner (Xcode 27; macos-15 until 2026-12-15, when it gave no runner five times in a day), only when `Sources/`, `Tests/`,
   `vectors/` or the package changed. Core is Swift language mode 5.
 - `sim` (xcode-27 runner, Xcode 27; the TestFlight job too, Apple requires the iOS 27 SDK from April 2027): boots the simulator, `xcodegen generate`, `xcodebuild …
   build-for-testing` (the simulator boots meanwhile), then `scripts/screenshots.sh` with `SHOTS`
