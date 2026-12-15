@@ -94,7 +94,7 @@ struct MessageRow: View {
                 if !m.eventRefs.isEmpty {
                     ForEach(m.eventRefs, id: \.self) { r in EventCardView(ref: r) }
                 }
-                MediaBlock(media: m.media)
+                MediaBlock(media: m.media).environment(\.pictureBleed, 26)   // the row's 16 + the 10 before its trailing Spacer
                 if let e = m.edited { Text("edited").font(.caption2).foregroundStyle(.secondary).accessibilityLabel("Edited \(Format.ago(e))") }
                 let extra = d.extraTopics(m, openTopic: openTopic)
                 if !extra.isEmpty {

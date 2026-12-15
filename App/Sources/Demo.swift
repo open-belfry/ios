@@ -11,16 +11,27 @@ typealias Channel = BelfryCore.Group
 enum DemoPictures {
     static func url(_ name: String) -> String { "https://demo.belfry.sh/media/\(name).jpg" }
 
+    /// The website's screenshots in #website: a desktop page, a phone page, a wide banner, a square.
+    static let screenshots: [(name: String, size: CGSize)] = [
+        ("site-home", CGSize(width: 1280, height: 800)), ("site-phone", CGSize(width: 600, height: 1200)),
+        ("site-banner", CGSize(width: 1600, height: 600)), ("site-map", CGSize(width: 900, height: 900)),
+    ]
+
     static func prepare() {
         let names = ["cover-repair", "p1", "p2", "p3", "p4", "p5"]
         for (i, n) in names.enumerated() {
             ImageCache.shared.put(url(n), draw(i, wide: n.hasPrefix("cover")))
         }
+        for (i, s) in screenshots.enumerated() { ImageCache.shared.put(url(s.name), draw(i + 1, size: s.size)) }
     }
 
     /// A simple scene: a sky, a sun, the ground, a few shapes, in one of five palettes.
     static func draw(_ i: Int, wide: Bool) -> UIImage {
-        let size = wide ? CGSize(width: 1600, height: 900) : CGSize(width: 900, height: 900)
+        draw(i, size: wide ? CGSize(width: 1600, height: 900) : CGSize(width: 900, height: 900))
+    }
+
+    static func draw(_ i: Int, size: CGSize) -> UIImage {
+        let wide = size.width > size.height * 1.5
         let palettes: [(UIColor, UIColor, UIColor)] = [
             (UIColor(red: 0.98, green: 0.72, blue: 0.45, alpha: 1), UIColor(red: 0.55, green: 0.32, blue: 0.45, alpha: 1), UIColor(red: 0.25, green: 0.22, blue: 0.3, alpha: 1)),
             (UIColor(red: 0.62, green: 0.82, blue: 0.95, alpha: 1), UIColor(red: 0.3, green: 0.55, blue: 0.8, alpha: 1), UIColor(red: 0.3, green: 0.5, blue: 0.3, alpha: 1)),
@@ -470,7 +481,9 @@ enum Demo {
                     "**Website updated**: the opening hours are on the front page. Preview: \(preview)")
         let v2 = ev(helper, 9, now - day, [["h", "website"], ["a", site], button],
                     "New version with the summer photos (see the preview: \(preview)). An admin can approve it here or at https://belfry.demo.belfry.sh/website.")
-        let v3 = ev(helper, 9, now - 3600, [["h", "website"], ["a", site], button],
+        // four screenshots of the new pages, each its own shape (MSG-108: one row, not a 2 × 2 grid)
+        let siteShots: [Tag] = DemoPictures.screenshots.map { ["imeta", "url " + DemoPictures.url($0.name), "m image/jpeg", "dim \(Int($0.size.width))x\(Int($0.size.height))"] }
+        let v3 = ev(helper, 9, now - 3600, [["h", "website"], ["a", site], button] + siteShots,
                     "**Website updated**: the repair café has its own page, https://demo.belfry.sh/events/repair-cafe, and the map works again! Preview: \(preview) · live now at https://demo.belfry.sh")
         evs += [v1, v2, v3]
         let p1 = ev(ps["ana"]!, 1985, now - 3 * day + 600, Buttons.press(messageId: v1.id, author: helper.pubkey, group: "website", button: "publish").tags)

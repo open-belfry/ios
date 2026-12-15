@@ -706,7 +706,7 @@ struct MailCard: View {
                 Label("unverified sender", systemImage: "exclamationmark.triangle").font(.caption2).foregroundStyle(.orange)
             }
             if !text.isEmpty { MarkdownText(text: text) } else { Text("(empty)").foregroundStyle(.secondary) }
-            MediaBlock(media: it.m.media)
+            MediaBlock(media: it.m.media).environment(\.pictureBleed, 12)
             if let o = it.original {
                 Button { model.fullMail = FullMailRef(subject: it.subject, original: o) } label: {
                     Text("Show the whole e-mail").font(.footnote.weight(.semibold))

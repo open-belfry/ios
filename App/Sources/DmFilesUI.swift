@@ -39,7 +39,7 @@ struct DmFilesBlock: View {
         let failed = files.first { $0.failed != nil }
         VStack(alignment: mine ? .trailing : .leading, spacing: 6) {
             if pictures.count == 1, let f = pictures.first?.file { DmPicture(file: f, width: 240, all: pictures.compactMap(\.file), index: 0) }
-            else if pictures.count > 1 { DmPictureGrid(files: pictures.compactMap(\.file)) }
+            else if pictures.count > 1 { DmPictureGrid(files: pictures.compactMap(\.file), mine: mine) }
             ForEach(others) { d in
                 if let f = d.file {
                     if f.isAudio { DmAudioRow(file: f, mine: mine) } else { DmFileRow(file: f, mine: mine) }
@@ -96,7 +96,7 @@ struct DmPicture: View {
     var height: CGFloat? = nil
     var all: [DmFile] = []
     var index = 0
-    var overlay: String? = nil
+    var radius: CGFloat = 18
     @StateObject private var loader = DmFileLoader()
     @State private var open = false
 
@@ -115,15 +115,11 @@ struct DmPicture: View {
             } else {
                 Color(.secondarySystemBackground)
             }
-            if let overlay {
-                Color.black.opacity(0.45)
-                Text(overlay).font(.title2.weight(.semibold)).foregroundStyle(.white)
-            }
         }
         .frame(width: width, height: h)
         .background(Color(.secondarySystemBackground))
-        .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
-        .contentShape(RoundedRectangle(cornerRadius: 18))
+        .clipShape(RoundedRectangle(cornerRadius: radius, style: .continuous))
+        .contentShape(RoundedRectangle(cornerRadius: radius))
         .onTapGesture { if loader.data != nil { open = true } }
         .onAppear { loader.load(file, model) }
         .fullScreenCover(isPresented: $open) { DmPictureViewer(files: all.isEmpty ? [file] : all, start: index) }
@@ -133,19 +129,17 @@ struct DmPicture: View {
     }
 }
 
-/// Several pictures sent together: a 2 × 2 grid, "+N" on the fourth.
+/// Several pictures sent together (MSG-108, board messages/attach-thread): one row of 150 pt, each its
+/// own width from `dim`, running to the screen's edge and scrolling sideways; mine hug the right side.
 struct DmPictureGrid: View {
     let files: [DmFile]
+    var mine = false
     var body: some View {
-        let cell: CGFloat = 118
-        let shown = Array(files.prefix(4))
-        let rest = files.count - 4
-        LazyVGrid(columns: [GridItem(.fixed(cell), spacing: 4), GridItem(.fixed(cell), spacing: 4)], spacing: 4) {
-            ForEach(Array(shown.enumerated()), id: \.offset) { i, f in
-                DmPicture(file: f, width: cell, height: cell, all: files, index: i, overlay: i == 3 && rest > 0 ? "+\(rest)" : nil)
-            }
+        let widths = PictureRow.widths(files.map { PictureRow.dim($0.dim) })
+        PictureStrip(count: files.count, widths: widths, trailing: mine) { i, w in
+            DmPicture(file: files[i], width: w, height: PictureRow.height, all: files, index: i, radius: 12)
         }
-        .frame(width: cell * 2 + 4)
+        .accessibilityIdentifier("dm-picture-row")
     }
 }
 
