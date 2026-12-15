@@ -1320,6 +1320,9 @@ final class AppModel: ObservableObject {
     @Published var groupPowers = [String: GroupPowers]()
     /// Events whose co-host invitation I accepted in this run (the banner reads "You're a co-host").
     @Published var cohostAccepted = Set<String>()
+    /// My pending co-host invitations (GET /me/cohost-invites) and the account they belong to.
+    @Published var cohostInvites = [CohostInviteItem]()
+    var cohostInvitesOf = ""
     /// The check-in list per event (its d), from the last answer.
     @Published var attendeeLists = [String: AttendeeList]()
     /// Screenshots: the event screen's level / tab / sheet to show.

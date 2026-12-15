@@ -211,6 +211,12 @@ shot 56d-today-popover-dark todaypopover dark
 shot 100b-home-dark home dark
 shot 101-calendar calendar light
 shot 101b-calendar-dark calendar dark
+shot 101c-cohost-cal-two cohostcal light
+shot 101d-cohost-cal-many cohostcalmany light
+shot 101e-cohost-list cohostlist light
+shot 101f-cohost-list-dark cohostlist dark
+shot 101g-cohost-list-undo cohostundo light
+shot 101h-cohost-list-open cohostopen light
 shot 102-groups groups light
 shot 136-group-new groupnew light
 shot 136b-group-new-dark groupnew dark

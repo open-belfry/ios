@@ -215,7 +215,7 @@ struct PlaceDestinations: ViewModifier {
 
 /// Screens a place pushes by name (the Home tiles, the drawer's town rows, the person row).
 enum PlaceRoute: Hashable {
-    case messages, mentions, todos, members, charter, me, settings, archived, events, channels, accounts, about, almostIn, devices, linked, addChannel, newGroup
+    case messages, mentions, todos, members, charter, me, settings, archived, events, channels, accounts, about, almostIn, devices, linked, addChannel, newGroup, cohostInvites
 
     @MainActor @ViewBuilder var view: some View {
         switch self {
@@ -238,6 +238,7 @@ enum PlaceRoute: Hashable {
         case .channels: ChannelsSettings()
         case .addChannel: AddChannelScreen()
         case .newGroup: NewGroupScreen()
+        case .cohostInvites: CohostInvitesScreen()
         }
     }
 }

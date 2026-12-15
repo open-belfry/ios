@@ -21,6 +21,8 @@ struct CalendarView: View {
         let current = list.flatMap { lists.contains($0) ? $0 : nil } ?? lists[0]
         let events = week == 0 ? model.calendar(current) : pastOrFuture(current)
         List {
+            // pending co-host invitations, above the week (boards events/cohost-cal-two, -cal-many)
+            if !guest { CohostCalendarLines() }
             Section {
                 Picker("Which events", selection: Binding(get: { current }, set: { list = $0 })) {
                     ForEach(lists, id: \.self) { l in Text(label(l)).tag(l) }
@@ -73,8 +75,8 @@ struct CalendarView: View {
         }
         .sheet(isPresented: $newEvent) { EventFormSheet(editing: nil, channel: generalId) }
         .sheet(isPresented: $newMeeting) { MeetingFormSheet(channel: generalId) }
-        .refreshable { await model.refresh(); if guest { await model.loadPublicEvents() } }
-        .task { if guest { await model.loadPublicEvents() } }
+        .refreshable { await model.refresh(); if guest { await model.loadPublicEvents() } else { await model.loadCohostInvites() } }
+        .task { if guest { await model.loadPublicEvents() } else { await model.loadCohostInvites() } }
     }
 
     private func label(_ l: CalendarList) -> String {

@@ -74,12 +74,13 @@ extension AppModel {
         } else {
             do { _ = try await api.answerCohost(d: e.d, accept: accept) } catch let x as ApiError {
                 // nothing to answer any more: the banner goes, with the reason
-                if x.code == "no_invite" { eventViewers[e.d]?.cohostInvite = nil }
+                if x.code == "no_invite" { eventViewers[e.d]?.cohostInvite = nil; dropCohostInvite(d: e.d) }
                 return x.message
             } catch { return BelfryAPI.network }
         }
         eventViewers[e.d]?.cohostInvite = nil
         if let v = eventViewers[e.d] { engine?.db.set("event-viewer:" + e.d, v) }
+        dropCohostInvite(d: e.d)
         if accept {
             cohostAccepted.insert(e.d)
             UINotificationFeedbackGenerator().notificationOccurred(.success)

@@ -39,6 +39,62 @@ public struct ApiMe: Hashable, Sendable {
     public var cohostInvite: CohostInvite? = nil
 }
 
+/// One row of GET /me/cohost-invites: a pending co-host invitation and its event. Only what is
+/// checked is kept: `d` and `link` by the events link pattern, the title and the inviter's name as
+/// plain text cut short, the inviter's picture only as an https address; the answer's `url` is
+/// never kept (the app opens the event by its link).
+public struct CohostInviteItem: Codable, Hashable, Sendable, Identifiable {
+    public let id: String
+    public let d: String
+    public let link: String
+    public let title: String
+    /// the event's start (unix seconds); nil when the answer had none
+    public let start: Int?
+    public let by: String
+    public let picture: String?
+    public let at: Int
+
+    public init(id: String, d: String, link: String, title: String, start: Int?, by: String, picture: String?, at: Int) {
+        self.id = id; self.d = d; self.link = link; self.title = title; self.start = start; self.by = by; self.picture = picture; self.at = at
+    }
+
+    static let token = Rx("^[A-Za-z0-9_-]{1,80}$")
+
+    public static func parse(_ o: [String: Any]) -> CohostInviteItem? {
+        guard let id = o["id"] as? String, !id.isEmpty, (id as NSString).length <= 100,
+              let d = o["d"] as? String, token.test(d), let link = o["link"] as? String, token.test(link) else { return nil }
+        let byo = o["by"] as? [String: Any] ?? [:]
+        let name = (byo["name"] as? String ?? "").jsTrim().sliceUnits(80)
+        let title = (o["title"] as? String ?? "").jsTrim().sliceUnits(120)
+        let pic = (byo["picture"] as? String).flatMap { $0.hasPrefix("https://") && ($0 as NSString).length <= 400 ? $0 : nil }
+        return CohostInviteItem(id: id, d: d, link: link, title: title.isEmpty ? "An event" : title, start: when(o["start"]),
+                                by: name.isEmpty ? "A host" : name, picture: pic, at: BelfryAPI.int(o["at"]) ?? 0)
+    }
+
+    /// The event's start as the belfry writes it (Python isoformat: "…Z", an offset, no zone = UTC,
+    /// or a day alone), or unix seconds.
+    static func when(_ v: Any?) -> Int? {
+        if let n = BelfryAPI.int(v) { return n }
+        guard var t = v as? String, !t.isEmpty, (t as NSString).length <= 40 else { return nil }
+        if t.count == 10 { t += "T00:00:00Z" }
+        else if !(t.hasSuffix("Z") || Rx("[+-]\\d\\d:\\d\\d$").test(t)) { t += "Z" }
+        let f = ISO8601DateFormatter()
+        if let d = f.date(from: t) { return Int(d.timeIntervalSince1970) }
+        f.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        return f.date(from: t).map { Int($0.timeIntervalSince1970) }
+    }
+
+    /// The answer's list, soonest event first (as the belfry sends it; resorted in case), one row per id.
+    public static func list(_ body: [String: Any]) -> [CohostInviteItem] {
+        var seen = Set<String>()
+        let all = (body["invites"] as? [[String: Any]] ?? []).compactMap(parse).filter { seen.insert($0.id).inserted }
+        return all.enumerated().sorted { a, b in
+            let x = a.element.start ?? Int.max, y = b.element.start ?? Int.max
+            return x != y ? x < y : a.offset < b.offset
+        }.map(\.element)
+    }
+}
+
 /// `me.cohost_invite`: who invited me to co-host and when. The inviter's name only (never a key).
 public struct CohostInvite: Codable, Hashable, Sendable {
     public let id: String
@@ -231,6 +287,14 @@ public extension BelfryAPI {
                 "not_member": "Only members of the belfry can co-host.", "relay": "The event could not be reached just now. Try again."])
         }
         return b["host"] as? Bool ?? (b["state"] as? String == "accepted")
+    }
+
+    /// Every pending co-host invitation of mine, soonest event first (GET /me/cohost-invites,
+    /// docs/checkin.md 2026-12-15). Answering stays `answerCohost` on each event.
+    public func myCohostInvites() async throws -> [CohostInviteItem] {
+        let a = try await signed(config.apiBase + "/me/cohost-invites")
+        guard a.ok, let b = a.body else { throw BelfryAPI.eventFail(a, "The invitations could not be read. Try again.") }
+        return CohostInviteItem.list(b)
     }
 
     /// A co-host invitation link: for one person, for a day. Whoever opens it becomes a host.
