@@ -482,8 +482,8 @@ enum Demo {
         let v2 = ev(helper, 9, now - day, [["h", "website"], ["a", site], button],
                     "New version with the summer photos (see the preview: \(preview)). An admin can approve it here or at https://belfry.demo.belfry.sh/website.")
         // four screenshots of the new pages, each its own shape (MSG-108: one row, not a 2 × 2 grid)
-        let shots: [Tag] = DemoPictures.screenshots.map { ["imeta", "url " + DemoPictures.url($0.name), "m image/jpeg", "dim \(Int($0.size.width))x\(Int($0.size.height))"] }
-        let v3 = ev(helper, 9, now - 3600, [["h", "website"], ["a", site], button] + shots,
+        let siteShots: [Tag] = DemoPictures.screenshots.map { ["imeta", "url " + DemoPictures.url($0.name), "m image/jpeg", "dim \(Int($0.size.width))x\(Int($0.size.height))"] }
+        let v3 = ev(helper, 9, now - 3600, [["h", "website"], ["a", site], button] + siteShots,
                     "**Website updated**: the repair café has its own page, https://demo.belfry.sh/events/repair-cafe, and the map works again! Preview: \(preview) · live now at https://demo.belfry.sh")
         evs += [v1, v2, v3]
         let p1 = ev(ps["ana"]!, 1985, now - 3 * day + 600, Buttons.press(messageId: v1.id, author: helper.pubkey, group: "website", button: "publish").tags)
