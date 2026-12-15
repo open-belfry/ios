@@ -28,30 +28,78 @@ struct MediaBlock: View {
     }
 }
 
-/// Several pictures of one message (MSG-108): one row, one height, each picture its own width from
-/// its imeta `dim` (known before it loads), the row scrolling sideways when it is wider than the
-/// message. A tap opens the viewer at that picture.
+/// How far a picture row runs past its column on the trailing side: to the screen's edge in a
+/// feed (16), to the card's edge in an e-mail card (12). Boards one-shape/channel-pictures,
+/// messages/email-pictures, messages/attach-thread (MSG-108): the last picture is cut by that edge.
+private struct PictureBleedKey: EnvironmentKey { static let defaultValue: CGFloat = 16 }
+extension EnvironmentValues {
+    var pictureBleed: CGFloat {
+        get { self[PictureBleedKey.self] }
+        set { self[PictureBleedKey.self] = newValue }
+    }
+}
+
+/// One row of pictures (MSG-108): one height, each picture as wide as its `dim` says (known before
+/// it loads), the row running to the edge and scrolling sideways. Shared by channel messages,
+/// e-mails and direct messages; `tile(i, width)` draws picture i.
+struct PictureStrip<Tile: View>: View {
+    @Environment(\.pictureBleed) private var bleed
+    let count: Int
+    let widths: [Double]
+    var height: Double = PictureRow.height
+    /// My own pictures in a conversation hug the trailing side while they fit (no run to the edge).
+    var trailing = false
+    @ViewBuilder let tile: (Int, Double) -> Tile
+
+    var body: some View {
+        let total = PictureRow.total(widths)
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: PictureRow.gap) {
+                ForEach(0..<count, id: \.self) { i in
+                    tile(i, widths[i])
+                        .accessibilityLabel("Picture \(i + 1) of \(count)")
+                        .accessibilityHint("Opens the picture")
+                        .accessibilityAddTraits(.isButton)
+                }
+            }
+        }
+        .contentMargins(.trailing, trailing ? 0 : bleed, for: .scrollContent)
+        .scrollBounceBehavior(.basedOnSize, axes: .horizontal)
+        .frame(height: height)
+        .modifier(StripWidth(trailing: trailing, total: total, bleed: bleed))
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("\(count) pictures, scroll sideways for more")
+    }
+}
+
+private struct StripWidth: ViewModifier {
+    let trailing: Bool
+    let total: Double
+    let bleed: CGFloat
+    func body(content: Content) -> some View {
+        if trailing {
+            content.frame(maxWidth: total, alignment: .trailing)
+        } else {
+            content.padding(.trailing, -bleed)
+        }
+    }
+}
+
+/// Several pictures of one message (MSG-108, board one-shape/channel-pictures): one row of 140 pt.
+/// A tap opens the viewer at that picture.
 struct PictureGrid: View {
     @EnvironmentObject var model: AppModel
     let pictures: [Media]
+    static let height: Double = 140
 
     var body: some View {
-        let widths = PictureRow.widths(pictures.map { ($0.w, $0.h) })
-        ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: PictureRow.gap) {
-                ForEach(Array(pictures.enumerated()), id: \.offset) { i, _ in tile(i, widths[i]) }
-            }
-        }
-        .scrollBounceBehavior(.basedOnSize, axes: .horizontal)
-        .frame(height: PictureRow.height)
-        .frame(maxWidth: PictureRow.total(widths), alignment: .leading)
-        .accessibilityElement(children: .contain)
-        .accessibilityIdentifier("picture-grid")
+        let widths = PictureRow.widths(pictures.map { ($0.w, $0.h) }, height: PictureGrid.height)
+        PictureStrip(count: pictures.count, widths: widths, height: PictureGrid.height) { i, w in tile(i, w) }
+            .accessibilityIdentifier("picture-grid")
     }
 
     private func tile(_ i: Int, _ width: Double) -> some View {
-        let m = pictures[i]
-        return CachedImage(url: URL(string: m.url)) { phase in
+        CachedImage(url: URL(string: pictures[i].url)) { phase in
             switch phase {
             // its own shape: only a picture without dim (4:3 until known) or past the bounds is trimmed
             case .success(let img): img.resizable().scaledToFill()
@@ -59,17 +107,14 @@ struct PictureGrid: View {
             default: Color.secondary.opacity(0.12)
             }
         }
-        .frame(width: width, height: PictureRow.height)
+        .frame(width: width, height: PictureGrid.height)
         .background(Color.secondary.opacity(0.12))
-        .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
         .contentShape(Rectangle())
         .onTapGesture {
             hideKeyboard()
             model.lightbox = Lightbox(urls: pictures.map(\.url), index: i)
         }
-        .accessibilityLabel(m.name ?? "Photo \(i + 1) of \(pictures.count)")
-        .accessibilityAddTraits(.isButton)
-        .accessibilityHint("Opens the photo")
     }
 }
 

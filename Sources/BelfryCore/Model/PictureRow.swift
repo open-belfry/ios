@@ -5,10 +5,11 @@ import Foundation
 /// all the same height, the row scrolling sideways when they don't fit. The imeta `dim` sizes each
 /// picture before it loads. Pure, so web / Android / iOS can share the numbers.
 public enum PictureRow {
-    /// The height of every picture in a row of two or more.
-    public static let height: Double = 160
+    /// The height of every picture in a row of two or more (boards: 150 in a conversation, the
+    /// default; 140 in a channel).
+    public static let height: Double = 150
     /// The gap between two pictures.
-    public static let gap: Double = 4
+    public static let gap: Double = 6
     /// A picture with no (or a broken) `dim`: drawn 4:3 until it is known.
     public static let unknownRatio: Double = 4.0 / 3.0
     /// Bounds on width / height, so a panorama or a long screenshot stays a usable tile
