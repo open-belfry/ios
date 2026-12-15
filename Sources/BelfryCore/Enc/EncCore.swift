@@ -375,12 +375,15 @@ public enum Enc {
     }
 
     /// §6 people: one 8572 per person (the sender's own copy silent), each under its own one-time key.
-    public static func peopleMessage(device: Data, rumor: NostrEvent, K: String, people: [String], me: String, fixed f: Fixed? = nil, receipt: Bool = false, kind: Int = msg) throws -> [NostrEvent] {
+    /// SILENTFOR: the other people whose copy is silent too (a to-do step, §30b `ConvTodos.silentCopy`);
+    /// my own copy always is.
+    public static func peopleMessage(device: Data, rumor: NostrEvent, K: String, people: [String], me: String, fixed f: Fixed? = nil, receipt: Bool = false, kind: Int = msg,
+                                     silentFor: ((String) -> Bool)? = nil) throws -> [NostrEvent] {
         let r = withId(rumor)
         let s = eventJSON(try sealFor(device, r, K, f, 0))
         return try people.enumerated().map { i, a in
             let once = f?.oneTime ?? Crypto.random(32)
-            let tags: [Tag] = [["p", a], ["d", alias(K, a)]] + (a == me ? [silent] : [])
+            let tags: [Tag] = [["p", a], ["d", alias(K, a)]] + (a == me || silentFor?(a) == true ? [silent] : [])
             return try signWith(once, kind: kind, createdAt: f?.at ?? now0(), tags: receipt ? Receipts.outerTags(tags) : tags,
                                 content: try encrypt(s, once, K, f?.nonce?(100 + i)), aux: f?.aux)
         }

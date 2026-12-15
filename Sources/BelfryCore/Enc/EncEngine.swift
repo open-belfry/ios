@@ -454,7 +454,7 @@ public final class EncEngine: @unchecked Sendable {
     /// people with no device (§17.5). Never another account's key (§17.8), never backdated (§17.11).
     /// RECEIPT (receipts.md §3): every copy is tagged silent + receipt, and a receipt never starts a
     /// key: without one this device can use it throws Held (a held conversation sends no receipt).
-    public func encrypt(_ rumor: NostrEvent, people: [String], receipt: Bool = false) async throws -> (events: [NostrEvent], missing: [String])? {
+    public func encrypt(_ rumor: NostrEvent, people: [String], receipt: Bool = false, silentFor: ((String) -> Bool)? = nil) async throws -> (events: [NostrEvent], missing: [String])? {
         let m = me
         let all = Array(Set([m] + people)).sorted()
         if lock.withLock({ all.contains(where: world.unanswered.contains) }) { throw Held.noList(nil) }
@@ -506,7 +506,7 @@ public final class EncEngine: @unchecked Sendable {
             }
         }
         let to = all.filter { !missing.contains($0) }
-        out += try Enc.peopleMessage(device: device, rumor: rumor, K: key!.held.K, people: to, me: m, receipt: receipt)
+        out += try Enc.peopleMessage(device: device, rumor: rumor, K: key!.held.K, people: to, me: m, receipt: receipt, silentFor: silentFor)
         lock.withLock { noteConv(conv, key!.held.at) }
         return (out, missing)
     }
