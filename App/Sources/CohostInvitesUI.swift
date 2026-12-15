@@ -14,9 +14,11 @@ import SwiftUI
 extension AppModel {
     /// The invitations to show: this account's, not ignored here, not answered or held for Undo.
     var pendingCohostInvites: [CohostInviteItem] {
-        guard cohostInvitesOf == me else { return [] }
+        // demo (screenshots): made from the demo's events when read, as they may arrive after the first read
+        let demo = isDemo || engine?.localOnly == true
+        guard demo || cohostInvitesOf == me else { return [] }
         let ignored = cohostIgnored
-        return cohostInvites.filter { !ignored.contains($0.id) && heldDecisions[Self.cohostKey($0)] == nil && !cohostAccepted.contains($0.d) }
+        return (demo ? demoCohostInvites() : cohostInvites).filter { !ignored.contains($0.id) && heldDecisions[Self.cohostKey($0)] == nil && !cohostAccepted.contains($0.d) }
     }
 
     static func cohostKey(_ i: CohostInviteItem) -> String { "co:" + i.id }
@@ -49,7 +51,7 @@ extension AppModel {
             cohostInvites = engine?.db.get("cohost-invites", as: [CohostInviteItem].self) ?? []
             cohostInvitesOf = me
         }
-        if isDemo || engine?.localOnly == true { cohostInvites = demoCohostInvites(); return }
+        if isDemo || engine?.localOnly == true { return }
         guard !guestReading, !derive.amGuest else { return }
         let who = me
         guard let got = try? await api.myCohostInvites(), who == me else { return }
@@ -98,7 +100,7 @@ extension AppModel {
         }
         let d = derive
         // demo: Sam hosts most demo events; the ones he doesn't come first (their banner opens in cohostopen)
-        let upcoming = d.eventsIn(.upcoming, now: .now).filter { $0.creator != me }
+        let upcoming = d.eventsIn(.upcoming, now: .now)
         let events = upcoming.filter { !$0.hosts.contains(me) } + upcoming.filter { $0.hosts.contains(me) }
         guard n > 0, !events.isEmpty else { return [] }
         let made: [CohostInviteItem] = (0..<n).map { k in
