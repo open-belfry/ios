@@ -571,7 +571,7 @@ struct RootView: View {
             model.tab = .calendar
             Task { @MainActor in
                 // the demo's events come a moment after launch; open one Sam doesn't host (its banner shows)
-                func pick() -> CohostInviteItem? { model.pendingCohostInvites.first { i in model.derive.eventByLink(i.link).map { !$0.hosts.contains(model.me) } ?? false } }
+                @MainActor func pick() -> CohostInviteItem? { model.pendingCohostInvites.first { i in model.derive.eventByLink(i.link).map { !$0.hosts.contains(model.me) } ?? false } }
                 for _ in 0..<50 where pick() == nil { try? await Task.sleep(nanoseconds: 100_000_000) }
                 try? await Task.sleep(nanoseconds: 500_000_000)
                 if let open = pick() { calendarPath.append(EventRoute(key: open.link)) }
