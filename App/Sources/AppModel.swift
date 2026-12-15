@@ -83,6 +83,8 @@ final class AppModel: ObservableObject {
     @Published var composerPrefill = [String: String]()
     /// A composer's text to put back, by its draft key (a conversation's send refused after it left the box).
     @Published var composerRestore = [String: String]()
+    /// A person to @mention in a channel's composer (CH-86: Reply on an activity line).
+    @Published var composerMention = [String: String]()
     @Published var config: BelfryConfig = .defaults(domain: "belfry.sh") {
         didSet { if config.branding != oldValue.branding { Theme.branding = config.branding }; if config.outsideMessages != oldValue.outsideMessages { syncOutside() } }
     }

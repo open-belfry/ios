@@ -26,15 +26,16 @@ final class ActivityTests: XCTestCase {
         let done = ev(ANA, 2101, 130, [["t", list], ["h", g], ["e", other.id], ["action", "done"]])
         let d = Derive(events: [meta, msg, made, other, give, done], me: ME)
         let acts = d.activities(g)
-        XCTAssertEqual(acts.map(\.verb), [Activity.madeTodo, Activity.madeTodo, Activity.finished])
-        XCTAssertEqual(acts.map(\.title), ["Water the seedlings", "Order seed potatoes", "Order seed potatoes"])
+        // the assign with a p is a line too since the shared rule (SPEC 19.77, vectors/activity.json: "gave")
+        XCTAssertEqual(acts.map(\.verb), [Activity.madeTodo, Activity.madeTodo, Activity.gave, Activity.finished])
+        XCTAssertEqual(acts.map(\.title), ["Water the seedlings", "Order seed potatoes", "Water the seedlings", "Order seed potatoes"])
         // the plain feed (the shared vectors) has no activity lines; the app's feed has them in time order
         XCTAssertEqual(d.feed(g).count, 1)
-        XCTAssertEqual(d.feed(g, actions: true).map(\.id), [msg.id, "do:" + made.id, "do:" + other.id, "do:" + done.id])
+        XCTAssertEqual(d.feed(g, actions: true).map(\.id), [msg.id, "do:" + made.id, "do:" + other.id, "do:" + give.id, "do:" + done.id])
         // the one on me starts open; the one done and the one nobody has stay closed
         XCTAssertTrue(d.activityNeedsMe(acts[0], groupId: g, now: 200))
         XCTAssertFalse(d.activityNeedsMe(acts[1], groupId: g, now: 200))
-        XCTAssertFalse(d.activityNeedsMe(acts[2], groupId: g, now: 200))
+        XCTAssertFalse(d.activityNeedsMe(acts[3], groupId: g, now: 200))
     }
 
     func testAToDoInAnotherChannelStaysThere() {
