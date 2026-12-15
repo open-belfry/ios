@@ -102,7 +102,7 @@ extension AppModel {
     }
 
     /// One of my messages in a people conversation as its receipts say (§3). The same shape as a
-    /// channel's: the people are the conversation's others (no agents).
+    /// channel's: the people are the conversation's others (no agents, unless all of them are: MSG-109).
     /// A note as my other devices' receipts say (MSG-106, receipts.md §3): per device, the sending
     /// device never counts, the Read receipts setting does not apply.
     func noteReceipts(_ dm: Dm) -> ChannelReceipts {
@@ -127,7 +127,11 @@ extension AppModel {
     func dmReceipts(_ dm: Dm) -> ChannelReceipts {
         if Notes.isNotes(dm.conv, me: me) { return noteReceipts(dm) }
         let d = derive
-        let people = MailThreads.peers(dm.conv).filter { $0 != me && !d.isAgent($0) }.sorted()
+        // MSG-109: agents are left out, unless every other participant is one (a DM with an agent)
+        let others = MailThreads.peers(dm.conv).filter { $0 != me }.sorted()
+        var all = ReceiptMarkInput(where: .people, sent: .ok, at: dm.at, others: others)
+        all.agents = others.filter { d.isAgent($0) }
+        let people = Receipts.agentsCount(all) ? others : others.filter { !d.isAgent($0) }
         let key = ReceiptBook.conv(dm.conv)
         let book = engine?.receipts.receipts(key) ?? [:]
         var input = ReceiptMarkInput(where: .people, sent: .ok, at: dm.at, others: people)
