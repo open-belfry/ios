@@ -209,6 +209,15 @@ struct Composer: View {
         .onChange(of: draftKey.flatMap { model.composerRestore[$0] }) { _, v in
             if let v, let k = draftKey { text = v; model.composerRestore[k] = nil; focused = true }
         }
+        .onChange(of: model.composerMention[group]) { _, pk in
+            // CH-86: Reply on an activity line: an @mention of its author, the field focused
+            guard let pk, !compact, !threadMode else { return }
+            model.composerMention[group] = nil
+            let name = model.name(pk)
+            if !picked.contains(where: { $0.1 == pk }) { picked.append((name, pk)) }
+            text = (text.isEmpty ? "" : text + " ") + "@" + name + " "
+            focused = true
+        }
         .onChange(of: model.composerPrefill[group]) { _, v in
             if let v, !compact, !threadMode { text = text.isEmpty ? v + " " : text + " " + v; model.composerPrefill[group] = nil }
         }

@@ -29,6 +29,7 @@ struct ActivityPreviewRow: View {
     @Environment(\.openChannel) private var openChannel
     let a: Activity
     let group: String
+    @State private var more = false
 
     var body: some View {
         if let r = a.own { ownLine(r) } else { itemLine }
@@ -52,6 +53,7 @@ struct ActivityPreviewRow: View {
     }
 
     private var itemLine: some View {
+        VStack(alignment: .leading, spacing: 2) {
         Button(action: openItem) {
             HStack(spacing: 8) {
                 Image(systemName: a.icon).font(.footnote).foregroundStyle(.secondary).frame(width: 20)
@@ -63,10 +65,41 @@ struct ActivityPreviewRow: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .padding(.horizontal).padding(.vertical, 4)
         .accessibilityLabel(spoken)
         .accessibilityHint("Opens it")
         .accessibilityIdentifier("activity-line")
+        // CH-86: hold = the reactions and only what applies: Open the to-do, Reply, Copy link
+        .contextMenu {
+            if !model.guestReading && !model.locked(group) {
+                ControlGroup {
+                    ForEach(EmojiUsage.top(4), id: \.self) { e in
+                        Button { model.toggleReaction(e, onActivity: a, in: group) } label: { Text(e) }.accessibilityLabel("React with \(e)")
+                    }
+                    Button { more = true } label: { Label("More reactions", systemImage: "face.smiling") }
+                }
+                .controlGroupStyle(.compactMenu)
+            }
+            if case .todo = a.item { Button(action: openItem) { Label("Open the to-do", systemImage: "checklist") } }
+            // CH-86 (shared ruling): Reply focuses the channel's composer with an @mention of the
+            // line's author; it starts no thread
+            if !model.guestReading && !model.locked(group) {
+                Button { model.composerMention[group] = a.who } label: { Label("Reply", systemImage: "arrowshape.turn.up.left") }
+            }
+            Button {
+                UIPasteboard.general.string = model.derive.messageURL(group, itemId)
+            } label: { Label("Copy link", systemImage: "link") }
+        }
+        // CH-86: its reactions under it
+        ActivityReactions(a: a, group: group).padding(.leading, 28)
+        }
+        .padding(.horizontal).padding(.vertical, 4)
+        .sheet(isPresented: $more) { EmojiPicker { e in model.toggleReaction(e, onActivity: a, in: group); more = false } }
+    }
+
+    /// The item a link points at (the to-do, else the line's own event).
+    private var itemId: String {
+        if case .todo(let id) = a.item { return id }
+        return a.id
     }
 
     private var who: String {
@@ -75,12 +108,17 @@ struct ActivityPreviewRow: View {
     }
 
     private var line: Text {
-        Text(who).fontWeight(.semibold).foregroundColor(.primary)
-            + Text(" " + a.verb + ": ").foregroundColor(.secondary)
-            + Text(a.title).foregroundColor(.primary)
+        // SPEC 19.71 (vectors/activity.json "words"): "Emma marked Plant the garlic done",
+        // "Ana took Water the seedlings", "Lina gave Fix the gate to Ben", "Dev made a to-do: …"
+        let w = ActivityRules.words(verb: a.verb, title: a.title, to: a.to.map { model.firstName($0) })
+        return Text(who).fontWeight(.semibold).foregroundColor(.primary)
+            + Text(w.before).foregroundColor(.secondary) + Text(a.title).foregroundColor(.primary) + Text(w.after).foregroundColor(.secondary)
     }
 
-    private var spoken: String { "\(model.name(a.who)) \(a.verb): \(a.title), \(Format.time(a.at))" }
+    private var spoken: String {
+        let w = ActivityRules.words(verb: a.verb, title: a.title, to: a.to.map { model.firstName($0) })
+        return model.name(a.who) + w.before + a.title + w.after + ", " + Format.time(a.at)
+    }
 
     private func openItem() {
         switch a.item {

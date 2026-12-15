@@ -58,6 +58,8 @@ struct ChannelView: View {
     /// being laid out, and with the lazy rows' estimates and the keyboard that never settled
     /// (the event chat froze when its composer was focused, 2026-11-16).
     @State private var feedPos = FeedPosition()
+    /// CH-85: the activity runs opened here; they fold again when the channel is left.
+    @State private var openRuns = Set<String>()
 
     var body: some View {
         let _ = LoopWatch.tick("ChannelView " + (embedded ? "embedded" : id))
@@ -89,7 +91,13 @@ struct ChannelView: View {
                             EmptyChannel(name: g?.named == true ? g!.name : BelfryCore.Group.neutral(id, capital: true), filtered: topic != nil) { invite = true }
                         }
                     }
-                    ForEach(rows) { row in
+                    // CH-85: four or more similar activity lines in a row fold into one
+                    ForEach(ActivityRuns.fold(rows)) { entry in
+                      switch entry {
+                      case .run(let run):
+                        if run.newDay { DaySeparator(at: run.rows[0].item.at) }
+                        ActivityRunView(run: run, group: id, openRuns: $openRuns).id(run.id)
+                      case .row(let row):
                         if row.newDay { DaySeparator(at: row.item.at) }
                         switch row.item {
                         case .message(let m):
@@ -126,6 +134,7 @@ struct ChannelView: View {
                                              onHold: { hold($0) }) { toggle(key) }
                             }
                         }
+                      }
                     }
                     // inline writing bubble at the end of the feed (canvas msgf_writing-channel)
                     if !embedded {
@@ -215,7 +224,7 @@ struct ChannelView: View {
                 if pendingFocus != nil { tryJump(rows: rows, proxy) }
             }
             .onChange(of: model.myPins) { _, _ in model.previewCheck(id) }
-            .onDisappear { if model.visibleChannel == id { model.visibleChannel = nil }; if model.missingMessage == id { model.missingMessage = nil } }
+            .onDisappear { openRuns = []; if model.visibleChannel == id { model.visibleChannel = nil }; if model.missingMessage == id { model.missingMessage = nil } }
             .onUserScroll { if model.missingMessage == id { withAnimation { model.missingMessage = nil } } }
             .bottomBar {
                 VStack(spacing: 0) {

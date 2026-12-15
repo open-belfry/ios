@@ -1,0 +1,493 @@
+{
+ "about": "Activity lines in a channel's feed (SPEC 19.71, the lead's one rule for iOS, Android and the web, 2026-11-30; requirements CH-85, CH-86). Verbs are ids: made (2100), took (2101 claim), gave (2101 assign with a p), done (2101 done), going / maybe (an RSVP to an event whose card was sent to the channel), voted (a vote on the channel's proposal). Folding: four or more consecutive lines with the same author and verb, or four or more consecutive joins by anyone; a message or a new day ends a run; no time window, no merging of steps.",
+ "todo_lines": [
+  {
+   "kind": 2100,
+   "action": null,
+   "p": null,
+   "expect": "made"
+  },
+  {
+   "kind": 2101,
+   "action": "claim",
+   "p": null,
+   "expect": "took"
+  },
+  {
+   "kind": 2101,
+   "action": "assign",
+   "p": "abababababababababababababababababababababababababababababababab",
+   "expect": "gave"
+  },
+  {
+   "kind": 2101,
+   "action": "assign",
+   "p": null,
+   "expect": null
+  },
+  {
+   "kind": 2101,
+   "action": "unassign",
+   "p": "abababababababababababababababababababababababababababababababab",
+   "expect": null
+  },
+  {
+   "kind": 2101,
+   "action": "working",
+   "p": null,
+   "expect": null
+  },
+  {
+   "kind": 2101,
+   "action": "done",
+   "p": null,
+   "expect": "done"
+  },
+  {
+   "kind": 2101,
+   "action": "undone",
+   "p": null,
+   "expect": null
+  },
+  {
+   "kind": 2101,
+   "action": "reopen",
+   "p": null,
+   "expect": null
+  },
+  {
+   "kind": 2101,
+   "action": "edit",
+   "p": null,
+   "expect": null
+  },
+  {
+   "kind": 2101,
+   "action": "delete",
+   "p": null,
+   "expect": null
+  },
+  {
+   "kind": 2103,
+   "action": null,
+   "p": null,
+   "expect": null
+  },
+  {
+   "kind": 5,
+   "action": null,
+   "p": null,
+   "expect": null
+  }
+ ],
+ "words": [
+  {
+   "verb": "made",
+   "who": "Ana",
+   "title": "Water the seedlings",
+   "to": null,
+   "line": "Ana made a to-do: Water the seedlings"
+  },
+  {
+   "verb": "took",
+   "who": "Ana",
+   "title": "Water the seedlings",
+   "to": null,
+   "line": "Ana took Water the seedlings"
+  },
+  {
+   "verb": "gave",
+   "who": "Lina",
+   "title": "Fix the gate latch",
+   "to": "Ben",
+   "line": "Lina gave Fix the gate latch to Ben"
+  },
+  {
+   "verb": "done",
+   "who": "Emma",
+   "title": "Plant the garlic",
+   "to": null,
+   "line": "Emma marked Plant the garlic done"
+  },
+  {
+   "verb": "going",
+   "who": "Ben",
+   "title": "Soup night",
+   "to": null,
+   "line": "Ben is going: Soup night"
+  },
+  {
+   "verb": "maybe",
+   "who": "Ben",
+   "title": "Soup night",
+   "to": null,
+   "line": "Ben might go: Soup night"
+  },
+  {
+   "verb": "voted",
+   "who": "Chloé",
+   "title": "Buy a cargo bike",
+   "to": null,
+   "line": "Chloé voted: Buy a cargo bike"
+  }
+ ],
+ "run_words": [
+  {
+   "kind": "line",
+   "verb": "made",
+   "who": "Dev",
+   "n": 27,
+   "line": "Dev made 27 to-dos",
+   "bold": "27 to-dos"
+  },
+  {
+   "kind": "line",
+   "verb": "done",
+   "who": "Ben",
+   "n": 4,
+   "line": "Ben marked 4 to-dos done",
+   "bold": "4 to-dos done"
+  },
+  {
+   "kind": "line",
+   "verb": "took",
+   "who": "Ana",
+   "n": 5,
+   "line": "Ana took 5 to-dos",
+   "bold": "5 to-dos"
+  },
+  {
+   "kind": "line",
+   "verb": "gave",
+   "who": "Lina",
+   "n": 4,
+   "line": "Lina gave 4 to-dos to others",
+   "bold": "4 to-dos"
+  },
+  {
+   "kind": "line",
+   "verb": "going",
+   "who": "Ben",
+   "n": 4,
+   "line": "Ben is going to 4 events",
+   "bold": "4 events"
+  },
+  {
+   "kind": "line",
+   "verb": "maybe",
+   "who": "Ben",
+   "n": 4,
+   "line": "Ben might go to 4 events",
+   "bold": "4 events"
+  },
+  {
+   "kind": "line",
+   "verb": "voted",
+   "who": "Ben",
+   "n": 6,
+   "line": "Ben voted on 6 proposals",
+   "bold": "6 proposals"
+  },
+  {
+   "kind": "join",
+   "verb": null,
+   "who": "",
+   "n": 5,
+   "line": "5 people joined",
+   "bold": "5 people"
+  }
+ ],
+ "fold": [
+  {
+   "name": "three stay plain",
+   "feed": [
+    {
+     "t": "line",
+     "who": "dev",
+     "verb": "made"
+    },
+    {
+     "t": "line",
+     "who": "dev",
+     "verb": "made"
+    },
+    {
+     "t": "line",
+     "who": "dev",
+     "verb": "made"
+    }
+   ],
+   "expect": [
+    "row",
+    "row",
+    "row"
+   ]
+  },
+  {
+   "name": "four fold",
+   "feed": [
+    {
+     "t": "line",
+     "who": "dev",
+     "verb": "made"
+    },
+    {
+     "t": "line",
+     "who": "dev",
+     "verb": "made"
+    },
+    {
+     "t": "line",
+     "who": "dev",
+     "verb": "made"
+    },
+    {
+     "t": "line",
+     "who": "dev",
+     "verb": "made"
+    }
+   ],
+   "expect": [
+    "run:4"
+   ]
+  },
+  {
+   "name": "another author ends a run",
+   "feed": [
+    {
+     "t": "line",
+     "who": "dev",
+     "verb": "made"
+    },
+    {
+     "t": "line",
+     "who": "dev",
+     "verb": "made"
+    },
+    {
+     "t": "line",
+     "who": "dev",
+     "verb": "made"
+    },
+    {
+     "t": "line",
+     "who": "dev",
+     "verb": "made"
+    },
+    {
+     "t": "line",
+     "who": "ben",
+     "verb": "made"
+    },
+    {
+     "t": "line",
+     "who": "dev",
+     "verb": "made"
+    },
+    {
+     "t": "line",
+     "who": "dev",
+     "verb": "made"
+    },
+    {
+     "t": "line",
+     "who": "dev",
+     "verb": "made"
+    }
+   ],
+   "expect": [
+    "run:4",
+    "row",
+    "row",
+    "row",
+    "row"
+   ]
+  },
+  {
+   "name": "another verb ends a run",
+   "feed": [
+    {
+     "t": "line",
+     "who": "ben",
+     "verb": "made"
+    },
+    {
+     "t": "line",
+     "who": "ben",
+     "verb": "made"
+    },
+    {
+     "t": "line",
+     "who": "ben",
+     "verb": "done"
+    },
+    {
+     "t": "line",
+     "who": "ben",
+     "verb": "done"
+    },
+    {
+     "t": "line",
+     "who": "ben",
+     "verb": "done"
+    },
+    {
+     "t": "line",
+     "who": "ben",
+     "verb": "done"
+    }
+   ],
+   "expect": [
+    "row",
+    "row",
+    "run:4"
+   ]
+  },
+  {
+   "name": "a message ends a run",
+   "feed": [
+    {
+     "t": "line",
+     "who": "dev",
+     "verb": "made"
+    },
+    {
+     "t": "line",
+     "who": "dev",
+     "verb": "made"
+    },
+    {
+     "t": "message"
+    },
+    {
+     "t": "line",
+     "who": "dev",
+     "verb": "made"
+    },
+    {
+     "t": "line",
+     "who": "dev",
+     "verb": "made"
+    }
+   ],
+   "expect": [
+    "row",
+    "row",
+    "row",
+    "row",
+    "row"
+   ]
+  },
+  {
+   "name": "a new day ends a run",
+   "feed": [
+    {
+     "t": "line",
+     "who": "dev",
+     "verb": "made"
+    },
+    {
+     "t": "line",
+     "who": "dev",
+     "verb": "made"
+    },
+    {
+     "t": "line",
+     "who": "dev",
+     "verb": "made",
+     "new_day": true
+    },
+    {
+     "t": "line",
+     "who": "dev",
+     "verb": "made"
+    }
+   ],
+   "expect": [
+    "row",
+    "row",
+    "row",
+    "row"
+   ]
+  },
+  {
+   "name": "joins by anyone fold",
+   "feed": [
+    {
+     "t": "join",
+     "who": "a"
+    },
+    {
+     "t": "join",
+     "who": "b"
+    },
+    {
+     "t": "join",
+     "who": "c"
+    },
+    {
+     "t": "join",
+     "who": "d"
+    },
+    {
+     "t": "join",
+     "who": "e"
+    }
+   ],
+   "expect": [
+    "run:5"
+   ]
+  },
+  {
+   "name": "a line between joins ends the run",
+   "feed": [
+    {
+     "t": "join",
+     "who": "a"
+    },
+    {
+     "t": "join",
+     "who": "b"
+    },
+    {
+     "t": "line",
+     "who": "a",
+     "verb": "made"
+    },
+    {
+     "t": "join",
+     "who": "c"
+    },
+    {
+     "t": "join",
+     "who": "d"
+    }
+   ],
+   "expect": [
+    "row",
+    "row",
+    "row",
+    "row",
+    "row"
+   ]
+  }
+ ],
+ "reaction": {
+  "kind": 7,
+  "tags": [
+   "h <group>",
+   "e <the line's event id>",
+   "p <the line's author>",
+   "k <the line's event kind>"
+  ],
+  "k": {
+   "made": 2100,
+   "took": 2101,
+   "gave": 2101,
+   "done": 2101,
+   "going": 31925,
+   "maybe": 31925,
+   "voted": 1018
+  }
+ }
+}
