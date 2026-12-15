@@ -13,6 +13,7 @@ struct CalendarView: View {
     @State private var week = 0
     @State private var newEvent = false
     @State private var newMeeting = false
+    @State private var demoDone = false   // screenshots: the demo swipe / open happened
 
     var body: some View {
         let _ = model.version
@@ -88,6 +89,7 @@ struct CalendarView: View {
         }
         // opening Invited clears its number and the tab's dot; what arrives while it is open counts as seen
         .onChange(of: list) { _, l in if l == .invited { model.markInvitedSeen() } }
+        .onChange(of: model.pendingCohostInvites.count) { _, _ in demoStep() }
         .onChange(of: model.newInvitedCount) { _, n in if n > 0 && list == .invited { model.markInvitedSeen() } }
     }
 
@@ -95,12 +97,26 @@ struct CalendarView: View {
     private func demoScreens() async {
         guard model.isDemo || model.engine?.localOnly == true, ["cohostlist", "cohostundo", "cohostopen"].contains(model.launch.screen ?? "") else { return }
         list = .invited
-        guard model.launch.screen == "cohostundo" else { return }
-        // the demo's events (and so its invitations) arrive a moment after launch
-        for _ in 0..<50 where model.pendingCohostInvites.isEmpty { try? await Task.sleep(nanoseconds: 100_000_000) }
-        try? await Task.sleep(nanoseconds: 600_000_000)
-        guard let first = model.pendingCohostInvites.first else { return }
-        withAnimation { model.answerCohostSwiped(first, accept: true) }
+        demoStep()
+    }
+
+    /// The demo's events (and so its invitations) arrive a moment after launch: act once they are there.
+    /// cohostundo accepts the first row; cohostopen opens the first row's event that Sam doesn't host.
+    private func demoStep() {
+        guard !demoDone, model.isDemo || model.engine?.localOnly == true else { return }
+        let rows = model.pendingCohostInvites
+        switch model.launch.screen {
+        case "cohostundo":
+            guard let first = rows.first else { return }
+            demoDone = true
+            withAnimation { model.answerCohostSwiped(first, accept: true) }
+        case "cohostopen":
+            let d = model.derive
+            guard let i = rows.first(where: { d.eventByLink($0.link).map { !$0.hosts.contains(model.me) } ?? false }) else { return }
+            demoDone = true
+            model.openEvent = i.link
+        default: return
+        }
     }
 
     private func label(_ l: CalendarList) -> String {

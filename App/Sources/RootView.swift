@@ -567,15 +567,7 @@ struct RootView: View {
         case "home", "homecalm", "todaysheet", "todaypopover", "todaymenu2", "longfeedhome": model.tab = .home
         case "calendar", "cohostcalmany", "cohostlist", "cohostundo": model.tab = .calendar
         // board events/cohost-list-open: Invited, then its first co-host row's event (demo invitations)
-        case "cohostopen":
-            model.tab = .calendar
-            Task { @MainActor in
-                // the demo's events come a moment after launch; open one Sam doesn't host (its banner shows)
-                @MainActor func pick() -> CohostInviteItem? { model.pendingCohostInvites.first { i in model.derive.eventByLink(i.link).map { !$0.hosts.contains(model.me) } ?? false } }
-                for _ in 0..<50 where pick() == nil { try? await Task.sleep(nanoseconds: 100_000_000) }
-                try? await Task.sleep(nanoseconds: 500_000_000)
-                if let open = pick() { calendarPath.append(EventRoute(key: open.link)) }
-            }
+        case "cohostopen": model.tab = .calendar   // CalendarView opens the event once the demo has it
         case "groups": model.tab = .groups
         // boards groups/new, groups/new-pick (canvas v183)
         case "groupnew":
