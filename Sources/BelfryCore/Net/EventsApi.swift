@@ -37,6 +37,10 @@ public struct ApiMe: Hashable, Sendable {
     public var mayCheckIn = false
     /// My pending invitation to co-host (docs/checkin.md "Inviting a member to co-host"), else nil.
     public var cohostInvite: CohostInvite? = nil
+    /// My application to this event as a record of the belfry (docs/event-applications.md §4):
+    /// its id and state; nil for none or the old kind.
+    public var application: String? = nil
+    public var applicationState: String? = nil
 }
 
 /// One row of GET /me/cohost-invites: a pending co-host invitation and its event. Only what is
@@ -120,12 +124,19 @@ public struct EventViewer: Codable, Hashable, Sendable {
     public var at: Int
     /// My pending co-host invitation (absent in what an older app stored: nil).
     public var cohostInvite: CohostInvite? = nil
+    /// Where my application stands as the belfry says: "applied", "waitlist", "declined" or nil
+    /// (`me.applied` / `waitlist` / `declined`; absent in what an older app stored).
+    public var applied: String? = nil
+    /// My application's id (a record of the belfry), else nil.
+    public var application: String? = nil
     public init(ticket: String?, ticketCode: String?, ticketURL: String?, checkedIn: Int?, roles: [String], mayCheckIn: Bool, at: Int, cohostInvite: CohostInvite? = nil) {
         self.ticket = ticket; self.ticketCode = ticketCode; self.ticketURL = ticketURL; self.checkedIn = checkedIn
         self.roles = roles; self.mayCheckIn = mayCheckIn; self.at = at; self.cohostInvite = cohostInvite
     }
     public init(_ m: ApiMe, at: Int) {
         self.init(ticket: m.ticket, ticketCode: m.ticketCode, ticketURL: m.ticketURL, checkedIn: m.checkedIn, roles: m.roles, mayCheckIn: m.mayCheckIn, at: at, cohostInvite: m.cohostInvite)
+        applied = m.declined ? "declined" : m.applied ? (m.waitlist ? "waitlist" : "applied") : nil
+        application = m.application
     }
 }
 
@@ -328,6 +339,10 @@ public extension BelfryAPI {
             x.roles = (m["roles"] as? [Any] ?? []).compactMap { $0 as? String }.filter { ["host", "cohost", "steward"].contains($0) }
             x.mayCheckIn = m["may_check_in"] as? Bool ?? false
             x.cohostInvite = CohostInvite.parse(m["cohost_invite"])
+            if let ap = m["application"] as? [String: Any], let id = ap["id"] as? String, EventApplicationRecord.idRx.test(id) {
+                x.application = id
+                x.applicationState = (ap["state"] as? String).flatMap { EventApplicationRecord.State(rawValue: $0)?.rawValue }
+            }
             me = x
         }
         let tickets: [ApiTicket] = (o["tickets"] as? [[String: Any]] ?? []).compactMap { x in

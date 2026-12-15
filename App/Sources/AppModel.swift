@@ -1322,6 +1322,11 @@ final class AppModel: ObservableObject {
     @Published var cohostAccepted = Set<String>()
     /// My pending co-host invitations (GET /me/cohost-invites) and the account they belong to.
     @Published var cohostInvites = [CohostInviteItem]()
+    /// The hosts' applications per event d, and whole applications by id (AppModel+Applications).
+    @Published var hostApps = [String: HostApplications]()
+    @Published var appRecords = [String: EventApplicationRecord]()
+    /// Applied from this device, per event d, until the belfry's `me` says so ("applied" / "waitlist").
+    @Published var appliedHere = [String: String]()
     var cohostInvitesOf = ""
     /// The check-in list per event (its d), from the last answer.
     @Published var attendeeLists = [String: AttendeeList]()

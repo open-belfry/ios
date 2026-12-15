@@ -17,8 +17,11 @@ public enum Decisions {
 
     /// A host's Accept / Decline on an event's applicant through the belfry (a guest host, a
     /// co-host by role): POST /events/<d>/decide.
-    public static func eventCall(base: String, d: String, pubkey: String, approve: Bool, ticket: String?) -> HttpCall {
-        var body: [String: Any] = ["pubkey": pubkey, "action": approve ? "approve" : "decline"]
+    /// By APPLICATION id (an application recorded at the belfry, docs/event-applications.md) or by
+    /// PUBKEY (the old kind, a 9021 in the group): every decision goes this way, members' too.
+    public static func eventCall(base: String, d: String, pubkey: String?, application: String? = nil, approve: Bool, ticket: String?) -> HttpCall {
+        var body: [String: Any] = ["action": approve ? "approve" : "decline"]
+        if let application { body["application"] = application } else if let pubkey { body["pubkey"] = pubkey }
         if let ticket { body["ticket"] = ticket }
         return HttpCall(url: base + "/events/" + d + "/decide", json: body)
     }
@@ -74,6 +77,10 @@ public enum Decisions {
     public static func key(_ item: OutboxItem, eventGroup: (String) -> String? = { _ in nil }) -> (key: String, approve: Bool)? {
         if let c = item.http, let path = URL(string: c.url)?.path {
             let parts = path.split(separator: "/").map(String.init)
+            if parts.count >= 3, parts[parts.count - 1] == "decide", parts[parts.count - 3] == "events",
+               let ap = c.json["application"] as? String {
+                return ("ap:\(ap)", (c.json["action"] as? String) == "approve")
+            }
             if parts.count >= 3, parts[parts.count - 1] == "decide", parts[parts.count - 3] == "events",
                let pk = c.json["pubkey"] as? String, let g = eventGroup(parts[parts.count - 2]) {
                 return ("g:\(g):\(pk)", (c.json["action"] as? String) == "approve")

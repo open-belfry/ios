@@ -211,7 +211,7 @@ public enum OutboxPass {
         // that waits never holds back another
         if let c = item.http, !item.tags.contains(where: { $0.count >= 2 && $0[0] == "h" }) {
             let j = c.json
-            let subject = ["decide", "vouch", "pubkey", "channel", "id"].lazy.compactMap { j[$0].map { "\($0)" } }.first ?? ""
+            let subject = ["decide", "vouch", "application", "pubkey", "channel", "id"].lazy.compactMap { j[$0].map { "\($0)" } }.first ?? ""
             return "api:" + (URL(string: c.url)?.path ?? c.url) + ":" + subject
         }
         if let h = item.tags.first(where: { $0.count >= 2 && $0[0] == "h" })?[1] { return "h:" + h }
