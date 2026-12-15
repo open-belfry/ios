@@ -1192,7 +1192,7 @@ public final class SyncEngine: @unchecked Sendable {
             self.flushIncoming()
             self.eose(t, sub, relay: r)
         }
-        r.refilter = { [weak self] id in
+        r.refilter = { [weak self, weak r] id in
             guard let self, let part = SyncEngine.livePartIndex(id, for: t) else { return nil }
             // from 0 until one answer after AUTH came in this run; a later reconnect asks from
             // `since`, which that answer made safe (replaying 2000 events at every reconnect kept
@@ -1200,9 +1200,16 @@ public final class SyncEngine: @unchecked Sendable {
             let had = self.lock.withLock { self.authedAnswer.contains(t) }
             let parts = SyncEngine.chunkFilters(self.filters(t, fromStart: !had) + (self.encFilters?(t) ?? []))
             if part == 0 {
-                self.lock.withLock {
+                let held = self.lock.withLock { () -> Int in
+                    let n = self.livePartCount[t] ?? 0
                     self.livePartCount[t] = parts.count
                     self.livePendingEose[t] = Set(parts.indices.map { SyncEngine.liveSubId(t, part: $0) })
+                    return n
+                }
+                // more chunks than the relay holds: the resend covers only the ones it has, so the
+                // new ones are asked here (otherwise their EOSE never comes and nothing counts as answered)
+                if parts.count > held, let r {
+                    for i in held..<parts.count { r.subscribe(SyncEngine.liveSubId(t, part: i), filters: parts[i]) }
                 }
             }
             return part < parts.count ? parts[part] : []

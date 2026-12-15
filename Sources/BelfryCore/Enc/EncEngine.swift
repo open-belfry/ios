@@ -91,6 +91,9 @@ public final class EncEngine: @unchecked Sendable {
     public private(set) var partners = [String]()
     private var dRead = [String: (at: Date, found: Bool, tries: Int)]()
     private var groupKeyRead = [String: Date]()
+    /// group-key reads in flight on the groups relay (its cap is 20 subscriptions per connection)
+    private var groupKeyReading = 0
+    static let groupKeyReadsAtOnce = 4
     private var listFetchAt = [String: Date]()
     private var cantCheck = Set<String>()
     private var strangeEntries = Set<String>()
@@ -204,6 +207,11 @@ public final class EncEngine: @unchecked Sendable {
         if var had = keys[r.held.K] {
             var updated = false
             if had.unconfirmed != nil && r.unconfirmed == nil { had.unconfirmed = nil; updated = true }
+            // §17.12: only the same key may add what its first copy lacked; another k under this K changes nothing
+            guard had.held.k == r.held.k else {
+                if updated { keys[r.held.K] = had }
+                return updated
+            }
             if !had.held.mine && r.held.mine { had.held.mine = true; updated = true }
             if had.held.lists.isEmpty && !r.held.lists.isEmpty { had.held.lists = r.held.lists; updated = true }
             if had.claimed == nil && r.claimed != nil { had.claimed = r.claimed; updated = true }
@@ -624,12 +632,17 @@ public final class EncEngine: @unchecked Sendable {
             let keyId = h + ":" + K
             let shouldAsk = lock.withLock { () -> Bool in
                 if let at = groupKeyRead[keyId], Date().timeIntervalSince(at) < 30 { return false }
+                guard groupKeyReading < EncEngine.groupKeyReadsAtOnce else { return false }
                 groupKeyRead[keyId] = Date()
+                groupKeyReading += 1
                 return true
             }
             if shouldAsk {
                 Task { [weak self] in
-                    guard let self, let got = await self.engine.queryPaged(.groups, [["kinds": [Enc.key], "#h": [h], "#d": [K]]], timeout: 5) else { return }
+                    guard let self else { return }
+                    let got = await self.engine.queryPaged(.groups, [["kinds": [Enc.key], "#h": [h], "#d": [K]]], timeout: 5)
+                    self.lock.withLock { self.groupKeyReading -= 1 }
+                    guard let got else { return }
                     if !got.isEmpty {
                         _ = self.engine.add(got)
                         self.onKeys?()
@@ -932,7 +945,11 @@ public final class EncEngine: @unchecked Sendable {
         }
         _ = engine.add(got); takeEnvelopes()
         let pgroups = privateGroups()
-        if !pgroups.isEmpty, let ggot = await engine.queryPaged(.groups, [["kinds": [Enc.key], "#h": pgroups]], timeout: 8, maxPages: 50, total: 15) {
+        if !pgroups.isEmpty {
+            // an unanswered read of the private groups' keys holds the pack: never a partial one
+            guard let ggot = await engine.queryPaged(.groups, [["kinds": [Enc.key], "#h": pgroups]], timeout: 8, maxPages: 50, total: 15) else {
+                throw Held.noList(nil)
+            }
             _ = engine.add(ggot)
             for e in ggot where e.kind == Enc.key {
                 if let h = e.tag("h"), let K = Enc.named(e) { _ = groupKey(h, K) }
