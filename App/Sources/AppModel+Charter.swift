@@ -6,7 +6,7 @@ import Foundation
 extension AppModel {
     /// My tick on RULE (or taking it back).
     func agree(_ rule: Agreement, _ on: Bool) {
-        engine?.enqueue(Actions.agree(rule.id, on))
+        engine?.enqueue(Actions.agree(rule, on, me: me))
     }
 
     /// A steward adds a rule (making the charter's group with the first one) or edits one.

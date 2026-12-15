@@ -423,8 +423,10 @@ enum Demo {
             let rule = ev(you, 2100, at, Actions.addAgreement(title: r.0, about: r.1, order: i + 1).tags, r.0)
             evs.append(rule)
             let who = newest ? ["ana", "dev"] : (i == 3 ? ["ana", "ben", "dev", "emma"] : ["ana", "ben", "chloe", "dev", "emma"])
-            for (k, name) in who.enumerated() { evs.append(ev(ps[name]!, 2101, at + 600 + k, Actions.agree(rule.id, true).tags)) }
-            if !newest { evs.append(ev(you, 2101, at + 900, Actions.agree(rule.id, true).tags)) }
+            // ticks are 👍 reactions (ONB-102)
+            let tick: [Tag] = [["e", rule.id], ["p", rule.pubkey], ["k", "2100"], ["h", Derive.charterId]]
+            for (k, name) in who.enumerated() { evs.append(ev(ps[name]!, 7, at + 600 + k, tick, "👍")) }
+            if !newest { evs.append(ev(you, 7, at + 900, tick, "👍")) }
         }
         // SPEC 19.33: a shared inbox (#Hello, hello@): two e-mail threads, an answer, the team's
         // talk, and a member's own mail in #general ("via e-mail")
