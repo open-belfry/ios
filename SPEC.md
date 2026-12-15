@@ -3002,7 +3002,8 @@ Tests: `DmReceiptsTests`, `EncVectorTests` (a receipt's 8572s differ from a mess
 - **MSG-109** (receipts.md §1, server da0ab86; 2026-12-16): agents never count for the ticks, except
   in a people conversation where every other participant is an agent (a DM with an agent): there
   their 8576 receipts count like a person's. A person among the others, a group or a channel: never
-  (`Receipts.agentsCount`; vectors/receipts.json = chat 02b2627, sha256 bf4c0136…bf29).
+  A reading guest never makes it mixed (`Receipts.agentsCount`;
+  vectors/receipts.json = chat a10a571, sha256 cd0b3c58…ab05).
 
 ### 19.73 Encryption screens, Xavier's board changes of 2026-12-07 (iOS; = belfry-android SPEC at d72a5b98; Messages v34–v38, Encrypted v50; ENC-26)
 

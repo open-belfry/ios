@@ -119,8 +119,10 @@ public enum Receipts {
     /// MSG-109 (receipts.md §1, server da0ab86): in a people conversation whose other participants
     /// are all agents, the agents' receipts count for the ticks. Groups and channels: never.
     public static func agentsCount(_ m: ReceiptMarkInput) -> Bool {
-        let agents = Set(m.agents)
-        return m.where == .people && !m.others.isEmpty && m.others.allSatisfy { agents.contains($0) }
+        // a reading guest never makes it mixed (Android's reading, the web's since chat a10a571)
+        let agents = Set(m.agents), reading = Set(m.reading)
+        let others = m.others.filter { !reading.contains($0) }
+        return m.where == .people && !others.isEmpty && others.allSatisfy { agents.contains($0) }
     }
 
     public static func mark(_ m: ReceiptMarkInput) -> SendMark {
