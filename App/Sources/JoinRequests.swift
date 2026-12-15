@@ -200,7 +200,7 @@ extension AppModel {
         hold(r.key, label: label, approve: approve, local: approve ? local : nil, go: go)
     }
 
-    private func hold(_ key: String, label: String, approve: Bool, local: AcceptedHere?, go: @escaping @MainActor () -> Void) {
+    func hold(_ key: String, label: String, approve: Bool, local: AcceptedHere?, go: @escaping @MainActor () -> Void) {
         holdTasks[key]?.cancel()
         refusedDecisions[key] = nil
         heldDecisions[key] = HeldDecision(key: key, label: label, approve: approve, until: Date().addingTimeInterval(Self.undoSeconds), go: go)

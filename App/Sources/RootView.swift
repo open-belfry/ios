@@ -565,7 +565,9 @@ struct RootView: View {
         }
         switch model.launch.screen {
         case "home", "homecalm", "todaysheet", "todaypopover", "todaymenu2", "longfeedhome": model.tab = .home
-        case "calendar": model.tab = .calendar
+        case "calendar", "cohostcalmany", "cohostlist", "cohostundo": model.tab = .calendar
+        // board events/cohost-list-open: Invited, then its first co-host row's event (demo invitations)
+        case "cohostopen": model.tab = .calendar   // CalendarView opens the event once the demo has it
         case "groups": model.tab = .groups
         // boards groups/new, groups/new-pick (canvas v183)
         case "groupnew":

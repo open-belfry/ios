@@ -35,6 +35,7 @@ MAP = [
     (r"App/Sources/(HomeView|AppModel\+Home)", "home|homedrawer|guest-home|guest-applied|mytodos", "testHomeDrawer"),
     (r"App/Sources/TodayHeader", "home|today.*", "testTodayMenu testTodayMenu2"),
     (r"App/Sources/CalendarView", "calendar.*|guest-calendar", ""),
+    (r"App/Sources/CohostInvitesUI", "cohost.*|calendar", ""),
     (r"App/Sources/(GroupsView|GroupPage|NewGroupUI|ArchiveUI|AppModel\+Archive)", "groups.*|group.*|pod|archivedlist", ""),
     (r"App/Sources/(EventScreen|EventInviteUI|EventsUI|Tickets|AppModel\+Events|AppModel\+Checkin|GroupRoles)", "event.*|events|ticket|checkin.*|calendar|cohost.*", "testEventHeaderDrag testEventChatTyping"),
     (r"Sources/BelfryCore/Model/EventShape", "event.*", ""),

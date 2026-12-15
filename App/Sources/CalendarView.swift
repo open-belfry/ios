@@ -13,13 +13,15 @@ struct CalendarView: View {
     @State private var week = 0
     @State private var newEvent = false
     @State private var newMeeting = false
+    @State private var demoDone = false   // screenshots: the demo swipe / open happened
 
     var body: some View {
         let _ = model.version
         let guest = model.derive.amGuest || model.guestReading
         let lists: [CalendarList] = guest ? [.publicEvents, .going] : [.mine, .invited, .discover]
         let current = list.flatMap { lists.contains($0) ? $0 : nil } ?? lists[0]
-        let events = week == 0 ? model.calendar(current) : pastOrFuture(current)
+        let invited = current == .invited && !guest
+        let events = week == 0 || invited ? model.calendar(current) : pastOrFuture(current)
         List {
             Section {
                 Picker("Which events", selection: Binding(get: { current }, set: { list = $0 })) {
@@ -28,11 +30,16 @@ struct CalendarView: View {
                 .pickerStyle(.segmented)
                 .listRowBackground(Color.clear)
                 .listRowInsets(EdgeInsets(top: 4, leading: 16, bottom: 4, trailing: 16))
-                WeekStrip(week: $week, marked: Set(events.map { model.derive.startOfDay($0.start) }))
-                    .listRowBackground(Color.clear)
-                    .listRowInsets(EdgeInsets(top: 0, leading: 12, bottom: 0, trailing: 12))
+                if !invited {
+                    WeekStrip(week: $week, marked: Set(events.map { model.derive.startOfDay($0.start) }))
+                        .listRowBackground(Color.clear)
+                        .listRowInsets(EdgeInsets(top: 0, leading: 12, bottom: 0, trailing: 12))
+                }
             }
-            if events.isEmpty {
+            if invited {
+                // To co-host, then event invitations (boards events/cohost-list, -list-swipe)
+                InvitedSections()
+            } else if events.isEmpty {
                 Section {
                     Text(empty(current)).font(.subheadline).foregroundStyle(.secondary)
                         .frame(maxWidth: .infinity).padding(.vertical, 24)
@@ -73,13 +80,49 @@ struct CalendarView: View {
         }
         .sheet(isPresented: $newEvent) { EventFormSheet(editing: nil, channel: generalId) }
         .sheet(isPresented: $newMeeting) { MeetingFormSheet(channel: generalId) }
-        .refreshable { await model.refresh(); if guest { await model.loadPublicEvents() } }
-        .task { if guest { await model.loadPublicEvents() } }
+        .safeAreaInset(edge: .bottom) { DecisionUndoBar().animation(.snappy, value: model.heldDecisions.count) }
+        .refreshable { await model.refresh(); if guest { await model.loadPublicEvents() } else { await model.loadCohostInvites() } }
+        .task {
+            if guest { await model.loadPublicEvents(); return }
+            await model.loadCohostInvites()
+            await demoScreens()
+        }
+        // opening Invited clears its number and the tab's dot; what arrives while it is open counts as seen
+        .onChange(of: list) { _, l in if l == .invited { model.markInvitedSeen() } }
+        .onChange(of: model.pendingCohostInvites.count) { _, _ in demoStep() }
+        .onChange(of: model.newInvitedCount) { _, n in if n > 0 && list == .invited { model.markInvitedSeen() } }
+    }
+
+    /// Screenshots (demo invitations only): Invited open; cohostundo accepts the first co-host row.
+    private func demoScreens() async {
+        guard model.isDemo || model.engine?.localOnly == true, ["cohostlist", "cohostundo", "cohostopen"].contains(model.launch.screen ?? "") else { return }
+        list = .invited
+        demoStep()
+    }
+
+    /// The demo's events (and so its invitations) arrive a moment after launch: act once they are there.
+    /// cohostundo accepts the first row; cohostopen opens the first row's event that Sam doesn't host.
+    private func demoStep() {
+        guard !demoDone, model.isDemo || model.engine?.localOnly == true else { return }
+        let rows = model.pendingCohostInvites
+        switch model.launch.screen {
+        case "cohostundo":
+            guard let first = rows.first else { return }
+            demoDone = true
+            withAnimation { model.answerCohostSwiped(first, accept: true) }
+        case "cohostopen":
+            let d = model.derive
+            guard let i = rows.first(where: { d.eventByLink($0.link).map { !$0.hosts.contains(model.me) } ?? false }) else { return }
+            demoDone = true
+            model.openEvent = i.link
+        default: return
+        }
     }
 
     private func label(_ l: CalendarList) -> String {
         if l == .invited {
-            let n = model.calendar(.invited).count
+            // new invitations, event and co-host together (board events/cohost-cal-many)
+            let n = model.newInvitedCount
             return n > 0 ? "Invited \(n)" : "Invited"
         }
         return l.title
