@@ -828,7 +828,7 @@ public final class DirectMessages: @unchecked Sendable {
         lock.unlock()
         let rumor: NostrEvent
         if let mine {
-            rumor = GiftWrap.rumor(kind: 5, pubkey: me, tags: DmReactions.removeTags(reaction: mine, participants: others, me: me), content: "")
+            rumor = GiftWrap.rumor(kind: 5, pubkey: me, tags: DmReactions.removeTags(reaction: mine, participants: others + [me], me: me), content: "")
         } else {
             rumor = GiftWrap.rumor(kind: 7, pubkey: me, tags: DmReactions.addTags(message: d.rid, author: d.from, participants: others + [me], me: me, kind: d.kind), content: emoji)
         }
