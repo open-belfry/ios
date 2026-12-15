@@ -512,12 +512,12 @@ struct ConversationView: View {
                             .frame(maxWidth: .infinity, alignment: .leading)
                             .accessibilityIdentifier("notes-waiting")
                     }
-                    if list.isEmpty {
+                    if list.isEmpty, model.personalTodos.isEmpty {
                         Text(Notes.emptyHint).font(.footnote).foregroundStyle(.secondary)
                             .frame(maxWidth: .infinity, alignment: .center)
                             .accessibilityIdentifier("notes-hint")
                     }
-                } else if notes, list.isEmpty {
+                } else if notes, list.isEmpty, model.personalTodos.isEmpty {
                     // format 3: the header says who can read them (encrypted/notes-self)
                     Text(Notes.emptyHint).font(.footnote).foregroundStyle(.secondary)
                         .frame(maxWidth: .infinity, alignment: .center)
