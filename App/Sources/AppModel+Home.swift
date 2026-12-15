@@ -26,12 +26,14 @@ enum CalendarList: String, CaseIterable, Hashable {
 }
 
 extension AppModel {
-    /// To-dos in the channels and groups I'm in: on me first, then open ones nobody took.
+    /// To-dos in the channels and groups I'm in: on me first, then open ones nobody took. My
+    /// personal to-dos (CH-102, "Just me") are on me, first.
     var myTodos: (onMe: [TodoRef], open: [TodoRef]) {
         let ev = engine?.outboxVersion ?? -1
         if let c = myTodosCache, c.version == version, c.outbox == ev { return c.value }
         let d = derive
-        var onMe = [TodoRef](), open = [TodoRef]()
+        var onMe = personalTodos.filter { !$0.done }.reversed().map { TodoRef(group: PersonalTodos.place, task: $0) }
+        var open = [TodoRef]()
         for g in d.groups() where !Derive.hiddenPlace(g.id) && d.inChannel(g, me) {
             for t in d.tasks(g.id) where !t.done {
                 if t.assignee == me { onMe.append(TodoRef(group: g.id, task: t)) } else if t.assignee == nil { open.append(TodoRef(group: g.id, task: t)) }

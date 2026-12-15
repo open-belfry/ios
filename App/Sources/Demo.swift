@@ -602,6 +602,10 @@ enum Demo {
         dms.demoShared(conv: "n:" + ps["dev"]!.pubkey, by: ps["dev"]!.pubkey)
         // board messages/encryption-thread: one message that came without the lock ("Not sealed")
         dms.demoUnsealed(conv: "n:" + lina.pubkey, text: "Thanks! The key is under the blue pot.")
+        // a personal to-do (CH-102, boards todos/my-todos-justme): in Notes to myself, "Just me" in My to-dos
+        if !reader, dms.personalTodos().isEmpty {
+            try? await dms.sendPersonal(PersonalTodos.create(title: "Renew the passport", me: me, at: now - 2 * 3600))
+        }
         // the screenshots of a send that is not out yet (SPEC 19.50): my last message to Ana waits
         let args = ProcessInfo.processInfo.arguments
         // a direct message with its sender's preview (canvas channels/og-dm; SPEC 19.69): the newest conversation
