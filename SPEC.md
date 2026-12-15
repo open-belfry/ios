@@ -3074,3 +3074,19 @@ to a member (never a guest, an agent, guest mode or the reader); elsewhere nothi
   belfry's image proxy (`OutsideProfile.ownPicture`); no npub or key as text ("Someone on Nostr").
 - **The lock** (MSG-103): one through-the-belfry icon next to the name, for outside conversations
   and e-mail threads alike; its sheet has the approved words. The path sketch waits for Xavier.
+
+### 19.76 Personal to-dos (iOS, 2026-12-15; CH-102, open-belfry/server docs/encrypted.md §30; web chat 0b0c290; boards todos/my-todos-justme)
+
+- A personal to-do is the usual to-do (2100 = the to-do, its title as content; 2101 = claim / unclaim
+  / done / undone / delete with `e`; 2103 = a comment with `e`) carried as a RUMOR in Notes to myself,
+  by the same path as a note (format 3: the 8572 copy to my own account; format 2: the gift wrap to
+  myself). Written with `p` = me only, no `h`, no `t`.
+- Read only when the rumor's pubkey is mine, it has no `h`, and no `p` other than mine; anything else
+  of kinds 2100–2103 in a people conversation is dropped (`vectors/personal-todos.json`, the web's,
+  unchanged: five steps, three drops). Shared history never counts. Not messages: no unread, no bubble.
+- Shown: in My to-dos under "On you", first, with "Just me" where a channel's name goes (a tap opens
+  Notes to myself; the ring sends done / undone); in Notes to myself as a card at the 2100's time
+  (ring, title, "Just me · To-do", its comments). My to-dos' ＋ opens New to-do with "Where": "Just me"
+  first and chosen, then my channels and groups.
+- The first build that reads them opens again, once, every format 3 copy of mine it had marked seen
+  (kv `dm-personal-reread`), and takes only their to-do rumors from them.

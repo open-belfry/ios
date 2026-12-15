@@ -428,12 +428,13 @@ struct ConversationView: View {
 
     /// Messages and device lines, in the order they happened.
     private enum Row: Identifiable {
-        case dm(Dm), files([Dm]), notice(DeviceNotice)
+        case dm(Dm), files([Dm]), notice(DeviceNotice), todo(TodoTask)
         var id: String {
             switch self {
             case .dm(let d): return d.rid
             case .files(let f): return "files:" + (f.first?.rid ?? "")
             case .notice(let n): return "notice:" + n.id
+            case .todo(let t): return "todo:" + t.id
             }
         }
         var at: Int {
@@ -441,6 +442,7 @@ struct ConversationView: View {
             case .dm(let d): return d.at
             case .files(let f): return f.first?.at ?? 0
             case .notice(let n): return n.at
+            case .todo(let t): return t.madeAt
             }
         }
     }
@@ -463,8 +465,11 @@ struct ConversationView: View {
             if !b.files.isEmpty { out.append(.files(b.files)) }
             if let c = b.caption { out.append(.dm(c)) }
         }
-        guard let sealed, !sealed.notices.isEmpty else { return out }
-        return (out + sealed.notices.map { Row.notice($0) }).sorted { $0.at < $1.at }
+        // Notes to myself: my personal to-dos as cards at their 2100's time (CH-102)
+        let todos = Notes.isNotes(conv, me: model.me) ? model.personalTodos : []
+        let notices = sealed?.notices ?? []
+        guard !notices.isEmpty || !todos.isEmpty else { return out }
+        return (out + notices.map { Row.notice($0) } + todos.map { Row.todo($0) }).sorted { $0.at < $1.at }
     }
 
     var body: some View {
@@ -551,6 +556,8 @@ struct ConversationView: View {
                         }
                     case .files(let f):
                         DmFilesBlock(files: f)
+                    case .todo(let t):
+                        PersonalTodoCard(t: t)
                     case .notice(let n):
                         // the amber line opens the sheet; every other line the Encryption screen
                         // one to one: nothing about the other person's devices (Xavier, 2026-12-07:

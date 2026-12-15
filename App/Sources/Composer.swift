@@ -635,6 +635,10 @@ struct CreateSheet: View {
     var website: (ref: String, by: String)? = nil
     /// "Turn into a to-do" on a long message: its whole text to shorten, and the message's id.
     var todoFrom: TodoDraft? = nil
+    /// A to-do whose place is picked here (My to-dos' ＋, CH-102): "Just me" first, then my
+    /// channels and groups; PARENT is the one chosen at first.
+    var choosePlace = false
+    @State private var place: String?
     @State private var title = ""
     @State private var about = ""
     @State private var text = ""
@@ -649,6 +653,18 @@ struct CreateSheet: View {
             Form {
                 switch kind {
                 case .todo:
+                    if choosePlace {
+                        Section {
+                            Picker("Where", selection: Binding(get: { target }, set: { place = $0 })) {
+                                Text(PersonalTodos.label).tag(PersonalTodos.place)
+                                ForEach(todoPlaces) { g in Text(model.derive.label(g.id)).tag(g.id) }
+                            }
+                            .pickerStyle(.menu)
+                            .accessibilityIdentifier("todo-where")
+                        } footer: {
+                            Text(PersonalTodos.isPlace(target) ? "Only you see it." : "Everyone in \(model.derive.label(target)) sees it.")
+                        }
+                    }
                     Section {
                         TextField("What needs doing?", text: $title, axis: .vertical)
                             .lineLimit(3...8)
@@ -725,12 +741,21 @@ struct CreateSheet: View {
 
     private var formKey: String { "\(kind.rawValue):\(parent)" }
 
+    /// Where the to-do goes: the place picked here, else PARENT.
+    private var target: String { place ?? parent }
+
+    /// The channels and groups I'm in where a to-do may be added (My to-dos' ＋).
+    private var todoPlaces: [Channel] {
+        let d = model.derive
+        return d.groups().filter { !Derive.hiddenPlace($0.id) && !$0.isEvent && d.inChannel($0, model.me) && !model.locked($0.id) }
+    }
+
     func make() {
         let t = title.jsTrim()
         if todoFrom == nil { Drafts.setForm(formKey, [:]) }
         switch kind {
         case .todo:
-            model.addTodo(t, in: parent, from: todoFrom?.from)
+            model.addTodo(t, in: target, from: todoFrom?.from)
             dismiss()
         case .pod:
             let id = model.createPod(name: t, about: about.jsTrim(), parent: parent, closed: closed, prompt: prompt)

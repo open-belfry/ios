@@ -1134,12 +1134,32 @@ final class AppModel: ObservableObject {
     func addTodo(_ title: String, in group: String, from: String? = nil) {
         let t = title.jsTrim()
         guard !t.isEmpty, Actions.taskOver(t) == 0 else { return }
+        if PersonalTodos.isPlace(group) {
+            Task { await sendPersonal(PersonalTodos.create(title: t, me: me, at: dms?.personalAt(after: nil) ?? .now)) }
+            return
+        }
         engine?.enqueue(Actions.addTask(group, title: t, from: from))
     }
 
     /// ACTION: claim | unclaim | done | undone | delete
     func todo(_ t: TodoTask, in group: String, _ action: String) {
+        if PersonalTodos.isPlace(group) {
+            Task { await sendPersonal(PersonalTodos.action(t.id, action, me: me, at: dms?.personalAt(after: t.id) ?? .now)) }
+            return
+        }
         engine?.enqueue(Actions.taskAction(group, taskId: t.id, action: action))
+    }
+
+    /// My personal to-dos (CH-102, encrypted.md §30): rumors in Notes to myself.
+    var personalTodos: [TodoTask] { dms?.personalTodos() ?? [] }
+
+    /// A personal to-do's step, into Notes to myself; refused: said in the toast line, nothing kept.
+    func sendPersonal(_ r: NostrEvent) async {
+        guard let dms else { return }
+        do { try await dms.sendPersonal(r) } catch {
+            personalError = (error as? EncEngine.Held)?.errorDescription ?? "Your to-do could not be saved. Try again."
+        }
+        objectWillChange.send()
     }
 
     /// Who a to-do is on (SPEC 19.41): TO = me claims it; nil lets it go / unassigns it.
@@ -1322,6 +1342,8 @@ final class AppModel: ObservableObject {
     @Published var cohostAccepted = Set<String>()
     /// My pending co-host invitations (GET /me/cohost-invites) and the account they belong to.
     @Published var cohostInvites = [CohostInviteItem]()
+    /// A personal to-do that could not be saved (shown on My to-dos).
+    @Published var personalError: String?
     var cohostInvitesOf = ""
     /// The check-in list per event (its d), from the last answer.
     @Published var attendeeLists = [String: AttendeeList]()

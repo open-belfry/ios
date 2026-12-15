@@ -1,0 +1,207 @@
+{
+ "about": "Personal to-dos (open-belfry/server CH-102, docs/encrypted.md §30). Written by belfry-webapp 2026-12-15 for web, iPhone and Android. A personal to-do is the usual tasklist kind (2100 = the to-do, content = its title; 2101 = an action on it, e = the 2100, action = claim | unclaim | done | undone | delete; 2103 = a comment, e = the 2100, content = the text) carried as a RUMOR in Notes to myself: the same copy as a message there (format 3: one 8572 to my own account; format 2: the gift wrap to myself), never on a channel. Its only p is mine (as every rumor in Notes to myself), it has no h and no t. Readers keep a rumor of these kinds from Notes to myself only when its pubkey is mine, it has no h, and it has no p other than mine; anything else is dropped. Ids are NIP-01 hashes of the rumor (no sig). me = the pubkey of the secret key 0101…01 (32 bytes of 0x01); b = someone else.",
+ "me": "1b84c5567b126440995d3ed5aaba0565d71e1834604819ff9c17f5e9d5dd078f",
+ "steps": [
+  {
+   "name": "create",
+   "rumor": {
+    "pubkey": "1b84c5567b126440995d3ed5aaba0565d71e1834604819ff9c17f5e9d5dd078f",
+    "created_at": 1797400000,
+    "kind": 2100,
+    "tags": [
+     [
+      "p",
+      "1b84c5567b126440995d3ed5aaba0565d71e1834604819ff9c17f5e9d5dd078f"
+     ]
+    ],
+    "content": "Renew the passport",
+    "id": "100ccaf97a6e7d964725cddda0575c4512411285095fbfc10b930275e300b107"
+   },
+   "after": {
+    "title": "Renew the passport",
+    "done": false,
+    "assignee": null,
+    "comments": 0
+   }
+  },
+  {
+   "name": "claim (optional: a personal to-do is mine anyway; it may be sent)",
+   "rumor": {
+    "pubkey": "1b84c5567b126440995d3ed5aaba0565d71e1834604819ff9c17f5e9d5dd078f",
+    "created_at": 1797400060,
+    "kind": 2101,
+    "tags": [
+     [
+      "p",
+      "1b84c5567b126440995d3ed5aaba0565d71e1834604819ff9c17f5e9d5dd078f"
+     ],
+     [
+      "e",
+      "100ccaf97a6e7d964725cddda0575c4512411285095fbfc10b930275e300b107"
+     ],
+     [
+      "action",
+      "claim"
+     ]
+    ],
+    "content": "",
+    "id": "1f534e8584a851ff223f2187a17a749d3eb1faa5b05722f677a71e9807a6117d"
+   },
+   "after": {
+    "title": "Renew the passport",
+    "done": false,
+    "assignee": "1b84c5567b126440995d3ed5aaba0565d71e1834604819ff9c17f5e9d5dd078f",
+    "comments": 0
+   }
+  },
+  {
+   "name": "comment",
+   "rumor": {
+    "pubkey": "1b84c5567b126440995d3ed5aaba0565d71e1834604819ff9c17f5e9d5dd078f",
+    "created_at": 1797400120,
+    "kind": 2103,
+    "tags": [
+     [
+      "p",
+      "1b84c5567b126440995d3ed5aaba0565d71e1834604819ff9c17f5e9d5dd078f"
+     ],
+     [
+      "e",
+      "100ccaf97a6e7d964725cddda0575c4512411285095fbfc10b930275e300b107"
+     ]
+    ],
+    "content": "The photo booth at the station takes cards",
+    "id": "8f00d30233c4e2340eff5aa36debe59e90a4d30ed19f31504b98e31cb1d371f9"
+   },
+   "after": {
+    "title": "Renew the passport",
+    "done": false,
+    "assignee": "1b84c5567b126440995d3ed5aaba0565d71e1834604819ff9c17f5e9d5dd078f",
+    "comments": 1
+   }
+  },
+  {
+   "name": "done",
+   "rumor": {
+    "pubkey": "1b84c5567b126440995d3ed5aaba0565d71e1834604819ff9c17f5e9d5dd078f",
+    "created_at": 1797400180,
+    "kind": 2101,
+    "tags": [
+     [
+      "p",
+      "1b84c5567b126440995d3ed5aaba0565d71e1834604819ff9c17f5e9d5dd078f"
+     ],
+     [
+      "e",
+      "100ccaf97a6e7d964725cddda0575c4512411285095fbfc10b930275e300b107"
+     ],
+     [
+      "action",
+      "done"
+     ]
+    ],
+    "content": "",
+    "id": "d0478cf932f43c5d1b6f0eae900220a0d1fc5e25f04932814370be73271617ad"
+   },
+   "after": {
+    "title": "Renew the passport",
+    "done": true,
+    "assignee": "1b84c5567b126440995d3ed5aaba0565d71e1834604819ff9c17f5e9d5dd078f",
+    "comments": 1
+   }
+  },
+  {
+   "name": "undone",
+   "rumor": {
+    "pubkey": "1b84c5567b126440995d3ed5aaba0565d71e1834604819ff9c17f5e9d5dd078f",
+    "created_at": 1797400240,
+    "kind": 2101,
+    "tags": [
+     [
+      "p",
+      "1b84c5567b126440995d3ed5aaba0565d71e1834604819ff9c17f5e9d5dd078f"
+     ],
+     [
+      "e",
+      "100ccaf97a6e7d964725cddda0575c4512411285095fbfc10b930275e300b107"
+     ],
+     [
+      "action",
+      "undone"
+     ]
+    ],
+    "content": "",
+    "id": "7c674baf49b2a3da71c6ba8de1aea980c434d5940b1c4cd08a21f03eb4dc64d2"
+   },
+   "after": {
+    "title": "Renew the passport",
+    "done": false,
+    "assignee": "1b84c5567b126440995d3ed5aaba0565d71e1834604819ff9c17f5e9d5dd078f",
+    "comments": 1
+   }
+  }
+ ],
+ "drop": [
+  {
+   "why": "an h tag: a channel to-do, not a personal one",
+   "rumor": {
+    "pubkey": "1b84c5567b126440995d3ed5aaba0565d71e1834604819ff9c17f5e9d5dd078f",
+    "created_at": 1797400000,
+    "kind": 2100,
+    "tags": [
+     [
+      "p",
+      "1b84c5567b126440995d3ed5aaba0565d71e1834604819ff9c17f5e9d5dd078f"
+     ],
+     [
+      "h",
+      "general"
+     ],
+     [
+      "t",
+      "0123456789abcdef"
+     ]
+    ],
+    "content": "Not personal",
+    "id": "2f97e223eccc2a663c9cc68f095860772d9e1c22d3cd3958213e676785bf26e3"
+   }
+  },
+  {
+   "why": "a p other than me: never someone else’s",
+   "rumor": {
+    "pubkey": "1b84c5567b126440995d3ed5aaba0565d71e1834604819ff9c17f5e9d5dd078f",
+    "created_at": 1797400000,
+    "kind": 2100,
+    "tags": [
+     [
+      "p",
+      "1b84c5567b126440995d3ed5aaba0565d71e1834604819ff9c17f5e9d5dd078f"
+     ],
+     [
+      "p",
+      "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+     ]
+    ],
+    "content": "Not personal either",
+    "id": "526b2cfdd0c2774f4866b90488382a973accd8d588def7c6e56a1cb9a25a8525"
+   }
+  },
+  {
+   "why": "made by someone else (the rumor pubkey is not mine)",
+   "rumor": {
+    "pubkey": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+    "created_at": 1797400000,
+    "kind": 2100,
+    "tags": [
+     [
+      "p",
+      "1b84c5567b126440995d3ed5aaba0565d71e1834604819ff9c17f5e9d5dd078f"
+     ]
+    ],
+    "content": "From someone else",
+    "id": "fbeddbf85b44992b7fdeed0c1e6505bbd1829e8c27f75558d19da533ce3b1c4d"
+   }
+  }
+ ],
+ "shown": "In \"To-dos for you\" while not done, with \"Just me\" where a channel name goes; in Notes to myself as a to-do card at the 2100’s time (title; \"Just me · To-do\"; its comments under it; a ring that sends done / undone). Not a message line, no unread count."
+}

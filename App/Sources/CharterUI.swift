@@ -285,7 +285,9 @@ private struct WhoAgreed: View {
 
 struct MyTodosView: View {
     @EnvironmentObject var model: AppModel
+    @Environment(\.openConversation) private var openConversation
     @State private var open: TodoKey?
+    @State private var adding = false
     var body: some View {
         let _ = model.version
         let t = model.myTodos
@@ -295,13 +297,33 @@ struct MyTodosView: View {
                                        description: Text("To-dos made in your channels and groups show here."))
                     .listRowBackground(Color.clear)
             }
-            if !t.onMe.isEmpty { Section("On you") { ForEach(t.onMe) { r in TodoLine(ref: r) { open = TodoKey(group: r.group, task: r.task.id) } } } }
-            if !t.open.isEmpty { Section("Open · nobody on it yet") { ForEach(t.open) { r in TodoLine(ref: r) { open = TodoKey(group: r.group, task: r.task.id) } } } }
+            if !t.onMe.isEmpty { Section("On you") { ForEach(t.onMe) { r in TodoLine(ref: r) { go(r) } } } }
+            if !t.open.isEmpty { Section("Open · nobody on it yet") { ForEach(t.open) { r in TodoLine(ref: r) { go(r) } } } }
         }
         .listStyle(.insetGrouped)
         .navigationTitle("My to-dos")
         .navigationBarTitleDisplayMode(.inline)
         .navigationDestination(item: $open) { k in TodoScreen(key: k).overRoot() }
+        .toolbar {
+            // CH-102: a new to-do, "Just me" first (a personal to-do in Notes to myself)
+            if !model.guestReading {
+                ToolbarItem(placement: .primaryAction) {
+                    Button { hideKeyboard(); adding = true } label: { Image(systemName: "plus") }
+                        .accessibilityLabel("New to-do")
+                        .accessibilityIdentifier("mytodos-add")
+                }
+            }
+        }
+        .sheet(isPresented: $adding) { CreateSheet(kind: .todo, parent: PersonalTodos.place, choosePlace: true) }
+        .alert("Not saved", isPresented: Binding(get: { model.personalError != nil }, set: { if !$0 { model.personalError = nil } })) {
+            Button("OK", role: .cancel) {}
+        } message: { Text(model.personalError ?? "") }
+        .onAppear { if model.launch.screen == "mytodosadd" { DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) { adding = true } } }
+    }
+
+    /// A personal to-do opens Notes to myself (its thread is there); a channel's, its own screen.
+    private func go(_ r: TodoRef) {
+        if PersonalTodos.isPlace(r.group) { openConversation(Notes.conv(model.me)) } else { open = TodoKey(group: r.group, task: r.task.id) }
     }
 }
 
@@ -310,8 +332,10 @@ private struct TodoLine: View {
     let ref: TodoRef
     let open: () -> Void
     var body: some View {
-        let name = model.derive.label(ref.group)
-        TodoRow(t: ref.task, group: ref.group, subtitle: name, open: open)
+        // "Just me" where a channel's name goes (CH-102); it is always mine, so nothing more
+        let personal = PersonalTodos.isPlace(ref.group)
+        let name = personal ? PersonalTodos.label : model.derive.label(ref.group)
+        TodoRow(t: ref.task, group: ref.group, subtitle: name, subtitleOnly: personal, open: open)
     }
 }
 

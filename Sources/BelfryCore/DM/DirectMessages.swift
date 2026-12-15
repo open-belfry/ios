@@ -18,6 +18,13 @@ public final class DirectMessages: @unchecked Sendable {
     let lock = NSLock()
     var items = [String: Dm]()
     private var seen = Set<String>()
+    /// Personal to-dos (CH-102, encrypted.md §30): their rumors from Notes to myself, by id (JSON).
+    private var personal = [String: String]()
+    /// Mine still on their way (shown with the clock).
+    private var personalPending = Set<String>()
+    /// Notes copies opened again once (§30) for the personal to-dos an older build dropped: only
+    /// their to-do rumors are taken, nothing else of them acts twice.
+    private var rereadIds = Set<String>()
     private var read = [String: Int]()
     var reports = [String: DeliveryReport]()
     /// Reactions to direct messages (SPEC 19.50): never messages, never unread.
@@ -182,6 +189,7 @@ public final class DirectMessages: @unchecked Sendable {
         self.db = engine.db
         for d in db.get("dm-items", as: [Dm].self) ?? [] { items[d.rid] = d }
         seen = Set(db.get("dm-seen", as: [String].self) ?? [])
+        personal = db.get("dm-personal", as: [String: String].self) ?? [:]
         read = db.get("dm-read", as: [String: Int].self) ?? [:]
         reports = db.get("dm-reports", as: [String: DeliveryReport].self) ?? [:]
         bridge = db.get("dm-bridge", as: String.self)
@@ -201,10 +209,11 @@ public final class DirectMessages: @unchecked Sendable {
 
     func save() {
         lock.lock()
-        let list = Array(items.values), s = Array(seen), rp = reports, rx = reactions, wr = waitingReactions, wrc = waitingReceipts
+        let list = Array(items.values), s = Array(seen), rp = reports, rx = reactions, wr = waitingReactions, wrc = waitingReceipts, pt = personal
         lock.unlock()
         let enc = JSONEncoder()
         var pairs = [(String, Data)]()
+        if let d = try? enc.encode(pt) { pairs.append(("dm-personal", d)) }
         if let d = try? enc.encode(wr) { pairs.append(("dm-waiting-reactions", d)) }
         if let d = try? enc.encode(wrc) { pairs.append(("dm-waiting-receipts", d)) }
         if let d = try? enc.encode(rx) { pairs.append(("dm-reactions", d)) }
@@ -250,6 +259,14 @@ public final class DirectMessages: @unchecked Sendable {
         rejudgeClear()
         let snap = engine.snapshot()
         lock.lock()
+        // §30: once, the Notes copies an older build marked seen are opened again for their
+        // personal to-dos (format 3: my own 8572s to me; local crypto, no signer)
+        if db.get("dm-personal-reread", as: Int.self) == nil {
+            let again = Set(snap.filter { $0.kind == Enc.msg && $0.pubkey == me && $0.hasTag("p", me) && seen.contains($0.id) }.map(\.id))
+            seen.subtract(again)
+            rereadIds = again
+            db.set("dm-personal-reread", 1)
+        }
         let unseen = snap.filter { e in
             !seen.contains(e.id) &&
                 ((e.kind == 1059 && e.tags.contains { $0.first == "p" && $0.count > 1 && $0[1] == me }) || e.kind == 4 || (e.kind == Enc.msg && e.hasTag("p", me)))
@@ -276,6 +293,13 @@ public final class DirectMessages: @unchecked Sendable {
                     continue
                 case .drop: break
                 case .rumor(let r, _, let device):
+                    if lock.withLock({ rereadIds.remove(e.id) != nil }) {
+                        // read again only for a personal to-do (§30)
+                        if PersonalTodos.kinds.contains(r.kind) { _ = take(r, sharedBy: nil, trusted: true, device: device) }
+                        lock.lock(); seen.insert(e.id); lock.unlock()
+                        changed = true
+                        continue
+                    }
                     if let got = engine.arrived(e.id) {
                         let now = Date()
                         engine.arrivals.note("shown \(e.kind)→\(r.kind) · made \(SyncEngine.clock(e.createdAt)) · after \(SendTrace.secs(now.timeIntervalSince1970 - Double(e.createdAt))) (\(SendTrace.secs(now.timeIntervalSince(got))) after arrival)")
@@ -331,7 +355,12 @@ public final class DirectMessages: @unchecked Sendable {
                                 settle(opened.rumor)
                             }
                         }
+                        // a personal to-do (§30), from Notes to myself the old way
+                        if PersonalTodos.kinds.contains(opened.rumor.kind), PersonalTodos.keep(opened.rumor, me: me) {
+                            personal[opened.rumor.id] = Sealed.json(opened.rumor)
+                        }
                         let needsDm = opened.rumor.kind != 7 && opened.rumor.kind != 5 && opened.rumor.kind != Receipts.privateKind
+                            && !PersonalTodos.kinds.contains(opened.rumor.kind)
                         let known: [(messageId: String?, conv: String)] = opened.rumor.kind == 1301
                             ? items.values.compactMap { $0.messageId != nil && MailThreads.isMail($0.conv) ? (messageId: $0.messageId, conv: $0.conv) : nil }
                             : []
@@ -448,6 +477,15 @@ public final class DirectMessages: @unchecked Sendable {
     func take(_ rumor: NostrEvent, sharedBy: String?, trusted: Bool = false, device: String? = nil) -> (conv: String, from: String)? {
         lock.lock()
         defer { lock.unlock() }
+        // a personal to-do (CH-102, §30): kept when it is mine, in no group, for nobody else;
+        // never a message. Anything else of these kinds is dropped; shared history never counts.
+        if PersonalTodos.kinds.contains(rumor.kind) {
+            if sharedBy == nil, PersonalTodos.keep(rumor, me: me) {
+                personal[rumor.id] = Sealed.json(rumor)
+                personalPending.remove(rumor.id)
+            }
+            return nil
+        }
         // a receipt (receipts.md §3): never a message; one that came as shared history proves nothing
         if rumor.kind == Receipts.privateKind {
             if sharedBy == nil {
@@ -489,6 +527,40 @@ public final class DirectMessages: @unchecked Sendable {
     /// The sealed messages of CONV as rumors, oldest first (what Share history sends).
     public func rumors(_ conv: String) -> [NostrEvent] {
         thread(conv).compactMap { d in d.sharedBy == nil ? d.rumor.flatMap(NostrEvent.from(json:)) : nil }
+    }
+
+    // ---- personal to-dos (CH-102, encrypted.md §30) -------------------------------------------------
+
+    /// My personal to-dos, in the order they were made (done ones included).
+    public func personalTodos() -> [TodoTask] {
+        let (rumors, pending) = lock.withLock { (personal.values.compactMap(NostrEvent.from(json:)), personalPending) }
+        return PersonalTodos.fold(rumors, me: me, pending: pending)
+    }
+
+    /// Sends a personal to-do's rumor into Notes to myself (the same path as a note: format 3, my
+    /// own 8572 copy). Shown at once; taken back when it could not be sent.
+    public func sendPersonal(_ rumor: NostrEvent) async throws {
+        try engine.guestMode.check()
+        guard PersonalTodos.keep(rumor, me: me) else { throw BelfryError.invalid("Not a personal to-do.") }
+        lock.lock(); personal[rumor.id] = Sealed.json(rumor); if !engine.localOnly { personalPending.insert(rumor.id) }; lock.unlock()
+        save()
+        if engine.localOnly { return }
+        do {
+            try await deliver(rumor, to: [], conv: Notes.conv(me))
+        } catch {
+            lock.lock(); personal[rumor.id] = nil; personalPending.remove(rumor.id); lock.unlock()
+            save()
+            throw error
+        }
+    }
+
+    /// The rumor's time for a new personal to-do step: after every step of the same to-do.
+    public func personalAt(after task: String?) -> Int {
+        let last = lock.withLock { () -> Int in
+            guard let task else { return 0 }
+            return personal.values.compactMap(NostrEvent.from(json:)).filter { $0.id == task || $0.tag("e") == task }.map(\.createdAt).max() ?? 0
+        }
+        return max(Int(Date().timeIntervalSince1970), last + 1)
     }
 
     // ---- views ------------------------------------------------------------------------------------
