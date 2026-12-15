@@ -1,6 +1,6 @@
 {
  "about": "The charter (SPEC 19.32): agreements = kind 2100 in group `charter` (t = list id of 'charter', h = charter) with ['each','1'] by a belfry admin; 2101 action edit (content = title, about, order; latest wins; a changed title/about sets textAt) / delete by a belfry admin; done / undone per author (latest wins); agreed = latest tick done with created_at >= textAt; stale = done before textAt. Order: order tag, then created_at, then id.",
- "generated_by": "belfry-ios tools (hand-written, 2026-11-16)",
+ "generated_by": "belfry-ios tools (hand-written, 2026-11-16; reaction_cases 2026-12-15)",
  "list_id": "d93ecde52eff27c7",
  "admins": [
   "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
@@ -654,5 +654,838 @@
  ],
  "me": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
  "me_to_agree": [],
- "me_agreed_at": 320
+ "me_agreed_at": 320,
+ "reaction_cases": [
+  {
+   "name": "tick",
+   "about": "A 👍 reaction on the agreement is a tick.",
+   "events": [
+    {
+     "id": "00000000000000000000000000000000000000000000000000000000000c0a01",
+     "pubkey": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+     "created_at": 100,
+     "kind": 2100,
+     "tags": [
+      [
+       "t",
+       "d93ecde52eff27c7"
+      ],
+      [
+       "h",
+       "charter"
+      ],
+      [
+       "each",
+       "1"
+      ],
+      [
+       "order",
+       "1"
+      ]
+     ],
+     "content": "We look after each other"
+    },
+    {
+     "id": "00000000000000000000000000000000000000000000000000000000000c0001",
+     "pubkey": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+     "created_at": 200,
+     "kind": 7,
+     "tags": [
+      [
+       "e",
+       "00000000000000000000000000000000000000000000000000000000000c0a01"
+      ],
+      [
+       "p",
+       "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      ],
+      [
+       "k",
+       "2100"
+      ],
+      [
+       "h",
+       "charter"
+      ]
+     ],
+     "content": "👍"
+    }
+   ],
+   "expected": [
+    {
+     "id": "00000000000000000000000000000000000000000000000000000000000c0a01",
+     "agreed": {
+      "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb": 200
+     },
+     "stale": [],
+     "reactions": {
+      "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb": [
+       "00000000000000000000000000000000000000000000000000000000000c0001"
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "name": "untick",
+   "about": "A kind 5 by the same person deleting the reaction takes the tick back.",
+   "events": [
+    {
+     "id": "00000000000000000000000000000000000000000000000000000000000c0a01",
+     "pubkey": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+     "created_at": 100,
+     "kind": 2100,
+     "tags": [
+      [
+       "t",
+       "d93ecde52eff27c7"
+      ],
+      [
+       "h",
+       "charter"
+      ],
+      [
+       "each",
+       "1"
+      ],
+      [
+       "order",
+       "1"
+      ]
+     ],
+     "content": "We look after each other"
+    },
+    {
+     "id": "00000000000000000000000000000000000000000000000000000000000c0001",
+     "pubkey": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+     "created_at": 200,
+     "kind": 7,
+     "tags": [
+      [
+       "e",
+       "00000000000000000000000000000000000000000000000000000000000c0a01"
+      ],
+      [
+       "p",
+       "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      ],
+      [
+       "k",
+       "2100"
+      ],
+      [
+       "h",
+       "charter"
+      ]
+     ],
+     "content": "👍"
+    },
+    {
+     "id": "00000000000000000000000000000000000000000000000000000000000c0003",
+     "pubkey": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+     "created_at": 250,
+     "kind": 5,
+     "tags": [
+      [
+       "e",
+       "00000000000000000000000000000000000000000000000000000000000c0001"
+      ],
+      [
+       "k",
+       "7"
+      ],
+      [
+       "h",
+       "charter"
+      ]
+     ],
+     "content": ""
+    }
+   ],
+   "expected": [
+    {
+     "id": "00000000000000000000000000000000000000000000000000000000000c0a01",
+     "agreed": {},
+     "stale": [],
+     "reactions": {}
+    }
+   ]
+  },
+  {
+   "name": "older 2101, newer reaction",
+   "about": "The newest of a person's 2101 and reaction decides: the reaction.",
+   "events": [
+    {
+     "id": "00000000000000000000000000000000000000000000000000000000000c0a01",
+     "pubkey": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+     "created_at": 100,
+     "kind": 2100,
+     "tags": [
+      [
+       "t",
+       "d93ecde52eff27c7"
+      ],
+      [
+       "h",
+       "charter"
+      ],
+      [
+       "each",
+       "1"
+      ],
+      [
+       "order",
+       "1"
+      ]
+     ],
+     "content": "We look after each other"
+    },
+    {
+     "id": "00000000000000000000000000000000000000000000000000000000000c0004",
+     "pubkey": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+     "created_at": 150,
+     "kind": 2101,
+     "tags": [
+      [
+       "e",
+       "00000000000000000000000000000000000000000000000000000000000c0a01"
+      ],
+      [
+       "action",
+       "done"
+      ],
+      [
+       "t",
+       "d93ecde52eff27c7"
+      ],
+      [
+       "h",
+       "charter"
+      ],
+      [
+       "each",
+       "1"
+      ]
+     ],
+     "content": ""
+    },
+    {
+     "id": "00000000000000000000000000000000000000000000000000000000000c0001",
+     "pubkey": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+     "created_at": 200,
+     "kind": 7,
+     "tags": [
+      [
+       "e",
+       "00000000000000000000000000000000000000000000000000000000000c0a01"
+      ],
+      [
+       "p",
+       "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      ],
+      [
+       "k",
+       "2100"
+      ],
+      [
+       "h",
+       "charter"
+      ]
+     ],
+     "content": "👍"
+    }
+   ],
+   "expected": [
+    {
+     "id": "00000000000000000000000000000000000000000000000000000000000c0a01",
+     "agreed": {
+      "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb": 200
+     },
+     "stale": [],
+     "reactions": {
+      "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb": [
+       "00000000000000000000000000000000000000000000000000000000000c0001"
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "name": "older 2101, reaction taken back",
+   "about": "Taking back the newest tick leaves no tick, even with an older 2101 done.",
+   "events": [
+    {
+     "id": "00000000000000000000000000000000000000000000000000000000000c0a01",
+     "pubkey": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+     "created_at": 100,
+     "kind": 2100,
+     "tags": [
+      [
+       "t",
+       "d93ecde52eff27c7"
+      ],
+      [
+       "h",
+       "charter"
+      ],
+      [
+       "each",
+       "1"
+      ],
+      [
+       "order",
+       "1"
+      ]
+     ],
+     "content": "We look after each other"
+    },
+    {
+     "id": "00000000000000000000000000000000000000000000000000000000000c0004",
+     "pubkey": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+     "created_at": 150,
+     "kind": 2101,
+     "tags": [
+      [
+       "e",
+       "00000000000000000000000000000000000000000000000000000000000c0a01"
+      ],
+      [
+       "action",
+       "done"
+      ],
+      [
+       "t",
+       "d93ecde52eff27c7"
+      ],
+      [
+       "h",
+       "charter"
+      ],
+      [
+       "each",
+       "1"
+      ]
+     ],
+     "content": ""
+    },
+    {
+     "id": "00000000000000000000000000000000000000000000000000000000000c0001",
+     "pubkey": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+     "created_at": 200,
+     "kind": 7,
+     "tags": [
+      [
+       "e",
+       "00000000000000000000000000000000000000000000000000000000000c0a01"
+      ],
+      [
+       "p",
+       "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      ],
+      [
+       "k",
+       "2100"
+      ],
+      [
+       "h",
+       "charter"
+      ]
+     ],
+     "content": "👍"
+    },
+    {
+     "id": "00000000000000000000000000000000000000000000000000000000000c0003",
+     "pubkey": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+     "created_at": 250,
+     "kind": 5,
+     "tags": [
+      [
+       "e",
+       "00000000000000000000000000000000000000000000000000000000000c0001"
+      ],
+      [
+       "k",
+       "7"
+      ],
+      [
+       "h",
+       "charter"
+      ]
+     ],
+     "content": ""
+    }
+   ],
+   "expected": [
+    {
+     "id": "00000000000000000000000000000000000000000000000000000000000c0a01",
+     "agreed": {},
+     "stale": [],
+     "reactions": {}
+    }
+   ]
+  },
+  {
+   "name": "older reaction, newer 2101 undone",
+   "about": "A newer 2101 undone wins over an older reaction (the reaction stays live).",
+   "events": [
+    {
+     "id": "00000000000000000000000000000000000000000000000000000000000c0a01",
+     "pubkey": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+     "created_at": 100,
+     "kind": 2100,
+     "tags": [
+      [
+       "t",
+       "d93ecde52eff27c7"
+      ],
+      [
+       "h",
+       "charter"
+      ],
+      [
+       "each",
+       "1"
+      ],
+      [
+       "order",
+       "1"
+      ]
+     ],
+     "content": "We look after each other"
+    },
+    {
+     "id": "00000000000000000000000000000000000000000000000000000000000c0001",
+     "pubkey": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+     "created_at": 200,
+     "kind": 7,
+     "tags": [
+      [
+       "e",
+       "00000000000000000000000000000000000000000000000000000000000c0a01"
+      ],
+      [
+       "p",
+       "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      ],
+      [
+       "k",
+       "2100"
+      ],
+      [
+       "h",
+       "charter"
+      ]
+     ],
+     "content": "👍"
+    },
+    {
+     "id": "00000000000000000000000000000000000000000000000000000000000c0004",
+     "pubkey": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+     "created_at": 260,
+     "kind": 2101,
+     "tags": [
+      [
+       "e",
+       "00000000000000000000000000000000000000000000000000000000000c0a01"
+      ],
+      [
+       "action",
+       "undone"
+      ],
+      [
+       "t",
+       "d93ecde52eff27c7"
+      ],
+      [
+       "h",
+       "charter"
+      ],
+      [
+       "each",
+       "1"
+      ]
+     ],
+     "content": ""
+    }
+   ],
+   "expected": [
+    {
+     "id": "00000000000000000000000000000000000000000000000000000000000c0a01",
+     "agreed": {},
+     "stale": [],
+     "reactions": {
+      "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb": [
+       "00000000000000000000000000000000000000000000000000000000000c0001"
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "name": "stale after a text change",
+   "about": "A reaction older than the text time is stale: asked again.",
+   "events": [
+    {
+     "id": "00000000000000000000000000000000000000000000000000000000000c0a01",
+     "pubkey": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+     "created_at": 100,
+     "kind": 2100,
+     "tags": [
+      [
+       "t",
+       "d93ecde52eff27c7"
+      ],
+      [
+       "h",
+       "charter"
+      ],
+      [
+       "each",
+       "1"
+      ],
+      [
+       "order",
+       "1"
+      ]
+     ],
+     "content": "We look after each other"
+    },
+    {
+     "id": "00000000000000000000000000000000000000000000000000000000000c0001",
+     "pubkey": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+     "created_at": 150,
+     "kind": 7,
+     "tags": [
+      [
+       "e",
+       "00000000000000000000000000000000000000000000000000000000000c0a01"
+      ],
+      [
+       "p",
+       "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      ],
+      [
+       "k",
+       "2100"
+      ],
+      [
+       "h",
+       "charter"
+      ]
+     ],
+     "content": "👍"
+    },
+    {
+     "id": "00000000000000000000000000000000000000000000000000000000000c0005",
+     "pubkey": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+     "created_at": 300,
+     "kind": 2101,
+     "tags": [
+      [
+       "e",
+       "00000000000000000000000000000000000000000000000000000000000c0a01"
+      ],
+      [
+       "action",
+       "edit"
+      ],
+      [
+       "t",
+       "d93ecde52eff27c7"
+      ],
+      [
+       "h",
+       "charter"
+      ],
+      [
+       "each",
+       "1"
+      ]
+     ],
+     "content": "We look after each other, always"
+    }
+   ],
+   "expected": [
+    {
+     "id": "00000000000000000000000000000000000000000000000000000000000c0a01",
+     "agreed": {},
+     "stale": [
+      "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+     ],
+     "reactions": {
+      "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb": [
+       "00000000000000000000000000000000000000000000000000000000000c0001"
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "name": "agreed again after a text change",
+   "about": "A new reaction after the change agrees again.",
+   "events": [
+    {
+     "id": "00000000000000000000000000000000000000000000000000000000000c0a01",
+     "pubkey": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+     "created_at": 100,
+     "kind": 2100,
+     "tags": [
+      [
+       "t",
+       "d93ecde52eff27c7"
+      ],
+      [
+       "h",
+       "charter"
+      ],
+      [
+       "each",
+       "1"
+      ],
+      [
+       "order",
+       "1"
+      ]
+     ],
+     "content": "We look after each other"
+    },
+    {
+     "id": "00000000000000000000000000000000000000000000000000000000000c0001",
+     "pubkey": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+     "created_at": 150,
+     "kind": 7,
+     "tags": [
+      [
+       "e",
+       "00000000000000000000000000000000000000000000000000000000000c0a01"
+      ],
+      [
+       "p",
+       "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      ],
+      [
+       "k",
+       "2100"
+      ],
+      [
+       "h",
+       "charter"
+      ]
+     ],
+     "content": "👍"
+    },
+    {
+     "id": "00000000000000000000000000000000000000000000000000000000000c0005",
+     "pubkey": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+     "created_at": 300,
+     "kind": 2101,
+     "tags": [
+      [
+       "e",
+       "00000000000000000000000000000000000000000000000000000000000c0a01"
+      ],
+      [
+       "action",
+       "edit"
+      ],
+      [
+       "t",
+       "d93ecde52eff27c7"
+      ],
+      [
+       "h",
+       "charter"
+      ],
+      [
+       "each",
+       "1"
+      ]
+     ],
+     "content": "We look after each other, always"
+    },
+    {
+     "id": "00000000000000000000000000000000000000000000000000000000000c0002",
+     "pubkey": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+     "created_at": 320,
+     "kind": 7,
+     "tags": [
+      [
+       "e",
+       "00000000000000000000000000000000000000000000000000000000000c0a01"
+      ],
+      [
+       "p",
+       "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      ],
+      [
+       "k",
+       "2100"
+      ],
+      [
+       "h",
+       "charter"
+      ]
+     ],
+     "content": "👍"
+    }
+   ],
+   "expected": [
+    {
+     "id": "00000000000000000000000000000000000000000000000000000000000c0a01",
+     "agreed": {
+      "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb": 320
+     },
+     "stale": [],
+     "reactions": {
+      "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb": [
+       "00000000000000000000000000000000000000000000000000000000000c0001",
+       "00000000000000000000000000000000000000000000000000000000000c0002"
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "name": "not ticks",
+   "about": "Only 👍 or + with k 2100 (or no k) count; a kind 5 by someone else takes back nothing.",
+   "events": [
+    {
+     "id": "00000000000000000000000000000000000000000000000000000000000c0a01",
+     "pubkey": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+     "created_at": 100,
+     "kind": 2100,
+     "tags": [
+      [
+       "t",
+       "d93ecde52eff27c7"
+      ],
+      [
+       "h",
+       "charter"
+      ],
+      [
+       "each",
+       "1"
+      ],
+      [
+       "order",
+       "1"
+      ]
+     ],
+     "content": "We look after each other"
+    },
+    {
+     "id": "00000000000000000000000000000000000000000000000000000000000c0001",
+     "pubkey": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+     "created_at": 200,
+     "kind": 7,
+     "tags": [
+      [
+       "e",
+       "00000000000000000000000000000000000000000000000000000000000c0a01"
+      ],
+      [
+       "p",
+       "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      ],
+      [
+       "k",
+       "2100"
+      ],
+      [
+       "h",
+       "charter"
+      ]
+     ],
+     "content": "+"
+    },
+    {
+     "id": "00000000000000000000000000000000000000000000000000000000000c0006",
+     "pubkey": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+     "created_at": 200,
+     "kind": 7,
+     "tags": [
+      [
+       "e",
+       "00000000000000000000000000000000000000000000000000000000000c0a01"
+      ],
+      [
+       "p",
+       "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      ],
+      [
+       "k",
+       "2100"
+      ],
+      [
+       "h",
+       "charter"
+      ]
+     ],
+     "content": "❤️"
+    },
+    {
+     "id": "00000000000000000000000000000000000000000000000000000000000c0007",
+     "pubkey": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+     "created_at": 210,
+     "kind": 7,
+     "tags": [
+      [
+       "e",
+       "00000000000000000000000000000000000000000000000000000000000c0a01"
+      ],
+      [
+       "p",
+       "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      ],
+      [
+       "k",
+       "1"
+      ],
+      [
+       "h",
+       "charter"
+      ]
+     ],
+     "content": "👍"
+    },
+    {
+     "id": "00000000000000000000000000000000000000000000000000000000000c0003",
+     "pubkey": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+     "created_at": 250,
+     "kind": 5,
+     "tags": [
+      [
+       "e",
+       "00000000000000000000000000000000000000000000000000000000000c0001"
+      ],
+      [
+       "k",
+       "7"
+      ],
+      [
+       "h",
+       "charter"
+      ]
+     ],
+     "content": ""
+    }
+   ],
+   "expected": [
+    {
+     "id": "00000000000000000000000000000000000000000000000000000000000c0a01",
+     "agreed": {
+      "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb": 200
+     },
+     "stale": [],
+     "reactions": {
+      "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb": [
+       "00000000000000000000000000000000000000000000000000000000000c0001"
+      ]
+     }
+    }
+   ]
+  }
+ ],
+ "about_reactions": "ONB-102 (server docs/charter.md, 2026-12-15): a tick is a NIP-25 reaction, kind 7, content 👍 (or +), e = the agreement, p = its author, k 2100, h charter; un-ticking = a kind 5 by the same person deleting it (e = the reaction, k 7, h charter). The older 2101 done / undone still count; per person the newest of a 2101, a reaction and a reaction's deletion decides; agreed only when that is on and not older than the text time (else stale). `reactions` = each person's reactions not taken back (what un-ticking deletes)."
 }

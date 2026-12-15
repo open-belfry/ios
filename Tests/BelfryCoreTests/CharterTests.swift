@@ -28,6 +28,27 @@ final class CharterTests: XCTestCase {
         XCTAssertEqual(d.charterAgreedAt(), v.int("me_agreed_at"))
     }
 
+    /// ONB-102: ticks as 👍 reactions, taken back by kind 5, mixed with the older 2101 ticks.
+    func testReactionVectors() throws {
+        let v = try vector("charter")
+        let admins = Set(v.strs("admins"))
+        let cases = v.list("reaction_cases")
+        XCTAssertFalse(cases.isEmpty)
+        for c in cases {
+            let name = c.str("name") ?? "?"
+            let got = Derive.parseCharter(try events(c["events"]), admins: admins)
+            let want = c.list("expected")
+            XCTAssertEqual(got.map(\.id), want.map { $0.str("id") ?? "" }, name)
+            for (g, w) in zip(got, want) {
+                let agreed = (w["agreed"] as? [String: Any] ?? [:]).mapValues { ($0 as? NSNumber)?.intValue ?? 0 }
+                XCTAssertEqual(g.agreed, agreed, name)
+                XCTAssertEqual(g.stale, Set(w.strs("stale")), name)
+                let reactions = (w["reactions"] as? [String: Any] ?? [:]).mapValues { ($0 as? [String]) ?? [] }
+                XCTAssertEqual(g.reactions, reactions, name)
+            }
+        }
+    }
+
     func testActions() {
         let add = Actions.addAgreement(title: "  Be kind ", about: "", order: 3)
         XCTAssertEqual(add.kind, 2100)
@@ -36,10 +57,18 @@ final class CharterTests: XCTestCase {
         XCTAssertTrue(add.tags.contains(["h", "charter"]))
         XCTAssertTrue(add.tags.contains(["order", "3"]))
         XCTAssertFalse(add.tags.contains { $0.first == "about" })
-        let tick = Actions.agree("x", true)
-        XCTAssertEqual(tick.kind, 2101)
-        XCTAssertTrue(tick.tags.contains(["action", "done"]))
-        XCTAssertTrue(Actions.agree("x", false).tags.contains(["action", "undone"]))
+        // ONB-102: a 👍 reaction; taken back by deleting my reactions; an old 2101 tick by a 2101 undone
+        var rule = Agreement(id: "x", title: "Be kind", about: "", order: 1, author: "a", addedAt: 1, textAt: 1)
+        let tick = Actions.agree(rule, true, me: "b")
+        XCTAssertEqual(tick.kind, 7)
+        XCTAssertEqual(tick.content, "👍")
+        XCTAssertEqual(tick.tags, [["e", "x"], ["p", "a"], ["k", "2100"], ["h", "charter"]])
+        XCTAssertTrue(Actions.agree(rule, false, me: "b").tags.contains(["action", "undone"]))
+        XCTAssertEqual(Actions.agree(rule, false, me: "b").kind, 2101)
+        rule.reactions = ["b": ["r1", "r2"], "c": ["r3"]]
+        let back = Actions.agree(rule, false, me: "b")
+        XCTAssertEqual(back.kind, 5)
+        XCTAssertEqual(back.tags, [["e", "r1"], ["e", "r2"], ["k", "7"], ["h", "charter"]])
         let edit = Actions.editAgreement("x", title: "Be kind", about: "Always", order: 1)
         XCTAssertTrue(edit.tags.contains(["action", "edit"]))
         XCTAssertTrue(edit.tags.contains(["about", "Always"]))

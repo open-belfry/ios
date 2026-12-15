@@ -1790,11 +1790,20 @@ A short list of agreements that every person ticks for themselves. It reuses the
   the title or the explanation changed, that edit's `created_at` becomes the agreement's
   **text time**. A reorder alone changes nothing else. **Removal** = 2101 `action` `delete` by a
   belfry admin (not only the author, unlike ordinary to-dos).
-- **A person's agreement** = their own 2101 `action` `done` (and `undone` to take it back),
-  same tags. Counted **per author**, latest tick wins (an ordinary to-do's `done` is once for
-  everyone; here it never is). A person **has agreed** when their latest tick is `done` and its
-  `created_at` ≥ the text time; a `done` older than the text time is **stale**: that person is
-  asked again, for that rule only (the owner's decision).
+- **A person's agreement** (since 2026-12-15, ONB-102, server docs/charter.md: "always reuse as
+  much as possible existing kinds / nips") = their own NIP-25 reaction: kind 7, content `👍`,
+  `["e",<agreement>]`, `["p",<agreement's author>]`, `["k","2100"]`, `["h","charter"]`. Taking it
+  back = a NIP-09 kind 5 by the same person deleting it (`["e",<reaction>]` per reaction,
+  `["k","7"]`, `["h","charter"]`). Readers count a `👍` or `+` (last `e`; `k` 2100 or none); a
+  kind 5 counts only for its own author's reactions. **Before** that a tick was their own 2101
+  `action` `done` (and `undone` to take it back), same tags as an agreement; readers still count
+  those. Counted **per author** (an ordinary to-do's `done` is once for everyone; here it never
+  is); for one person the **newest** of their 2101s, their reactions and their reactions'
+  deletions (at the deletion's time) decides. A person **has agreed** when that newest tick is on
+  and its `created_at` ≥ the text time; one older than the text time is **stale**: that person is
+  asked again, for that rule only (the owner's decision). Writers send only the reaction; the
+  iPhone takes back a tick that is only an old 2101 `done` (no reaction to delete) with a 2101
+  `undone`. Cases: `vectors/charter.json` `reaction_cases`.
 - **Order**: `order` ascending (none = last), then `created_at` of the 2100, then id.
 - **What members see.** The charter page: "You agreed · <date>" (the newest of my current ticks,
   once all are ticked), else how many wait; each rule with my tick and "N of M members" (people

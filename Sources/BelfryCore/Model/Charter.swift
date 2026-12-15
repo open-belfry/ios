@@ -5,10 +5,12 @@ import Foundation
 // Names: the default channels read on brand (display only, ids unchanged) while their own name is
 // still the default. Charter: a short list of agreements every person ticks for themselves. It is
 // the NIP-29 group `charter` on the groups relay; each agreement is a to-do (kind 2100) of that
-// group's task list carrying ["each", "1"]; a person's agreement is their own 2101 `done` (counted
-// per author, not done once for everyone); a steward's 2101 `edit` changes the text, explanation
-// or order (latest wins) and, when the text changes, asks everyone to agree to that rule again.
-// Only the belfry's admins' agreements, edits and removals count.
+// group's task list carrying ["each", "1"]; a person's agreement is their own 👍 reaction on it
+// (ONB-102, server docs/charter.md, 2026-12-15: kind 7, `e` the agreement, `p` its author, `k` 2100,
+// `h` charter; taken back by a kind 5 deleting it). Before that it was their own 2101 `done` /
+// `undone`; readers count both, and for one person the newest of the two decides. A steward's 2101
+// `edit` changes the text, explanation or order (latest wins) and, when the text changes, asks
+// everyone to agree to that rule again. Only the belfry's admins' agreements, edits and removals count.
 
 public enum PlaceNames {
     /// The on-brand name of a default place, by group id. Since 2026-11-17 only #general
@@ -74,6 +76,8 @@ public struct Agreement: Hashable, Sendable, Identifiable {
     /// People who had agreed before the text changed (they are asked again).
     public var stale: Set<String> = []
     public var pending = false
+    /// Each person's 👍 reactions on it that are not taken back (what un-ticking deletes).
+    public var reactions: [String: [String]] = [:]
 }
 
 public extension Derive {
@@ -86,7 +90,7 @@ public extension Derive {
     /// The agreements, in the stewards' order (then oldest first).
     func charter() -> [Agreement] {
         if let c = charterCache { return c }
-        let out = Derive.parseCharter(inGroup(Derive.charterId).filter { $0.kind == 2100 || $0.kind == 2101 }, admins: communityAdmins, pending: ctx.pending)
+        let out = Derive.parseCharter(inGroup(Derive.charterId).filter { [2100, 2101, 7, 5].contains($0.kind) }, admins: communityAdmins, pending: ctx.pending)
         charterCache = out
         return out
     }
@@ -101,14 +105,48 @@ public extension Derive {
         return list.compactMap { $0.agreed[me] }.max()
     }
 
-    /// The charter's agreements from EVENTS (2100 / 2101 of the `charter` task list).
+    /// A tick as a reaction: 👍 or + (NIP-25), on one agreement (the last `e`), `k` 2100 when given.
+    static func charterTickTarget(_ e: NostrEvent) -> String? {
+        guard e.kind == 7, e.content == "👍" || e.content == "+", e.tag("k").map({ $0 == "2100" }) ?? true else { return nil }
+        return e.tagValues("e").last
+    }
+
+    /// The charter's agreements from EVENTS (2100 / 2101 of the `charter` task list, and the 👍
+    /// reactions and their deletions in the `charter` group).
     static func parseCharter(_ events: [NostrEvent], admins: Set<String>, pending: Set<String> = []) -> [Agreement] {
         let listId = Derive.listIdFor(Derive.charterId)
-        let evs = events.filter { ($0.kind == 2100 || $0.kind == 2101) && $0.tag("t") == listId && $0.tag("h") == Derive.charterId }
-            .sorted(by: Derive.byTime)
+        let evs = events.filter {
+            guard $0.tag("h") == Derive.charterId else { return false }
+            return ($0.kind == 2100 || $0.kind == 2101) && $0.tag("t") == listId || $0.kind == 7
+        }
+        .sorted(by: Derive.byTime)
+        // NIP-09: a kind 5 takes back only its own author's reactions; the first one counts
+        var takenBack = [String: Int]() // "<author>:<reaction id>" → when
+        for e in events where e.kind == 5 && e.tag("h") == Derive.charterId && (e.tag("k").map { $0 == "7" } ?? true) {
+            for r in e.tagValues("e") {
+                let key = e.pubkey + ":" + r
+                if takenBack[key].map({ e.createdAt < $0 }) ?? true { takenBack[key] = e.createdAt }
+            }
+        }
         var rules = [String: Agreement]()
-        var ticks = [String: [String: (on: Bool, at: Int)]]() // rule → person → latest tick
+        var ticks = [String: [String: (on: Bool, at: Int)]]() // rule → person → newest tick
+        var live = [String: [String: [String]]]() // rule → person → reactions not taken back
+        // the newest of a person's ticks decides (a 2101, a reaction, a reaction's take-back)
+        func tick(_ rid: String, _ pk: String, _ on: Bool, _ at: Int) {
+            if let t = ticks[rid]?[pk], t.at > at { return }
+            ticks[rid, default: [:]][pk] = (on, at)
+        }
         for e in evs {
+            if e.kind == 7 {
+                guard let rid = Derive.charterTickTarget(e), rules[rid] != nil else { continue }
+                tick(rid, e.pubkey, true, e.createdAt)
+                if let gone = takenBack[e.pubkey + ":" + e.id] {
+                    tick(rid, e.pubkey, false, max(gone, e.createdAt))
+                } else {
+                    live[rid, default: [:]][e.pubkey, default: []].append(e.id)
+                }
+                continue
+            }
             if e.kind == 2100 {
                 guard e.tag(Derive.eachTag) == "1", admins.contains(e.pubkey), rules[e.id] == nil else { continue }
                 let title = e.content.jsTrim().sliceUnits(300)
@@ -132,14 +170,15 @@ public extension Derive {
                 if let o = e.tag("order").flatMap({ Int($0) }) { r.order = o }
                 rules[rid] = r
             case "delete":
-                if admins.contains(e.pubkey) { rules[rid] = nil; ticks[rid] = nil }
-            case "done": ticks[rid, default: [:]][e.pubkey] = (true, e.createdAt)
-            case "undone": ticks[rid, default: [:]][e.pubkey] = (false, e.createdAt)
+                if admins.contains(e.pubkey) { rules[rid] = nil; ticks[rid] = nil; live[rid] = nil }
+            case "done": tick(rid, e.pubkey, true, e.createdAt)
+            case "undone": tick(rid, e.pubkey, false, e.createdAt)
             default: break
             }
         }
         var out = [Agreement]()
         for var r in rules.values {
+            r.reactions = live[r.id] ?? [:]
             for (pk, t) in ticks[r.id] ?? [:] where t.on {
                 if t.at >= r.textAt { r.agreed[pk] = t.at } else { r.stale.insert(pk) }
             }
@@ -176,8 +215,20 @@ public extension Actions {
         Draft(kind: 2101, tags: [["e", id], ["action", "delete"]] + charterTags())
     }
 
-    /// My own tick (or taking it back).
-    static func agree(_ id: String, _ on: Bool) -> Draft {
+    /// My tick (ONB-102): a 👍 reaction on the agreement. Taking it back deletes my reactions on it;
+    /// a tick that is only an old 2101 `done` (nothing to delete) is taken back by a 2101 `undone`,
+    /// the newest of the two deciding.
+    static func agree(_ rule: Agreement, _ on: Bool, me: String) -> Draft {
+        if on {
+            return Draft(kind: 7, content: "👍", tags: [["e", rule.id], ["p", rule.author], ["k", "2100"], ["h", Derive.charterId]])
+        }
+        let mine = rule.reactions[me] ?? []
+        if mine.isEmpty { return legacyTick(rule.id, false) }
+        return Draft(kind: 5, tags: mine.map { ["e", $0] } + [["k", "7"], ["h", Derive.charterId]])
+    }
+
+    /// The tick before ONB-102 (2101 `done` / `undone`): still read; written only to take back such a tick.
+    static func legacyTick(_ id: String, _ on: Bool) -> Draft {
         Draft(kind: 2101, tags: [["e", id], ["action", on ? "done" : "undone"]] + charterTags())
     }
 
