@@ -264,13 +264,18 @@ Not in the web chat or Android yet: the iPhone app leads here. Screenshots 100�
 
 ## To-dos in any private conversation (CH-103, encrypted.md §30b; boards messages/dm-todos-*)
 
-On branch `ios-ch103` until Xavier has looked at the boards. Where iOS differs from the boards,
-by the lead's word (2026-12-16), for the canvas to check:
+Boards approved by Xavier on 2026-12-16; the pulled list is the To-dos column (canvas "Belfry ·
+To-dos column", boards todo-column/*). Where iOS differs from the boards, for the canvas to check:
+- The column's sections: Working on now = someone is on it (claimed); Up next = given to someone
+  who is not on it yet; Open = nobody yet. (On the board some given ones sit under Open.)
+- The column has no close button and no title line of names: it hangs under the conversation's
+  own header, which already names them.
 - The pull-down of a conversation holds only its to-dos (no Photos, Files, Notifications rows: a
   conversation has none of those screens yet).
 - Assign from the pulled list is a long press on a row (Assign to…, Delete), not a swipe: the
   pulled list is not a system List. The to-do's own screen has Who's on it → Assign to.
-- Who's on it in New to-do: names in a segmented control, without faces.
+- Who's on it in New to-do: names in a segmented control, without faces. Opened from a picked face,
+  it is preset to that person.
 - No Due row in New to-do: a due date is read and shown ("· due Sat 5 Dec, 9 AM"), written by no
   DM until a board draws the picker (as Android).
 - No folding of to-do lines in a conversation: each step is its own line (when it comes: from four,

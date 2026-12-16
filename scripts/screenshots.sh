@@ -423,6 +423,7 @@ shot 215-dm-todos-group-pulled dmtodosgrouppulled light
 shot 216-dm-todos-group-add dmtodosgroupadd light
 shot 217-dm-todos-agent dmtodosagent light
 shot 218-dm-todos-agent-pulled dmtodosagentpulled light
+shot 219-dm-todos-group-filter dmtodosgroupfilter light
 shot 08c-dm-thread-dark dmthread dark
 shot 09-email mail light
 shot 09c-mail-pictures mailpictures light

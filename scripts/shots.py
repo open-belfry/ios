@@ -74,7 +74,7 @@ def blank(path, name):
 EXTRA = {"stewardoutside": 3, "stewardnone": 3, "stewardhold": 3, "stewarddelete": 3, "cohostaccepted": 3, "sendwhy": 4, "tickssheet": 3,
          # CH-103: the conversation opens once its to-dos and its people's names are in, then a step
          **{k: 4 for k in ["dmtodos", "dmtodospulled", "dmtodosadd", "dmtodosassign", "dmtodosgroup", "dmtodosgrouppulled",
-                           "dmtodosgroupadd", "dmtodosagent", "dmtodosagentpulled"]}}
+                           "dmtodosgroupadd", "dmtodosagent", "dmtodosagentpulled", "dmtodosgroupfilter"]}}
 
 
 def settle(path, screen=""):

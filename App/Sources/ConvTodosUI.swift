@@ -9,31 +9,26 @@ import SwiftUI
 struct ConvTodoRoute: Hashable, Identifiable { let id: String }
 
 /// Under the name: the to-do icon and the number of open ones, blue when one is on me; with an
-/// agent that is on one now, its live ring and the number in orange (board messages/dm-todos-header,
-/// -agent; Xavier, 16 Dec).
+/// agent, its ring filling with today's progress and "3/11", done of all today, in orange
+/// (boards messages/dm-todos-header, -agent; Xavier, 16 Dec; CH-105).
 struct ConvTodoHeaderLine: View {
     @EnvironmentObject var model: AppModel
     let conv: String
     var body: some View {
         if let c = model.convTodoCount(conv) {
             HStack(spacing: 4) {
-                if c.agentOn {
-                    ZStack {
-                        Circle().stroke(Color.orange.opacity(0.25), lineWidth: 2)
-                        Circle().trim(from: 0, to: 0.33).stroke(Color.orange, style: StrokeStyle(lineWidth: 2, lineCap: .round))
-                            .rotationEffect(.degrees(-90))
-                    }
-                    .frame(width: 11, height: 11)
+                if let a = c.agent {
+                    TodoProgressRing(fraction: Double(a.done) / Double(a.all), color: .orange, width: 2).frame(width: 11, height: 11)
+                    Text("\(a.done)/\(a.all)").fontWeight(.semibold).monospacedDigit().foregroundStyle(Color.orange)
                 } else {
                     Image(systemName: "checkmark.circle").foregroundStyle(.secondary)
+                    Text("\(c.open)").fontWeight(.semibold).foregroundStyle(c.onMe ? Color.blue : Color.secondary)
                 }
-                Text("\(c.open)").fontWeight(.semibold)
-                    .foregroundStyle(c.agentOn ? Color.orange : c.onMe ? Color.blue : Color.secondary)
                 Image(systemName: "chevron.down").font(.system(size: 8, weight: .bold)).foregroundStyle(.tertiary)
             }
             .font(.caption2.weight(.medium)).lineLimit(1)
             .accessibilityElement(children: .ignore)
-            .accessibilityLabel(c.open == 1 ? "1 open to-do" : "\(c.open) open to-dos")
+            .accessibilityLabel(c.agent.map { "\($0.done) of \($0.all) done today" } ?? (c.open == 1 ? "1 open to-do" : "\(c.open) open to-dos"))
             .accessibilityHint("Shows the to-dos")
             .accessibilityIdentifier("dm-todo-line")
         }
@@ -112,87 +107,238 @@ struct ConvTodoFaces: View {
     }
 }
 
-/// Pulled down: the to-dos, each with its state; a row pushes the to-do; Add a to-do last.
+/// A progress ring: the track, then the part done from the top (boards todo-column/*).
+struct TodoProgressRing: View {
+    let fraction: Double
+    var color: Color = .green
+    var width: CGFloat = 3
+    var body: some View {
+        ZStack {
+            Circle().stroke(Color.secondary.opacity(0.2), lineWidth: width)
+            Circle().trim(from: 0, to: max(0, min(1, fraction)))
+                .stroke(color, style: StrokeStyle(lineWidth: width, lineCap: .round))
+                .rotationEffect(.degrees(-90))
+        }
+    }
+}
+
+/// Pulled down: the To-dos column (canvas "Belfry · To-dos column", boards todo-column/group,
+/// -group-person, -group-nobody, -dm, -agent; the lead, 16 Dec: the one component). The total today
+/// (done/all, a ring); with people, their faces, each ringed with its progress today and done/all,
+/// Nobody yet last (dashed); a face tapped shows only theirs (tap again, or Show all, to clear);
+/// with an agent, its face and "2 of 5 done today". Then Add a to-do, Working on now, Up next,
+/// Open, Done today (done ones leave at midnight, CH-104).
 struct ConvTodosPulled: View {
     @EnvironmentObject var model: AppModel
     let conv: String
     let open: (String) -> Void
-    let add: () -> Void
+    /// Add a to-do, for the face picked ("" = nobody, nil = no one picked).
+    let add: (String?) -> Void
     /// The screenshot of board dm-todos-assign: Assign to opens on the first to-do nobody is on.
     var autoAssign = false
+    /// The screenshot of board todo-column/group-person: the first other face picked.
+    var autoFilter = false
     @State private var assigning: TodoTask?
+    /// The face picked: a pubkey, "" for Nobody yet, nil for everyone.
+    @State private var filter: String?
 
     var body: some View {
-        let all = model.convTodos(conv)
-        let list = ConvTodoWords.ordered(all)
+        let shown = ConvTodoWords.ordered(model.convTodos(conv))
         let steps = model.convSteps(conv)
         let agent = model.convAgent(conv)
         let place = AppModel.convPlace(conv)
+        let list = filter.map { f in shown.filter { (f.isEmpty ? $0.assignee == nil && !$0.done : $0.assignee == f) } } ?? shown
         VStack(alignment: .leading, spacing: 0) {
-            HStack {
+            HStack(spacing: 8) {
                 Text("To-dos").font(.headline)
                 Spacer()
-                Text(summary(all, agent)).font(.footnote).foregroundStyle(.secondary)
-            }
-            .padding(.horizontal, 16).padding(.top, 8).padding(.bottom, 4)
-            ForEach(list) { t in
-                let now = agent != nil && t.assignee == agent && t.claimed && !t.done
-                if t.done && t.id == list.first(where: \.done)?.id {
-                    Text("Done today").font(.footnote.weight(.semibold)).foregroundStyle(.secondary)
-                        .padding(.horizontal, 16).padding(.top, 10).padding(.bottom, 2)
-                }
-                HStack(spacing: 4) {
-                    TodoTick(t: t, group: place)
-                    Button { open(t.id) } label: {
-                        HStack {
-                            VStack(alignment: .leading, spacing: 1) {
-                                Text(t.title).font(.body).foregroundStyle(t.done ? .secondary : .primary).strikethrough(t.done).lineLimit(2)
-                                Text(ConvTodoWords.state(model, t, agent: agent, since: ConvTodoWords.since(steps, t)))
-                                    .font(.footnote).foregroundStyle(now ? Color.blue : Color.secondary)
-                            }
-                            Spacer(minLength: 4)
-                            Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(.tertiary)
-                        }
-                        .contentShape(Rectangle())
+                if !shown.isEmpty {
+                    let done = shown.filter(\.done).count
+                    HStack(spacing: 5) {
+                        TodoProgressRing(fraction: Double(done) / Double(shown.count), width: 2.5).frame(width: 15, height: 15)
+                        Text("\(done)/\(shown.count)").font(.subheadline.weight(.semibold)).monospacedDigit()
                     }
-                    .buttonStyle(.plain)
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel("\(done) of \(shown.count) done today")
                 }
-                .padding(.trailing, 16).padding(.leading, 6).padding(.vertical, 2)
-                .background(now ? Color.blue.opacity(0.08) : Color.clear)
-                .contextMenu {
-                    if !t.done { Button { assigning = t } label: { Label("Assign to…", systemImage: "person.crop.circle.badge.plus") } }
-                    if t.author == model.me {
-                        Button(role: .destructive) { Task { await model.convTodo(t.id, conv: conv, "delete") } } label: { Label("Delete", systemImage: "trash") }
-                    }
-                }
-                .accessibilityIdentifier("dm-todo-row")
-                Divider().padding(.leading, 50)
             }
-            Button(action: add) {
-                PDRowLabel(icon: { Image(systemName: "plus") }, title: "Add a to-do")
-                    .padding(.horizontal, 16).padding(.vertical, 10).contentShape(Rectangle())
+            .padding(.horizontal, 16).padding(.top, 8).padding(.bottom, 6)
+            if let agent, !shown.isEmpty {
+                agentHead(agent, shown)
+            } else if !shown.isEmpty {
+                faces(shown)
+            }
+            if let f = filter { filterLine(f, list) }
+            Button { add(filter) } label: {
+                HStack(spacing: 10) {
+                    Image(systemName: "plus").foregroundStyle(.secondary)
+                    Text(addWords).foregroundStyle(.secondary)
+                    Spacer()
+                }
+                .font(.body).padding(.horizontal, 14).frame(minHeight: 44)
+                .overlay(RoundedRectangle(cornerRadius: 12).stroke(Color.secondary.opacity(0.3), lineWidth: 1))
+                .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
+            .padding(.horizontal, 16).padding(.vertical, 8)
             .accessibilityIdentifier("dm-todo-add")
+            if shown.isEmpty {
+                Text("No to-dos yet. Add one, or use ＋ in the conversation.")
+                    .font(.subheadline).foregroundStyle(.secondary).padding(.horizontal, 16).padding(.bottom, 8)
+            }
+            let working = list.filter { !$0.done && $0.claimed && $0.assignee != nil }
+            let next = list.filter { !$0.done && !$0.claimed && $0.assignee != nil }
+            let nobody = list.filter { !$0.done && $0.assignee == nil }
+            let done = list.filter(\.done)
+            section("Working on now", working, steps: steps, agent: agent, place: place, count: false)
+            section("Up next", next, steps: steps, agent: agent, place: place)
+            section("Open", nobody, steps: steps, agent: agent, place: place)
+            section("Done today", done, steps: steps, agent: agent, place: place)
         }
         .padding(.bottom, 8)
         .accessibilityIdentifier("dm-todos-pulled")
         .sheet(item: $assigning) { t in ConvAssignSheet(conv: conv, t: t) }
         .task {
+            if autoFilter {
+                try? await Task.sleep(nanoseconds: 500_000_000)
+                filter = model.convPeople(conv).first { $0 != model.me }
+            }
             guard autoAssign else { return }
             try? await Task.sleep(nanoseconds: 700_000_000)
             assigning = model.convTodos(conv).first { !$0.done && $0.assignee == nil }
         }
     }
 
-    private func summary(_ all: [TodoTask], _ agent: String?) -> String {
-        let shown = ConvTodoWords.ordered(all)
-        let open = shown.filter { !$0.done }, done = shown.filter(\.done).count
-        if let agent {
-            let now = open.filter { $0.assignee == agent && $0.claimed }.count
-            return "\(now) now · \(open.count - now) next · \(done) done"
+    private var addWords: String {
+        guard let f = filter, !f.isEmpty else { return "Add a to-do…" }
+        return f == model.me ? "Add a to-do for you…" : "Add a to-do for \(model.firstName(f))…"
+    }
+
+    /// An agent's conversation: no faces; its face ringed in its working colour, "2 of 5 done today".
+    private func agentHead(_ agent: String, _ shown: [TodoTask]) -> some View {
+        let mine = shown.filter { $0.assignee == agent }
+        let done = mine.filter(\.done).count
+        return HStack(spacing: 12) {
+            ZStack {
+                TodoProgressRing(fraction: mine.isEmpty ? 0 : Double(done) / Double(mine.count), color: .orange)
+                Avatar(pubkey: agent, size: 36)
+            }
+            .frame(width: 50, height: 50)
+            VStack(alignment: .leading, spacing: 1) {
+                Text(model.name(agent)).font(.body.weight(.semibold)).lineLimit(1)
+                Text("\(done) of \(mine.count) done today").font(.footnote).foregroundStyle(.secondary)
+            }
+            Spacer()
         }
-        return "\(open.count) open · \(done) done"
+        .padding(.horizontal, 16).padding(.vertical, 6)
+        .accessibilityElement(children: .combine)
+    }
+
+    /// The people's faces (me first), each with its ring and done/all today; Nobody yet last.
+    private func faces(_ shown: [TodoTask]) -> some View {
+        let people = model.convPeople(conv)
+        let nobody = shown.filter { !$0.done && $0.assignee == nil }.count
+        return ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 4) {
+                ForEach(people, id: \.self) { pk in
+                    let theirs = shown.filter { $0.assignee == pk }
+                    let done = theirs.filter(\.done).count
+                    face(key: pk, name: pk == model.me ? "You" : model.firstName(pk), count: "\(done)/\(theirs.count)",
+                         label: "\(pk == model.me ? "You" : model.firstName(pk)): \(done) of \(theirs.count) done today") {
+                        ZStack {
+                            TodoProgressRing(fraction: theirs.isEmpty ? 0 : Double(done) / Double(theirs.count))
+                            Avatar(pubkey: pk, size: 36)
+                        }
+                    }
+                }
+                if nobody > 0 {
+                    face(key: "", name: "Nobody", count: "\(nobody)", label: "Nobody yet: \(nobody) open") {
+                        ZStack {
+                            Circle().strokeBorder(Color.secondary.opacity(0.5), style: StrokeStyle(lineWidth: 1.5, dash: [3, 3]))
+                                .frame(width: 36, height: 36)
+                            Image(systemName: "person").font(.system(size: 15)).foregroundStyle(.secondary)
+                        }
+                    }
+                }
+            }
+            .padding(.horizontal, 10)
+        }
+        .padding(.bottom, 4)
+    }
+
+    private func face<V: View>(key: String, name: String, count: String, label: String, @ViewBuilder pic: () -> V) -> some View {
+        let sel = filter == key
+        return Button {
+            filter = sel ? nil : key
+        } label: {
+            VStack(spacing: 3) {
+                pic().frame(width: 50, height: 50)
+                Text(name).font(.caption.weight(sel ? .bold : .medium)).foregroundStyle(.primary).lineLimit(1)
+                Text(count).font(.caption.weight(.semibold)).monospacedDigit().foregroundStyle(sel ? Color.accentColor : .secondary)
+            }
+            .frame(width: 62).padding(.vertical, 4)
+            .background(sel ? Color.accentColor.opacity(0.12) : Color.clear, in: RoundedRectangle(cornerRadius: 12))
+            .opacity(filter == nil || sel ? 1 : 0.45)
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(label)
+        .accessibilityAddTraits(sel ? .isSelected : [])
+        .accessibilityIdentifier("dm-todo-face")
+    }
+
+    private func filterLine(_ f: String, _ list: [TodoTask]) -> some View {
+        let words: String = f.isEmpty
+            ? "Showing Nobody yet · \(list.count) open"
+            : "Showing \(f == model.me ? "your" : model.firstName(f) + "’s") to-dos · \(list.filter(\.done).count) of \(list.count) done"
+        return HStack {
+            Text(words).font(.subheadline).lineLimit(1)
+            Spacer()
+            Button("Show all") { filter = nil }.font(.subheadline.weight(.semibold))
+        }
+        .padding(.horizontal, 16).padding(.vertical, 9)
+        .background(Color.accentColor.opacity(0.1))
+    }
+
+    @ViewBuilder
+    private func section(_ title: String, _ items: [TodoTask], steps: [ConvTodos.Step], agent: String?, place: String, count: Bool = true) -> some View {
+        if !items.isEmpty {
+            Text(count ? "\(title) · \(items.count)" : title).font(.caption.weight(.semibold)).textCase(.uppercase)
+                .foregroundStyle(.secondary).padding(.horizontal, 16).padding(.top, 10).padding(.bottom, 2)
+            ForEach(items) { t in row(t, steps: steps, agent: agent, place: place) }
+        }
+    }
+
+    private func row(_ t: TodoTask, steps: [ConvTodos.Step], agent: String?, place: String) -> some View {
+        let now = agent != nil && t.assignee == agent && t.claimed && !t.done
+        return HStack(spacing: 4) {
+            TodoTick(t: t, group: place)
+            Button { open(t.id) } label: {
+                HStack(spacing: 8) {
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text(t.title).font(.body).foregroundStyle(t.done ? .secondary : .primary).strikethrough(t.done).lineLimit(2)
+                        Text(ConvTodoWords.state(model, t, agent: agent, since: ConvTodoWords.since(steps, t)))
+                            .font(.footnote).foregroundStyle(now ? Color.orange : Color.secondary)
+                    }
+                    Spacer(minLength: 4)
+                    if filter == nil, agent == nil {
+                        if let a = t.assignee { Avatar(pubkey: a, size: 22).accessibilityHidden(true) }
+                        else { Circle().strokeBorder(Color.secondary.opacity(0.5), style: StrokeStyle(lineWidth: 1, dash: [2, 2])).frame(width: 22, height: 22).accessibilityHidden(true) }
+                    }
+                    Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(.tertiary)
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+        }
+        .padding(.trailing, 16).padding(.leading, 6).padding(.vertical, 2)
+        .background(now ? Color.orange.opacity(0.08) : Color.clear)
+        .contextMenu {
+            if !t.done { Button { assigning = t } label: { Label("Assign to…", systemImage: "person.crop.circle.badge.plus") } }
+            if t.author == model.me {
+                Button(role: .destructive) { Task { await model.convTodo(t.id, conv: conv, "delete") } } label: { Label("Delete", systemImage: "trash") }
+            }
+        }
+        .accessibilityIdentifier("dm-todo-row")
     }
 }
 
@@ -283,6 +429,8 @@ struct NewConvTodoSheet: View {
     @EnvironmentObject var model: AppModel
     @Environment(\.dismiss) private var dismiss
     let conv: String
+    /// Who it is for when opened from a face of the To-dos column ("" = nobody).
+    var preset = ""
     @State private var title = ""
     @State private var who = ""   // "" = nobody
     @FocusState private var focused: Bool
@@ -330,6 +478,7 @@ struct NewConvTodoSheet: View {
             }
             .onAppear {
                 focused = true
+                who = preset
                 if let d = model.launch.screen, d.hasPrefix("dmtodos"), d.hasSuffix("add") {
                     title = d.contains("group") ? "Ask the hall about keys" : "Buy tea lights"
                 }

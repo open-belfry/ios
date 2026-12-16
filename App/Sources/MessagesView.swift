@@ -443,6 +443,7 @@ struct ConversationView: View {
     @State private var pull: PullLevel = .closed
     @State private var todoOpen: ConvTodoRoute?
     @State private var addingTodo = false
+    @State private var addingFor = ""
 
     /// Messages and device lines, in the order they happened.
     private enum Row: Identifiable {
@@ -744,15 +745,16 @@ struct ConversationView: View {
                     ScrollView {
                         ConvTodosPulled(conv: conv,
                                         open: { id in close(); todoOpen = ConvTodoRoute(id: id) },
-                                        add: { close(); addingTodo = true },
-                                        autoAssign: model.launch.screen == "dmtodosassign")
+                                        add: { who in close(); addingFor = who ?? ""; addingTodo = true },
+                                        autoAssign: model.launch.screen == "dmtodosassign",
+                                        autoFilter: model.launch.screen == "dmtodosgroupfilter")
                             .background(GeometryReader { g in Color.clear.preference(key: PDHeightKey.self, value: g.size.height) })
                     }
                     .scrollBounceBehavior(.basedOnSize)
                 }
             }
         }
-        .sheet(isPresented: $addingTodo) { NewConvTodoSheet(conv: conv) }
+        .sheet(isPresented: $addingTodo) { NewConvTodoSheet(conv: conv, preset: addingFor) }
         .alert("Not saved", isPresented: Binding(get: { model.personalError != nil && !Notes.isNotes(conv, me: model.me) }, set: { if !$0 { model.personalError = nil } })) {
             Button("OK", role: .cancel) {}
         } message: { Text(model.personalError ?? "") }
@@ -761,7 +763,7 @@ struct ConversationView: View {
             let screen = model.launch.screen ?? ""
             guard screen.hasPrefix("dmtodos") else { return }
             try? await Task.sleep(nanoseconds: 900_000_000)
-            if screen.hasSuffix("pulled") { togglePull() }
+            if screen.hasSuffix("pulled") || screen == "dmtodosgroupfilter" { togglePull() }
             if screen.hasSuffix("add") { addingTodo = true }
             if screen == "dmtodosassign" { togglePull() }
         }
@@ -824,7 +826,7 @@ struct ConversationView: View {
                          draftKey: "d:" + conv, typing: rich, files: rich, mentions: rich, channels: rich,
                          mentionable: MailThreads.peers(conv),
                          plusMenu: rich ? AnyView(DmAddMenu(conv: conv, error: $error,
-                                                            onTodo: model.convTodosOffered(conv) ? { addingTodo = true } : nil)) : nil,
+                                                            onTodo: model.convTodosOffered(conv) ? { addingFor = ""; addingTodo = true } : nil)) : nil,
                          preview: rich ? .encrypted(conv: conv) : .off,
                          typingPlace: rich ? Typing.place(conv: conv) : nil,
                          fieldId: "dm-field",

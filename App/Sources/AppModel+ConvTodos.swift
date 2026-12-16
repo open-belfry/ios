@@ -66,15 +66,18 @@ extension AppModel {
     }
 
     /// The header's count (Xavier, 16 Dec: "just the todo icon and number of open ones"; board
-    /// messages/dm-todos-header): the open ones, whether one is on me (the number in blue), and
-    /// for an agent whether it is on one now (its live ring). nil: no to-do here today.
-    func convTodoCount(_ conv: String) -> (open: Int, onMe: Bool, agentOn: Bool)? {
+    /// messages/dm-todos-header): the open ones and whether one is on me (the number in blue).
+    /// With an agent (CH-105, board dm-todos-agent): its to-dos today, done of all ("3/11"), the
+    /// ring filling as they get done. nil: no to-do here today.
+    func convTodoCount(_ conv: String) -> (open: Int, onMe: Bool, agent: (done: Int, all: Int)?)? {
         let shown = ConvTodoWords.ordered(convTodos(conv))
         guard !shown.isEmpty else { return nil }
         let open = shown.filter { !$0.done }
-        let agent = convAgent(conv)
-        return (open.count, open.contains { $0.assignee == me },
-                agent.map { a in open.contains { $0.assignee == a && $0.claimed } } ?? false)
+        let agent = convAgent(conv).map { a -> (done: Int, all: Int) in
+            let its = shown.filter { $0.assignee == a }
+            return (its.filter(\.done).count, its.count)
+        }
+        return (open.count, open.contains { $0.assignee == me }, agent.flatMap { $0.all > 0 ? $0 : nil })
     }
 
     /// The agent of a one-to-one conversation with an agent; nil otherwise.
