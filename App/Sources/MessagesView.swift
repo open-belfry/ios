@@ -187,10 +187,15 @@ struct MessagesView: View {
             // boards one-shape/notes-empty, notes-unsealed
             // CH-103 boards messages/dm-todos-*: Lina's conversation, the group's, the agent's
             if screen.hasPrefix("dmtodos") {
-                DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) {
-                    let want = Set([Demo.signer("lina").pubkey, Demo.signer("ben").pubkey])
-                    let group = (model.dms?.threads() ?? []).first { !MailThreads.isMail($0.conv) && Set(MailThreads.peers($0.conv).filter { $0 != model.me }) == want }?.conv
-                    navigate(screen.hasPrefix("dmtodosgroup") ? (group ?? "") : screen.hasPrefix("dmtodosagent") ? "n:" + Demo.signer("helper").pubkey : "n:" + Demo.signer("lina").pubkey)
+                // the demo's conversations and their to-dos may still be on their way in: look a few times
+                Task { @MainActor in
+                    let want: Set<String> = screen.hasPrefix("dmtodosgroup") ? [Demo.signer("lina").pubkey, Demo.signer("ben").pubkey]
+                        : screen.hasPrefix("dmtodosagent") ? [Demo.signer("helper").pubkey] : [Demo.signer("lina").pubkey]
+                    for _ in 0..<12 {
+                        try? await Task.sleep(nanoseconds: 600_000_000)
+                        let pick = (model.dms?.threads() ?? []).first { !MailThreads.isMail($0.conv) && Set(MailThreads.peers($0.conv).filter { $0 != model.me }) == want }?.conv
+                        if let pick, !model.convTodos(pick).isEmpty { navigate(pick); return }
+                    }
                 }
             }
             if ["notesempty", "notesunsealed"].contains(screen) { DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) { navigate(Notes.conv(model.me)) } }
