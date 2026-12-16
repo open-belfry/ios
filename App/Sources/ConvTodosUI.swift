@@ -40,6 +40,35 @@ struct ConvTodoHeaderLine: View {
     }
 }
 
+/// A group's header: the other people's faces (three at most), each with a small blue badge of
+/// the open to-dos on them; none for zero (Xavier, 16 Dec; boards dm-todos-group, -group-pulled).
+struct ConvTodoFaces: View {
+    @EnvironmentObject var model: AppModel
+    let conv: String
+    var body: some View {
+        let open = model.convTodos(conv).filter { !$0.done }
+        let people = MailThreads.peers(conv).filter { $0 != model.me }.prefix(3)
+        HStack(spacing: 4) {
+            ForEach(Array(people), id: \.self) { pk in
+                let n = open.filter { $0.assignee == pk }.count
+                Avatar(pubkey: pk, size: 28)
+                    .overlay(alignment: .bottomTrailing) {
+                        if n > 0 {
+                            Text("\(n)").font(.system(size: 10, weight: .bold)).foregroundStyle(.white)
+                                .padding(.horizontal, 4).frame(minWidth: 16, minHeight: 16)
+                                .background(Color.blue, in: Capsule())
+                                .overlay(Capsule().stroke(Color(.systemBackground), lineWidth: 1.5))
+                                .offset(x: 5, y: 3)
+                        }
+                    }
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel(model.firstName(pk) + (n > 0 ? ", \(n) open to-do\(n == 1 ? "" : "s") on them" : ""))
+            }
+        }
+        .padding(.trailing, 4)
+    }
+}
+
 /// Where a to-do stands, in words: "on it", "up next", "Nobody yet", "done 9:30".
 @MainActor enum ConvTodoWords {
     static func state(_ model: AppModel, _ t: TodoTask, agent: String? = nil, since: Int? = nil) -> String {

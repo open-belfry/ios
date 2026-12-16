@@ -694,12 +694,16 @@ struct ConversationView: View {
             } else if !mail, !notes, !outside, model.convTodosOffered(conv), !model.convTodos(conv).isEmpty {
                 // CH-103: a group's names, the lock, then the to-do line (board dm-todos-group)
                 ToolbarItem(placement: .principal) {
-                    VStack(spacing: 1) {
-                        HStack(spacing: 0) {
-                            Text(convName(model, conv)).font(.subheadline.weight(.semibold)).lineLimit(1)
-                            if sealed != nil || model.sealed.notAllowed { SealedLock { hideKeyboard(); e2eLock = true }.frame(width: 18, height: 16) }
+                    HStack(spacing: 6) {
+                        // the others' faces, each with its open to-dos (Xavier, 16 Dec; board dm-todos-group)
+                        ConvTodoFaces(conv: conv)
+                        VStack(alignment: .leading, spacing: 1) {
+                            HStack(spacing: 0) {
+                                Text(convName(model, conv)).font(.subheadline.weight(.semibold)).lineLimit(1)
+                                if sealed != nil || model.sealed.notAllowed { SealedLock { hideKeyboard(); e2eLock = true }.frame(width: 18, height: 16) }
+                            }
+                            Button { togglePull() } label: { ConvTodoHeaderLine(conv: conv) }.buttonStyle(.plain)
                         }
-                        Button { togglePull() } label: { ConvTodoHeaderLine(conv: conv) }.buttonStyle(.plain)
                     }
                 }
             } else if notes, model.sealed.format3 {
