@@ -1,7 +1,7 @@
 import BelfryCore
 import Foundation
 
-// SPEC 19.78 (open-belfry/server docs/belfry-agents.md §12): my agent's prompt, read and saved by
+// SPEC 19.79 (open-belfry/server docs/belfry-agents.md §12): my agent's prompt, read and saved by
 // its owner. Offline first: the last answer is kept per account (kv `agent-prompt:<pubkey>`) and
 // drawn at once; the profile asks again behind it. The demo has its own prompt and no network.
 

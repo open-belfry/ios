@@ -371,7 +371,7 @@ final class AppModel: ObservableObject {
     private var whoisAsked = Set<String>()
     /// UI-65: names I gave my agents in this session (the belfry's answer), shown until its own lists say so.
     var agentNames = [String: String]()
-    /// SPEC 19.78: my agents' prompts as last read (kept per account in kv `agent-prompt:<pubkey>`).
+    /// SPEC 19.79: my agents' prompts as last read (kept per account in kv `agent-prompt:<pubkey>`).
     @Published var agentPrompts = [String: AgentPromptState]()
     /// Keys the register has answered for (kept per account): an encrypted send to a guest is never
     /// decided before (format 3, §25).

@@ -1,6 +1,6 @@
 import Foundation
 
-// An agent's prompt, changed by its owner (SPEC 19.78; open-belfry/server docs/belfry-agents.md
+// An agent's prompt, changed by its owner (SPEC 19.79; open-belfry/server docs/belfry-agents.md
 // §12, agentprompt.py, 2026-12-16): `GET /api/v1/agents/<pubkey>/prompt` → {"prompt", "max",
 // "editable"}; `POST` the same path with {"prompt"} (0–4000 characters, trimmed) → the same
 // answer. NIP-98 by the agent's owner. `404 not_run_here`: this belfry does not run the agent

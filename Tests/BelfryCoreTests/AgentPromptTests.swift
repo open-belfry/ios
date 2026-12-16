@@ -1,7 +1,7 @@
 import XCTest
 @testable import BelfryCore
 
-/// SPEC 19.78: an agent's prompt (open-belfry/server docs/belfry-agents.md §12).
+/// SPEC 19.79: an agent's prompt (open-belfry/server docs/belfry-agents.md §12).
 final class AgentPromptTests: XCTestCase {
     private let agent = String(repeating: "ab", count: 32)
 

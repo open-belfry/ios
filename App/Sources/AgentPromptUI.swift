@@ -1,7 +1,7 @@
 import BelfryCore
 import SwiftUI
 
-// SPEC 19.78 (boards home/agent-prompt, -edit, -saving, -error, -long, -discard, -empty,
+// SPEC 19.79 (boards home/agent-prompt, -edit, -saving, -error, -long, -discard, -empty,
 // -empty-edit; approved by Xavier 2026-12-16): on my agent's profile, right under the header and
 // only for its owner, two rows: Name (opens Rename) and Prompt (its first 4 lines; "Write a
 // prompt" while it has none). Each row pushes its own screen. No Prompt row for an agent this

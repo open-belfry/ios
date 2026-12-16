@@ -47,7 +47,7 @@ struct ProfileView: View {
     @State private var error: String?
     @State private var confirmRemove = false
     @State private var renaming = false
-    /// SPEC 19.78: my agent's Prompt screen, pushed from its row under the header.
+    /// SPEC 19.79: my agent's Prompt screen, pushed from its row under the header.
     @State private var editingPrompt = false
     @State private var openTodo: TodoKey?
     @State private var qr = false
@@ -87,7 +87,7 @@ struct ProfileView: View {
         }
     }
 
-    /// My agent run by this belfry (its prompt is here, SPEC 19.78): no Message for it.
+    /// My agent run by this belfry (its prompt is here, SPEC 19.79): no Message for it.
     private func runHere(_ owner: String?) -> Bool {
         guard owner == model.me, case .here? = model.agentPromptNow(pubkey) else { return false }
         return true
@@ -186,7 +186,7 @@ struct ProfileView: View {
                 .frame(maxWidth: .infinity)
                 .listRowBackground(Color.clear)
             }
-            // SPEC 19.78 (board home/agent-prompt): my agent's Name and Prompt, right under the header
+            // SPEC 19.79 (board home/agent-prompt): my agent's Name and Prompt, right under the header
             if let owner, owner == model.me {
                 AgentOwnerSection(pubkey: pubkey, rename: { hideKeyboard(); renaming = true }, editPrompt: { hideKeyboard(); editingPrompt = true })
             }
@@ -243,7 +243,7 @@ struct ProfileView: View {
                 } footer: { Text("It joins as yours: it stays while you do.") }
             }
             // UI-65: an agent is removed (its owner, or an admin) here only, once its profile has been
-            // seen (Xavier, 29 Nov); its owner renames it from the Name row under the header (SPEC 19.78)
+            // seen (Xavier, 29 Nov); its owner renames it from the Name row under the header (SPEC 19.79)
             if let owner = d.agentOwner(pubkey), owner == model.me || d.isCommunityAdmin {
                 Section {
                     Button(role: .destructive) { confirmRemove = true } label: { Label("Remove this agent…", systemImage: "trash") }
@@ -873,7 +873,7 @@ struct RenameAgentSheet: View {
     @Environment(\.dismiss) private var dismiss
     let pubkey: String
     let current: String
-    /// SPEC 19.78: pushed from the Name row of my agent's profile (no Cancel: ‹ goes back).
+    /// SPEC 19.79: pushed from the Name row of my agent's profile (no Cancel: ‹ goes back).
     var pushed = false
     @State private var name = ""
     @State private var error: String?

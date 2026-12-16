@@ -644,7 +644,7 @@ struct RootView: View {
             selection = .members
             DispatchQueue.main.asyncAfter(deadline: .now() + 2) { model.openProfile = Demo.signer("dev").pubkey }
         case "myagent", "agentrename", "agentprompt", "agentpromptedit", "agentprompterror", "agentpromptlong", "agentpromptdiscard", "agentpromptempty", "agentpromptemptyedit":
-            // UI-65: my agent's profile (Name, Prompt, Remove), its Rename screen; SPEC 19.78: its Prompt
+            // UI-65: my agent's profile (Name, Prompt, Remove), its Rename screen; SPEC 19.79: its Prompt
             // screen (the profile pushes it for `agentprompt…edit/error/long/discard`)
             selection = .members
             DispatchQueue.main.asyncAfter(deadline: .now() + 2) { model.openProfile = Demo.signer("helper").pubkey }
