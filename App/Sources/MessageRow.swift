@@ -232,7 +232,7 @@ struct InboxCardView: View {
     let group: String
     var body: some View {
         let d = model.derive
-        if let it = d.mailIn(m) ?? d.mailOut(m) { MailEntryRow(it: it, alias: d.mailLocal(group)).padding(.horizontal, -16) }
+        if let it = d.mailIn(m) ?? d.mailOut(m) { MailEntryRow(it: it, alias: d.mailLocal(group), group: group).padding(.horizontal, -16) }
     }
 }
 

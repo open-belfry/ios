@@ -145,6 +145,8 @@ struct MailEntryRow: View {
     @EnvironmentObject var model: AppModel
     let it: MailItem
     let alias: String
+    /// The group it is in (for "as <its address>").
+    var group: String = ""
 
     var body: some View {
         let out = it.dir == .outgoing
@@ -163,6 +165,12 @@ struct MailEntryRow: View {
                 }
                 if !text.isEmpty { MarkdownText(text: text) } else { Text("(empty)").foregroundStyle(.secondary) }
                 MediaBlock(media: it.m.media)
+                if out, it.viaMailClient {
+                    // board home/mail-client-group-reply: the card is the same, one line under it
+                    let address = model.derive.mailAddress(group)
+                    Text("Sent from a mail client" + (address.isEmpty ? "" : " · as " + address))
+                        .font(.caption).foregroundStyle(.secondary).accessibilityIdentifier("mail-via-client")
+                }
             }
         }
         .padding(.horizontal)

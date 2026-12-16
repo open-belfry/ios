@@ -3142,7 +3142,6 @@ to a member (never a guest, an agent, guest mode or the reader); elsewhere nothi
   off." · OK (and a 409 `last_password` shows the same). Switching off asks first ("Turn off and delete
   your mailbox?") and then calls `off`.
 - **Devices:** the same password rows under the devices, as "Mail client passwords".
-- **Not done:** the group thread's line "Sent from a mail client · as <group address>" (board
-  home/mail-client-group-reply): the sent card the belfry posts for a mail-client reply
-  (`mail.sent_card`) carries nothing that tells it from the apps' (no tag of its own), so nothing is
-  shown. Needs a tag from the server first.
+- A group's sent card with `["via", "mail-client"]` (docs/imap.md §11, server 99e5765) shows one
+  line under it: "Sent from a mail client · as <group address>" (board home/mail-client-group-reply);
+  the apps' cards carry no `via` (`MailItem.viaMailClient`).
