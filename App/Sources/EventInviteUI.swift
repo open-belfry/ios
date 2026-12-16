@@ -100,6 +100,7 @@ struct EventQuickMenu: View {
     @State private var copied = false
     @State private var coHost: String?
     @State private var error: String?
+    @State private var codes = false
 
     var body: some View {
         let d = model.derive
@@ -128,6 +129,11 @@ struct EventQuickMenu: View {
                 } label: { label("person.badge.plus", coHost == nil ? "Invite a co-host" : "Co-host link copied") }
                     .buttonStyle(.plain)
                     .accessibilityIdentifier("quick-cohost")
+                // under the co-host row (board events/codes-menu); the event's hosts only (EV-73)
+                if model.mayManageCodes(e) {
+                    Divider().padding(.leading, 52)
+                    row("tag", "Discount codes", id: "quick-codes") { hideKeyboard(); codes = true }
+                }
                 Divider().padding(.leading, 52)
                 row("person.2", "Invite people", id: "quick-invite") { hideKeyboard(); inviting = true }
             }
@@ -138,6 +144,7 @@ struct EventQuickMenu: View {
         .padding(.vertical, 20)
         .frame(maxWidth: .infinity)
         .navigationDestination(isPresented: $inviting) { EventInviteScreen(e: e) }
+        .navigationDestination(isPresented: $codes) { EventCodesScreen(e: e).overRoot() }
         .sheet(isPresented: $qr) { EventQRSheet(url: url, title: e.title) }
     }
 

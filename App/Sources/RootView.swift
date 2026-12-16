@@ -711,6 +711,27 @@ struct RootView: View {
         case "eventhost", "eventtickets", "eventticket", "eventticketedit":
             selection = .channel(generalId)
             DispatchQueue.main.asyncAfter(deadline: .now() + 2) { model.openEvent = "2026-gwday1" }
+        // discount codes (EV-73): the garden work day Sam hosts; EventScreen and CodesUI open the rest
+        // the hosts' screens: the list (and the code) pushed straight onto Town's stack as soon as
+        // the demo has the event; pushes chained through the event screen were missed (runs
+        // 49883554363, 49892314491). CodesUI opens New code itself.
+        case "codes", "codesempty", "codesnew", "codesnewtaken", "codesdetail", "codespaused", "codesdelete":
+            selection = .channel(generalId)
+            let s = model.launch.screen ?? ""
+            Task { @MainActor in
+                for _ in 0..<80 where model.derive.eventByKey("2026-gwday1") == nil { try? await Task.sleep(nanoseconds: 100_000_000) }
+                try? await Task.sleep(nanoseconds: 300_000_000)
+                push(CodesRoute(event: "2026-gwday1"))
+                let code = s == "codespaused" ? "EARLYMILL" : ["codesdetail", "codesdelete"].contains(s) ? "NEIGHBOUR10" : nil
+                if let code { push(CodesRoute(event: "2026-gwday1", code: code)) }
+            }
+        // the buyer: the event (the sheet's host) as soon as the demo has it; EventScreen opens Your order
+        case "checkoutcode", "checkoutcodeapplied", "checkoutcodepaused":
+            selection = .channel(generalId)
+            Task { @MainActor in
+                for _ in 0..<80 where model.derive.eventByKey("2026-gwday1") == nil { try? await Task.sleep(nanoseconds: 100_000_000) }
+                model.openEvent = "2026-gwday1"
+            }
         case "meeting", "meetingpeople":
             selection = .channel(generalId)
             DispatchQueue.main.asyncAfter(deadline: .now() + 2) { model.openEvent = "2026-mtg001" }

@@ -40,10 +40,14 @@ extension AppModel {
     func loadViewer(_ e: CalEvent) async {
         if eventViewers[e.d] == nil, let v = engine?.db.get("event-viewer:" + e.d, as: EventViewer.self) { eventViewers[e.d] = v }
         if let l = engine?.db.get("event-attendees:" + e.d, as: AttendeeList.self), attendeeLists[e.d] == nil { attendeeLists[e.d] = l }
+        loadSales(e)
         if isDemo || engine?.localOnly == true { eventViewers[e.d] = demoViewer(e); return }
         guard !guestReading else { return }
         remoteEvents[e.link] = nil
-        guard case .success(let a) = await remoteEvent(e.link), let m = a.me else { return }
+        guard case .success(let a) = await remoteEvent(e.link) else { return }
+        // Buy and the code field for an event read from the relay too (SPEC 19.80)
+        keepSales(e, a)
+        guard let m = a.me else { return }
         let v = EventViewer(m, at: .now)
         eventViewers[e.d] = v
         engine?.db.set("event-viewer:" + e.d, v)

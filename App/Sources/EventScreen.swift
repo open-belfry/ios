@@ -92,6 +92,9 @@ struct EventScreenBody: View {
     @State private var confirmDelete = false
     @State private var coHost: String?
     @State private var invitingPeople = false
+    /// Discount codes (hosts, EV-73) and a buyer's order opened for screenshots (CodesUI).
+    @State private var codesOpen = false
+    @State private var ordering: Ticket?
     @State private var profile: ProfileKey?
     @State private var error: String?
     @State private var launched = false
@@ -153,6 +156,8 @@ struct EventScreenBody: View {
         .fullScreenCover(isPresented: $showTicket) { MyTicketView(e: e) }
         .fullScreenCover(isPresented: $checkingIn) { CheckInScreen(e: e) }
         .navigationDestination(isPresented: $invitingPeople) { EventInviteScreen(e: e) }
+        .navigationDestination(isPresented: $codesOpen) { EventCodesScreen(e: e).overRoot() }
+        .sheet(item: $ordering) { t in YourOrderSheet(e: e, t: t, checkout: model.checkoutPage(e, t)) }
         .sheet(isPresented: $getTickets) { GetTicketsSheet(e: e, api: api) }
         .sheet(isPresented: $editing) { EventFormSheet(editing: e, channel: nil) }
         .sheet(isPresented: $ticketsSheet) {
@@ -285,6 +290,7 @@ struct EventScreenBody: View {
                                   showPeople: { hideKeyboard(); sub = .people }, push: { hideKeyboard(); sub = $0 },
                                   edit: { editing = true }, tickets: { ticketsSheet = true }, cancel: { cancelSheet = true },
                                   invite: { hideKeyboard(); invitingPeople = true },
+                                  codes: { hideKeyboard(); codesOpen = true },
                                   delete: { confirmDelete = true })
                         .background(PDSurface.color)
                 }
@@ -467,6 +473,11 @@ struct EventScreenBody: View {
                 if d.isHost(e) && e.isNew && !e.remote {
                     Button { editing = true } label: { Label("Edit the event", systemImage: "pencil") }
                 }
+                // the event's hosts only (EV-73): never a belfry admin who isn't one
+                if model.mayManageCodes(e) {
+                    Button { hideKeyboard(); codesOpen = true } label: { Label("Discount codes", systemImage: "tag") }
+                        .accessibilityIdentifier("event-codes")
+                }
             } label: {
                 Image(systemName: "ellipsis")
             }
@@ -506,6 +517,15 @@ struct EventScreenBody: View {
         if let ticket, !launched { launched = true; scanCard = ticket }
         guard !model.launchEventDone else { return }
         let s = model.launch.screen ?? ""
+        if s.hasPrefix("checkoutcode") {
+            // the buyer's order for the demo's Lunch ticket (boards events/code-*), early: the sheet
+            // was still sliding up when the picture was taken (run 49892314491)
+            model.launchEventDone = true
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) {
+                ordering = model.derive.tickets(e).first { !$0.implicit && $0.price(now: .now).priced && !$0.closed }
+            }
+            return
+        }
         guard s.hasPrefix("event") || ["ticket", "checkin", "eventrole", "meetingpeople"].contains(s) else { return }
         model.launchEventDone = true
         DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) {
@@ -788,6 +808,7 @@ struct EventFullPart: View {
     let tickets: () -> Void
     let cancel: () -> Void
     var invite: () -> Void = {}
+    var codes: () -> Void = {}
     let delete: () -> Void
 
     var body: some View {
@@ -907,6 +928,12 @@ struct EventFullPart: View {
             }
             .buttonStyle(.plain)
             PDDivider()
+            // under the co-host row (board events/codes-menu); the event's hosts only
+            if model.mayManageCodes(e) {
+                PDRow(symbol: "tag", title: "Discount codes", action: codes)
+                    .accessibilityIdentifier("event-codes-row")
+                PDDivider()
+            }
             // members only, search and ticks, no roles (not for a meeting: its people list invites)
             if !e.meeting {
                 PDRow(symbol: "person.2", title: "Invite people", action: invite)

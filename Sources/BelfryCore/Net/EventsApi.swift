@@ -177,6 +177,9 @@ public struct ApiEvent: Hashable, Sendable {
     public let going: Int
     public let community: String
     public let me: ApiMe?
+    /// `codes` (docs/sales.md §18.8): a discount code works for this event's tickets now, so a
+    /// buyer's order shows a code field. Never which codes.
+    public var codes = false
 
     /// The event in the app's own shape (for guests, and cards they get).
     public func calEvent(timeZone: TimeZone, me mine: String) -> CalEvent {
@@ -344,7 +347,7 @@ public extension BelfryAPI {
             guard let pk = h["pubkey"] as? String else { return nil }
             return [pk, (h["name"] as? String ?? "").sliceUnits(100)]
         }
-        return ApiEvent(d: d, coord: coord, kind: int(o["kind"]) ?? 31923, group: group, link: s("link") ?? d, url: s("url") ?? "",
+        var out = ApiEvent(d: d, coord: coord, kind: int(o["kind"]) ?? 31923, group: group, link: s("link") ?? d, url: s("url") ?? "",
                         title: (s("title") ?? "Untitled").sliceUnits(200), description: (s("description") ?? "").sliceUnits(20_000),
                         allDay: o["all_day"] as? Bool ?? false, start: s("start"), end: s("end"), tz: s("tz") ?? "",
                         location: (s("location") ?? "").sliceUnits(300), online: o["online"] as? Bool ?? false,
@@ -352,6 +355,8 @@ public extension BelfryAPI {
                         cover: s("cover").flatMap { $0.hasPrefix("https://") ? $0 : nil }, visibility: Visibility.of(s("visibility")),
                         status: s("status") == "cancelled" ? .cancelled : .scheduled, statusReason: (s("status_reason") ?? "").sliceUnits(500),
                         hosts: hosts, tickets: tickets, going: int(o["going"]) ?? 0, community: (s("community") ?? "").sliceUnits(100), me: me)
+        out.codes = o["codes"] as? Bool ?? false
+        return out
     }
 
     // ---- check-in and roles in a group (SPEC 19.29) ---------------------------------------------

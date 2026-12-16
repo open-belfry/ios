@@ -961,6 +961,9 @@ final class AppModel: ObservableObject {
         previewing = []
         eventViewers = [:]
         attendeeLists = [:]
+        eventCodeLists = [:]
+        eventCodeDetails = [:]
+        eventSales = [:]
         remoteEvents = [:]
         composerPrefill = [:]
         seenSentHere = [:]
@@ -1354,8 +1357,18 @@ final class AppModel: ObservableObject {
     var cohostInvitesOf = ""
     /// The check-in list per event (its d), from the last answer.
     @Published var attendeeLists = [String: AttendeeList]()
+    /// An event's discount codes (its d) and each code's page (`<d>:<CODE>`), as the belfry last
+    /// gave them; kept on the phone (docs/sales.md §18, SPEC 19.80, AppModel+Codes).
+    @Published var eventCodeLists = [String: [EventCode]]()
+    @Published var eventCodeDetails = [String: EventCodeDetail]()
+    /// Per event (its d): the tickets this viewer can buy through the checkout and whether a code
+    /// works, from `GET /events/<link>` (kv `event-sales:<d>`; members' events too, SPEC 19.80).
+    @Published var eventSales = [String: EventSales]()
     /// Screenshots: the event screen's level / tab / sheet to show.
     var launchEventDone = false
+    /// Screenshots: the codes screens' sheet / code / question, once (CodesUI).
+    var launchCodesDone = false
+    var launchCodeDeleteDone = false
     /// Screenshots: open the delete confirmation / the ＋ menu once.
     @Published var launchDelete = false
     @Published var launchAdd = false
