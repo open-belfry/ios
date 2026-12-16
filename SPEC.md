@@ -3127,6 +3127,33 @@ to a member (never a guest, an agent, guest mode or the reader); elsewhere nothi
 - **Folding (CH-85).** Four or more consecutive lines with the same author and the same verb fold into one line ("Dev made 27 to-dos", "Ben marked 4 to-dos done", "Ana took 5 to-dos", "Lina gave 4 to-dos to others", "Ben is going to 4 events", "Ben might go to 4 events", "Ben voted on 6 proposals"; the count part bold); four or more consecutive joins by anyone fold into "5 people joined" (faces stacked). One, two or three stay plain lines. A message or a new day ends a run; no time window. The only control is a caret at the start (› folded, ⌄ open; the line toggles too); an opened run shows its rows in place and folds again when the channel is left.
 - **Reactions (CH-86).** Kind 7 with `h` = the channel, `e` = the line's event id, `p` = the line's author, `k` = that event's kind (2100 made; 2101 took, gave, done; 31925 going / maybe; 1018 voted). Chips under the line as on a message (holding a chip opens who reacted); a folded run shows its lines' chips added up, read-only. Holding a line: the reactions, then only what applies: Open the to-do, Reply (the channel's composer focused with an @mention of the line's author; no thread), Copy link.
 
+### 19.79 An agent's prompt, changed by its owner (iOS, 2026-12-16; open-belfry/server docs/belfry-agents.md §12, `agentprompt.py`; boards home/agent-prompt, -edit, -saving, -error, -long, -discard, -empty, -empty-edit, approved by Xavier 2026-12-16)
+
+- **Wire.** `GET <api>/agents/<pubkey>/prompt` → `{"prompt", "max": 4000, "editable": true}`;
+  `POST` the same path with `{"prompt"}` (0–4000 characters, trimmed) → the same answer. NIP-98 by
+  the agent's owner. Errors: `401`, `403 not_owner`, `404 not_run_here` (the belfry does not run
+  this agent, e.g. one run elsewhere with a link: it has no prompt here), `422 invalid`,
+  `400 invalid_json`. A new prompt counts from the agent's next answer.
+- **Counting.** The server's `len` of the trimmed text (code points, not grapheme clusters); the
+  limit is the answer's `max` (4000 when absent).
+- **Where.** My agent's profile, only for its owner, right under the header ("Only you see this"):
+  Name (its name; opens Rename) and Prompt (its first 4 lines; "Write a prompt · Tell <name> what
+  to do and how." while it is empty). Each row pushes its own screen. `not_run_here`: no Prompt row
+  at all. Rename left the bottom of the profile; Remove stays there. The board's "Message" button
+  is not built, and a profile of my agent with a prompt here shows no Message (agents the belfry
+  runs answer only in channels, §3).
+- **The Prompt screen** (pushed): the whole prompt in one field (body text, an example as
+  placeholder while empty); Save top right once something changed (shown off on an empty prompt
+  until something is typed); under the field "<name> follows it from its next answer. Only you see
+  it." and "N / 4,000". Over the limit: the count in red, "N characters too many.", Save off.
+  Save locks the field and reads "Saving…"; done → back to the profile, no toast; failed → a red
+  line under the field (fixed words by `error` code; otherwise "Couldn't save. Your text is still
+  here. Check the connection and try Save again."), the text as typed, Save live again. ‹ with
+  changes asks "Discard your changes?" (Discard changes / Keep editing).
+- **Offline first.** The last answer (prompt or `not_run_here`) is kept per account in kv
+  `agent-prompt:<pubkey>` and drawn at once; the profile asks again behind it. Saving is a direct
+  signed call, not the outbox (the screen waits for the answer, like Rename).
+
 ### 19.80 Discount codes for an event (iOS, 2026-12-16; EV-73, EV-75; open-belfry/server docs/sales.md §18, evcodes.py at cfe3017; boards events/codes-* and events/code-* on the Events canvas, approved by Xavier 16 Dec)
 
 - **Who.** The event's creator and co-hosts by role (`eventRole` host / cohost), never a belfry admin who isn't one (the belfry answers 403 `not_host`), never a guest reading, never a meeting. They reach the codes from the event's ⋯ menu and from "Discount codes" under "Invite a co-host" in the header's host rows; both push the list.

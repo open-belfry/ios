@@ -265,6 +265,11 @@ show the sign-in's code screen / the older-belfry state with made-up values (not
 - The charter (SPEC 19.32, `Model/Charter.swift`, `CharterUI.swift`, `AppModel+Charter`): group
   `charter`, agreements = 2100 with `each`, ticks per author; only belfry admins' rules count.
 - Add an agent (`AgentUI.swift`): on my own profile, a modal by the owner's request.
+- My agent's prompt (SPEC 19.79, `AgentPromptUI.swift`, `AppModel+AgentPrompt`, `Net/AgentPrompt.swift`):
+  Name and Prompt rows under the owner's view of the agent's profile, each pushing its screen (Rename, a
+  sheet before, is pushed now); kv `agent-prompt:<pubkey>`. Screens `agentprompt`,
+  `agentpromptedit`, `agentprompterror`, `agentpromptlong`, `agentpromptdiscard`, `agentpromptempty`,
+  `agentpromptemptyedit`.
 - Round 2 (2026-11-16, `AppModel+Apply`): a guest's request (`POST /applications {"apply"}`,
   `applyState` stored per account), the public charter (`publicCharter`, `charterRules` = the
   group's own or the public copy), guests' public events (`publicEventsRaw`), a new member's first

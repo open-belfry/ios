@@ -77,7 +77,11 @@ EXTRA = {"stewardoutside": 3, "stewardnone": 3, "stewardhold": 3, "stewarddelete
                            "dmtodosgroupadd", "dmtodosagent", "dmtodosagentpulled", "dmtodosgroupfilter"]},
          # the event, then the codes list, then a sheet / a code / a check (CodesUI)
          "codesnew": 3, "codesnewtaken": 3, "codesdetail": 3, "codespaused": 3, "codesdelete": 4,
-         "checkoutcode": 2, "checkoutcodeapplied": 4, "checkoutcodepaused": 4}
+         "checkoutcode": 2, "checkoutcodeapplied": 4, "checkoutcodepaused": 4,
+         # my agent's profile opens at 2 s, the Prompt screen a second later (run 49877612427 caught
+         # five of seven still on Members)
+         **{k: 5 for k in ["agentprompt", "agentpromptedit", "agentprompterror", "agentpromptlong", "agentpromptdiscard",
+                           "agentpromptempty", "agentpromptemptyedit", "myagent", "agentrename"]}}
 
 
 def settle(path, screen=""):

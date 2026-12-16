@@ -47,6 +47,8 @@ struct ProfileView: View {
     @State private var error: String?
     @State private var confirmRemove = false
     @State private var renaming = false
+    /// SPEC 19.79: my agent's Prompt screen, pushed from its row under the header.
+    @State private var editingPrompt = false
     @State private var openTodo: TodoKey?
     @State private var qr = false
     /// An admin changes the person's role from its chip (the Role section is gone, UI-68).
@@ -83,6 +85,12 @@ struct ProfileView: View {
                 }
             }
         }
+    }
+
+    /// My agent run by this belfry (its prompt is here, SPEC 19.79): no Message for it.
+    private func runHere(_ owner: String?) -> Bool {
+        guard owner == model.me, case .here? = model.agentPromptNow(pubkey) else { return false }
+        return true
     }
 
     /// A place of Active in: an event opens its screen, a channel or group its conversation.
@@ -157,8 +165,9 @@ struct ProfileView: View {
                     guestLine(d)
                     ProfileMetaLine(pubkey: pubkey, place: x?.place, tags: shownTags(x, d), model_: p?.model, roleAction: d.isCommunityAdmin && owner == nil ? { picking = true } : nil)
                     HStack(spacing: 12) {
-                        // a guest can't receive direct messages
-                        if !me && !d.isGuest(model.me) && !d.isGuest(pubkey) {
+                        // a guest can't receive direct messages; nor an agent this belfry runs (it
+                        // answers only in channels, docs/belfry-agents.md §12: known from its prompt)
+                        if !me && !d.isGuest(model.me) && !d.isGuest(pubkey) && !runHere(owner) {
                             RoundAction(symbol: "message.fill", title: "Message") { model.messageAuthor = pubkey; if !pushed { dismiss() } }
                         }
                         if let address, !me, owner == nil, !d.isGuest(pubkey) {
@@ -176,6 +185,10 @@ struct ProfileView: View {
                 }
                 .frame(maxWidth: .infinity)
                 .listRowBackground(Color.clear)
+            }
+            // SPEC 19.79 (board home/agent-prompt): my agent's Name and Prompt, right under the header
+            if let owner, owner == model.me {
+                AgentOwnerSection(pubkey: pubkey, rename: { hideKeyboard(); renaming = true }, editPrompt: { hideKeyboard(); editingPrompt = true })
             }
             // UI-64: the to-dos first (working on now, on it, done lately)
             let todos = d.personTodos(of: pubkey)
@@ -229,16 +242,10 @@ struct ProfileView: View {
                     BusyButton { error = await model.setMyAgent(pubkey, mine: true) } label: { Label("Make it my agent", systemImage: "person.badge.key") }
                 } footer: { Text("It joins as yours: it stays while you do.") }
             }
-            // UI-65: an agent is renamed (its owner) and removed (its owner, or an admin) here only,
-            // once its profile has been seen (Xavier, 29 Nov)
+            // UI-65: an agent is removed (its owner, or an admin) here only, once its profile has been
+            // seen (Xavier, 29 Nov); its owner renames it from the Name row under the header (SPEC 19.79)
             if let owner = d.agentOwner(pubkey), owner == model.me || d.isCommunityAdmin {
                 Section {
-                    if owner == model.me {
-                        Button { renaming = true } label: {
-                            HStack { Label("Rename", systemImage: "pencil"); Spacer(); Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(.tertiary) }
-                        }
-                        .accessibilityIdentifier("agent-rename")
-                    }
                     Button(role: .destructive) { confirmRemove = true } label: { Label("Remove this agent…", systemImage: "trash") }
                         .accessibilityIdentifier("agent-remove")
                 }
@@ -250,7 +257,8 @@ struct ProfileView: View {
         // the to-dos' small labels are short rows
         .environment(\.defaultMinListRowHeight, 24)
         .navigationDestination(item: $openTodo) { k in TodoScreen(key: k).overRoot() }
-        .sheet(isPresented: $renaming) { RenameAgentSheet(pubkey: pubkey, current: model.name(pubkey)) }
+        .navigationDestination(isPresented: $renaming) { RenameAgentSheet(pubkey: pubkey, current: model.name(pubkey), pushed: true).overRoot() }
+        .navigationDestination(isPresented: $editingPrompt) { AgentPromptScreen(pubkey: pubkey).overRoot() }
         .sheet(isPresented: $qr) { ProfileQRSheet(pubkey: pubkey) }
         .navigationDestination(isPresented: $picking) { RoleChoiceList(pubkey: pubkey, report: { error = $0 }).overRoot() }
         .onAppear {
@@ -258,6 +266,11 @@ struct ProfileView: View {
             if model.launch.screen == "rolepicker", model.derive.isCommunityAdmin { DispatchQueue.main.asyncAfter(deadline: .now() + 1) { picking = true } }
         }
         .onAppear { if model.launch.screen == "agentrename" && !renaming { DispatchQueue.main.asyncAfter(deadline: .now() + 1) { renaming = true } } }
+        // screenshots `agentpromptedit` … `agentpromptemptyedit`: the Prompt screen
+        .onAppear {
+            let pushes = ["agentpromptedit", "agentprompterror", "agentpromptlong", "agentpromptdiscard", "agentpromptemptyedit"]
+            if pushes.contains(model.launch.screen ?? ""), !editingPrompt { DispatchQueue.main.asyncAfter(deadline: .now() + 1) { editingPrompt = true } }
+        }
         .navigationTitle("")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar { if me { ToolbarItem(placement: .topBarTrailing) { Button("Edit") { edit = true } } } }
@@ -266,6 +279,7 @@ struct ProfileView: View {
             Button("Remove", role: .destructive) { Task { error = await model.setMyAgent(pubkey, mine: false) } }
         } message: { Text("It is taken out of every channel. This can't be undone.") }
         .task {
+            await model.refreshAgentPrompt(pubkey)
             await model.revalidateConfig()
             await model.askWhois([pubkey])
             await model.loadRoles()
@@ -859,40 +873,44 @@ struct RenameAgentSheet: View {
     @Environment(\.dismiss) private var dismiss
     let pubkey: String
     let current: String
+    /// SPEC 19.79: pushed from the Name row of my agent's profile (no Cancel: ‹ goes back).
+    var pushed = false
     @State private var name = ""
     @State private var error: String?
     @State private var saving = false
     @FocusState private var focused: Bool
 
     var body: some View {
-        NavigationStack {
-            Form {
-                Section {
-                    TextField("Name", text: $name).font(.body).focused($focused)
-                        .textInputAutocapitalization(.words).submitLabel(.done)
-                        .accessibilityIdentifier("agent-name")
-                } footer: {
-                    Text("1 to 60 characters. What everyone sees for your agent here. Its description is its own: it writes it itself.")
-                }
-                if let error { Section { Label(error, systemImage: "exclamationmark.circle").foregroundStyle(.red) } }
+        if pushed { form } else { NavigationStack { form }.presentationDetents([.medium]) }
+    }
+
+    private var form: some View {
+        Form {
+            Section {
+                TextField("Name", text: $name).font(.body).focused($focused)
+                    .textInputAutocapitalization(.words).submitLabel(.done)
+                    .accessibilityIdentifier("agent-name")
+            } footer: {
+                Text("1 to 60 characters. What everyone sees for your agent here. Its description is its own: it writes it itself.")
             }
-            .disabled(saving)
-            .navigationTitle("Rename")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() }.disabled(saving) }
-                ToolbarItem(placement: .confirmationAction) {
-                    BusyButton("Save") {
-                        saving = true
-                        defer { saving = false }
-                        error = await model.renameAgent(pubkey, name: name)
-                        if error == nil { dismiss() }
-                    }
-                    .disabled(!(1...60).contains(name.trimmingCharacters(in: .whitespacesAndNewlines).count) || name == current)
-                }
-            }
-            .onAppear { if name.isEmpty { name = current }; focused = model.launch.screen != "agentrename" }
+            if let error { Section { Label(error, systemImage: "exclamationmark.circle").foregroundStyle(.red) } }
         }
-        .presentationDetents([.medium])
+        .disabled(saving)
+        .navigationTitle("Rename")
+        .navigationBarTitleDisplayMode(.inline)
+        .navigationBarBackButtonHidden(saving)
+        .toolbar {
+            if !pushed { ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() }.disabled(saving) } }
+            ToolbarItem(placement: .confirmationAction) {
+                BusyButton("Save") {
+                    saving = true
+                    defer { saving = false }
+                    error = await model.renameAgent(pubkey, name: name)
+                    if error == nil { dismiss() }
+                }
+                .disabled(!(1...60).contains(name.trimmingCharacters(in: .whitespacesAndNewlines).count) || name == current)
+            }
+        }
+        .onAppear { if name.isEmpty { name = current }; focused = model.launch.screen != "agentrename" }
     }
 }
