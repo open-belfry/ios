@@ -668,6 +668,18 @@ struct AccountSheet: View {
                                   detail: queued.contains { $0.status == .failed } ? "Some could not be sent: Retry or Discard them where they are" : nil)
                     }
                 }
+                // board home/mail-client-account: only once the belfry has it on, only for members
+                if model.mailClientShown {
+                    Section("Apps") {
+                        NavigationLink { MailClientScreen() } label: {
+                            HStack {
+                                ActionRow(icon: "envelope", title: "Mail client")
+                                Text(model.mailClientNow.on ? "On" : "Off").foregroundStyle(.secondary)
+                            }
+                        }
+                        .accessibilityIdentifier("me-mailclient")
+                    }
+                }
                 // the version and where updates arrive (Xavier, 2026-12-03: it had moved out of reach,
                 // under Today's header → Accounts only)
                 Section {
@@ -743,11 +755,22 @@ struct DevicesView: View {
             } footer: {
                 Text("To remove this device, sign out on it.")
             }
+            // board home/mail-client-devices: the mail-client passwords under the devices
+            if model.mailClientShown, model.mailClientNow.on, !model.mailClientNow.passwords.isEmpty {
+                Section {
+                    MailPasswordRows(passwords: model.mailClientNow.passwords)
+                } header: {
+                    Text("Mail client passwords")
+                } footer: {
+                    Text("Read only your mailbox. Remove one and that mail client stops getting mail. Make one in Mail client.")
+                }
+            }
         }
         .navigationTitle("Devices")
         .navigationBarTitleDisplayMode(.inline)
         .navigationDestination(isPresented: $how) { UnlockHowScreen() }
         .task { await model.loadSessions() }
+        .task { if model.mailClientShown { await model.refreshMailClient() } }
     }
 }
 

@@ -748,6 +748,16 @@ struct RootView: View {
         // boards messages/encryption-*: MessagesView and ConversationView open the rest
         case "e3notes", "e3noteswho", "e3who", "e3card", "e3cardremove", "e3earlier", "e3earlierthread", "e3asked", "e3fork", "e3strange", "e3full": selection = .messages
         case "encthread", "e2elock", "encdevices", "encgroup", "encmail", "encmaildevices", "encnewdevice", "encdeviceadded", "encdeviceswaiting", "encwaitinglist", "encchecking", "enchow", "encfresh", "encfreshconfirm", "encallow", "encallowfull", "encallowwaiting", "encwaiting", "encheld", "encshare", "enclocked", "encshared", "encsharedwhy": selection = .messages
+        // boards home/mail-client-*: Me (the Apps row), the Mail client screen and its steps, Devices
+        case "mailclientaccount":
+            selection = .channel(generalId)
+            DispatchQueue.main.asyncAfter(deadline: .now() + 2) { push(PlaceRoute.me) }
+        case "mailclientoff", "mailclienton", "mailclientname", "mailclientmore", "mailclientpassword", "mailclientcopied", "mailclientsetup", "mailclientturnoff", "mailclientdetails":
+            selection = .channel(generalId)
+            DispatchQueue.main.asyncAfter(deadline: .now() + 2) { push(PlaceRoute.mailClient) }
+        case "mailclientdevices":
+            selection = .channel(generalId)
+            DispatchQueue.main.asyncAfter(deadline: .now() + 2) { push(PlaceRoute.devices) }
         case "encremove", "encdevicesnotallowed", "encdevicesadded":
             selection = .channel(generalId)
             DispatchQueue.main.asyncAfter(deadline: .now() + 2) { push(PlaceRoute.devices) }

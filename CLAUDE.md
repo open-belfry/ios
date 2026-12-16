@@ -463,3 +463,12 @@ show the sign-in's code screen / the older-belfry state with made-up values (not
   (`DirectMessages.sendReceipt`, `AppModel.writeDmReceipts`; a private group: an 8576 in its
   8572, no 38576 there) is ON since 2026-12-04 by Xavier's word (`Receipts.privateSending`).
   A receipt that fails in the outbox is dropped silently (`OutboxItem.isReceipt`).
+
+- 2026-12-16 mail client access (SPEC 19.78; server docs/imap.md; Home canvas boards
+  home/mail-client-*): `Net/MailClient.swift` (belfry.json `imap` → `BelfryConfig.imap`, reading 5;
+  the API calls; `MailClientWords`), `AppModel+MailClient.swift` (`mailClientShown`, kv
+  `imap-status`, demo data), `MailClientUI.swift`. The app password is shown once and lives only in
+  `MailPasswordFlow`'s @State; the `unlock` password only in its SecureField's state: never the
+  model, the store, the outbox, a log or Diagnostics. Screens `mailclientaccount`, `mailclientoff`,
+  `mailclientname`, `mailclientmore`, `mailclientpassword`, `mailclientcopied`, `mailclientsetup`,
+  `mailclienton`, `mailclientturnoff`, `mailclientdetails`, `mailclientdevices`.

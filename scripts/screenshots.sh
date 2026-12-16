@@ -165,6 +165,20 @@ shot 211h-outside-failed outsidefailed light
 shot 211i-outside-lock outsidelock light
 shot 211j-outside-new outsidenew light
 shot 211k-outside-privacy outsideprivacy light
+# 2026-12-16 mail client access (Home canvas, boards home/mail-client-*; SPEC 19.78)
+shot 213a-mailclient-account mailclientaccount light
+shot 213b-mailclient-off mailclientoff light
+shot 213c-mailclient-name mailclientname light
+shot 213d-mailclient-password mailclientpassword light
+shot 213e-mailclient-copied mailclientcopied light
+shot 213f-mailclient-setup mailclientsetup light
+shot 213g-mailclient-setup-dark mailclientsetup dark
+shot 213h-mailclient-on mailclienton light
+shot 213i-mailclient-on-dark mailclienton dark
+shot 213j-mailclient-turnoff mailclientturnoff light
+shot 213k-mailclient-more mailclientmore light
+shot 213l-mailclient-details mailclientdetails light
+shot 213m-mailclient-devices mailclientdevices light
 # 2026-12-14 the lock sheets (APPROVED, still path sketch) and the MSG-104 locks
 shot 212a-lock-outside-dark outsidelock dark
 shot 212b-lock-e2e e2elock light

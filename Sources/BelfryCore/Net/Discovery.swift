@@ -42,6 +42,9 @@ public struct BelfryConfig: Codable, Hashable, Sendable {
     /// belfry.json `outside` (docs/outside-messages.md §2): "messages": true = people on any Nostr app
     /// can write to members; nil / false = nothing of it shows.
     public var outsideMessages: Bool?
+    /// belfry.json `imap` (server docs/imap.md §4, SPEC 19.78): present only when the belfry's
+    /// admins turned mail clients on; nil = off (no Mail client row anywhere).
+    public var imap: MailClientConfig?
 
     /// belfry.json `domains` (a belfry that moved or answers under several names): the name it
     /// goes by now, the other names it still answers under, and the names that only redirect.
@@ -52,7 +55,7 @@ public struct BelfryConfig: Codable, Hashable, Sendable {
     /// Which reading of belfry.json made this copy: a stored copy of an earlier reading is read
     /// again in full (no If-None-Match), so a key this version learnt to read is not missed.
     public var reading: Int?
-    public static let reading = 4
+    public static let reading = 5
 
     public var agents: [String: String] { agentsMap ?? [:] }
 
@@ -141,6 +144,7 @@ public struct BelfryConfig: Codable, Hashable, Sendable {
         if let k = (doc["groups_key"] as? [String: Any])?["pubkey"] as? String, isHex64(k) { c.groupsKeyHex = k }
         if let f = ((doc["encrypted"] as? [String: Any])?["format"] as? NSNumber)?.intValue, f == 1 || f == 3 { c.encryptedFormat = f }
         if let o = doc["outside"] as? [String: Any], (o["messages"] as? Bool) == true { c.outsideMessages = true }
+        c.imap = MailClientConfig.from(doc["imap"])
         c.reading = BelfryConfig.reading
         if let b = doc["branding"] as? [String: Any] {
             let clean = Branding.clean(b)
