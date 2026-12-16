@@ -472,4 +472,5 @@ show the sign-in's code screen / the older-belfry state with made-up values (not
   model, the store, the outbox, a log or Diagnostics. Screens `mailclientaccount`, `mailclientoff`,
   `mailclientname`, `mailclientmore`, `mailclientpassword`, `mailclientcopied`, `mailclientsetup`,
   `mailclienton`, `mailclientturnoff`, `mailclientdetails`, `mailclientdevices`, `mailclientunlockwrong`,
-  `mailclientremove`, `mailclientremovelast`.
+  `mailclientremove`, `mailclientremovelast`. RootView seeds the demo state and pushes each one's whole stack
+  at once (`.mailClient` + `MailShotRoute.steps`); only the alerts wait on the pushed screen.

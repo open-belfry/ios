@@ -754,7 +754,16 @@ struct RootView: View {
             DispatchQueue.main.asyncAfter(deadline: .now() + 2) { push(PlaceRoute.me) }
         case "mailclientoff", "mailclienton", "mailclientname", "mailclientmore", "mailclientpassword", "mailclientcopied", "mailclientsetup", "mailclientturnoff", "mailclientdetails", "mailclientunlockwrong", "mailclientremove", "mailclientremovelast":
             selection = .channel(generalId)
-            DispatchQueue.main.asyncAfter(deadline: .now() + 2) { push(PlaceRoute.mailClient) }
+            // the demo state first, then the whole stack in one push (Mail client and the step on
+            // it), as Devices: steps chained at fixed delays were caught before or mid-slide
+            let screen = model.launch.screen ?? ""
+            DispatchQueue.main.asyncAfter(deadline: .now() + 2) {
+                if model.isDemo, model.mailClient == nil { model.mailClient = model.demoMailClient() }
+                var p = current.wrappedValue
+                p.append(PlaceRoute.mailClient)
+                for step in MailShotRoute.steps(screen) { p.append(step) }
+                current.wrappedValue = p
+            }
         case "mailclientdevices":
             selection = .channel(generalId)
             DispatchQueue.main.asyncAfter(deadline: .now() + 2) { push(PlaceRoute.devices) }

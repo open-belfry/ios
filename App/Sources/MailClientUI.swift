@@ -14,6 +14,45 @@ import UniformTypeIdentifiers
 /// One step of making a password, pushed from the Mail client screen.
 struct MailMakeRoute: Hashable { var first: Bool }
 
+/// Screenshots (demo only): a step pushed straight onto the place's path at launch, under the Mail
+/// client screen, in ONE push (chained pushes at fixed delays were still sliding, or not yet
+/// started, when the picture was taken). Carries no password: the flow makes up its own.
+enum MailShotRoute: Hashable {
+    case flow(first: Bool)
+    case setup(name: String?)
+
+    @MainActor @ViewBuilder var view: some View {
+        switch self {
+        case .flow(let first): MailShotFlow(first: first)
+        case .setup(let name): MailShotSetup(name: name)
+        }
+    }
+
+    /// The path under Me's place for a mail client screen (after `.mailClient`), [] = that screen.
+    static func steps(_ screen: String) -> [MailShotRoute] {
+        switch screen {
+        case "mailclientname", "mailclientpassword", "mailclientcopied": return [.flow(first: true)]
+        case "mailclientsetup": return [.flow(first: true), .setup(name: MailClientWords.suggestions[0])]
+        case "mailclientmore", "mailclientunlockwrong": return [.flow(first: false)]
+        case "mailclientdetails": return [.setup(name: nil)]
+        default: return []
+        }
+    }
+}
+
+/// A path entry closes itself (the Mail client screen's own pushes reset their state instead).
+struct MailShotFlow: View {
+    @Environment(\.dismiss) private var dismiss
+    let first: Bool
+    var body: some View { MailPasswordFlow(first: first, close: { dismiss() }) }
+}
+
+struct MailShotSetup: View {
+    @Environment(\.dismiss) private var dismiss
+    let name: String?
+    var body: some View { MailClientSetupScreen(name: name, done: { dismiss() }) }
+}
+
 struct MailClientScreen: View {
     @EnvironmentObject var model: AppModel
     @State private var making: MailMakeRoute?
@@ -133,17 +172,12 @@ struct MailClientScreen: View {
         }
     }
 
-    /// Screenshots: the steps a tap opens.
+    /// Screenshots: the alert a tap opens. (The pushed steps come on the path at launch,
+    /// `MailShotRoute`: this screen may sit under them, so it never pushes by itself.)
     @MainActor private func demoSteps() async {
-        guard model.isDemo, let screen = model.launch.screen else { return }
-        try? await Task.sleep(nanoseconds: 1_000_000_000)
-        switch screen {
-        case "mailclientname", "mailclientpassword", "mailclientcopied", "mailclientsetup": making = MailMakeRoute(first: true)
-        case "mailclientmore", "mailclientunlockwrong": making = MailMakeRoute(first: false)
-        case "mailclientturnoff": askOff = true
-        case "mailclientdetails": setup = true
-        default: break
-        }
+        guard model.isDemo, model.launch.screen == "mailclientturnoff" else { return }
+        try? await Task.sleep(nanoseconds: 1_000_000_000) // after the push: an alert asked during it is dropped
+        askOff = true
     }
 }
 
@@ -414,7 +448,7 @@ struct MailPasswordFlow: View {
         case "mailclientpassword", "mailclientcopied", "mailclientsetup":
             made = MailClientMade(password: AppModel.demoPassword, name: MailClientWords.suggestions[0], server: model.mailClientServer)
             copied = screen == "mailclientcopied"
-            if screen == "mailclientsetup" { DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) { showSetup = true } }
+            // mailclientsetup: the setup screen is already on the path above this one (MailShotRoute)
         default: break
         }
     }
