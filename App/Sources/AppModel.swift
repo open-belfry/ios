@@ -371,6 +371,8 @@ final class AppModel: ObservableObject {
     private var whoisAsked = Set<String>()
     /// UI-65: names I gave my agents in this session (the belfry's answer), shown until its own lists say so.
     var agentNames = [String: String]()
+    /// SPEC 19.78: my agents' prompts as last read (kept per account in kv `agent-prompt:<pubkey>`).
+    @Published var agentPrompts = [String: AgentPromptState]()
     /// Keys the register has answered for (kept per account): an encrypted send to a guest is never
     /// decided before (format 3, §25).
     var whoisAnswered: Set<String> {
@@ -968,6 +970,7 @@ final class AppModel: ObservableObject {
         configReadAt = .distantPast
         encRemovedCheckedAt = .distantPast
         agentNames = [:]
+        agentPrompts = [:]
         freshDeviceNames = [:]
         mySessions = nil
         freshNameAsked = []
@@ -1042,7 +1045,7 @@ final class AppModel: ObservableObject {
         cfg.admins = launch.member ? [Demo.signer("ana").pubkey] : [(try! LocalSigner(secret: Demo.meSecret)).pubkey]
         // screenshots `members…`: the helper agent is Sam's own (it folds into Sam's row in Members)
         // `myprofile`: the agents list (UI-63) with its name, model and what it does
-        if ["membersagents", "memberssearch", "myprofile", "profileqr", "profileqremail", "myagent", "agentrename"].contains(launch.screen ?? "") {
+        if ["membersagents", "memberssearch", "myprofile", "profileqr", "profileqremail", "myagent", "agentrename"].contains(launch.screen ?? "") || launch.screen?.hasPrefix("agentprompt") == true {
             cfg.agentsMap = [Demo.signer("helper").pubkey: (try! LocalSigner(secret: Demo.meSecret)).pubkey]
         }
         // screenshots `brand…`: a belfry with a dark brand colour (the colours it serves per appearance)

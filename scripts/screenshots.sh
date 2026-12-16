@@ -243,6 +243,14 @@ shot 109f-profile-qr profileqr light
 shot 109g-profile-qr-email profileqremail light
 shot 109d-my-agent myagent light
 shot 109e-agent-rename agentrename light
+# SPEC 19.78 (boards home/agent-prompt*): my agent's Name and Prompt rows, its Prompt screen
+shot 109h-agent-prompt agentprompt light
+shot 109i-agent-prompt-edit agentpromptedit light
+shot 109j-agent-prompt-error agentprompterror light
+shot 109k-agent-prompt-long agentpromptlong light
+shot 109l-agent-prompt-discard agentpromptdiscard light
+shot 109m-agent-prompt-empty agentpromptempty light
+shot 109n-agent-prompt-empty-edit agentpromptemptyedit light
 shot 109b-add-agent addagent light
 shot 109c-add-agent-dark addagent dark
 shot 110-me meplace light

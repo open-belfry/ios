@@ -20,6 +20,7 @@ SMOKE_TESTS = "testKeyboardComposer testMessageMenu"
 MAP = [
     (r"App/Sources/Theme", "brand.*|feed|home", ""),
     (r"App/Sources/(InviteSheet|AgentUI)", "invite.*|membersinvite.*|addagent|myprofile", ""),
+    (r"App/Sources/(AgentPromptUI|AppModel\+AgentPrompt)", "agentprompt.*|myagent|agentrename", ""),
     (r"App/Sources/(CharterUI|AppModel\+Charter)", "charter|whoagreed|agreement|welcomecharter|guest-apply|home|mytodos.*", ""),
     (r"App/Sources/WelcomeUI", "welcome.*", ""),
     (r"App/Sources/(Composer|MessageField)", "composer.*|feed|thread|mailreply", "testKeyboardComposer testAddMenu testEventChatTyping"),
@@ -45,7 +46,7 @@ MAP = [
     (r"App/Sources/(CardUI|AppModel\+Cards)", "card-.*|feed|chsettings", ""),
     (r"App/Sources/LinkPreviewUI", "og.*|feed|thread", "testKeyboardComposer"),
     (r"App/Sources/(SignInView|EventGateUI|AppModel\+SignIn|NoLinkUI|WayInUI|AppModel\+WayIn)", "signin.*", ""),
-    (r"App/Sources/(PeopleUI|ProfileParts|MembersDirectory|RequestsView|AppModel\+People)", "profileqr|profileqremail|myagent|profile|guestprofile|guestagentprofile|editprofile|me|meplace|enconlydevice|mycard|myprofile|members.*|directory|requests|requestlist|rolepicker|eventrole", "testProfileQR"),
+    (r"App/Sources/(PeopleUI|ProfileParts|MembersDirectory|RequestsView|AppModel\+People)", "profileqr|profileqremail|myagent|agentrename|agentprompt|agentpromptedit|profile|guestprofile|guestagentprofile|editprofile|me|meplace|enconlydevice|mycard|myprofile|members.*|directory|requests|requestlist|rolepicker|eventrole", "testProfileQR"),
     (r"App/Sources/(JoinRequests|JoinRequestsUI)", "requests|request.*|vouchwho|closedrequests|members", "testRequestSwipe"),
     (r"App/Sources/(BelfrySettings|RolesSettings|ChannelEnd)", "settings.*|channelend.*|channelarchive|rolepicker", "testDeleteEmptyChannel"),
     (r"App/Sources/(MailUI|AppModel\+MailReply)", "mail.*|fullmail", ""),
