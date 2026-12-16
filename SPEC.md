@@ -3104,7 +3104,8 @@ to a member (never a guest, an agent, guest mode or the reader); elsewhere nothi
   the assignee only when it is that person. Order: date, then id. Every copy carries
   `["silent","1"]` except the assignee's copy of an assign by someone else.
   A 2100 may carry `["due", <unix seconds>]`, read with the channel to-do's rule (§30b since the
-  lead's word of 2026-12-16). Personal to-dos are the
+  lead's word of 2026-12-16). iOS shows it and writes none yet (no board draws the picker). In the
+  conversation each step is its own line, none folded (when folding comes: from four, as CH-85). Personal to-dos are the
   conversation of one (`ConvTodos`, port of the web's convtodos.ts; vectors/dm-todos.json = chat
   bc6d58d). The first build that reads them opens again, once, every format 3 copy to me that an
   older build had marked seen (kv `dm-convtodos-reread`) and takes only its to-dos. UI: waits for the
