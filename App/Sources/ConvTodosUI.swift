@@ -33,6 +33,19 @@ struct ConvTodoHeaderLine: View {
 /// Where a to-do stands, in words: "on it", "up next", "Nobody yet", "done 9:30".
 enum ConvTodoWords {
     static func state(_ model: AppModel, _ t: TodoTask, agent: String? = nil, since: Int? = nil) -> String {
+        let s = bare(model, t, agent: agent, since: since)
+        guard !t.done, let due = t.due else { return s }
+        return s + " · due " + dueWords(due)
+    }
+    /// "Sun", or "12 Jan" beyond a week; "today", "tomorrow".
+    static func dueWords(_ due: Int) -> String {
+        let d = Date(timeIntervalSince1970: TimeInterval(due)), cal = Calendar.current
+        if cal.isDateInToday(d) { return "today" }
+        if cal.isDateInTomorrow(d) { return "tomorrow" }
+        if d > Date(), d.timeIntervalSinceNow < 6 * 86400 { return d.formatted(.dateTime.weekday(.abbreviated)) }
+        return d.formatted(.dateTime.day().month(.abbreviated))
+    }
+    private static func bare(_ model: AppModel, _ t: TodoTask, agent: String?, since: Int?) -> String {
         if t.done { return (t.assignee.map { model.todoFirst($0) + " · " } ?? "") + "done " + clock(t.doneAt) }
         guard let a = t.assignee else { return "Nobody yet" }
         if t.claimed { return a == agent ? "Working on it now" + (since.map { " · since " + clock($0) } ?? "") : model.todoFirst(a) + " · on it" + (since.map { " since " + clock($0) } ?? "") }
@@ -215,6 +228,8 @@ struct NewConvTodoSheet: View {
     let conv: String
     @State private var title = ""
     @State private var who = ""   // "" = nobody
+    @State private var hasDue = false
+    @State private var due = Calendar.current.startOfDay(for: Date().addingTimeInterval(86400))
     @FocusState private var focused: Bool
 
     var body: some View {
@@ -242,6 +257,14 @@ struct NewConvTodoSheet: View {
                         .pickerStyle(.menu)
                     }
                 }
+                // Due (optional): ["due", <unix seconds>] on the 2100 (§30b)
+                Section {
+                    Toggle("Due", isOn: $hasDue.animation()).tint(Theme.toggle)
+                        .accessibilityIdentifier("dm-todo-due")
+                    if hasDue {
+                        DatePicker("Date", selection: $due, in: Calendar.current.startOfDay(for: Date())..., displayedComponents: .date)
+                    }
+                }
             }
             .navigationTitle("New to-do")
             .navigationBarTitleDisplayMode(.inline)
@@ -249,7 +272,8 @@ struct NewConvTodoSheet: View {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
                 ToolbarItem(placement: .confirmationAction) {
                     BusyButton {
-                        await model.addConvTodo(title, conv: conv, to: who.isEmpty ? nil : who)
+                        await model.addConvTodo(title, conv: conv, to: who.isEmpty ? nil : who,
+                                                due: hasDue ? Int(Calendar.current.startOfDay(for: due).timeIntervalSince1970) : nil)
                         dismiss()
                     } label: { Text("Add").bold() }
                     .disabled(title.jsTrim().isEmpty || Actions.taskOver(title.jsTrim()) > 0)

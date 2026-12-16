@@ -51,6 +51,7 @@ public enum ConvTodos {
                 guard tasks[r.id] == nil else { continue }
                 var t = TodoTask(id: r.id, title: trimmed(r.content).sliceUnits(300), author: r.pubkey, pending: pending.contains(r.id), source: nil)
                 t.madeAt = r.createdAt
+                t.due = TodoDue.parse(r.tags)
                 tasks[r.id] = t
                 order.append(r.id)
                 continue
@@ -131,8 +132,9 @@ public enum ConvTodos {
         Array(Set(people)).sorted().map { ["p", $0] } + more
     }
 
-    public static func create(title: String, people: [String], me: String, at: Int) -> NostrEvent {
-        GiftWrap.rumor(kind: todo, pubkey: me, tags: tags(people), content: title, createdAt: at)
+    /// DUE: ["due", <unix seconds>] on the 2100, as a channel's to-do (§30b, the lead 2026-12-16).
+    public static func create(title: String, people: [String], me: String, at: Int, due: Int? = nil) -> NostrEvent {
+        GiftWrap.rumor(kind: todo, pubkey: me, tags: tags(people, due.map { [["due", String($0)]] } ?? []), content: title, createdAt: at)
     }
 
     /// ACTION: claim | unclaim | working | idle | done | undone | assign | unassign | delete; TO for

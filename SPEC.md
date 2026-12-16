@@ -3102,7 +3102,9 @@ to a member (never a guest, an agent, guest mode or the reader); elsewhere nothi
   unclaim, working, idle, done, undone, assign, unassign (`["to", <a participant>]`), delete. Any
   participant adds, claims, assigns and updates; only the author deletes; unclaim / unassign clear
   the assignee only when it is that person. Order: date, then id. Every copy carries
-  `["silent","1"]` except the assignee's copy of an assign by someone else. Personal to-dos are the
+  `["silent","1"]` except the assignee's copy of an assign by someone else.
+  A 2100 may carry `["due", <unix seconds>]`, read with the channel to-do's rule (§30b since the
+  lead's word of 2026-12-16). Personal to-dos are the
   conversation of one (`ConvTodos`, port of the web's convtodos.ts; vectors/dm-todos.json = chat
   08cf133). The first build that reads them opens again, once, every format 3 copy to me that an
   older build had marked seen (kv `dm-convtodos-reread`) and takes only its to-dos. UI: waits for the

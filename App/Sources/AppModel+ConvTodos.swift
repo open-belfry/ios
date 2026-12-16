@@ -24,11 +24,11 @@ extension AppModel {
     }
 
     /// A new to-do in CONV, on TO (me: I take it; another: given to them; nil: nobody).
-    func addConvTodo(_ title: String, conv: String, to: String?) async {
+    func addConvTodo(_ title: String, conv: String, to: String?, due: Int? = nil) async {
         let t = title.jsTrim()
         guard !t.isEmpty, Actions.taskOver(t) == 0, let dms else { return }
         let people = dms.todoPeople(conv)
-        let made = ConvTodos.create(title: t, people: people, me: me, at: dms.todoAt(after: nil))
+        let made = ConvTodos.create(title: t, people: people, me: me, at: dms.todoAt(after: nil), due: due)
         guard await sendConvTodo(made, conv: conv) else { return }
         if let to { await convTodo(made.id, conv: conv, to == me ? "claim" : "assign", to: to == me ? nil : to) }
     }

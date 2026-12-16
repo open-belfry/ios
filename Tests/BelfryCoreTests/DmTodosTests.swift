@@ -76,6 +76,19 @@ final class DmTodosTests: XCTestCase {
         }
     }
 
+    /// A due date: ["due", <unix seconds>] on the 2100, read with the channel's rule (§30b; a vector
+    /// case is coming from the web).
+    func testDue() throws {
+        let o = try vector("dm-todos").dict("one_to_one"), people = o.strs("people")
+        let me = try event(o.list("steps")[0]["rumor"]).pubkey
+        let r = ConvTodos.create(title: "Water on Sunday", people: people, me: me, at: 1_800_000_000, due: 1_800_100_000)
+        XCTAssertNil(ConvTodos.dropWhy(r, people: people))
+        XCTAssertEqual(ConvTodos.fold([r], people: people).first?.due, 1_800_100_000)
+        let bad = GiftWrap.rumor(kind: 2100, pubkey: me, tags: ConvTodos.tags(people, [["due", "soon"]]), content: "x", createdAt: 1_800_000_000)
+        XCTAssertNil(ConvTodos.fold([bad], people: people).first?.due)
+        XCTAssertNil(ConvTodos.create(title: "x", people: people, me: me, at: 1).tags.first { $0.first == "due" })
+    }
+
     /// What this app writes: the same tags (p sorted, then e / action / to) and so the same ids.
     func testWritten() throws {
         let v = try vector("dm-todos")
