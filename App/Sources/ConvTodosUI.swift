@@ -375,7 +375,12 @@ struct ConvTodoStepLine: View {
     var body: some View {
         let s = steps[0]
         Button(action: tap) {
-            HStack(alignment: .firstTextBaseline, spacing: 4) {
+            HStack(alignment: .firstTextBaseline, spacing: 6) {
+                // channels/activity-folded (belfry-canvas, Messages v1797452782-1943): the to-do's state
+                // in front, no chevron: an empty ring (made, open), a green tick (done), orange (is on)
+                let icon = stateIcon(steps.count > 1 ? "made" : s.verb)
+                Image(systemName: icon.0).font(.footnote).foregroundStyle(icon.1)
+                    .accessibilityHidden(true)
                 Text(words(s)).font(.footnote).foregroundStyle(.secondary).multilineTextAlignment(.leading)
                 if now {
                     Text("NOW").font(.caption2.weight(.bold)).foregroundStyle(.white)
@@ -388,6 +393,14 @@ struct ConvTodoStepLine: View {
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier("dm-todo-step")
+    }
+
+    private func stateIcon(_ verb: String) -> (String, Color) {
+        switch verb {
+        case "done": return ("checkmark.circle.fill", .green)
+        case "claim", "assign": return ("circle.dotted.circle", .orange)
+        default: return ("circle", .secondary)
+        }
     }
 
     private func words(_ s: ConvTodos.Step) -> AttributedString {
