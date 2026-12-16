@@ -71,7 +71,11 @@ def blank(path, name):
 
 # screens whose demo waits for data a busy simulator loads late (the closed group, the event): a few
 # seconds more before the picture (210a caught its pull-down still opening, run 48410396062)
-EXTRA = {"stewardoutside": 3, "stewardnone": 3, "stewardhold": 3, "stewarddelete": 3, "cohostaccepted": 3, "sendwhy": 4, "tickssheet": 3}
+EXTRA = {"stewardoutside": 3, "stewardnone": 3, "stewardhold": 3, "stewarddelete": 3, "cohostaccepted": 3, "sendwhy": 4, "tickssheet": 3,
+         # my agent's profile opens at 2 s, the Prompt screen a second later (run 49877612427 caught
+         # five of seven still on Members)
+         **{k: 5 for k in ["agentprompt", "agentpromptedit", "agentprompterror", "agentpromptlong", "agentpromptdiscard",
+                           "agentpromptempty", "agentpromptemptyedit", "myagent", "agentrename"]}}
 
 
 def settle(path, screen=""):
