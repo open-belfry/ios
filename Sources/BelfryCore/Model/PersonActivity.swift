@@ -84,12 +84,15 @@ public struct PersonTodo: Hashable, Sendable, Identifiable {
     public let group: String
     public let task: TodoTask
     public var id: String { task.id }
+    /// GROUP: a channel's id, or the app's place of a conversation ("dm:<conv>").
+    public init(group: String, task: TodoTask) { self.group = group; self.task = task }
 }
 
 public struct PersonTodos: Hashable, Sendable {
     public var working = [PersonTodo]()
     public var onIt = [PersonTodo]()
     public var done = [PersonTodo]()
+    public init() {}
     public var isEmpty: Bool { working.isEmpty && onIt.isEmpty && done.isEmpty }
     /// The to-dos shown here: Recent activity leaves their lines out.
     public var ids: Set<String> { Set((working + onIt + done).map(\.task.id)) }
@@ -101,10 +104,9 @@ extension Derive {
 
     public func personTodos(of pk: String, now: Int = Int(Date().timeIntervalSince1970)) -> PersonTodos {
         var out = PersonTodos()
-        var ticked = Set<String>()
-        for e in ofKind(2101) where authorOf(e) == pk && e.tag("action") == "done" { if let t = e.tag("e") { ticked.insert(t) } }
+        let ticked = todosTicked(by: pk)
         let since = now - Derive.doneLatelyDays * 86400
-        for g in groups() where !Derive.hiddenPlace(g.id) && (!(g.closed || g.isPrivate) || g.members.contains(me)) {
+        for g in profileTodoGroups() {
             for t in tasks(g.id) {
                 if !t.done, t.assignee == pk {
                     if t.isWorking(now: now) { out.working.append(PersonTodo(group: g.id, task: t)) } else { out.onIt.append(PersonTodo(group: g.id, task: t)) }
@@ -117,6 +119,34 @@ extension Derive {
         out.onIt.sort { $0.task.madeAt != $1.task.madeAt ? $0.task.madeAt > $1.task.madeAt : $0.task.id < $1.task.id }
         out.done = Array(out.done.sorted { ($0.task.doneAt ?? 0) > ($1.task.doneAt ?? 0) }.prefix(Derive.doneLatelyMax))
         return out
+    }
+
+    /// One person's to-dos of today, for their To-dos column (boards todo-column/one-person,
+    /// -phone-one-person): the open ones on them and the ones done since DAYSTART (on them, or
+    /// ticked by them), in the same groups as `personTodos`, in the order they were made.
+    public func personTodosToday(of pk: String, dayStart: Int) -> [PersonTodo] {
+        let ticked = todosTicked(by: pk)
+        var out = [PersonTodo]()
+        for g in profileTodoGroups() {
+            for t in tasks(g.id) {
+                let open = !t.done && t.assignee == pk
+                let doneToday = t.done && (t.doneAt ?? 0) >= dayStart && (t.assignee == pk || ticked.contains(t.id))
+                if open || doneToday { out.append(PersonTodo(group: g.id, task: t)) }
+            }
+        }
+        return out.sorted { $0.task.madeAt != $1.task.madeAt ? $0.task.madeAt < $1.task.madeAt : $0.task.id < $1.task.id }
+    }
+
+    /// The groups a profile's to-dos come from: the listed ones the viewer may read.
+    private func profileTodoGroups() -> [Group] {
+        groups().filter { g in !Derive.hiddenPlace(g.id) && (!(g.closed || g.isPrivate) || g.members.contains(me)) }
+    }
+
+    /// The to-dos PK marked done themselves.
+    private func todosTicked(by pk: String) -> Set<String> {
+        var ticked = Set<String>()
+        for e in ofKind(2101) where authorOf(e) == pk && e.tag("action") == "done" { if let t = e.tag("e") { ticked.insert(t) } }
+        return ticked
     }
 }
 

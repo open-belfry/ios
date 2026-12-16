@@ -656,6 +656,11 @@ struct RootView: View {
         case "profile":
             selection = .channel(generalId)
             DispatchQueue.main.asyncAfter(deadline: .now() + 2) { model.openProfile = Demo.signer("ana").pubkey }
+        // boards todo-column/phone-profile, -phone-one-person: Lina's profile with its To-dos card;
+        // its All to-dos pushed (ProfileView pushes it)
+        case "profiletodos", "profiletodosall":
+            selection = .channel(generalId)
+            DispatchQueue.main.asyncAfter(deadline: .now() + 2.5) { model.openProfile = Demo.signer("lina").pubkey }
         case "notifications":
             selection = .channel(generalId)
             DispatchQueue.main.asyncAfter(deadline: .now() + 2) { notifications = true }

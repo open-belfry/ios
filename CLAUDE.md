@@ -463,3 +463,10 @@ show the sign-in's code screen / the older-belfry state with made-up values (not
   (`DirectMessages.sendReceipt`, `AppModel.writeDmReceipts`; a private group: an 8576 in its
   8572, no 38576 there) is ON since 2026-12-04 by Xavier's word (`Receipts.privateSending`).
   A receipt that fails in the outbox is dropped silently (`OutboxItem.isReceipt`).
+
+- 2026-12-16 a profile's To-dos (boards todo-column/phone-profile, -phone-one-person): the summary
+  (at most 3 rows) and the pushed one-person column (`PersonTodosScreen` = `ConvTodosPulled(person:)`,
+  `TodoColumnSource`) read the same to-dos (`AppModel.personTodoSummary / personColumn`: channels
+  via `Derive.personTodos / personTodosToday`, plus the conversations' I share with them, place
+  "dm:<conv>"); `AnyTodoScreen` opens either kind. Add goes in our DM (`personAddConv`). Screens
+  `profiletodos`, `profiletodosall` (Lina, `Demo.demoPersonTodos`).

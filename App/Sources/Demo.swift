@@ -614,6 +614,8 @@ enum Demo {
         let seedArgs = ProcessInfo.processInfo.arguments
         if !reader, let i = seedArgs.firstIndex(of: "-screen"), i + 1 < seedArgs.count, seedArgs[i + 1].hasPrefix("dmtodos") {
             await demoConvTodos(dms, me: me, lina: lina, ps: ps, now: now)
+        } else if !reader, let i = seedArgs.firstIndex(of: "-screen"), i + 1 < seedArgs.count, seedArgs[i + 1].hasPrefix("profiletodos") {
+            await demoPersonTodos(dms, me: me, lina: lina, ps: ps, now: now)
         }
         try? await dms.demoDM(from: lina, text: "Can you bring the long ladder on Saturday?", at: now - 26 * 3600)
         try? await dms.demoSent(to: lina.pubkey, text: "Yes, I'll drop it at the hall at 8:30.", at: now - 26 * 3600 + 120)
@@ -722,6 +724,34 @@ extension Demo {
         }
         out.append(ev(ben, 9, now - 3600, [["h", "ev-" + d]], "Bring your seed list, we'll plan the beds for spring."))
         return out
+    }
+}
+
+// Boards todo-column/phone-profile, -phone-one-person: Lina's to-dos, as the boards draw them
+// ("1 of 3 done today"): Book the hall (she is on it, our DM), Water the seedlings (Ben gave it
+// to her in the group with Ben), Print the poster (done today, our DM).
+extension Demo {
+    static func demoPersonTodos(_ dms: DirectMessages, me: String, lina: LocalSigner, ps: [String: LocalSigner], now: Int) async {
+        let ben = ps["ben"]!
+        let start = max(Int(Calendar.current.startOfDay(for: Date()).timeIntervalSince1970) + 60, now - 4 * 3600)
+        func at(_ m: Int) -> Int { min(now - 60, start + m * 60) }
+        func made(_ by: String, _ title: String, _ people: [String], _ m: Int) -> NostrEvent {
+            let r = ConvTodos.create(title: title, people: people, me: by, at: at(m)); dms.demoTodo(r); return r
+        }
+        func step(_ by: String, _ t: NostrEvent, _ a: String, to: String? = nil, _ people: [String], _ m: Int) {
+            dms.demoTodo(ConvTodos.step(t.id, a, to: to, people: people, me: by, at: max(at(m), t.createdAt + 1)))
+        }
+        let one = [me, lina.pubkey].sorted()
+        let three = [me, lina.pubkey, ben.pubkey].sorted()
+        let poster = made(lina.pubkey, "Print the poster", one, 2)
+        step(lina.pubkey, poster, "claim", one, 3)
+        step(lina.pubkey, poster, "done", one, 20)
+        try? await dms.demoDM(from: ben, text: "The seedlings need water every evening this week.", at: at(5), others: [lina.pubkey])
+        let water = made(ben.pubkey, "Water the seedlings", three, 6)
+        step(ben.pubkey, water, "assign", to: lina.pubkey, three, 7)
+        let hall = made(lina.pubkey, "Book the hall for Saturday", one, 30)
+        step(lina.pubkey, hall, "claim", one, 70)
+        await dms.process()
     }
 }
 

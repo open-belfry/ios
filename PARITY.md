@@ -278,3 +278,12 @@ To-dos column", boards todo-column/*). Where iOS differs from the boards, for th
   DM until a board draws the picker (as Android).
 - No folding of to-do lines in a conversation: each step is its own line (when it comes: from four,
   as CH-85).
+- A profile's To-dos (boards todo-column/phone-profile, -phone-one-person, 2026-12-16): at most 3
+  rows (working on now, on it, done lately), then All to-dos with "1 of 3 done today", which pushes
+  the one-person column (`PersonTodosScreen`, the same `ConvTodosPulled` with a person as its
+  source: their ring, no faces, each row says where it lives). Both read the same to-dos: the
+  channels' I may read (`Derive.personTodos` / `personTodosToday`) and, new, those of the
+  conversations I am in with them (not Notes, e-mail or outside). "Add a to-do for Lina…" goes in
+  our DM, already on her (New to-do preset to her); not shown on my own profile, for a guest, or
+  where the DM offers no to-dos. On a channel's to-do the long press has no Assign / Delete: they
+  are on its screen. Screens `profiletodos`, `profiletodosall` (Lina).

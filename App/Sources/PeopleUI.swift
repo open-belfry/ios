@@ -48,6 +48,9 @@ struct ProfileView: View {
     @State private var confirmRemove = false
     @State private var renaming = false
     @State private var openTodo: TodoKey?
+    /// All to-dos: the one-person column pushed (board todo-column/phone-one-person).
+    @State private var allTodos = false
+    @State private var autoAll = false
     @State private var qr = false
     /// An admin changes the person's role from its chip (the Role section is gone, UI-68).
     @State private var picking = false
@@ -100,26 +103,51 @@ struct ProfileView: View {
         }
     }
 
-    /// UI-64 (boards home/profile-activity-ios): Working on now, On it, Done lately; a row opens its to-do.
-    private func todosSection(_ t: PersonTodos, _ d: Derive) -> some View {
-        Section("To-dos") {
-            if !t.working.isEmpty {
+    /// UI-64 (boards home/profile-activity-ios) and board todo-column/phone-profile: a short
+    /// summary, at most 3 rows (working on now, on it, done lately; a row opens its to-do), then
+    /// All to-dos with today's progress, which pushes the one-person column.
+    private func todosSection(_ t: PersonTodos) -> some View {
+        let w = Array(t.working.prefix(3))
+        let o = Array(t.onIt.prefix(3 - w.count))
+        let dn = Array(t.done.prefix(3 - w.count - o.count))
+        let p = model.personProgress(pubkey)
+        return Section("To-dos") {
+            if !w.isEmpty {
                 todoLabel("Working on now")
-                ForEach(t.working) { r in
+                ForEach(w) { r in
                     let mins = r.task.workingSince.map { max(1, (Int(Date().timeIntervalSince1970) - $0) / 60) }
-                    todoRow(r, d.label(r.group) + " · working on it" + (mins.map { " · \($0) min" } ?? ""))
+                    todoRow(r, todoPlace(r) + " · working on it" + (mins.map { " · \($0) min" } ?? ""))
                 }
             }
-            if !t.onIt.isEmpty {
+            if !o.isEmpty {
                 todoLabel("On it")
-                ForEach(t.onIt) { r in todoRow(r, d.label(r.group)) }
+                ForEach(o) { r in todoRow(r, todoPlace(r)) }
             }
-            if !t.done.isEmpty {
+            if !dn.isEmpty {
                 todoLabel("Done lately")
-                ForEach(t.done) { r in todoRow(r, d.label(r.group) + (r.task.doneAt.map { " · " + ReactorsWhen.text($0) } ?? "")) }
+                ForEach(dn) { r in todoRow(r, todoPlace(r) + (r.task.doneAt.map { " · " + ReactorsWhen.text($0) } ?? "")) }
             }
+            Button { allTodos = true } label: {
+                HStack(spacing: 12) {
+                    Image(systemName: "checklist").font(.title3).foregroundStyle(.secondary).frame(width: 32)
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text("All to-dos").font(.body.weight(.semibold)).foregroundStyle(.primary)
+                        Text("\(p.done) of \(p.all) done today").font(.footnote).foregroundStyle(.secondary)
+                    }
+                    Spacer(minLength: 4)
+                    Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(.tertiary)
+                        .accessibilityHidden(true)
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityHint("Shows all their to-dos")
+            .accessibilityIdentifier("profile-todos-all")
         }
     }
+
+    /// Where a to-do lives: "#garden", "DM with you", a group conversation's people.
+    private func todoPlace(_ r: PersonTodo) -> String { model.todoPlaceName(r.group, for: pubkey) }
 
     private func todoLabel(_ s: String) -> some View {
         Text(s).font(.caption.weight(.semibold)).foregroundStyle(.secondary).textCase(nil)
@@ -178,8 +206,8 @@ struct ProfileView: View {
                 .listRowBackground(Color.clear)
             }
             // UI-64: the to-dos first (working on now, on it, done lately)
-            let todos = d.personTodos(of: pubkey)
-            if !todos.isEmpty { todosSection(todos, d) }
+            let todos = model.personTodoSummary(pubkey)
+            if !todos.isEmpty { todosSection(todos) }
             if me && !d.isGuest(model.me) && !d.isAgent(model.me) && !model.guestReading {
                 // Me (board home/me-agents-ios): my agents, each opens its profile; Add an agent
                 AgentSection()
@@ -249,13 +277,16 @@ struct ProfileView: View {
         .listStyle(.insetGrouped)
         // the to-dos' small labels are short rows
         .environment(\.defaultMinListRowHeight, 24)
-        .navigationDestination(item: $openTodo) { k in TodoScreen(key: k).overRoot() }
+        .navigationDestination(item: $openTodo) { k in AnyTodoScreen(key: k).overRoot() }
+        .navigationDestination(isPresented: $allTodos) { PersonTodosScreen(pubkey: pubkey).overRoot() }
         .sheet(isPresented: $renaming) { RenameAgentSheet(pubkey: pubkey, current: model.name(pubkey)) }
         .sheet(isPresented: $qr) { ProfileQRSheet(pubkey: pubkey) }
         .navigationDestination(isPresented: $picking) { RoleChoiceList(pubkey: pubkey, report: { error = $0 }).overRoot() }
         .onAppear {
             if model.launch.screen == "profileqr" || model.launch.screen == "profileqremail" { DispatchQueue.main.asyncAfter(deadline: .now() + 2.5) { qr = true } }
             if model.launch.screen == "rolepicker", model.derive.isCommunityAdmin { DispatchQueue.main.asyncAfter(deadline: .now() + 1) { picking = true } }
+            // board todo-column/phone-one-person: All to-dos pushed
+            if model.launch.screen == "profiletodosall", !autoAll { autoAll = true; DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { allTodos = true } }
         }
         .onAppear { if model.launch.screen == "agentrename" && !renaming { DispatchQueue.main.asyncAfter(deadline: .now() + 1) { renaming = true } } }
         .navigationTitle("")
