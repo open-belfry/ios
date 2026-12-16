@@ -122,9 +122,8 @@ struct TodoProgressRing: View {
     }
 }
 
-/// Pulled down: the To-dos column (canvas "Belfry · To-dos column", boards todo-column/group,
-/// -group-person, -group-nobody, -dm, -agent; the lead, 16 Dec: the one component). The total today
-/// (done/all, a ring); with people, their faces, each ringed with its progress today and done/all,
+/// Pulled down: the To-dos column (canvas "Belfry · To-dos column", boards todo-column/phone-group,
+/// -phone-person, and -agent; Xavier approved 16 Dec). With people, their faces, each ringed with its progress today and done/all,
 /// Nobody yet last (dashed); a face tapped shows only theirs (tap again, or Show all, to clear);
 /// with an agent, its face and "2 of 5 done today". Then Add a to-do, Working on now, Up next,
 /// Open, Done today (done ones leave at midnight, CH-104).
@@ -149,20 +148,8 @@ struct ConvTodosPulled: View {
         let place = AppModel.convPlace(conv)
         let list = filter.map { f in shown.filter { (f.isEmpty ? $0.assignee == nil && !$0.done : $0.assignee == f) } } ?? shown
         VStack(alignment: .leading, spacing: 0) {
-            HStack(spacing: 8) {
-                Text("To-dos").font(.headline)
-                Spacer()
-                if !shown.isEmpty {
-                    let done = shown.filter(\.done).count
-                    HStack(spacing: 5) {
-                        TodoProgressRing(fraction: Double(done) / Double(shown.count), width: 2.5).frame(width: 15, height: 15)
-                        Text("\(done)/\(shown.count)").font(.subheadline.weight(.semibold)).monospacedDigit()
-                    }
-                    .accessibilityElement(children: .ignore)
-                    .accessibilityLabel("\(done) of \(shown.count) done today")
-                }
-            }
-            .padding(.horizontal, 16).padding(.top, 8).padding(.bottom, 6)
+            // no title row on a phone (board todo-column/phone-group): the faces come first,
+            // the conversation's header above already shows the count
             if let agent, !shown.isEmpty {
                 agentHead(agent, shown)
             } else if !shown.isEmpty {
