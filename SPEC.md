@@ -3105,7 +3105,7 @@ to a member (never a guest, an agent, guest mode or the reader); elsewhere nothi
   `["silent","1"]` except the assignee's copy of an assign by someone else. Personal to-dos are the
   conversation of one (`ConvTodos`, port of the web's convtodos.ts; vectors/dm-todos.json = chat
   08cf133). The first build that reads them opens again, once, every format 3 copy to me that an
-  older build had marked seen (kv `dm-todos-reread`) and takes only its to-dos. UI: waits for the
+  older build had marked seen (kv `dm-convtodos-reread`) and takes only its to-dos. UI: waits for the
   boards.
 
 ### 19.77 Activity lines in a channel's feed, folding and reactions (iOS, 2026-11-30; the lead's one rule for iOS, Android and the web; requirements UI-45, CH-85, CH-86; boards channels/activity-*; `vectors/activity.json` written here: copy it to Android and the web)

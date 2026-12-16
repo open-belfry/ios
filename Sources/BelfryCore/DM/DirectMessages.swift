@@ -264,11 +264,12 @@ public final class DirectMessages: @unchecked Sendable {
         // Picked by p: an 8572 is signed by a one-time key, so the first pass ("dm-personal-reread",
         // in build 29956275), which picked by pubkey, opened none; a new key so its spent flag
         // doesn't block this one.
-        if db.get("dm-todos-reread", as: Int.self) == nil {
+        // CH-103: its own key again (the build with "dm-todos-reread" took only personal to-dos)
+        if db.get("dm-convtodos-reread", as: Int.self) == nil {
             let again = Set(snap.filter { $0.kind == Enc.msg && $0.hasTag("p", me) && $0.tag("h") == nil && seen.contains($0.id) }.map(\.id))
             seen.subtract(again)
             rereadIds = again
-            db.set("dm-todos-reread", 1)
+            db.set("dm-convtodos-reread", 1)
         }
         let unseen = snap.filter { e in
             !seen.contains(e.id) &&
