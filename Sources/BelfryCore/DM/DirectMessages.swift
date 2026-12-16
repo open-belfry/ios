@@ -259,13 +259,16 @@ public final class DirectMessages: @unchecked Sendable {
         rejudgeClear()
         let snap = engine.snapshot()
         lock.lock()
-        // §30: once, the Notes copies an older build marked seen are opened again for their
-        // personal to-dos (format 3: my own 8572s to me; local crypto, no signer)
-        if db.get("dm-personal-reread", as: Int.self) == nil {
-            let again = Set(snap.filter { $0.kind == Enc.msg && $0.pubkey == me && $0.hasTag("p", me) && seen.contains($0.id) }.map(\.id))
+        // §30: once, every format 3 copy to me (an 8572 with my p and no h) that an older build marked
+        // seen is opened again, for its to-dos only (local crypto, no signer; nothing else is taken).
+        // Picked by p: an 8572 is signed by a one-time key, so the first pass ("dm-personal-reread",
+        // in build 29956275), which picked by pubkey, opened none; a new key so its spent flag
+        // doesn't block this one.
+        if db.get("dm-todos-reread", as: Int.self) == nil {
+            let again = Set(snap.filter { $0.kind == Enc.msg && $0.hasTag("p", me) && $0.tag("h") == nil && seen.contains($0.id) }.map(\.id))
             seen.subtract(again)
             rereadIds = again
-            db.set("dm-personal-reread", 1)
+            db.set("dm-todos-reread", 1)
         }
         let unseen = snap.filter { e in
             !seen.contains(e.id) &&
