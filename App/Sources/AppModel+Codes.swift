@@ -48,6 +48,8 @@ extension AppModel {
     func loadCodeDetail(_ e: CalEvent, _ code: String) async -> String? {
         let k = e.d + ":" + code
         if isDemo || engine?.localOnly == true {
+            // a code's page pushed on its own (CodesRoute) may load before the list: seed it here too
+            if eventCodeLists[e.d] == nil { _ = await loadCodes(e) }
             if eventCodeDetails[k] == nil, let c = eventCodeLists[e.d]?.first(where: { $0.code == code }) {
                 eventCodeDetails[k] = EventCodeDetail(code: c, uses: demoUses(c))
             }

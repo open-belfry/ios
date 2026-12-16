@@ -226,6 +226,9 @@ struct EventCodeScreen: View {
     let code: String
     @State private var error: String?
     @State private var asking = false
+    /// The page's own load has ended (the uses' spinner shows only until then, and only when
+    /// nothing is stored).
+    @State private var loaded = false
 
     var body: some View {
         let detail = model.codeDetail(e, code)
@@ -249,6 +252,7 @@ struct EventCodeScreen: View {
         .refreshable { error = await model.loadCodeDetail(e, code) }
         .task {
             error = await model.loadCodeDetail(e, code)
+            loaded = true
             if model.launch.screen == "codesdelete", !model.launchCodeDeleteDone {
                 model.launchCodeDeleteDone = true
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { asking = true }
@@ -316,8 +320,11 @@ struct EventCodeScreen: View {
                 ForEach(Array(uses.enumerated()), id: \.offset) { _, u in useRow(u) }
             } else if uses != nil || c.orders == 0 {
                 Text("Nobody has used it yet.").foregroundStyle(.secondary)
-            } else {
+            } else if !loaded {
                 HStack { Spacer(); ProgressView(); Spacer() }
+            } else {
+                // the load failed with nothing stored: its error shows under the numbers
+                Text("Who used it can’t be shown just now.").foregroundStyle(.secondary)
             }
         } header: {
             Text(c.orders == 1 ? "Who used it · 1 order" : "Who used it · \(c.orders) orders")
