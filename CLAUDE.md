@@ -502,3 +502,9 @@ show the sign-in's code screen / the older-belfry state with made-up values (not
   `backdroplivechannel` (Tool library, empty), `backdroprow`, `backdropkind`, `backdroppicture`,
   `backdroppicturecustom`, `backdropsaving`, `backdropvideo`, `backdroplive`, `backdroppreview`
   (`BackdropShotRoute.steps`, pushed over Belfry settings in one go).
+- 2026-12-16 a profile's To-dos (boards todo-column/phone-profile, -phone-one-person): the summary
+  (at most 3 rows) and the pushed one-person column (`PersonTodosScreen` = `ConvTodosPulled(person:)`,
+  `TodoColumnSource`) read the same to-dos (`AppModel.personTodoSummary / personColumn`: channels
+  via `Derive.personTodos / personTodosToday`, plus the conversations' I share with them, place
+  "dm:<conv>"); `AnyTodoScreen` opens either kind. Add goes in our DM (`personAddConv`). Screens
+  `profiletodos`, `profiletodosall` (Lina, `Demo.demoPersonTodos`).

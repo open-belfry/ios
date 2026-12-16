@@ -90,3 +90,77 @@ extension AppModel {
     /// "You", or a first name.
     func todoFirst(_ pk: String) -> String { pk == me ? "You" : firstName(pk) }
 }
+
+// One person's to-dos (boards todo-column/phone-profile, -phone-one-person; UI-64): the channels'
+// (`Derive.personTodos` / `personTodosToday`: only the groups I may read) and the ones of the
+// conversations I am in with them (never Notes, e-mail or someone outside), each with its place
+// ("dm:<conv>" for a conversation's). The profile's summary and the pushed column read the same.
+extension AppModel {
+    /// The conversations' to-dos on PK.
+    func personConvTodos(_ pk: String) -> [PersonTodo] {
+        guard let dms else { return [] }
+        var out = [PersonTodo]()
+        for c in dms.allTodos() where !Notes.isNotes(c.conv, me: me) && !MailThreads.isMail(c.conv) && !Outside.isOutside(c.conv) {
+            let place = AppModel.convPlace(c.conv)
+            for t in c.todos where t.assignee == pk { out.append(PersonTodo(group: place, task: t)) }
+        }
+        return out
+    }
+
+    /// Someone is on it now: a conversation's to-do its person took (claim); a channel's, a fresh
+    /// heartbeat (the profile's rule, UI-64).
+    static func todoIsOn(_ r: PersonTodo, now: Int) -> Bool {
+        guard !r.task.done, r.task.assignee != nil else { return false }
+        return convOf(place: r.group) != nil ? r.task.claimed : r.task.isWorking(now: now)
+    }
+
+    /// The profile's summary: working on now, on it, done lately (14 days, at most 5).
+    func personTodoSummary(_ pk: String) -> PersonTodos {
+        let now = Int.now
+        var out = derive.personTodos(of: pk, now: now)
+        let since = now - Derive.doneLatelyDays * 86400
+        for r in personConvTodos(pk) {
+            if r.task.done {
+                if (r.task.doneAt ?? 0) >= since { out.done.append(r) }
+            } else if AppModel.todoIsOn(r, now: now) {
+                out.working.append(r)
+            } else {
+                out.onIt.append(r)
+            }
+        }
+        out.onIt.sort { $0.task.madeAt != $1.task.madeAt ? $0.task.madeAt > $1.task.madeAt : $0.task.id < $1.task.id }
+        out.done = Array(out.done.sorted { ($0.task.doneAt ?? 0) > ($1.task.doneAt ?? 0) }.prefix(Derive.doneLatelyMax))
+        return out
+    }
+
+    /// The one-person column: the open ones on PK and the ones done today.
+    func personColumn(_ pk: String) -> [PersonTodo] {
+        let start = Int(Calendar.current.startOfDay(for: Date()).timeIntervalSince1970)
+        let convs = personConvTodos(pk).filter { !$0.task.done || ($0.task.doneAt ?? 0) >= start }
+        return derive.personTodosToday(of: pk, dayStart: start) + convs
+    }
+
+    /// "1 of 3 done today": done today of all of PK's column.
+    func personProgress(_ pk: String) -> (done: Int, all: Int) {
+        let all = personColumn(pk)
+        return (all.filter(\.task.done).count, all.count)
+    }
+
+    /// Where a to-do of PK's lives: "#garden", "DM with you" (ours), "DM with Lina" (on my own
+    /// profile), a group conversation's people.
+    func todoPlaceName(_ place: String, for pk: String) -> String {
+        guard let conv = AppModel.convOf(place: place) else { return derive.label(place) }
+        let others = MailThreads.peers(conv).filter { $0 != me }
+        if others.count == 1 { return others[0] == pk ? "DM with you" : "DM with " + firstName(others[0]) }
+        return convName(self, conv)
+    }
+
+    /// Where "Add a to-do for <name>…" puts a new one: our conversation, already on them (board
+    /// todo-column/one-person); nil where that conversation offers no to-dos (me, a guest, not
+    /// format 3).
+    func personAddConv(_ pk: String) -> String? {
+        guard pk != me, !guestReading, !derive.isGuest(me), !derive.isGuest(pk) else { return nil }
+        let conv = MailThreads.nostrConv(author: pk, pTags: [], me: me)
+        return convTodosOffered(conv) ? conv : nil
+    }
+}

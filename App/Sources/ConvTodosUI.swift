@@ -122,81 +122,160 @@ struct TodoProgressRing: View {
     }
 }
 
-/// Pulled down: the To-dos column (canvas "Belfry · To-dos column", boards todo-column/phone-group,
-/// -phone-person, and -agent; Xavier approved 16 Dec). With people, their faces, each ringed with its progress today and done/all,
+/// Where a To-dos column's to-dos come from: one conversation (pulled down in it), or one person
+/// (pushed from their profile's All to-dos, board todo-column/phone-one-person).
+enum TodoColumnSource: Hashable { case conv(String), person(String) }
+
+/// The To-dos column (canvas "Belfry · To-dos column", boards todo-column/phone-group,
+/// -phone-person, -agent, -phone-one-person; Xavier approved 16 Dec). Pulled down in a
+/// conversation: with people, their faces, each ringed with its progress today and done/all,
 /// Nobody yet last (dashed); a face tapped shows only theirs (tap again, or Show all, to clear);
-/// with an agent, its face and "2 of 5 done today". Then Working on now, Up next,
-/// Open, Done today (done ones leave at midnight, CH-104).
+/// with an agent, its face and "2 of 5 done today". One person: no faces, their face with the
+/// ring and "1 of 3 done today"; each row says where the to-do lives. Then Add a to-do, Working on
+/// now, Up next, Open, Done today (done ones leave at midnight, CH-104).
 struct ConvTodosPulled: View {
     @EnvironmentObject var model: AppModel
-    let conv: String
-    let open: (String) -> Void
-    /// Kept for callers: no add row on a phone since 17 Dec (＋ in the composer instead).
-    var add: (String?) -> Void = { _ in }
+    let source: TodoColumnSource
+    /// Opens a to-do: its place (a channel's id, or "dm:<conv>") and the to-do.
+    let open: (PersonTodo) -> Void
+    /// Add a to-do, for the face picked ("" = nobody, nil = no one picked); nil: no Add row.
+    let add: ((String?) -> Void)?
     /// The screenshot of board dm-todos-assign: Assign to opens on the first to-do nobody is on.
     var autoAssign = false
     /// The screenshot of board todo-column/group-person: the first other face picked.
     var autoFilter = false
-    @State private var assigning: TodoTask?
+    @State private var assigning: PersonTodo? = nil
     /// The face picked: a pubkey, "" for Nobody yet, nil for everyone.
-    @State private var filter: String?
+    @State private var filter: String? = nil
+
+    /// A conversation's column; OPEN gets the to-do's id.
+    init(conv: String, open: @escaping (String) -> Void, add: @escaping (String?) -> Void = { _ in }, autoAssign: Bool = false, autoFilter: Bool = false) {
+        source = .conv(conv)
+        self.open = { open($0.task.id) }
+        // no add row in a conversation on a phone (Xavier, 17 Dec): ＋ in the composer makes the to-do
+        self.add = nil
+        self.autoAssign = autoAssign
+        self.autoFilter = autoFilter
+    }
+
+    /// One person's column (from their profile); ADD nil: no Add row (me, a guest…).
+    init(person: String, open: @escaping (PersonTodo) -> Void, add: ((String?) -> Void)?) {
+        source = .person(person)
+        self.open = open
+        self.add = add
+    }
+
+    private var conv: String? { if case .conv(let c) = source { return c } else { return nil } }
+    private var person: String? { if case .person(let p) = source { return p } else { return nil } }
+
+    /// The column's to-dos with their places.
+    private var items: [PersonTodo] {
+        switch source {
+        case .conv(let c):
+            let place = AppModel.convPlace(c)
+            return ConvTodoWords.ordered(model.convTodos(c)).map { PersonTodo(group: place, task: $0) }
+        case .person(let pk):
+            return model.personColumn(pk)
+        }
+    }
 
     var body: some View {
-        let shown = ConvTodoWords.ordered(model.convTodos(conv))
-        let steps = model.convSteps(conv)
-        let agent = model.convAgent(conv)
-        let place = AppModel.convPlace(conv)
-        let list = filter.map { f in shown.filter { (f.isEmpty ? $0.assignee == nil && !$0.done : $0.assignee == f) } } ?? shown
+        let shown = items
+        let now = Int.now
+        let steps = stepsByConv(shown)
+        let agent = conv.flatMap { model.convAgent($0) }
+        let list = filter.map { f in shown.filter { f.isEmpty ? $0.task.assignee == nil && !$0.task.done : $0.task.assignee == f } } ?? shown
         VStack(alignment: .leading, spacing: 0) {
             // no title row on a phone (board todo-column/phone-group): the faces come first,
             // the conversation's header above already shows the count
-            if let agent, !shown.isEmpty {
-                agentHead(agent, shown)
-            } else if !shown.isEmpty {
-                faces(shown)
+            if let person {
+                personHead(person, shown.map(\.task))
+            } else if let conv, !shown.isEmpty {
+                if let agent { agentHead(agent, shown.map(\.task)) } else { faces(conv, shown.map(\.task)) }
             }
-            if let f = filter { filterLine(f, list) }
-            // no add field here on a phone (Xavier, 17 Dec): ＋ in the composer makes the to-do
+            if let f = filter { filterLine(f, list.map(\.task)) }
+            if let add {
+                Button { add(filter) } label: {
+                    HStack(spacing: 10) {
+                        Image(systemName: "plus").foregroundStyle(.secondary)
+                        Text(addWords).foregroundStyle(.secondary)
+                        Spacer()
+                    }
+                    .font(.body).padding(.horizontal, 14).frame(minHeight: 44)
+                    .overlay(RoundedRectangle(cornerRadius: 12).stroke(Color.secondary.opacity(0.3), lineWidth: 1))
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .padding(.horizontal, 16).padding(.vertical, 8)
+                .accessibilityIdentifier("dm-todo-add")
+                if let person {
+                    // board todo-column/one-person: where the new one goes
+                    Text("It goes in your DM with \(model.firstName(person)), already on them.")
+                        .font(.footnote).foregroundStyle(.secondary).padding(.horizontal, 20).padding(.bottom, 6)
+                }
+            }
             if shown.isEmpty {
-                Text("No to-dos yet. Use ＋ in the conversation to add one.")
-                    .font(.subheadline).foregroundStyle(.secondary).padding(.horizontal, 16).padding(.bottom, 8)
+                Text(person != nil ? "No to-dos yet." : "No to-dos yet. Use ＋ in the conversation to add one.")
+                    .font(.subheadline).foregroundStyle(.secondary).padding(.horizontal, 16).padding(.vertical, 8)
             }
-            let working = list.filter { !$0.done && $0.claimed && $0.assignee != nil }
-            let next = list.filter { !$0.done && !$0.claimed && $0.assignee != nil }
-            let nobody = list.filter { !$0.done && $0.assignee == nil }
-            let done = list.filter(\.done)
-            section("Working on now", working, steps: steps, agent: agent, place: place, count: false)
-            section("Up next", next, steps: steps, agent: agent, place: place)
-            section("Open", nobody, steps: steps, agent: agent, place: place)
-            section("Done today", done, steps: steps, agent: agent, place: place)
+            let working = list.filter { AppModel.todoIsOn($0, now: now) }
+            let next = list.filter { !$0.task.done && $0.task.assignee != nil && !AppModel.todoIsOn($0, now: now) }
+            let nobody = list.filter { !$0.task.done && $0.task.assignee == nil }
+            let done = list.filter(\.task.done)
+            section("Working on now", working, steps: steps, agent: agent, count: false)
+            section("Up next", next, steps: steps, agent: agent)
+            section("Open", nobody, steps: steps, agent: agent)
+            section("Done today", done, steps: steps, agent: agent)
         }
         .padding(.bottom, 8)
-        .accessibilityIdentifier("dm-todos-pulled")
-        .sheet(item: $assigning) { t in ConvAssignSheet(conv: conv, t: t) }
+        .accessibilityIdentifier(person != nil ? "person-todos-column" : "dm-todos-pulled")
+        .sheet(item: $assigning) { r in
+            if let c = AppModel.convOf(place: r.group) { ConvAssignSheet(conv: c, t: r.task) }
+        }
         .task {
+            guard let conv else { return }
             if autoFilter {
                 try? await Task.sleep(nanoseconds: 500_000_000)
                 filter = model.convPeople(conv).first { $0 != model.me }
             }
             guard autoAssign else { return }
             try? await Task.sleep(nanoseconds: 700_000_000)
-            assigning = model.convTodos(conv).first { !$0.done && $0.assignee == nil }
+            assigning = items.first { !$0.task.done && $0.task.assignee == nil }
         }
     }
 
-    /// An agent's conversation: no faces; its face ringed in its working colour, "2 of 5 done today".
-    private func agentHead(_ agent: String, _ shown: [TodoTask]) -> some View {
-        let mine = shown.filter { $0.assignee == agent }
-        let done = mine.filter(\.done).count
-        return HStack(spacing: 12) {
+    private var addWords: String {
+        if let person { return "Add a to-do for \(model.firstName(person))…" }
+        guard let f = filter, !f.isEmpty else { return "Add a to-do…" }
+        return f == model.me ? "Add a to-do for you…" : "Add a to-do for \(model.firstName(f))…"
+    }
+
+    /// The conversations' steps, once each (for "on it since 10:12").
+    private func stepsByConv(_ shown: [PersonTodo]) -> [String: [ConvTodos.Step]] {
+        var out = [String: [ConvTodos.Step]]()
+        for r in shown {
+            if let c = AppModel.convOf(place: r.group), out[c] == nil { out[c] = model.convSteps(c) }
+        }
+        return out
+    }
+
+    /// When its person took it: a conversation's claim, a channel's working stretch.
+    private func since(_ r: PersonTodo, _ steps: [String: [ConvTodos.Step]]) -> Int? {
+        if let c = AppModel.convOf(place: r.group) { return ConvTodoWords.since(steps[c] ?? [], r.task) }
+        return r.task.workingSince
+    }
+
+    /// A face ringed with today's progress, the name, "2 of 5 done today".
+    private func head(_ pk: String, done: Int, all: Int, color: Color, note: String = "") -> some View {
+        HStack(spacing: 12) {
             ZStack {
-                TodoProgressRing(fraction: mine.isEmpty ? 0 : Double(done) / Double(mine.count), color: .orange)
-                Avatar(pubkey: agent, size: 36)
+                TodoProgressRing(fraction: all == 0 ? 0 : Double(done) / Double(all), color: color)
+                Avatar(pubkey: pk, size: 36)
             }
             .frame(width: 50, height: 50)
             VStack(alignment: .leading, spacing: 1) {
-                Text(model.name(agent)).font(.body.weight(.semibold)).lineLimit(1)
-                Text("\(done) of \(mine.count) done today").font(.footnote).foregroundStyle(.secondary)
+                Text(model.name(pk)).font(.body.weight(.semibold)).lineLimit(1)
+                Text("\(done) of \(all) done today" + note).font(.footnote).foregroundStyle(.secondary)
             }
             Spacer()
         }
@@ -204,8 +283,20 @@ struct ConvTodosPulled: View {
         .accessibilityElement(children: .combine)
     }
 
+    /// An agent's conversation: no faces; its face ringed in its working colour, "2 of 5 done today".
+    private func agentHead(_ agent: String, _ shown: [TodoTask]) -> some View {
+        let mine = shown.filter { $0.assignee == agent }
+        return head(agent, done: mine.filter(\.done).count, all: mine.count, color: .orange)
+    }
+
+    /// One person (board todo-column/one-person): their face, "1 of 3 done today", only what I can see.
+    private func personHead(_ pk: String, _ shown: [TodoTask]) -> some View {
+        head(pk, done: shown.filter(\.done).count, all: shown.count, color: model.derive.isAgent(pk) ? .orange : .green,
+             note: " · only what you can see")
+    }
+
     /// The people's faces (me first), each with its ring and done/all today; Nobody yet last.
-    private func faces(_ shown: [TodoTask]) -> some View {
+    private func faces(_ conv: String, _ shown: [TodoTask]) -> some View {
         let people = model.convPeople(conv)
         let nobody = shown.filter { !$0.done && $0.assignee == nil }.count
         return ScrollView(.horizontal, showsIndicators: false) {
@@ -270,27 +361,44 @@ struct ConvTodosPulled: View {
     }
 
     @ViewBuilder
-    private func section(_ title: String, _ items: [TodoTask], steps: [ConvTodos.Step], agent: String?, place: String, count: Bool = true) -> some View {
+    private func section(_ title: String, _ items: [PersonTodo], steps: [String: [ConvTodos.Step]], agent: String?, count: Bool = true) -> some View {
         if !items.isEmpty {
             Text(count ? "\(title) · \(items.count)" : title).font(.caption.weight(.semibold)).textCase(.uppercase)
                 .foregroundStyle(.secondary).padding(.horizontal, 16).padding(.top, 10).padding(.bottom, 2)
-            ForEach(items) { t in row(t, steps: steps, agent: agent, place: place) }
+            ForEach(items) { r in row(r, steps: steps, agent: agent) }
         }
     }
 
-    private func row(_ t: TodoTask, steps: [ConvTodos.Step], agent: String?, place: String) -> some View {
+    /// Under the title: where it stands; one person's rows say where it lives first ("#townsquare ·
+    /// on it since 10:12", "Garden crew", "DM with you · done 9:30").
+    private func words(_ r: PersonTodo, steps: [String: [ConvTodos.Step]], agent: String?) -> String {
+        let t = r.task
+        guard let person else { return ConvTodoWords.state(model, t, agent: agent, since: since(r, steps)) }
+        var s = model.todoPlaceName(r.group, for: person)
+        if t.done {
+            s += " · done " + ConvTodoWords.clock(t.doneAt)
+        } else if AppModel.todoIsOn(r, now: Int.now) || t.claimed {
+            s += " · on it" + (since(r, steps).map { " since " + ConvTodoWords.clock($0) } ?? "")
+        }
+        if !t.done, let due = t.due { s += " · due " + ConvTodoWords.dueWords(due) }
+        return s
+    }
+
+    private func row(_ r: PersonTodo, steps: [String: [ConvTodos.Step]], agent: String?) -> some View {
+        let t = r.task
         let now = agent != nil && t.assignee == agent && t.claimed && !t.done
+        let rowConv = AppModel.convOf(place: r.group)
         return HStack(spacing: 4) {
-            TodoTick(t: t, group: place)
-            Button { open(t.id) } label: {
+            TodoTick(t: t, group: r.group)
+            Button { open(r) } label: {
                 HStack(spacing: 8) {
                     VStack(alignment: .leading, spacing: 1) {
                         Text(t.title).font(.body).foregroundStyle(t.done ? .secondary : .primary).strikethrough(t.done).lineLimit(2)
-                        Text(ConvTodoWords.state(model, t, agent: agent, since: ConvTodoWords.since(steps, t)))
-                            .font(.footnote).foregroundStyle(now ? Color.orange : Color.secondary)
+                        Text(words(r, steps: steps, agent: agent))
+                            .font(.footnote).foregroundStyle(now ? Color.orange : Color.secondary).lineLimit(1)
                     }
                     Spacer(minLength: 4)
-                    if filter == nil, agent == nil {
+                    if filter == nil, agent == nil, person == nil {
                         if let a = t.assignee { Avatar(pubkey: a, size: 22).accessibilityHidden(true) }
                         else { Circle().strokeBorder(Color.secondary.opacity(0.5), style: StrokeStyle(lineWidth: 1, dash: [2, 2])).frame(width: 22, height: 22).accessibilityHidden(true) }
                     }
@@ -303,12 +411,63 @@ struct ConvTodosPulled: View {
         .padding(.trailing, 16).padding(.leading, 6).padding(.vertical, 2)
         .background(now ? Color.orange.opacity(0.08) : Color.clear)
         .contextMenu {
-            if !t.done { Button { assigning = t } label: { Label("Assign to…", systemImage: "person.crop.circle.badge.plus") } }
-            if t.author == model.me {
-                Button(role: .destructive) { Task { await model.convTodo(t.id, conv: conv, "delete") } } label: { Label("Delete", systemImage: "trash") }
+            // a channel's to-do: Assign and Delete are on its screen
+            if let rowConv {
+                if !t.done { Button { assigning = r } label: { Label("Assign to…", systemImage: "person.crop.circle.badge.plus") } }
+                if t.author == model.me {
+                    Button(role: .destructive) { Task { await model.convTodo(t.id, conv: rowConv, "delete") } } label: { Label("Delete", systemImage: "trash") }
+                }
             }
         }
         .accessibilityIdentifier("dm-todo-row")
+    }
+}
+
+/// One person's To-dos column as its own screen, pushed from their profile's All to-dos (board
+/// todo-column/phone-one-person): ‹ back to the profile, their ring and "1 of 3 done today", Add
+/// a to-do for them (in our conversation, already on them), the rows; a row pushes its to-do.
+struct PersonTodosScreen: View {
+    @EnvironmentObject var model: AppModel
+    let pubkey: String
+    @State private var opening: TodoKey?
+    @State private var adding = false
+
+    var body: some View {
+        let _ = model.version
+        let conv = model.personAddConv(pubkey)
+        let addOne: ((String?) -> Void)? = conv == nil ? nil : { _ in hideKeyboard(); adding = true }
+        ScrollView {
+            ConvTodosPulled(person: pubkey,
+                            open: { r in opening = TodoKey(group: r.group, task: r.task.id) },
+                            add: addOne)
+        }
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItem(placement: .principal) {
+                VStack(spacing: 0) {
+                    Text("To-dos").font(.headline)
+                    Text(model.name(pubkey)).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                }
+                .accessibilityElement(children: .combine)
+            }
+        }
+        .navigationDestination(item: $opening) { k in AnyTodoScreen(key: k).overRoot() }
+        .sheet(isPresented: $adding) {
+            if let conv { NewConvTodoSheet(conv: conv, preset: pubkey) }
+        }
+        .alert("Not saved", isPresented: Binding(get: { model.personalError != nil }, set: { if !$0 { model.personalError = nil } })) {
+            Button("OK", role: .cancel) {}
+        } message: { Text(model.personalError ?? "") }
+        .accessibilityIdentifier("person-todos")
+    }
+}
+
+/// A to-do from a list that mixes channels and conversations: a conversation's ("dm:<conv>")
+/// opens its own screen, a channel's the channel to-do's.
+struct AnyTodoScreen: View {
+    let key: TodoKey
+    var body: some View {
+        if let c = AppModel.convOf(place: key.group) { ConvTodoScreen(conv: c, task: key.task) } else { TodoScreen(key: key) }
     }
 }
 
