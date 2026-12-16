@@ -98,6 +98,8 @@ final class GuestModeTests: XCTestCase {
         XCTAssertTrue(GuestModeGate.allowsWhileReading(url: api + "/me/sessions/revoke", method: "POST"))
         XCTAssertTrue(GuestModeGate.allowsWhileReading(url: api + "/channel-invites/abcdefghijklmnopqrstuv/join", method: "POST"))
         XCTAssertTrue(GuestModeGate.allowsWhileReading(url: api + "/whois", method: "POST"))
+        XCTAssertTrue(GuestModeGate.allowsWhileReading(url: api + "/codes/check", method: "POST"))
+        XCTAssertFalse(GuestModeGate.allowsWhileReading(url: api + "/events/summer/codes", method: "POST"))
         XCTAssertTrue(GuestModeGate.allowsWhileReading(url: api + "/me/follows", method: "GET"))
         XCTAssertFalse(GuestModeGate.allowsWhileReading(url: api + "/me/follows", method: "POST"))
         XCTAssertFalse(GuestModeGate.allowsWhileReading(url: api + "/channel-invites", method: "POST"))

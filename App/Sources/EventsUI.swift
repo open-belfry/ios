@@ -41,13 +41,14 @@ struct TicketRow: View {
                     Chip(text: "Yours", tint: .green)
                 } else if guestBlocked {
                     Text("Members only").font(.caption).foregroundStyle(.secondary)
-                } else if price.priced && (left ?? 1) > 0, let buy = price.checkout.flatMap({ URL(string: $0) }) {
-                    // sold through the belfry's checkout: its page in the system browser, never a web view here
+                } else if price.priced && (left ?? 1) > 0, let buy = model.checkoutPage(e, t) {
+                    // sold through the belfry's checkout (can_pay + checkout_url on the belfry's own names, for
+                    // members' events too: AppModel+Codes): its page in the system browser, never a web view here
                     // "Your order" stays as the step between Buy and the community's checkout page
                     // (the lead, 16 Dec), which then opens in the system browser
                     Button("Buy") { hideKeyboard(); ordering = true }.buttonStyle(.brand).controlSize(.small)
                         .accessibilityLabel("Buy \(t.title)")
-                        .sheet(isPresented: $ordering) { YourOrderSheet(e: e, t: t, checkout: buy.absoluteString) }
+                        .sheet(isPresented: $ordering) { YourOrderSheet(e: e, t: t, checkout: buy) }
                 } else if price.priced && (left ?? 1) > 0 {
                     Button("Ask", action: apply).buttonStyle(.bordered).controlSize(.small).disabled(!price.onSale)
                         .accessibilityLabel(price.onSale ? "Ask for \(t.title)" : "\(t.title) is not on sale now")

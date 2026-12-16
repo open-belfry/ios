@@ -469,6 +469,9 @@ show the sign-in's code screen / the older-belfry state with made-up values (not
   `EventCodeMath` in cents, the calls; `ApiEvent.codes`), `AppModel+Codes` (`mayManageCodes` = host /
   co-host by role only, kv `event-codes:<d>` / `event-code:<d>:<CODE>`, the demo's codes on the garden
   work day), `CodesUI.swift` (`EventCodesScreen` pushed from the event's ⋯ and host rows,
-  `EventCodeScreen`, `NewCodeSheet`, `YourOrderSheet` opened by Buy). Screens `codes`, `codesempty`,
+  `EventCodeScreen`, `NewCodeSheet`, `YourOrderSheet` opened by Buy). Buy needs `can_pay` + a
+  `checkout_url` on the belfry's own names (`checkoutPage`); members' events get them from the
+  viewer refresh's `GET /events/<link>` (`EventSales`, kv `event-sales:<d>`). Pay adds `code` and
+  `count` (1–20). `/codes/check` passes the guest-mode gate. Screens `codes`, `codesempty`,
   `codesnew`, `codesnewtaken`, `codesdetail`, `codespaused`, `codesdelete`, `checkoutcode`,
   `checkoutcodeapplied`, `checkoutcodepaused`.

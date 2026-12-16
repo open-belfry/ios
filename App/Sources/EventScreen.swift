@@ -157,7 +157,7 @@ struct EventScreenBody: View {
         .fullScreenCover(isPresented: $checkingIn) { CheckInScreen(e: e) }
         .navigationDestination(isPresented: $invitingPeople) { EventInviteScreen(e: e) }
         .navigationDestination(isPresented: $codesOpen) { EventCodesScreen(e: e).overRoot() }
-        .sheet(item: $ordering) { t in YourOrderSheet(e: e, t: t, checkout: t.price(now: .now).checkout) }
+        .sheet(item: $ordering) { t in YourOrderSheet(e: e, t: t, checkout: model.checkoutPage(e, t)) }
         .sheet(isPresented: $getTickets) { GetTicketsSheet(e: e, api: api) }
         .sheet(isPresented: $editing) { EventFormSheet(editing: e, channel: nil) }
         .sheet(isPresented: $ticketsSheet) {

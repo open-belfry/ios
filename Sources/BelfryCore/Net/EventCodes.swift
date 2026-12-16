@@ -477,14 +477,40 @@ public extension BelfryAPI {
 }
 
 public extension ApiEvent {
-    /// The checkout page with the order's code and count added (the website's own business,
-    /// §18.9: `?code=` prefilling; nothing on the server).
-    static func checkoutURL(_ base: String, code: String?, count: Int) -> URL? {
-        guard var c = URLComponents(string: base), c.scheme == "https" else { return nil }
+    /// The event's checkout page with the order's code and count added (`?code=` prefilling is the
+    /// website's own business, §18.9; the website reads `count`, the lead 2026-12-16: the buyer's
+    /// tickets, their own included, 1–20; which passes they are is the website's business). Only an
+    /// https page on one of the belfry's own names or a subdomain of one (the belfry checks the same
+    /// when the template is saved, §10); nil otherwise.
+    static let maxCount = 20
+
+    static func checkoutURL(_ base: String, code: String?, count: Int = 1, domains: Set<String>) -> URL? {
+        guard (base as NSString).length <= 2000, var c = URLComponents(string: base), c.scheme == "https",
+              c.user == nil, c.password == nil, let host = c.host?.lowercased(), !host.isEmpty,
+              domains.contains(where: { d in let d = d.lowercased(); return !d.isEmpty && (host == d || host.hasSuffix("." + d)) })
+        else { return nil }
         var q = c.queryItems ?? []
         if let code, !code.isEmpty { q.append(URLQueryItem(name: "code", value: EventCodes.norm(code))) }
-        if count > 1 { q.append(URLQueryItem(name: "count", value: String(count))) }
-        c.queryItems = q.isEmpty ? nil : q
+        q.append(URLQueryItem(name: "count", value: String(max(1, min(maxCount, count)))))
+        c.queryItems = q
         return c.url
     }
+
+    /// What the app keeps of this answer for Buy (SPEC 19.80): the tickets this viewer can buy
+    /// through the checkout (`can_pay` and `checkout_url`, read by `TicketPrice.from(api:)`) and
+    /// whether a code works for the event.
+    var sales: EventSales {
+        var out = [String: String]()
+        for t in tickets { if let c = t.price.checkout { out[t.d] = c } }
+        return EventSales(codes: codes, checkout: out)
+    }
+}
+
+/// `GET /events/<link>` as Buy needs it, kept per event (kv `event-sales:<d>`): a member's event
+/// read from the relay has no `can_pay` / `checkout_url` of its own.
+public struct EventSales: Codable, Hashable, Sendable {
+    public var codes: Bool
+    /// Ticket d → its checkout page, only for the tickets the belfry said this viewer can pay.
+    public var checkout: [String: String]
+    public init(codes: Bool, checkout: [String: String]) { self.codes = codes; self.checkout = checkout }
 }

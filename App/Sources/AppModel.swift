@@ -963,6 +963,7 @@ final class AppModel: ObservableObject {
         attendeeLists = [:]
         eventCodeLists = [:]
         eventCodeDetails = [:]
+        eventSales = [:]
         remoteEvents = [:]
         composerPrefill = [:]
         seenSentHere = [:]
@@ -1355,6 +1356,9 @@ final class AppModel: ObservableObject {
     /// gave them; kept on the phone (docs/sales.md §18, SPEC 19.80, AppModel+Codes).
     @Published var eventCodeLists = [String: [EventCode]]()
     @Published var eventCodeDetails = [String: EventCodeDetail]()
+    /// Per event (its d): the tickets this viewer can buy through the checkout and whether a code
+    /// works, from `GET /events/<link>` (kv `event-sales:<d>`; members' events too, SPEC 19.80).
+    @Published var eventSales = [String: EventSales]()
     /// Screenshots: the event screen's level / tab / sheet to show.
     var launchEventDone = false
     /// Screenshots: the codes screens' sheet / code / question, once (CodesUI).

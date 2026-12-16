@@ -231,9 +231,36 @@ final class EventCodesTests: XCTestCase {
     }
 
     func testCheckoutURL() {
-        let u = ApiEvent.checkoutURL("https://village.example/tickets?event=summer&ticket=2026-a1b2c3", code: "summer25", count: 2)!
+        let own: Set<String> = ["village.example", "old-village.example"]
+        let u = ApiEvent.checkoutURL("https://village.example/tickets?event=summer&ticket=2026-a1b2c3", code: "summer25", count: 2, domains: own)!
         XCTAssertEqual(u.absoluteString, "https://village.example/tickets?event=summer&ticket=2026-a1b2c3&code=SUMMER25&count=2")
-        XCTAssertEqual(ApiEvent.checkoutURL("https://village.example/t", code: nil, count: 1)!.absoluteString, "https://village.example/t")
-        XCTAssertNil(ApiEvent.checkoutURL("http://village.example/t", code: nil, count: 1))
+        XCTAssertEqual(ApiEvent.checkoutURL("https://village.example/t", code: nil, domains: own)!.absoluteString, "https://village.example/t?count=1")
+        // the count is clamped to 1–20 (the lead, 2026-12-16)
+        XCTAssertEqual(ApiEvent.checkoutURL("https://village.example/t", code: nil, count: 35, domains: own)!.absoluteString, "https://village.example/t?count=20")
+        XCTAssertEqual(ApiEvent.checkoutURL("https://village.example/t", code: "", count: 0, domains: own)!.absoluteString, "https://village.example/t?count=1")
+        XCTAssertNotNil(ApiEvent.checkoutURL("https://shop.old-village.example/t", code: nil, domains: own))
+        XCTAssertNil(ApiEvent.checkoutURL("http://village.example/t", code: nil, domains: own))
+        XCTAssertNil(ApiEvent.checkoutURL("https://evil.example/t", code: nil, domains: own))
+        XCTAssertNil(ApiEvent.checkoutURL("https://notvillage.example/t", code: nil, domains: own))
+        XCTAssertNil(ApiEvent.checkoutURL("https://village.example.evil.example/t", code: nil, domains: own))
+        XCTAssertNil(ApiEvent.checkoutURL("https://me@village.example/t", code: nil, domains: own))
+    }
+
+    func testSalesOfAnEventAnswer() {
+        let e = BelfryAPI.parseEvent([
+            "d": "2026-a1b2c3", "coord": "31923:ab:2026-a1b2c3", "group": "ev-2026-a1b2c3", "codes": true,
+            "tickets": [
+                ["d": "2026-a1b2c3:stay", "title": "Stay", "price": ["amount": "40", "currency": "EUR"], "can_pay": true,
+                 "checkout_url": "https://village.example/tickets?event=summer&ticket=2026-a1b2c3%3Astay"],
+                ["d": "2026-a1b2c3:day", "title": "Day", "price": ["amount": "15", "currency": "EUR"], "can_pay": false,
+                 "checkout_url": NSNull()],
+            ],
+        ])!
+        XCTAssertTrue(e.codes)
+        XCTAssertEqual(e.sales.checkout.keys.sorted(), ["2026-a1b2c3:stay"])
+        XCTAssertTrue(e.sales.codes)
+        let none = BelfryAPI.parseEvent(["d": "x", "coord": "31923:ab:x", "group": "ev-x"])!
+        XCTAssertFalse(none.codes)
+        XCTAssertTrue(none.sales.checkout.isEmpty)
     }
 }

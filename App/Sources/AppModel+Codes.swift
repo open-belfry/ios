@@ -126,12 +126,40 @@ extension AppModel {
 
     // ---- the buyer -------------------------------------------------------------------------------
 
+    /// The stored answer first (offline first); the event screen refreshes it with the viewer block
+    /// (`loadViewer`: one signed `GET /events/<link>`). Nothing in the demo.
+    func loadSales(_ e: CalEvent) {
+        guard eventSales[e.d] == nil, !isDemo, engine?.localOnly != true,
+              let s = engine?.db.get("event-sales:" + e.d, as: EventSales.self) else { return }
+        eventSales[e.d] = s
+    }
+
+    /// Kept only for an event with a priced ticket (or one kept before, so it can be cleared).
+    func keepSales(_ e: CalEvent, _ a: ApiEvent) {
+        guard a.tickets.contains(where: { $0.price.priced }) || eventSales[e.d] != nil else { return }
+        let s = a.sales
+        if eventSales[e.d] != s { eventSales[e.d] = s }
+        engine?.db.set("event-sales:" + e.d, s)
+    }
+
+    /// The page where this viewer buys T now: the belfry's `checkout_url` (only given with
+    /// `can_pay`), on one of the belfry's own names; nil = "Ask" as before.
+    func checkoutPage(_ e: CalEvent, _ t: Ticket) -> String? {
+        let p = t.price(now: .now)
+        guard p.priced, p.onSale, let c = p.checkout ?? eventSales[e.d]?.checkout[t.d],
+              ApiEvent.checkoutURL(c, code: nil, domains: config.ownDomains) != nil else { return nil }
+        return c
+    }
+
     /// Whether a code works for the event's tickets now (`GET /events/<link>` `codes`): only then
     /// does Your order show the field. The demo: always.
     func eventTakesCodes(_ e: CalEvent) async -> Bool {
         if isDemo || engine?.localOnly == true { return true }
-        if case .success(let a) = await remoteEvent(e.link) { return a.codes }
-        return false
+        if case .success(let a) = await remoteEvent(e.link) {
+            keepSales(e, a)
+            return a.codes
+        }
+        return eventSales[e.d]?.codes ?? false
     }
 
     func checkCode(_ e: CalEvent, _ t: Ticket, code: String, count: Int) async -> Result<CodeCheck, ApiError> {

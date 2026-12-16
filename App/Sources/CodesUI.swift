@@ -6,8 +6,9 @@ import SwiftUI
 // Discount codes, pushed: Active then Ended, New code (a sheet: a short task), a code's page
 // pushed from its row (numbers, who used it, Pause / Resume, Delete asking first). The buyer: Buy
 // on a ticket opens Your order (a sheet): how many, the code field (only when the event takes
-// codes and the ticket isn't one the hosts approve), the total before and after, Pay on the
-// community's checkout page with the code. The belfry's total is the truth; the phone shows
+// codes and the ticket isn't one the hosts approve), checked with /codes/check, the total before
+// and after, Pay = the event's checkout page (on the belfry's own names) in the browser with
+// `code=` and `count=` added; the website does the real checkout. The belfry's total is the truth; the phone shows
 // what the code does.
 
 // ---- the list (boards events/codes-empty, -list) --------------------------------------------------
@@ -579,8 +580,9 @@ struct YourOrderSheet: View {
     private var off: Int { applied.map { $0.offGross * $0.covered(count) } ?? 0 }
     private var total: Int { max(0, full - off) }
     private var maxCount: Int {
-        let left = model.derive.eventPeople(e).placesLeft(t) ?? 51
-        return max(1, min(left, 51))
+        // 1–20, the buyer's own ticket included (what the checkout page takes as `count`)
+        let left = model.derive.eventPeople(e).placesLeft(t) ?? ApiEvent.maxCount
+        return max(1, min(left, ApiEvent.maxCount))
     }
     /// No code field on a ticket the hosts approve (the lead, 16 Dec), nor while no code works.
     private var showsCode: Bool { !t.closed && takesCodes == true }
@@ -713,7 +715,7 @@ struct YourOrderSheet: View {
     private var payBar: some View {
         Button {
             hideKeyboard()
-            guard let checkout, let u = ApiEvent.checkoutURL(checkout, code: applied?.code, count: count) else { return }
+            guard let checkout, let u = ApiEvent.checkoutURL(checkout, code: applied?.code, count: count, domains: model.config.ownDomains) else { return }
             openURL(u)
         } label: {
             Label("Pay " + money(total), systemImage: "arrow.up.right")
@@ -732,7 +734,7 @@ struct YourOrderSheet: View {
     private func money(_ cents: Int) -> String { EventCodeMath.money(cents, currency) }
 
     private func loadTakesCodes() async {
-        if takesCodes == nil, let cached = model.remoteEvents[e.link]?.event.codes { takesCodes = cached }
+        if takesCodes == nil, let cached = model.eventSales[e.d]?.codes ?? model.remoteEvents[e.link]?.event.codes { takesCodes = cached }
         takesCodes = await model.eventTakesCodes(e)
         applyLaunch()
     }

@@ -76,14 +76,17 @@ public final class GuestModeGate: @unchecked Sendable {
 
     /// What the belfry may be asked while reading: any GET; joining itself (`/guest/save`,
     /// `/guest/save/verify`), using a link (`/channel-invites/<token>/join`), ending this session
-    /// (`/me/sessions/revoke`) and asking who people are (`/whois`, a read sent as a POST).
+    /// (`/me/sessions/revoke`), asking who people are (`/whois`, a read sent as a POST) and checking a
+    /// discount code (`/codes/check`).
     public static func allowsWhileReading(url: String, method: String) -> Bool {
         if method.uppercased() == "GET" { return true }
         let path = URL(string: url)?.path ?? ""
         return allowedPath.test(path)
     }
 
-    static let allowedPath = Rx("/(guest/save(/verify)?|me/sessions/revoke|channel-invites/[^/]+/join|whois)$")
+    /// `/codes/check` (docs/sales.md §18.5): a read sent as a POST, answered for any key (a
+    /// browser key that never joined included), so a reading guest may check a code before buying.
+    static let allowedPath = Rx("/(guest/save(/verify)?|me/sessions/revoke|channel-invites/[^/]+/join|whois|codes/check)$")
 }
 
 /// What joining from guest mode can answer (`POST /guest/save`, `/guest/save/verify`), by the
