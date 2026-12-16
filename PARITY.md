@@ -261,3 +261,20 @@ Not in the web chat or Android yet: the iPhone app leads here. Screenshots 100�
 | Member links: no channel preview, "You're invited to join <community> as a <role>" with Sign up / Log in; the link is read first and used only on Sign up (Log in keeps it for the signed-in account) | done, never run live | SPEC 19.43, `MemberInviteScreen`, `-join member` (screenshots 143). Differs from the web, which uses the link on opening. |
 | `/guest/save/verify` `member: true` (and a saved guest's join `member: true`): a member at once (kinds stored, session out of guest mode, apply state / co-host token / invite gone, full resubscribe, belfry.json + whois again, the channel opens); `not_guest` from the apply form or the verify = whois → member already, no error; the form closes for a member | done, never run live | SPEC 19.43, `AppModel+MemberLink.swift`, `MemberLinkTests`. |
 | A member reads every open channel (not only those whose 39002 has them); metadata always asked whole; a channel's name before its metadata = id without its random ending | done | SPEC 19.42, `ChannelNamesTests`. The subscription was never limited by group; the gap was `since` (metadata older than the window never came after a guest became a member). Push settings list every channel I can read. |
+
+## To-dos in any private conversation (CH-103, encrypted.md §30b; boards messages/dm-todos-*)
+
+Boards approved by Xavier on 2026-12-16; the pulled list is the To-dos column (canvas "Belfry ·
+To-dos column", boards todo-column/*). Where iOS differs from the boards, for the canvas to check:
+- The column has no close button and no title line of names: it hangs under the conversation’s
+  own header, which already names them.
+- The pull-down of a conversation holds only its to-dos (no Photos, Files, Notifications rows: a
+  conversation has none of those screens yet).
+- Assign from the pulled list is a long press on a row (Assign to…, Delete), not a swipe: the
+  pulled list is not a system List. The to-do's own screen has Who's on it → Assign to.
+- Who's on it in New to-do: names in a segmented control, without faces. Opened from a picked face,
+  it is preset to that person.
+- No Due row in New to-do: a due date is read and shown ("· due Sat 5 Dec, 9 AM"), written by no
+  DM until a board draws the picker (as Android).
+- No folding of to-do lines in a conversation: each step is its own line (when it comes: from four,
+  as CH-85).

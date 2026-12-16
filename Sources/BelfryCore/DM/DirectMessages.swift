@@ -264,11 +264,12 @@ public final class DirectMessages: @unchecked Sendable {
         // Picked by p: an 8572 is signed by a one-time key, so the first pass ("dm-personal-reread",
         // in build 29956275), which picked by pubkey, opened none; a new key so its spent flag
         // doesn't block this one.
-        if db.get("dm-todos-reread", as: Int.self) == nil {
+        // CH-103: its own key again (the build with "dm-todos-reread" took only personal to-dos)
+        if db.get("dm-convtodos-reread", as: Int.self) == nil {
             let again = Set(snap.filter { $0.kind == Enc.msg && $0.hasTag("p", me) && $0.tag("h") == nil && seen.contains($0.id) }.map(\.id))
             seen.subtract(again)
             rereadIds = again
-            db.set("dm-todos-reread", 1)
+            db.set("dm-convtodos-reread", 1)
         }
         let unseen = snap.filter { e in
             !seen.contains(e.id) &&
@@ -297,7 +298,7 @@ public final class DirectMessages: @unchecked Sendable {
                 case .drop: break
                 case .rumor(let r, _, let device):
                     if lock.withLock({ rereadIds.remove(e.id) != nil }) {
-                        // read again only for a personal to-do (§30)
+                        // read again only for a to-do (§30, §30b)
                         if PersonalTodos.kinds.contains(r.kind) { _ = take(r, sharedBy: nil, trusted: true, device: device) }
                         lock.lock(); seen.insert(e.id); lock.unlock()
                         changed = true
@@ -358,8 +359,8 @@ public final class DirectMessages: @unchecked Sendable {
                                 settle(opened.rumor)
                             }
                         }
-                        // a personal to-do (§30), from Notes to myself the old way
-                        if PersonalTodos.kinds.contains(opened.rumor.kind), PersonalTodos.keep(opened.rumor, me: me) {
+                        // a to-do (§30, §30b) that came the old way
+                        if PersonalTodos.kinds.contains(opened.rumor.kind), keepTodo(opened.rumor) {
                             personal[opened.rumor.id] = Sealed.json(opened.rumor)
                         }
                         let needsDm = opened.rumor.kind != 7 && opened.rumor.kind != 5 && opened.rumor.kind != Receipts.privateKind
@@ -480,10 +481,11 @@ public final class DirectMessages: @unchecked Sendable {
     func take(_ rumor: NostrEvent, sharedBy: String?, trusted: Bool = false, device: String? = nil) -> (conv: String, from: String)? {
         lock.lock()
         defer { lock.unlock() }
-        // a personal to-do (CH-102, §30): kept when it is mine, in no group, for nobody else;
-        // never a message. Anything else of these kinds is dropped; shared history never counts.
+        // a to-do of a people conversation (§30 personal, §30b any): kept when it passes the
+        // conversation's rules (ConvTodos.dropWhy); never a message. Anything else of these kinds is
+        // dropped; shared history never counts.
         if PersonalTodos.kinds.contains(rumor.kind) {
-            if sharedBy == nil, PersonalTodos.keep(rumor, me: me) {
+            if sharedBy == nil, keepTodo(rumor) {
                 personal[rumor.id] = Sealed.json(rumor)
                 personalPending.remove(rumor.id)
             }
@@ -532,30 +534,71 @@ public final class DirectMessages: @unchecked Sendable {
         thread(conv).compactMap { d in d.sharedBy == nil ? d.rumor.flatMap(NostrEvent.from(json:)) : nil }
     }
 
-    // ---- personal to-dos (CH-102, encrypted.md §30) -------------------------------------------------
+    // ---- to-dos in people conversations (CH-102 §30 personal, CH-103 §30b any) --------------------
+    // Stored as their rumors (kv "dm-personal", every conversation's), folded per conversation.
 
-    /// My personal to-dos, in the order they were made (done ones included).
-    public func personalTodos() -> [TodoTask] {
-        let (rumors, pending) = lock.withLock { (personal.values.compactMap(NostrEvent.from(json:)), personalPending) }
-        return PersonalTodos.fold(rumors, me: me, pending: pending)
+    /// The people of conversation CONV, me included ("n:<me>" = Notes: me alone).
+    public func todoPeople(_ conv: String) -> [String] { Array(Set(MailThreads.peers(conv) + [me])).sorted() }
+
+    /// A to-do rumor that counts: I am one of its people and it passes their rules (§30b).
+    private func keepTodo(_ r: NostrEvent) -> Bool {
+        let people = ConvTodos.people(of: r)
+        return people.contains(me) && ConvTodos.dropWhy(r, people: people) == nil
     }
 
-    /// Sends a personal to-do's rumor into Notes to myself (the same path as a note: format 3, my
-    /// own 8572 copy). Shown at once; taken back when it could not be sent.
-    public func sendPersonal(_ rumor: NostrEvent) async throws {
+    /// The conversation a kept to-do rumor belongs to.
+    private func todoConv(_ r: NostrEvent) -> String { MailThreads.nostrConv(author: r.pubkey, pTags: ConvTodos.people(of: r), me: me) }
+
+    /// Conversation CONV's to-dos, in the order they were made (done ones included).
+    public func todos(_ conv: String) -> [TodoTask] {
+        let (rumors, pending) = lock.withLock { (personal.values.compactMap(NostrEvent.from(json:)), personalPending) }
+        return ConvTodos.fold(rumors.filter { todoConv($0) == conv }, people: todoPeople(conv), pending: pending)
+    }
+
+    /// Conversation CONV's to-do steps (made, on it, done…) for its feed.
+    public func todoSteps(_ conv: String) -> [ConvTodos.Step] {
+        let rumors = lock.withLock { personal.values.compactMap(NostrEvent.from(json:)) }
+        return ConvTodos.steps(rumors.filter { todoConv($0) == conv }, people: todoPeople(conv))
+    }
+
+    /// Every conversation that has a to-do, with its to-dos (Notes to myself included).
+    public func allTodos() -> [(conv: String, todos: [TodoTask])] {
+        let convs = lock.withLock { Set(personal.values.compactMap(NostrEvent.from(json:)).map(todoConv)) }
+        return convs.sorted().map { ($0, todos($0)) }.filter { !$0.1.isEmpty }
+    }
+
+    /// My personal to-dos, in the order they were made (done ones included).
+    public func personalTodos() -> [TodoTask] { todos(Notes.conv(me)) }
+
+    /// Sends a to-do's rumor to conversation CONV (the same path as its messages: format 3, one
+    /// 8572 copy per person; every copy silent but an assignee's, §30b). Shown at once; taken back
+    /// when it could not be sent.
+    public func sendTodo(_ rumor: NostrEvent, conv: String) async throws {
         try engine.guestMode.check()
-        guard PersonalTodos.keep(rumor, me: me) else { throw BelfryError.invalid("Not a personal to-do.") }
+        let people = todoPeople(conv)
+        guard ConvTodos.dropWhy(rumor, people: people) == nil, rumor.pubkey == me else { throw BelfryError.invalid("Not a to-do of this conversation.") }
         lock.lock(); personal[rumor.id] = Sealed.json(rumor); if !engine.localOnly { personalPending.insert(rumor.id) }; lock.unlock()
         save()
+        onChange?()
         if engine.localOnly { return }
         do {
-            try await deliver(rumor, to: [], conv: Notes.conv(me))
+            // never the old way (gift wrap, sealed v1): a to-do goes only in format 3 (the lead,
+            // 2026-12-16: a conversation that isn't format 3 offers no To-do)
+            guard let enc, await enc.sendFormat() == 3 else { throw EncEngine.Held.format }
+            try await deliver(rumor, to: people.filter { $0 != me }, conv: conv, silentFor: { ConvTodos.silentCopy(rumor, recipient: $0) })
         } catch {
             lock.lock(); personal[rumor.id] = nil; personalPending.remove(rumor.id); lock.unlock()
             save()
+            onChange?()
             throw error
         }
     }
+
+    /// Sends a personal to-do's rumor into Notes to myself.
+    public func sendPersonal(_ rumor: NostrEvent) async throws { try await sendTodo(rumor, conv: Notes.conv(me)) }
+
+    /// The rumor's time for a new to-do step: after every step of the same to-do.
+    public func todoAt(after task: String?) -> Int { personalAt(after: task) }
 
     /// The rumor's time for a new personal to-do step: after every step of the same to-do.
     public func personalAt(after task: String?) -> Int {
@@ -694,7 +737,8 @@ public final class DirectMessages: @unchecked Sendable {
     // ---- sending ----------------------------------------------------------------------------------
 
     /// CONV: the Nostr conversation it belongs to; MAIL: it goes to the belfry's bridge.
-    func deliver(_ rumor: NostrEvent, to: [String], selfCopy: Bool = true, conv: String? = nil, mail: Bool = false) async throws {
+    /// SILENTFOR (format 3): the other people whose copy goes silent (a to-do step, §30b).
+    func deliver(_ rumor: NostrEvent, to: [String], selfCopy: Bool = true, conv: String? = nil, mail: Bool = false, silentFor: ((String) -> Bool)? = nil) async throws {
         try engine.guestMode.check()
         // format 3 (docs/encrypted.md §5, §6, §17.2, §17.13; the web's dm.ts deliver): on a belfry that
         // writes it, or once seen here, the format is read fresh first; a people conversation goes as
@@ -725,7 +769,7 @@ public final class DirectMessages: @unchecked Sendable {
                     if f != 1 { throw EncEngine.Held.mail }
                 } else if f == 3 || encConv {
                     guard let enc else { throw EncEngine.Held.format }
-                    if let r = try await enc.encrypt(rumor, people: to) {
+                    if let r = try await enc.encrypt(rumor, people: to, silentFor: silentFor) {
                         hold(rumor)
                         for e in r.events { engine.enqueueSigned(e, target: .main, dm: rumor.id) }
                         // the rumor kept with my message: never judged "Not encrypted" while its copy comes back
@@ -1840,9 +1884,17 @@ public final class DirectMessages: @unchecked Sendable {
         save()
     }
 
+    /// Demo mode: a conversation's to-do rumor by anyone of its people (CH-103 boards), kept as if
+    /// it had come in its 8572.
+    public func demoTodo(_ r: NostrEvent) {
+        guard keepTodo(r) else { return }
+        lock.lock(); personal[r.id] = Sealed.json(r); lock.unlock()
+        save()
+    }
+
     /// Demo mode: a NIP-17 message of mine to TO (my own copy of it).
-    public func demoSent(to: String, text: String, at: Int, root: String? = nil) async throws {
-        let rumor = GiftWrap.rumor(kind: 14, pubkey: me, tags: [["p", to]] + (root.map { [DmThreads.rootTag($0)] } ?? []), content: text, createdAt: at)
+    public func demoSent(to: String, text: String, at: Int, others: [String] = [], root: String? = nil) async throws {
+        let rumor = GiftWrap.rumor(kind: 14, pubkey: me, tags: ([to] + others).map { ["p", $0] } + (root.map { [DmThreads.rootTag($0)] } ?? []), content: text, createdAt: at)
         engine.add([try await GiftWrap.wrap(rumor, to: me, signer: engine.signer)], verify: false)
     }
 }

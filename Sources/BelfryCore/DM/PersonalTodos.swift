@@ -20,11 +20,10 @@ public enum PersonalTodos {
 
     public static func isPlace(_ group: String) -> Bool { group == place }
 
-    /// A rumor of these kinds that is a personal to-do of mine (else: dropped).
+    /// A rumor of these kinds that is a personal to-do of mine (else: dropped): the conversation of
+    /// one (§30b, `ConvTodos`).
     public static func keep(_ rumor: NostrEvent, me: String) -> Bool {
-        guard kinds.contains(rumor.kind), !me.isEmpty, rumor.pubkey == me else { return false }
-        if rumor.tags.contains(where: { $0.first == "h" }) { return false }
-        return rumor.tagValues("p").allSatisfy { $0 == me }
+        !me.isEmpty && ConvTodos.dropWhy(rumor, people: [me]) == nil
     }
 
     // ---- writing ---------------------------------------------------------------------------------
@@ -45,36 +44,8 @@ public enum PersonalTodos {
     // ---- reading ---------------------------------------------------------------------------------
 
     /// My personal to-dos from their rumors (any order), in the order they were made; PENDING:
-    /// the ids still on their way.
+    /// the ids still on their way. The conversation of one (§30b).
     public static func fold(_ rumors: [NostrEvent], me: String, pending: Set<String> = []) -> [TodoTask] {
-        var tasks = [String: TodoTask]()
-        var order = [String]()
-        for e in rumors.filter({ keep($0, me: me) }).sorted(by: { ($0.createdAt, $0.kind, $0.id) < ($1.createdAt, $1.kind, $1.id) }) {
-            if e.kind == 2100 {
-                let title = e.content.jsTrim().sliceUnits(300)
-                guard !title.isEmpty, tasks[e.id] == nil else { continue }
-                order.append(e.id)
-                var t = TodoTask(id: e.id, title: title, author: me, pending: pending.contains(e.id), source: nil)
-                t.madeAt = e.createdAt
-                tasks[e.id] = t
-                continue
-            }
-            guard let tid = e.tag("e"), var t = tasks[tid] else { continue }
-            if e.kind == 2103 {
-                let text = e.content.jsTrim()
-                if !text.isEmpty { t.comments.append(TaskComment(author: me, text: text.sliceUnits(2000), at: e.createdAt)) }
-            } else if e.kind == 2101 {
-                switch e.tag("action") ?? "" {
-                case "claim": t.assignee = me; t.claimed = true
-                case "unclaim": t.assignee = nil; t.claimed = false
-                case "done": t.done = true; t.doneAt = e.createdAt
-                case "undone": t.done = false; t.doneAt = nil
-                case "delete": tasks[tid] = nil; order.removeAll { $0 == tid }; continue
-                default: break
-                }
-            }
-            tasks[tid] = t
-        }
-        return order.compactMap { tasks[$0] }
+        ConvTodos.fold(rumors, people: [me], pending: pending)
     }
 }

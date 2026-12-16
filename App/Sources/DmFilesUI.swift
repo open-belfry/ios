@@ -327,6 +327,8 @@ struct DmAddMenu: View {
     @Binding var error: String?
     /// A thread's root: the files go in that thread (the e of a kind 14 reply, Android 0.18.0's form).
     var root: String? = nil
+    /// CH-103: "To-do" last (Xavier, 16 Dec), where the conversation offers it (format 3).
+    var onTodo: (() -> Void)? = nil
     @State private var photoPicker = false
     @State private var photos = [PhotosPickerItem]()
     @State private var filePicker = false
@@ -337,11 +339,21 @@ struct DmAddMenu: View {
             Button { hideKeyboard(); photoPicker = true } label: { Label("Photos", systemImage: "photo.on.rectangle") }
             Button { hideKeyboard(); filePicker = true } label: { Label("File", systemImage: "doc") }
             Button { hideKeyboard(); recording = true } label: { Label("Audio recording", systemImage: "mic") }
+            if let onTodo {
+                Section {
+                    Button { hideKeyboard(); onTodo() } label: {
+                        Label { Text("To-do"); Text("Something one of you will do") } icon: { Image(systemName: "checklist") }
+                    }
+                    .accessibilityIdentifier("dm-add-todo")
+                }
+            }
         } label: {
             Image(systemName: "plus").font(.system(size: 17, weight: .semibold))
                 .frame(width: 38, height: 38)
                 .background(Color.secondary.opacity(0.15), in: Circle())
         }
+        // top to bottom as written (Photos … To-do), not flipped toward the button
+        .menuOrder(.fixed)
         .accessibilityLabel("Add a picture, a file or a recording")
         .accessibilityIdentifier("dm-add")
         .photosPicker(isPresented: $photoPicker, selection: $photos, maxSelectionCount: 10, matching: .images)

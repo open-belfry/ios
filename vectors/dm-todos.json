@@ -1,0 +1,1121 @@
+{
+ "about": "To-dos in any private conversation (open-belfry/server CH-103, docs/encrypted.md §30b), extending personal-todos.json (a conversation of one). Written by belfry-webapp 2026-12-16 from src/core/convtodos.ts for web, iPhone and Android. The usual 2100 (content = title) / 2101 (e, action = claim | unclaim | working | idle | done | undone | assign | unassign | delete) / 2103 (e, content = comment) as RUMORS of a people conversation (format 3: one 8572 copy per person), p = every participant of the conversation (exactly that set), no h, no t. assign / unassign carry [\"to\", <account>]: exactly one, a participant. A rumor is dropped when its author is not a participant, its p are not exactly the conversation’s people, it has h or t, its to is missing, repeated or outside, its action is unknown, or its title or comment is empty. Kept rumors apply in date order (the same second: by id): any participant adds, claims, assigns, unassigns and updates; claim = the claimer becomes the assignee; unclaim / unassign only clear the assignee when it is that person; only the author deletes (a delete by anyone else changes nothing). header = {open, assigned (of the open), done}. A 2100 may carry [\"due\", <unix seconds>] as on a channel’s to-do: one tag of digits gives the to-do its due date (shown in after as due, absent when none); anything else is ignored and the to-do kept. Outer [\"silent\",\"1\"] on every copy except the copy to the person an assign gives the to-do to, when that person is not its sender. Keys: me = pubkey of 32 bytes of 0x01 (as personal-todos.json), b = 0x02…, c = 0x03…, x = 0x04… (outside). Ids are NIP-01 hashes of the rumor (no sig). drop = null means kept; a dropped rumor’s drop is a reason in words for people, apps compare only kept (null) or dropped (non-null).",
+ "keys": {
+  "me": "1b84c5567b126440995d3ed5aaba0565d71e1834604819ff9c17f5e9d5dd078f",
+  "b": "4d4b6cd1361032ca9bd2aeb9d900aa4d45d9ead80ac9423374c451a7254d0766",
+  "c": "531fe6068134503d2723133227c867ac8fa6c83c537e9a44c3c5bdbdcb1fe337",
+  "x": "462779ad4aad39514614751a71085f2f10e1c7a593e4e030efb5b8721ce55b0b"
+ },
+ "one_to_one": {
+  "people": [
+   "1b84c5567b126440995d3ed5aaba0565d71e1834604819ff9c17f5e9d5dd078f",
+   "4d4b6cd1361032ca9bd2aeb9d900aa4d45d9ead80ac9423374c451a7254d0766"
+  ],
+  "steps": [
+   {
+    "name": "me adds a to-do",
+    "rumor": {
+     "pubkey": "1b84c5567b126440995d3ed5aaba0565d71e1834604819ff9c17f5e9d5dd078f",
+     "created_at": 1797400000,
+     "kind": 2100,
+     "tags": [
+      [
+       "p",
+       "1b84c5567b126440995d3ed5aaba0565d71e1834604819ff9c17f5e9d5dd078f"
+      ],
+      [
+       "p",
+       "4d4b6cd1361032ca9bd2aeb9d900aa4d45d9ead80ac9423374c451a7254d0766"
+      ]
+     ],
+     "content": "Book the train to Ghent",
+     "id": "145f3ce0511a2d86a6480418c184801fedd1ecf91def8787368f29d872a40e8e"
+    },
+    "drop": null,
+    "after": {
+     "title": "Book the train to Ghent",
+     "done": false,
+     "assignee": null,
+     "comments": 0
+    },
+    "header": {
+     "open": 1,
+     "assigned": 0,
+     "done": 0
+    }
+   },
+   {
+    "name": "b assigns it to me (to = me)",
+    "rumor": {
+     "pubkey": "4d4b6cd1361032ca9bd2aeb9d900aa4d45d9ead80ac9423374c451a7254d0766",
+     "created_at": 1797400060,
+     "kind": 2101,
+     "tags": [
+      [
+       "p",
+       "1b84c5567b126440995d3ed5aaba0565d71e1834604819ff9c17f5e9d5dd078f"
+      ],
+      [
+       "p",
+       "4d4b6cd1361032ca9bd2aeb9d900aa4d45d9ead80ac9423374c451a7254d0766"
+      ],
+      [
+       "e",
+       "145f3ce0511a2d86a6480418c184801fedd1ecf91def8787368f29d872a40e8e"
+      ],
+      [
+       "action",
+       "assign"
+      ],
+      [
+       "to",
+       "1b84c5567b126440995d3ed5aaba0565d71e1834604819ff9c17f5e9d5dd078f"
+      ]
+     ],
+     "content": "",
+     "id": "051d016cbd6cbf5c2cc80810017433062c9de57ccba0e3b6591caae569940603"
+    },
+    "drop": null,
+    "after": {
+     "title": "Book the train to Ghent",
+     "done": false,
+     "assignee": "1b84c5567b126440995d3ed5aaba0565d71e1834604819ff9c17f5e9d5dd078f",
+     "comments": 0
+    },
+    "header": {
+     "open": 1,
+     "assigned": 1,
+     "done": 0
+    }
+   },
+   {
+    "name": "b comments",
+    "rumor": {
+     "pubkey": "4d4b6cd1361032ca9bd2aeb9d900aa4d45d9ead80ac9423374c451a7254d0766",
+     "created_at": 1797400120,
+     "kind": 2103,
+     "tags": [
+      [
+       "p",
+       "1b84c5567b126440995d3ed5aaba0565d71e1834604819ff9c17f5e9d5dd078f"
+      ],
+      [
+       "p",
+       "4d4b6cd1361032ca9bd2aeb9d900aa4d45d9ead80ac9423374c451a7254d0766"
+      ],
+      [
+       "e",
+       "145f3ce0511a2d86a6480418c184801fedd1ecf91def8787368f29d872a40e8e"
+      ]
+     ],
+     "content": "The 9:12 has seats",
+     "id": "1da7f3d13bcb6bda998407c2b7084cbb5ee858307fa0ab20c61ed35b7c8e9538"
+    },
+    "drop": null,
+    "after": {
+     "title": "Book the train to Ghent",
+     "done": false,
+     "assignee": "1b84c5567b126440995d3ed5aaba0565d71e1834604819ff9c17f5e9d5dd078f",
+     "comments": 1
+    },
+    "header": {
+     "open": 1,
+     "assigned": 1,
+     "done": 0
+    }
+   },
+   {
+    "name": "b tries to delete it: only the author deletes (nothing changes)",
+    "rumor": {
+     "pubkey": "4d4b6cd1361032ca9bd2aeb9d900aa4d45d9ead80ac9423374c451a7254d0766",
+     "created_at": 1797400150,
+     "kind": 2101,
+     "tags": [
+      [
+       "p",
+       "1b84c5567b126440995d3ed5aaba0565d71e1834604819ff9c17f5e9d5dd078f"
+      ],
+      [
+       "p",
+       "4d4b6cd1361032ca9bd2aeb9d900aa4d45d9ead80ac9423374c451a7254d0766"
+      ],
+      [
+       "e",
+       "145f3ce0511a2d86a6480418c184801fedd1ecf91def8787368f29d872a40e8e"
+      ],
+      [
+       "action",
+       "delete"
+      ]
+     ],
+     "content": "",
+     "id": "1937c2320bf91a0db3270b2cce4c5fbe3b93ff32acc007ab0fe075aae8cbd1c0"
+    },
+    "drop": null,
+    "after": {
+     "title": "Book the train to Ghent",
+     "done": false,
+     "assignee": "1b84c5567b126440995d3ed5aaba0565d71e1834604819ff9c17f5e9d5dd078f",
+     "comments": 1
+    },
+    "header": {
+     "open": 1,
+     "assigned": 1,
+     "done": 0
+    }
+   },
+   {
+    "name": "me marks it done",
+    "rumor": {
+     "pubkey": "1b84c5567b126440995d3ed5aaba0565d71e1834604819ff9c17f5e9d5dd078f",
+     "created_at": 1797400180,
+     "kind": 2101,
+     "tags": [
+      [
+       "p",
+       "1b84c5567b126440995d3ed5aaba0565d71e1834604819ff9c17f5e9d5dd078f"
+      ],
+      [
+       "p",
+       "4d4b6cd1361032ca9bd2aeb9d900aa4d45d9ead80ac9423374c451a7254d0766"
+      ],
+      [
+       "e",
+       "145f3ce0511a2d86a6480418c184801fedd1ecf91def8787368f29d872a40e8e"
+      ],
+      [
+       "action",
+       "done"
+      ]
+     ],
+     "content": "",
+     "id": "c3c2b95da1a8ea31482de99084aeba7aa4e92d7154e6f55dd235837ec1f64c61"
+    },
+    "drop": null,
+    "after": {
+     "title": "Book the train to Ghent",
+     "done": true,
+     "assignee": "1b84c5567b126440995d3ed5aaba0565d71e1834604819ff9c17f5e9d5dd078f",
+     "comments": 1
+    },
+    "header": {
+     "open": 0,
+     "assigned": 0,
+     "done": 1
+    }
+   },
+   {
+    "name": "b undoes it (any participant updates)",
+    "rumor": {
+     "pubkey": "4d4b6cd1361032ca9bd2aeb9d900aa4d45d9ead80ac9423374c451a7254d0766",
+     "created_at": 1797400240,
+     "kind": 2101,
+     "tags": [
+      [
+       "p",
+       "1b84c5567b126440995d3ed5aaba0565d71e1834604819ff9c17f5e9d5dd078f"
+      ],
+      [
+       "p",
+       "4d4b6cd1361032ca9bd2aeb9d900aa4d45d9ead80ac9423374c451a7254d0766"
+      ],
+      [
+       "e",
+       "145f3ce0511a2d86a6480418c184801fedd1ecf91def8787368f29d872a40e8e"
+      ],
+      [
+       "action",
+       "undone"
+      ]
+     ],
+     "content": "",
+     "id": "c8d8feeea9232ca300372cfaa2677a405b1de22b818f9625814f0557e00c3d99"
+    },
+    "drop": null,
+    "after": {
+     "title": "Book the train to Ghent",
+     "done": false,
+     "assignee": "1b84c5567b126440995d3ed5aaba0565d71e1834604819ff9c17f5e9d5dd078f",
+     "comments": 1
+    },
+    "header": {
+     "open": 1,
+     "assigned": 1,
+     "done": 0
+    }
+   },
+   {
+    "name": "me, its author, deletes it",
+    "rumor": {
+     "pubkey": "1b84c5567b126440995d3ed5aaba0565d71e1834604819ff9c17f5e9d5dd078f",
+     "created_at": 1797400300,
+     "kind": 2101,
+     "tags": [
+      [
+       "p",
+       "1b84c5567b126440995d3ed5aaba0565d71e1834604819ff9c17f5e9d5dd078f"
+      ],
+      [
+       "p",
+       "4d4b6cd1361032ca9bd2aeb9d900aa4d45d9ead80ac9423374c451a7254d0766"
+      ],
+      [
+       "e",
+       "145f3ce0511a2d86a6480418c184801fedd1ecf91def8787368f29d872a40e8e"
+      ],
+      [
+       "action",
+       "delete"
+      ]
+     ],
+     "content": "",
+     "id": "498404859d50cc6f44be38f9c6384b3f5c09191ad7e795fc1dda2b5021d04647"
+    },
+    "drop": null,
+    "after": null,
+    "header": {
+     "open": 0,
+     "assigned": 0,
+     "done": 0
+    }
+   }
+  ]
+ },
+ "group": {
+  "people": [
+   "1b84c5567b126440995d3ed5aaba0565d71e1834604819ff9c17f5e9d5dd078f",
+   "4d4b6cd1361032ca9bd2aeb9d900aa4d45d9ead80ac9423374c451a7254d0766",
+   "531fe6068134503d2723133227c867ac8fa6c83c537e9a44c3c5bdbdcb1fe337"
+  ],
+  "steps": [
+   {
+    "name": "c adds a to-do",
+    "rumor": {
+     "pubkey": "531fe6068134503d2723133227c867ac8fa6c83c537e9a44c3c5bdbdcb1fe337",
+     "created_at": 1797401000,
+     "kind": 2100,
+     "tags": [
+      [
+       "p",
+       "1b84c5567b126440995d3ed5aaba0565d71e1834604819ff9c17f5e9d5dd078f"
+      ],
+      [
+       "p",
+       "4d4b6cd1361032ca9bd2aeb9d900aa4d45d9ead80ac9423374c451a7254d0766"
+      ],
+      [
+       "p",
+       "531fe6068134503d2723133227c867ac8fa6c83c537e9a44c3c5bdbdcb1fe337"
+      ]
+     ],
+     "content": "Bring the projector",
+     "id": "821c6b94e846911f8214e1c6f7c649e06c9fa7ed2dbed8a259023b1e486f2566"
+    },
+    "drop": null,
+    "after": {
+     "title": "Bring the projector",
+     "done": false,
+     "assignee": null,
+     "comments": 0
+    },
+    "header": {
+     "open": 1,
+     "assigned": 0,
+     "done": 0
+    }
+   },
+   {
+    "name": "me adds another",
+    "rumor": {
+     "pubkey": "1b84c5567b126440995d3ed5aaba0565d71e1834604819ff9c17f5e9d5dd078f",
+     "created_at": 1797401010,
+     "kind": 2100,
+     "tags": [
+      [
+       "p",
+       "1b84c5567b126440995d3ed5aaba0565d71e1834604819ff9c17f5e9d5dd078f"
+      ],
+      [
+       "p",
+       "4d4b6cd1361032ca9bd2aeb9d900aa4d45d9ead80ac9423374c451a7254d0766"
+      ],
+      [
+       "p",
+       "531fe6068134503d2723133227c867ac8fa6c83c537e9a44c3c5bdbdcb1fe337"
+      ]
+     ],
+     "content": "Print the badges",
+     "id": "431d3da2e5a6889cd93066272468e9604b590dded6353d9b5eb8a958fa417fbc"
+    },
+    "drop": null,
+    "after": {
+     "title": "Print the badges",
+     "done": false,
+     "assignee": null,
+     "comments": 0
+    },
+    "header": {
+     "open": 2,
+     "assigned": 0,
+     "done": 0
+    }
+   },
+   {
+    "name": "me assigns c’s to-do to b",
+    "rumor": {
+     "pubkey": "1b84c5567b126440995d3ed5aaba0565d71e1834604819ff9c17f5e9d5dd078f",
+     "created_at": 1797401060,
+     "kind": 2101,
+     "tags": [
+      [
+       "p",
+       "1b84c5567b126440995d3ed5aaba0565d71e1834604819ff9c17f5e9d5dd078f"
+      ],
+      [
+       "p",
+       "4d4b6cd1361032ca9bd2aeb9d900aa4d45d9ead80ac9423374c451a7254d0766"
+      ],
+      [
+       "p",
+       "531fe6068134503d2723133227c867ac8fa6c83c537e9a44c3c5bdbdcb1fe337"
+      ],
+      [
+       "e",
+       "821c6b94e846911f8214e1c6f7c649e06c9fa7ed2dbed8a259023b1e486f2566"
+      ],
+      [
+       "action",
+       "assign"
+      ],
+      [
+       "to",
+       "4d4b6cd1361032ca9bd2aeb9d900aa4d45d9ead80ac9423374c451a7254d0766"
+      ]
+     ],
+     "content": "",
+     "id": "dc88fdabb88c645b1212beee5fd4db228998f904237f916515a1aba70a3e6d92"
+    },
+    "drop": null,
+    "after": {
+     "title": "Bring the projector",
+     "done": false,
+     "assignee": "4d4b6cd1361032ca9bd2aeb9d900aa4d45d9ead80ac9423374c451a7254d0766",
+     "comments": 0
+    },
+    "header": {
+     "open": 2,
+     "assigned": 1,
+     "done": 0
+    }
+   },
+   {
+    "name": "c claims it (takes it from b)",
+    "rumor": {
+     "pubkey": "531fe6068134503d2723133227c867ac8fa6c83c537e9a44c3c5bdbdcb1fe337",
+     "created_at": 1797401120,
+     "kind": 2101,
+     "tags": [
+      [
+       "p",
+       "1b84c5567b126440995d3ed5aaba0565d71e1834604819ff9c17f5e9d5dd078f"
+      ],
+      [
+       "p",
+       "4d4b6cd1361032ca9bd2aeb9d900aa4d45d9ead80ac9423374c451a7254d0766"
+      ],
+      [
+       "p",
+       "531fe6068134503d2723133227c867ac8fa6c83c537e9a44c3c5bdbdcb1fe337"
+      ],
+      [
+       "e",
+       "821c6b94e846911f8214e1c6f7c649e06c9fa7ed2dbed8a259023b1e486f2566"
+      ],
+      [
+       "action",
+       "claim"
+      ]
+     ],
+     "content": "",
+     "id": "3d13a3fde85127c7493c1c4fc6cebae9ee3f85cef0adaf6d795db1ddf1bce5cf"
+    },
+    "drop": null,
+    "after": {
+     "title": "Bring the projector",
+     "done": false,
+     "assignee": "531fe6068134503d2723133227c867ac8fa6c83c537e9a44c3c5bdbdcb1fe337",
+     "comments": 0
+    },
+    "header": {
+     "open": 2,
+     "assigned": 1,
+     "done": 0
+    }
+   },
+   {
+    "name": "b unassigns b: not the assignee any more, nothing changes",
+    "rumor": {
+     "pubkey": "4d4b6cd1361032ca9bd2aeb9d900aa4d45d9ead80ac9423374c451a7254d0766",
+     "created_at": 1797401180,
+     "kind": 2101,
+     "tags": [
+      [
+       "p",
+       "1b84c5567b126440995d3ed5aaba0565d71e1834604819ff9c17f5e9d5dd078f"
+      ],
+      [
+       "p",
+       "4d4b6cd1361032ca9bd2aeb9d900aa4d45d9ead80ac9423374c451a7254d0766"
+      ],
+      [
+       "p",
+       "531fe6068134503d2723133227c867ac8fa6c83c537e9a44c3c5bdbdcb1fe337"
+      ],
+      [
+       "e",
+       "821c6b94e846911f8214e1c6f7c649e06c9fa7ed2dbed8a259023b1e486f2566"
+      ],
+      [
+       "action",
+       "unassign"
+      ],
+      [
+       "to",
+       "4d4b6cd1361032ca9bd2aeb9d900aa4d45d9ead80ac9423374c451a7254d0766"
+      ]
+     ],
+     "content": "",
+     "id": "c71d77e39803db7cc9c0b31fdc02f5c5139da849baad5708f010a0d17fb3bb70"
+    },
+    "drop": null,
+    "after": {
+     "title": "Bring the projector",
+     "done": false,
+     "assignee": "531fe6068134503d2723133227c867ac8fa6c83c537e9a44c3c5bdbdcb1fe337",
+     "comments": 0
+    },
+    "header": {
+     "open": 2,
+     "assigned": 1,
+     "done": 0
+    }
+   },
+   {
+    "name": "me unassigns c",
+    "rumor": {
+     "pubkey": "1b84c5567b126440995d3ed5aaba0565d71e1834604819ff9c17f5e9d5dd078f",
+     "created_at": 1797401240,
+     "kind": 2101,
+     "tags": [
+      [
+       "p",
+       "1b84c5567b126440995d3ed5aaba0565d71e1834604819ff9c17f5e9d5dd078f"
+      ],
+      [
+       "p",
+       "4d4b6cd1361032ca9bd2aeb9d900aa4d45d9ead80ac9423374c451a7254d0766"
+      ],
+      [
+       "p",
+       "531fe6068134503d2723133227c867ac8fa6c83c537e9a44c3c5bdbdcb1fe337"
+      ],
+      [
+       "e",
+       "821c6b94e846911f8214e1c6f7c649e06c9fa7ed2dbed8a259023b1e486f2566"
+      ],
+      [
+       "action",
+       "unassign"
+      ],
+      [
+       "to",
+       "531fe6068134503d2723133227c867ac8fa6c83c537e9a44c3c5bdbdcb1fe337"
+      ]
+     ],
+     "content": "",
+     "id": "a59368cec0e2db52d5a3cb5d5208872aea0c3c84a3937cbe5721865c41bae211"
+    },
+    "drop": null,
+    "after": {
+     "title": "Bring the projector",
+     "done": false,
+     "assignee": null,
+     "comments": 0
+    },
+    "header": {
+     "open": 2,
+     "assigned": 0,
+     "done": 0
+    }
+   },
+   {
+    "name": "b marks the second done",
+    "rumor": {
+     "pubkey": "4d4b6cd1361032ca9bd2aeb9d900aa4d45d9ead80ac9423374c451a7254d0766",
+     "created_at": 1797401300,
+     "kind": 2101,
+     "tags": [
+      [
+       "p",
+       "1b84c5567b126440995d3ed5aaba0565d71e1834604819ff9c17f5e9d5dd078f"
+      ],
+      [
+       "p",
+       "4d4b6cd1361032ca9bd2aeb9d900aa4d45d9ead80ac9423374c451a7254d0766"
+      ],
+      [
+       "p",
+       "531fe6068134503d2723133227c867ac8fa6c83c537e9a44c3c5bdbdcb1fe337"
+      ],
+      [
+       "e",
+       "431d3da2e5a6889cd93066272468e9604b590dded6353d9b5eb8a958fa417fbc"
+      ],
+      [
+       "action",
+       "done"
+      ]
+     ],
+     "content": "",
+     "id": "10a2c6992a80a91d0a0a2ad3baa69dc740f97e3bc648dd62b2517180d7818f5a"
+    },
+    "drop": null,
+    "after": {
+     "title": "Print the badges",
+     "done": true,
+     "assignee": null,
+     "comments": 0
+    },
+    "header": {
+     "open": 1,
+     "assigned": 0,
+     "done": 1
+    }
+   },
+   {
+    "name": "b adds a to-do with a due date",
+    "rumor": {
+     "pubkey": "4d4b6cd1361032ca9bd2aeb9d900aa4d45d9ead80ac9423374c451a7254d0766",
+     "created_at": 1797401400,
+     "kind": 2100,
+     "tags": [
+      [
+       "p",
+       "1b84c5567b126440995d3ed5aaba0565d71e1834604819ff9c17f5e9d5dd078f"
+      ],
+      [
+       "p",
+       "4d4b6cd1361032ca9bd2aeb9d900aa4d45d9ead80ac9423374c451a7254d0766"
+      ],
+      [
+       "p",
+       "531fe6068134503d2723133227c867ac8fa6c83c537e9a44c3c5bdbdcb1fe337"
+      ],
+      [
+       "due",
+       "1798004800"
+      ]
+     ],
+     "content": "Send the invoices",
+     "id": "d5c7eb669da326dedbeec4d2978fc8e879b1fb49f28bb8066a2a11b65f36343a"
+    },
+    "drop": null,
+    "after": {
+     "title": "Send the invoices",
+     "done": false,
+     "assignee": null,
+     "comments": 0,
+     "due": 1798004800
+    },
+    "header": {
+     "open": 2,
+     "assigned": 0,
+     "done": 1
+    }
+   },
+   {
+    "name": "a due tag that isn’t a number: the to-do is kept, without a due date",
+    "rumor": {
+     "pubkey": "531fe6068134503d2723133227c867ac8fa6c83c537e9a44c3c5bdbdcb1fe337",
+     "created_at": 1797401500,
+     "kind": 2100,
+     "tags": [
+      [
+       "p",
+       "1b84c5567b126440995d3ed5aaba0565d71e1834604819ff9c17f5e9d5dd078f"
+      ],
+      [
+       "p",
+       "4d4b6cd1361032ca9bd2aeb9d900aa4d45d9ead80ac9423374c451a7254d0766"
+      ],
+      [
+       "p",
+       "531fe6068134503d2723133227c867ac8fa6c83c537e9a44c3c5bdbdcb1fe337"
+      ],
+      [
+       "due",
+       "friday"
+      ]
+     ],
+     "content": "Water the plants",
+     "id": "9b45e17b0cc8a0e061e17c242d305d4f7616e84dca3a59a64490a9887016c568"
+    },
+    "drop": null,
+    "after": {
+     "title": "Water the plants",
+     "done": false,
+     "assignee": null,
+     "comments": 0
+    },
+    "header": {
+     "open": 3,
+     "assigned": 0,
+     "done": 1
+    }
+   }
+  ]
+ },
+ "drop": {
+  "people": [
+   "1b84c5567b126440995d3ed5aaba0565d71e1834604819ff9c17f5e9d5dd078f",
+   "4d4b6cd1361032ca9bd2aeb9d900aa4d45d9ead80ac9423374c451a7254d0766",
+   "531fe6068134503d2723133227c867ac8fa6c83c537e9a44c3c5bdbdcb1fe337"
+  ],
+  "cases": [
+   {
+    "why": "an author outside the conversation",
+    "rumor": {
+     "pubkey": "462779ad4aad39514614751a71085f2f10e1c7a593e4e030efb5b8721ce55b0b",
+     "created_at": 1797402000,
+     "kind": 2100,
+     "tags": [
+      [
+       "p",
+       "1b84c5567b126440995d3ed5aaba0565d71e1834604819ff9c17f5e9d5dd078f"
+      ],
+      [
+       "p",
+       "4d4b6cd1361032ca9bd2aeb9d900aa4d45d9ead80ac9423374c451a7254d0766"
+      ],
+      [
+       "p",
+       "531fe6068134503d2723133227c867ac8fa6c83c537e9a44c3c5bdbdcb1fe337"
+      ]
+     ],
+     "content": "Sneaky",
+     "id": "a5220a1d8b5bb059f146eae8857b1d6b5284712471226ec4d7161ade62384345"
+    },
+    "drop": "its author is not a participant"
+   },
+   {
+    "why": "to names someone outside the conversation",
+    "rumor": {
+     "pubkey": "1b84c5567b126440995d3ed5aaba0565d71e1834604819ff9c17f5e9d5dd078f",
+     "created_at": 1797402010,
+     "kind": 2101,
+     "tags": [
+      [
+       "p",
+       "1b84c5567b126440995d3ed5aaba0565d71e1834604819ff9c17f5e9d5dd078f"
+      ],
+      [
+       "p",
+       "4d4b6cd1361032ca9bd2aeb9d900aa4d45d9ead80ac9423374c451a7254d0766"
+      ],
+      [
+       "p",
+       "531fe6068134503d2723133227c867ac8fa6c83c537e9a44c3c5bdbdcb1fe337"
+      ],
+      [
+       "e",
+       "821c6b94e846911f8214e1c6f7c649e06c9fa7ed2dbed8a259023b1e486f2566"
+      ],
+      [
+       "action",
+       "assign"
+      ],
+      [
+       "to",
+       "462779ad4aad39514614751a71085f2f10e1c7a593e4e030efb5b8721ce55b0b"
+      ]
+     ],
+     "content": "",
+     "id": "c97bc97f196410a58c642d1cd5a9ea5fc83d789b4177e3e384464963fcbae66e"
+    },
+    "drop": "to names someone outside the conversation"
+   },
+   {
+    "why": "assign without to",
+    "rumor": {
+     "pubkey": "1b84c5567b126440995d3ed5aaba0565d71e1834604819ff9c17f5e9d5dd078f",
+     "created_at": 1797402020,
+     "kind": 2101,
+     "tags": [
+      [
+       "p",
+       "1b84c5567b126440995d3ed5aaba0565d71e1834604819ff9c17f5e9d5dd078f"
+      ],
+      [
+       "p",
+       "4d4b6cd1361032ca9bd2aeb9d900aa4d45d9ead80ac9423374c451a7254d0766"
+      ],
+      [
+       "p",
+       "531fe6068134503d2723133227c867ac8fa6c83c537e9a44c3c5bdbdcb1fe337"
+      ],
+      [
+       "e",
+       "821c6b94e846911f8214e1c6f7c649e06c9fa7ed2dbed8a259023b1e486f2566"
+      ],
+      [
+       "action",
+       "assign"
+      ]
+     ],
+     "content": "",
+     "id": "9b4fe9daa995351b70291ccfe9ac4ff7d5820c9ae611b3e375bae20358a7c804"
+    },
+    "drop": "assign / unassign without one to"
+   },
+   {
+    "why": "two to",
+    "rumor": {
+     "pubkey": "1b84c5567b126440995d3ed5aaba0565d71e1834604819ff9c17f5e9d5dd078f",
+     "created_at": 1797402030,
+     "kind": 2101,
+     "tags": [
+      [
+       "p",
+       "1b84c5567b126440995d3ed5aaba0565d71e1834604819ff9c17f5e9d5dd078f"
+      ],
+      [
+       "p",
+       "4d4b6cd1361032ca9bd2aeb9d900aa4d45d9ead80ac9423374c451a7254d0766"
+      ],
+      [
+       "p",
+       "531fe6068134503d2723133227c867ac8fa6c83c537e9a44c3c5bdbdcb1fe337"
+      ],
+      [
+       "e",
+       "821c6b94e846911f8214e1c6f7c649e06c9fa7ed2dbed8a259023b1e486f2566"
+      ],
+      [
+       "action",
+       "assign"
+      ],
+      [
+       "to",
+       "4d4b6cd1361032ca9bd2aeb9d900aa4d45d9ead80ac9423374c451a7254d0766"
+      ],
+      [
+       "to",
+       "531fe6068134503d2723133227c867ac8fa6c83c537e9a44c3c5bdbdcb1fe337"
+      ]
+     ],
+     "content": "",
+     "id": "86b550af37da7c76791f17433994f1d3614f16d0e44e0a5005cea7337c7d83ef"
+    },
+    "drop": "assign / unassign without one to"
+   },
+   {
+    "why": "p missing a participant",
+    "rumor": {
+     "pubkey": "1b84c5567b126440995d3ed5aaba0565d71e1834604819ff9c17f5e9d5dd078f",
+     "created_at": 1797402040,
+     "kind": 2100,
+     "tags": [
+      [
+       "p",
+       "1b84c5567b126440995d3ed5aaba0565d71e1834604819ff9c17f5e9d5dd078f"
+      ],
+      [
+       "p",
+       "4d4b6cd1361032ca9bd2aeb9d900aa4d45d9ead80ac9423374c451a7254d0766"
+      ]
+     ],
+     "content": "Only two of three",
+     "id": "c20c5e8b31a5f4d5c1dbb6135728151db4eb192b5c4371041410e002f11cf3a9"
+    },
+    "drop": "its p are not the conversation’s people"
+   },
+   {
+    "why": "p with someone outside",
+    "rumor": {
+     "pubkey": "1b84c5567b126440995d3ed5aaba0565d71e1834604819ff9c17f5e9d5dd078f",
+     "created_at": 1797402050,
+     "kind": 2100,
+     "tags": [
+      [
+       "p",
+       "1b84c5567b126440995d3ed5aaba0565d71e1834604819ff9c17f5e9d5dd078f"
+      ],
+      [
+       "p",
+       "462779ad4aad39514614751a71085f2f10e1c7a593e4e030efb5b8721ce55b0b"
+      ],
+      [
+       "p",
+       "4d4b6cd1361032ca9bd2aeb9d900aa4d45d9ead80ac9423374c451a7254d0766"
+      ],
+      [
+       "p",
+       "531fe6068134503d2723133227c867ac8fa6c83c537e9a44c3c5bdbdcb1fe337"
+      ]
+     ],
+     "content": "One too many",
+     "id": "cf00a888fc53abdde67e969c63a645fbced501d0a0920c4d83f1c0d3004c4021"
+    },
+    "drop": "its p are not the conversation’s people"
+   },
+   {
+    "why": "an h tag (a channel’s to-do)",
+    "rumor": {
+     "pubkey": "1b84c5567b126440995d3ed5aaba0565d71e1834604819ff9c17f5e9d5dd078f",
+     "created_at": 1797402060,
+     "kind": 2100,
+     "tags": [
+      [
+       "p",
+       "1b84c5567b126440995d3ed5aaba0565d71e1834604819ff9c17f5e9d5dd078f"
+      ],
+      [
+       "p",
+       "4d4b6cd1361032ca9bd2aeb9d900aa4d45d9ead80ac9423374c451a7254d0766"
+      ],
+      [
+       "p",
+       "531fe6068134503d2723133227c867ac8fa6c83c537e9a44c3c5bdbdcb1fe337"
+      ],
+      [
+       "h",
+       "general"
+      ],
+      [
+       "t",
+       "0123456789abcdef"
+      ]
+     ],
+     "content": "Channel",
+     "id": "996ab173f1d6754822e2ce715733cdbfd39d299e3c37ea42b9ef172826610e39"
+    },
+    "drop": "an h or t tag: a channel’s to-do"
+   },
+   {
+    "why": "an unknown action",
+    "rumor": {
+     "pubkey": "1b84c5567b126440995d3ed5aaba0565d71e1834604819ff9c17f5e9d5dd078f",
+     "created_at": 1797402070,
+     "kind": 2101,
+     "tags": [
+      [
+       "p",
+       "1b84c5567b126440995d3ed5aaba0565d71e1834604819ff9c17f5e9d5dd078f"
+      ],
+      [
+       "p",
+       "4d4b6cd1361032ca9bd2aeb9d900aa4d45d9ead80ac9423374c451a7254d0766"
+      ],
+      [
+       "p",
+       "531fe6068134503d2723133227c867ac8fa6c83c537e9a44c3c5bdbdcb1fe337"
+      ],
+      [
+       "e",
+       "821c6b94e846911f8214e1c6f7c649e06c9fa7ed2dbed8a259023b1e486f2566"
+      ],
+      [
+       "action",
+       "archive"
+      ]
+     ],
+     "content": "",
+     "id": "eb9bf398747930b2859df7c6e777bddab4b49a235719c03b652f177a49d7445d"
+    },
+    "drop": "an unknown action"
+   },
+   {
+    "why": "an empty title",
+    "rumor": {
+     "pubkey": "1b84c5567b126440995d3ed5aaba0565d71e1834604819ff9c17f5e9d5dd078f",
+     "created_at": 1797402080,
+     "kind": 2100,
+     "tags": [
+      [
+       "p",
+       "1b84c5567b126440995d3ed5aaba0565d71e1834604819ff9c17f5e9d5dd078f"
+      ],
+      [
+       "p",
+       "4d4b6cd1361032ca9bd2aeb9d900aa4d45d9ead80ac9423374c451a7254d0766"
+      ],
+      [
+       "p",
+       "531fe6068134503d2723133227c867ac8fa6c83c537e9a44c3c5bdbdcb1fe337"
+      ]
+     ],
+     "content": "   ",
+     "id": "29ecfffab143149a979f8f21483ddf459a9e5e446a7a933cc91598b071e45eb2"
+    },
+    "drop": "no title"
+   }
+  ]
+ },
+ "silent": {
+  "people": [
+   "1b84c5567b126440995d3ed5aaba0565d71e1834604819ff9c17f5e9d5dd078f",
+   "4d4b6cd1361032ca9bd2aeb9d900aa4d45d9ead80ac9423374c451a7254d0766",
+   "531fe6068134503d2723133227c867ac8fa6c83c537e9a44c3c5bdbdcb1fe337"
+  ],
+  "cases": [
+   {
+    "name": "a new to-do: every copy silent",
+    "rumor": {
+     "pubkey": "531fe6068134503d2723133227c867ac8fa6c83c537e9a44c3c5bdbdcb1fe337",
+     "created_at": 1797401000,
+     "kind": 2100,
+     "tags": [
+      [
+       "p",
+       "1b84c5567b126440995d3ed5aaba0565d71e1834604819ff9c17f5e9d5dd078f"
+      ],
+      [
+       "p",
+       "4d4b6cd1361032ca9bd2aeb9d900aa4d45d9ead80ac9423374c451a7254d0766"
+      ],
+      [
+       "p",
+       "531fe6068134503d2723133227c867ac8fa6c83c537e9a44c3c5bdbdcb1fe337"
+      ]
+     ],
+     "content": "Bring the projector",
+     "id": "821c6b94e846911f8214e1c6f7c649e06c9fa7ed2dbed8a259023b1e486f2566"
+    },
+    "copies": {
+     "1b84c5567b126440995d3ed5aaba0565d71e1834604819ff9c17f5e9d5dd078f": true,
+     "4d4b6cd1361032ca9bd2aeb9d900aa4d45d9ead80ac9423374c451a7254d0766": true,
+     "531fe6068134503d2723133227c867ac8fa6c83c537e9a44c3c5bdbdcb1fe337": true
+    }
+   },
+   {
+    "name": "an assignment to b: b’s copy is a normal one, the others silent",
+    "rumor": {
+     "pubkey": "1b84c5567b126440995d3ed5aaba0565d71e1834604819ff9c17f5e9d5dd078f",
+     "created_at": 1797401060,
+     "kind": 2101,
+     "tags": [
+      [
+       "p",
+       "1b84c5567b126440995d3ed5aaba0565d71e1834604819ff9c17f5e9d5dd078f"
+      ],
+      [
+       "p",
+       "4d4b6cd1361032ca9bd2aeb9d900aa4d45d9ead80ac9423374c451a7254d0766"
+      ],
+      [
+       "p",
+       "531fe6068134503d2723133227c867ac8fa6c83c537e9a44c3c5bdbdcb1fe337"
+      ],
+      [
+       "e",
+       "821c6b94e846911f8214e1c6f7c649e06c9fa7ed2dbed8a259023b1e486f2566"
+      ],
+      [
+       "action",
+       "assign"
+      ],
+      [
+       "to",
+       "4d4b6cd1361032ca9bd2aeb9d900aa4d45d9ead80ac9423374c451a7254d0766"
+      ]
+     ],
+     "content": "",
+     "id": "dc88fdabb88c645b1212beee5fd4db228998f904237f916515a1aba70a3e6d92"
+    },
+    "copies": {
+     "1b84c5567b126440995d3ed5aaba0565d71e1834604819ff9c17f5e9d5dd078f": true,
+     "4d4b6cd1361032ca9bd2aeb9d900aa4d45d9ead80ac9423374c451a7254d0766": false,
+     "531fe6068134503d2723133227c867ac8fa6c83c537e9a44c3c5bdbdcb1fe337": true
+    }
+   },
+   {
+    "name": "b assigns to b: all silent (nobody else to tell)",
+    "rumor": {
+     "pubkey": "4d4b6cd1361032ca9bd2aeb9d900aa4d45d9ead80ac9423374c451a7254d0766",
+     "created_at": 1797403000,
+     "kind": 2101,
+     "tags": [
+      [
+       "p",
+       "1b84c5567b126440995d3ed5aaba0565d71e1834604819ff9c17f5e9d5dd078f"
+      ],
+      [
+       "p",
+       "4d4b6cd1361032ca9bd2aeb9d900aa4d45d9ead80ac9423374c451a7254d0766"
+      ],
+      [
+       "p",
+       "531fe6068134503d2723133227c867ac8fa6c83c537e9a44c3c5bdbdcb1fe337"
+      ],
+      [
+       "e",
+       "431d3da2e5a6889cd93066272468e9604b590dded6353d9b5eb8a958fa417fbc"
+      ],
+      [
+       "action",
+       "assign"
+      ],
+      [
+       "to",
+       "4d4b6cd1361032ca9bd2aeb9d900aa4d45d9ead80ac9423374c451a7254d0766"
+      ]
+     ],
+     "content": "",
+     "id": "bd5ea05818df7551d8bc854ec327401fdb5eca8f05457b5df691defec789c7d5"
+    },
+    "copies": {
+     "1b84c5567b126440995d3ed5aaba0565d71e1834604819ff9c17f5e9d5dd078f": true,
+     "4d4b6cd1361032ca9bd2aeb9d900aa4d45d9ead80ac9423374c451a7254d0766": true,
+     "531fe6068134503d2723133227c867ac8fa6c83c537e9a44c3c5bdbdcb1fe337": true
+    }
+   },
+   {
+    "name": "a claim: all silent",
+    "rumor": {
+     "pubkey": "531fe6068134503d2723133227c867ac8fa6c83c537e9a44c3c5bdbdcb1fe337",
+     "created_at": 1797401120,
+     "kind": 2101,
+     "tags": [
+      [
+       "p",
+       "1b84c5567b126440995d3ed5aaba0565d71e1834604819ff9c17f5e9d5dd078f"
+      ],
+      [
+       "p",
+       "4d4b6cd1361032ca9bd2aeb9d900aa4d45d9ead80ac9423374c451a7254d0766"
+      ],
+      [
+       "p",
+       "531fe6068134503d2723133227c867ac8fa6c83c537e9a44c3c5bdbdcb1fe337"
+      ],
+      [
+       "e",
+       "821c6b94e846911f8214e1c6f7c649e06c9fa7ed2dbed8a259023b1e486f2566"
+      ],
+      [
+       "action",
+       "claim"
+      ]
+     ],
+     "content": "",
+     "id": "3d13a3fde85127c7493c1c4fc6cebae9ee3f85cef0adaf6d795db1ddf1bce5cf"
+    },
+    "copies": {
+     "1b84c5567b126440995d3ed5aaba0565d71e1834604819ff9c17f5e9d5dd078f": true,
+     "4d4b6cd1361032ca9bd2aeb9d900aa4d45d9ead80ac9423374c451a7254d0766": true,
+     "531fe6068134503d2723133227c867ac8fa6c83c537e9a44c3c5bdbdcb1fe337": true
+    }
+   }
+  ]
+ }
+}

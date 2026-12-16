@@ -3102,6 +3102,25 @@ to a member (never a guest, an agent, guest mode or the reader); elsewhere nothi
   it. My to-dos' "Done today": personal ones, and channel ones on me or ticked by me, latest first,
   "#Channel · you, 10:42" (`TodoTask.doneToday`). A conversation's pulled list follows with CH-103.
 
+- **CH-103** (encrypted.md §30b, server 3747aa5; 2026-12-16): to-dos in any people conversation. The
+  same rumors with `p` = every participant (exactly that set), no `h`, no `t`; 2101 actions claim,
+  unclaim, working, idle, done, undone, assign, unassign (`["to", <a participant>]`), delete. Any
+  participant adds, claims, assigns and updates; only the author deletes; unclaim / unassign clear
+  the assignee only when it is that person. Order: date, then id. Every copy carries
+  `["silent","1"]` except the assignee's copy of an assign by someone else.
+  A 2100 may carry `["due", <unix seconds>]`, read with the channel to-do's rule (§30b since the
+  lead's word of 2026-12-16). iOS shows it and writes none yet (no board draws the picker). In the
+  conversation each step is its own line, none folded (when folding comes: from four, as CH-85). Personal to-dos are the
+  conversation of one (`ConvTodos`, port of the web's convtodos.ts; vectors/dm-todos.json = chat
+  bc6d58d). The first build that reads them opens again, once, every format 3 copy to me that an
+  older build had marked seen (kv `dm-convtodos-reread`) and takes only its to-dos. UI: waits for the
+  boards.
+- **CH-104** (server requirements 14bb722, 2026-12-16): a done to-do stays in the to-do lists
+  (a conversation's pulled list, a channel's To-dos, My to-dos) under "Done today" until midnight of
+  the day it was done, this phone's time zone; then only its activity line and its own screen keep
+  it. My to-dos' "Done today": personal ones, and channel ones on me or ticked by me, latest first
+  (`TodoTask.doneToday`).
+
 ### 19.77 Activity lines in a channel's feed, folding and reactions (iOS, 2026-11-30; the lead's one rule for iOS, Android and the web; requirements UI-45, CH-85, CH-86; boards channels/activity-*; `vectors/activity.json` written here: copy it to Android and the web)
 
 - **Which events get a line.** To-dos of the channel's list (`t` = its list, `h` = the channel): a 2100 (made: "Ana made a to-do: Water the seedlings"); a 2101 `claim` (took: "Ana took Water the seedlings"); a 2101 `assign` with a `p` (gave: "Lina gave Fix the gate latch to Ben", the person's first name); a 2101 `done` ("Emma marked Plant the garlic done"). An RSVP going / maybe to an event whose card was sent to the channel ("Ben is going: Soup night", "Ben might go: Soup night"; can't-go gets no line); in the event's own chat every answer is a plain line ("You're going", "Lina Moreau is going"). A vote on the channel's proposal ("Chloé voted: Buy a cargo bike"). Joins are their own lines. **Never** a line for 2101 `unassign`, `working`, `undone` / `reopen`, `edit`, `delete`, nor 2103 comments, nor deletions. No merging of steps (Android's 120 s merge goes; folding replaces it).
