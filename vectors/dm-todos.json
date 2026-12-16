@@ -1,5 +1,5 @@
 {
- "about": "To-dos in any private conversation (open-belfry/server CH-103, docs/encrypted.md §30b), extending personal-todos.json (a conversation of one). Written by belfry-webapp 2026-12-16 from src/core/convtodos.ts for web, iPhone and Android. The usual 2100 (content = title) / 2101 (e, action = claim | unclaim | working | idle | done | undone | assign | unassign | delete) / 2103 (e, content = comment) as RUMORS of a people conversation (format 3: one 8572 copy per person), p = every participant of the conversation (exactly that set), no h, no t. assign / unassign carry [\"to\", <account>]: exactly one, a participant. A rumor is dropped when its author is not a participant, its p are not exactly the conversation’s people, it has h or t, its to is missing, repeated or outside, its action is unknown, or its title or comment is empty. Kept rumors apply in date order (the same second: by id): any participant adds, claims, assigns, unassigns and updates; claim = the claimer becomes the assignee; unclaim / unassign only clear the assignee when it is that person; only the author deletes (a delete by anyone else changes nothing). header = {open, assigned (of the open), done}. Outer [\"silent\",\"1\"] on every copy except the copy to the person an assign gives the to-do to, when that person is not its sender. Keys: me = pubkey of 32 bytes of 0x01 (as personal-todos.json), b = 0x02…, c = 0x03…, x = 0x04… (outside). Ids are NIP-01 hashes of the rumor (no sig). drop = null means kept; a dropped rumor’s drop is a reason in words for people, apps compare only kept (null) or dropped (non-null).",
+ "about": "To-dos in any private conversation (open-belfry/server CH-103, docs/encrypted.md §30b), extending personal-todos.json (a conversation of one). Written by belfry-webapp 2026-12-16 from src/core/convtodos.ts for web, iPhone and Android. The usual 2100 (content = title) / 2101 (e, action = claim | unclaim | working | idle | done | undone | assign | unassign | delete) / 2103 (e, content = comment) as RUMORS of a people conversation (format 3: one 8572 copy per person), p = every participant of the conversation (exactly that set), no h, no t. assign / unassign carry [\"to\", <account>]: exactly one, a participant. A rumor is dropped when its author is not a participant, its p are not exactly the conversation’s people, it has h or t, its to is missing, repeated or outside, its action is unknown, or its title or comment is empty. Kept rumors apply in date order (the same second: by id): any participant adds, claims, assigns, unassigns and updates; claim = the claimer becomes the assignee; unclaim / unassign only clear the assignee when it is that person; only the author deletes (a delete by anyone else changes nothing). header = {open, assigned (of the open), done}. A 2100 may carry [\"due\", <unix seconds>] as on a channel’s to-do: one tag of digits gives the to-do its due date (shown in after as due, absent when none); anything else is ignored and the to-do kept. Outer [\"silent\",\"1\"] on every copy except the copy to the person an assign gives the to-do to, when that person is not its sender. Keys: me = pubkey of 32 bytes of 0x01 (as personal-todos.json), b = 0x02…, c = 0x03…, x = 0x04… (outside). Ids are NIP-01 hashes of the rumor (no sig). drop = null means kept; a dropped rumor’s drop is a reason in words for people, apps compare only kept (null) or dropped (non-null).",
  "keys": {
   "me": "1b84c5567b126440995d3ed5aaba0565d71e1834604819ff9c17f5e9d5dd078f",
   "b": "4d4b6cd1361032ca9bd2aeb9d900aa4d45d9ead80ac9423374c451a7254d0766",
@@ -588,6 +588,87 @@
     },
     "header": {
      "open": 1,
+     "assigned": 0,
+     "done": 1
+    }
+   },
+   {
+    "name": "b adds a to-do with a due date",
+    "rumor": {
+     "pubkey": "4d4b6cd1361032ca9bd2aeb9d900aa4d45d9ead80ac9423374c451a7254d0766",
+     "created_at": 1797401400,
+     "kind": 2100,
+     "tags": [
+      [
+       "p",
+       "1b84c5567b126440995d3ed5aaba0565d71e1834604819ff9c17f5e9d5dd078f"
+      ],
+      [
+       "p",
+       "4d4b6cd1361032ca9bd2aeb9d900aa4d45d9ead80ac9423374c451a7254d0766"
+      ],
+      [
+       "p",
+       "531fe6068134503d2723133227c867ac8fa6c83c537e9a44c3c5bdbdcb1fe337"
+      ],
+      [
+       "due",
+       "1798004800"
+      ]
+     ],
+     "content": "Send the invoices",
+     "id": "d5c7eb669da326dedbeec4d2978fc8e879b1fb49f28bb8066a2a11b65f36343a"
+    },
+    "drop": null,
+    "after": {
+     "title": "Send the invoices",
+     "done": false,
+     "assignee": null,
+     "comments": 0,
+     "due": 1798004800
+    },
+    "header": {
+     "open": 2,
+     "assigned": 0,
+     "done": 1
+    }
+   },
+   {
+    "name": "a due tag that isn’t a number: the to-do is kept, without a due date",
+    "rumor": {
+     "pubkey": "531fe6068134503d2723133227c867ac8fa6c83c537e9a44c3c5bdbdcb1fe337",
+     "created_at": 1797401500,
+     "kind": 2100,
+     "tags": [
+      [
+       "p",
+       "1b84c5567b126440995d3ed5aaba0565d71e1834604819ff9c17f5e9d5dd078f"
+      ],
+      [
+       "p",
+       "4d4b6cd1361032ca9bd2aeb9d900aa4d45d9ead80ac9423374c451a7254d0766"
+      ],
+      [
+       "p",
+       "531fe6068134503d2723133227c867ac8fa6c83c537e9a44c3c5bdbdcb1fe337"
+      ],
+      [
+       "due",
+       "friday"
+      ]
+     ],
+     "content": "Water the plants",
+     "id": "9b45e17b0cc8a0e061e17c242d305d4f7616e84dca3a59a64490a9887016c568"
+    },
+    "drop": null,
+    "after": {
+     "title": "Water the plants",
+     "done": false,
+     "assignee": null,
+     "comments": 0
+    },
+    "header": {
+     "open": 3,
      "assigned": 0,
      "done": 1
     }

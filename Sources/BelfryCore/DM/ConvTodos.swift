@@ -51,7 +51,7 @@ public enum ConvTodos {
                 guard tasks[r.id] == nil else { continue }
                 var t = TodoTask(id: r.id, title: trimmed(r.content).sliceUnits(300), author: r.pubkey, pending: pending.contains(r.id), source: nil)
                 t.madeAt = r.createdAt
-                t.due = TodoDue.parse(r.tags)
+                t.due = due(r)
                 tasks[r.id] = t
                 order.append(r.id)
                 continue
@@ -105,6 +105,13 @@ public enum ConvTodos {
                 if verb == "delete" { return nil }
                 return Step(id: r.id, who: r.pubkey, verb: verb, task: task, title: title, to: one(r, "to"), at: r.createdAt)
             }
+    }
+
+    /// The 2100's due date: one `due` tag of digits only (a positive number); anything else is
+    /// ignored and the to-do kept (vectors/dm-todos.json, chat bc6d58d).
+    static func due(_ r: NostrEvent) -> Int? {
+        guard let v = one(r, "due"), !v.isEmpty, v.utf8.allSatisfy({ $0 >= 48 && $0 <= 57 }), let n = Int(v), n > 0 else { return nil }
+        return n
     }
 
     /// What the conversation's header shows: open, of them assigned, done.

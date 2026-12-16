@@ -2,7 +2,7 @@ import XCTest
 @testable import BelfryCore
 
 // To-dos in any private conversation (CH-103, encrypted.md §30b): vectors/dm-todos.json =
-// open-belfry/chat main 08cf133 (belfry-webapp, src/core/convtodos.ts), unchanged.
+// open-belfry/chat main bc6d58d (belfry-webapp, src/core/convtodos.ts; due dates added), unchanged.
 final class DmTodosTests: XCTestCase {
     private func runSteps(_ section: [String: Any]) throws {
         let people = section.strs("people")
@@ -22,6 +22,7 @@ final class DmTodosTests: XCTestCase {
                 XCTAssertEqual(t.done, after["done"] as? Bool, name)
                 XCTAssertEqual(t.assignee, after["assignee"] as? String, name)
                 XCTAssertEqual(t.comments.count, (after["comments"] as? NSNumber)?.intValue, name)
+                XCTAssertEqual(t.due, (after["due"] as? NSNumber)?.intValue, name)
             } else {
                 XCTAssertNil(t, name)
             }
@@ -86,6 +87,10 @@ final class DmTodosTests: XCTestCase {
         XCTAssertEqual(ConvTodos.fold([r], people: people).first?.due, 1_800_100_000)
         let bad = GiftWrap.rumor(kind: 2100, pubkey: me, tags: ConvTodos.tags(people, [["due", "soon"]]), content: "x", createdAt: 1_800_000_000)
         XCTAssertNil(ConvTodos.fold([bad], people: people).first?.due)
+        for v in ["+5", "-5", "0", "1.5", ""] {
+            let r = GiftWrap.rumor(kind: 2100, pubkey: me, tags: ConvTodos.tags(people, [["due", v]]), content: "x", createdAt: 1_800_000_000)
+            XCTAssertNil(ConvTodos.fold([r], people: people).first?.due, v)
+        }
         XCTAssertNil(ConvTodos.create(title: "x", people: people, me: me, at: 1).tags.first { $0.first == "due" })
     }
 
