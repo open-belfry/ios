@@ -600,6 +600,12 @@ enum Demo {
         // channels: the other screens keep their people), and a group of five
         let lina = signer("lina")
         engine.add([ev(lina, 0, now - 30 * day, [], "{\"name\":\"Lina Moreau\",\"nip05\":\"lina@demo.belfry.sh\"}")], verify: false)
+        // CH-103 (boards messages/dm-todos-*): to-dos in Lina's conversation, the group's, the
+        // agent's; first, before the slower e-mails (the screen opens once they are in)
+        let seedArgs = ProcessInfo.processInfo.arguments
+        if !reader, let i = seedArgs.firstIndex(of: "-screen"), i + 1 < seedArgs.count, seedArgs[i + 1].hasPrefix("dmtodos") {
+            await demoConvTodos(dms, me: me, lina: lina, ps: ps, now: now)
+        }
         try? await dms.demoDM(from: lina, text: "Can you bring the long ladder on Saturday?", at: now - 26 * 3600)
         try? await dms.demoSent(to: lina.pubkey, text: "Yes, I'll drop it at the hall at 8:30.", at: now - 26 * 3600 + 120)
         try? await dms.demoDM(from: lina, text: "Thanks! The key is under the blue pot.", at: now - 2 * 3600 - 600)
@@ -626,10 +632,6 @@ enum Demo {
             try? await dms.sendPersonal(PersonalTodos.create(title: "Renew the passport", me: me, at: now - 2 * 3600))
         }
         let args = ProcessInfo.processInfo.arguments
-        // CH-103 (boards messages/dm-todos-*): to-dos in Lina's conversation, the group's, the agent's
-        if !reader, let i = args.firstIndex(of: "-screen"), i + 1 < args.count, args[i + 1].hasPrefix("dmtodos") {
-            await demoConvTodos(dms, me: me, lina: lina, ps: ps, now: now)
-        }
         // the screenshots of a send that is not out yet (SPEC 19.50): my last message to Ana waits
         // a direct message with its sender's preview (canvas channels/og-dm; SPEC 19.69): the newest conversation
         if let i = args.firstIndex(of: "-screen"), i + 1 < args.count, args[i + 1] == "ogdm" {
