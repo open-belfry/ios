@@ -78,7 +78,9 @@ struct ConvTodosPulled: View {
     let conv: String
     let open: (String) -> Void
     let add: () -> Void
-    let assign: (TodoTask) -> Void
+    /// The screenshot of board dm-todos-assign: Assign to opens on the first to-do nobody is on.
+    var autoAssign = false
+    @State private var assigning: TodoTask?
 
     var body: some View {
         let all = model.convTodos(conv)
@@ -114,7 +116,7 @@ struct ConvTodosPulled: View {
                 .padding(.trailing, 16).padding(.leading, 6).padding(.vertical, 2)
                 .background(now ? Color.blue.opacity(0.08) : Color.clear)
                 .contextMenu {
-                    if !t.done { Button { assign(t) } label: { Label("Assign to…", systemImage: "person.crop.circle.badge.plus") } }
+                    if !t.done { Button { assigning = t } label: { Label("Assign to…", systemImage: "person.crop.circle.badge.plus") } }
                     if t.author == model.me {
                         Button(role: .destructive) { Task { await model.convTodo(t.id, conv: conv, "delete") } } label: { Label("Delete", systemImage: "trash") }
                     }
@@ -131,6 +133,12 @@ struct ConvTodosPulled: View {
         }
         .padding(.bottom, 8)
         .accessibilityIdentifier("dm-todos-pulled")
+        .sheet(item: $assigning) { t in ConvAssignSheet(conv: conv, t: t) }
+        .task {
+            guard autoAssign else { return }
+            try? await Task.sleep(nanoseconds: 700_000_000)
+            assigning = model.convTodos(conv).first { !$0.done && $0.assignee == nil }
+        }
     }
 
     private func summary(_ all: [TodoTask], _ agent: String?) -> String {

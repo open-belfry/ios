@@ -442,7 +442,6 @@ struct ConversationView: View {
     @State private var pull: PullLevel = .closed
     @State private var todoOpen: ConvTodoRoute?
     @State private var addingTodo = false
-    @State private var assigningTodo: TodoTask?
 
     /// Messages and device lines, in the order they happened.
     private enum Row: Identifiable {
@@ -749,7 +748,7 @@ struct ConversationView: View {
                         ConvTodosPulled(conv: conv,
                                         open: { id in close(); todoOpen = ConvTodoRoute(id: id) },
                                         add: { close(); addingTodo = true },
-                                        assign: { t in assigningTodo = t })
+                                        autoAssign: model.launch.screen == "dmtodosassign")
                             .background(GeometryReader { g in Color.clear.preference(key: PDHeightKey.self, value: g.size.height) })
                     }
                     .scrollBounceBehavior(.basedOnSize)
@@ -757,7 +756,6 @@ struct ConversationView: View {
             }
         }
         .sheet(isPresented: $addingTodo) { NewConvTodoSheet(conv: conv) }
-        .sheet(item: $assigningTodo) { t in ConvAssignSheet(conv: conv, t: t) }
         .alert("Not saved", isPresented: Binding(get: { model.personalError != nil && !Notes.isNotes(conv, me: model.me) }, set: { if !$0 { model.personalError = nil } })) {
             Button("OK", role: .cancel) {}
         } message: { Text(model.personalError ?? "") }
@@ -768,13 +766,7 @@ struct ConversationView: View {
             try? await Task.sleep(nanoseconds: 900_000_000)
             if screen.hasSuffix("pulled") { togglePull() }
             if screen.hasSuffix("add") { addingTodo = true }
-            if screen == "dmtodosassign" {
-                togglePull()
-                for _ in 0..<10 where assigningTodo == nil {
-                    try? await Task.sleep(nanoseconds: 400_000_000)
-                    assigningTodo = model.convTodos(conv).first { !$0.done && $0.assignee == nil }
-                }
-            }
+            if screen == "dmtodosassign" { togglePull() }
         }
         .navigationDestination(isPresented: $encryption) { EncryptionScreen(conv: conv) }
         .lockPathSheet(.e2e, isPresented: $e2eLock, who: conv)
