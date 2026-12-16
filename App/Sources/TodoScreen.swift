@@ -56,7 +56,14 @@ struct TodoRow: View {
 
     private var line: String {
         let who = model.derive.todoWho(t)
-        guard let subtitle else { return who }
+        guard let subtitle else {
+            // Done today (CH-104, board todos/channel-todos): who ticked it and when, "Emma Lind · 10:15"
+            if t.done, let at = t.doneAt {
+                let by = model.derive.todoDoneBy(group, t)?.by ?? t.assignee
+                return (by.map { $0 == model.me ? "You" : model.name($0) }.map { $0 + " · " } ?? "") + Format.time(at)
+            }
+            return who
+        }
         if subtitleOnly { return subtitle }
         return t.assignee == nil ? subtitle : subtitle + " · " + who
     }
