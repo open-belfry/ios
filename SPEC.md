@@ -3096,6 +3096,11 @@ to a member (never a guest, an agent, guest mode or the reader); elsewhere nothi
   first and chosen, then my channels and groups.
 - The first build that reads them opens again, once, every format 3 copy of mine it had marked seen
   (kv `dm-personal-reread`), and takes only their to-do rumors from them.
+- **CH-104** (server requirements 14bb722, 2026-12-16; boards todos/channel-todos, todos/my-todos):
+  a done to-do stays in a channel's To-dos and in My to-dos under "Done today" until midnight of
+  the day it was done, this phone's time zone; then only its activity line and its own screen keep
+  it. My to-dos' "Done today": personal ones, and channel ones on me or ticked by me, latest first,
+  "#Channel · you, 10:42" (`TodoTask.doneToday`). A conversation's pulled list follows with CH-103.
 
 - **CH-103** (encrypted.md §30b, server 3747aa5; 2026-12-16): to-dos in any people conversation. The
   same rumors with `p` = every participant (exactly that set), no `h`, no `t`; 2101 actions claim,

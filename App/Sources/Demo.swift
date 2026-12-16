@@ -574,6 +574,15 @@ enum Demo {
                 evs.append(ev(ps[who]!, 7, now - 1200, Actions.react("general", messageId: done[0].id, author: ps["ben"]!.pubkey, emoji: "🎉", kind: 2101).tags, "🎉"))
             }
         }
+        // CH-104 (boards todos/channel-todos, todos/my-todos): one I ticked off today, so the lists
+        // show "Done today" (after midnight, before the shot; the compost one was done yesterday)
+        if ProcessInfo.processInfo.arguments.contains(where: { ["todos", "mytodos"].contains($0) }) {
+            let at = max(Int(Calendar.current.startOfDay(for: Date(timeIntervalSince1970: TimeInterval(now))).timeIntervalSince1970) + 120, now - 2400)
+            let drill = ev(ps["ben"]!, 2100, at - 90, Actions.addTask("general", title: "Return Ben's drill").tags, "Return Ben's drill")
+            evs.append(drill)
+            evs.append(ev(you, 2101, at - 60, Actions.taskAction("general", taskId: drill.id, action: "claim").tags))
+            evs.append(ev(you, 2101, at, Actions.taskAction("general", taskId: drill.id, action: "done").tags))
+        }
         // ---- end of the to-do block ----
         // receipts (docs/receipts.md §2; canvas messages/ticks-sheet-group): Sam's question in the
         // repair café, and the others' 38576 for screens receiptssome / receiptsall / receiptsoff
