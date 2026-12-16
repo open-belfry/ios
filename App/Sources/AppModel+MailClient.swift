@@ -140,12 +140,13 @@ extension AppModel {
     static let demoFolders = ["kitchen@demo.belfry.sh", "garden@demo.belfry.sh"]
     static let demoFolderNames = ["kitchen@demo.belfry.sh": "Kitchen crew", "garden@demo.belfry.sh": "Garden"]
 
-    /// Off for the screens that start from off; on with two passwords otherwise.
+    /// Off for the screens that start from off; on with two passwords otherwise (setup too: it sits
+    /// on Mail client as it is once a password was made).
     func demoMailClient() -> MailClientStatus {
         let screen = launch.screen ?? ""
         let address = myAddress ?? "sam@demo.belfry.sh"
         let server = MailClientServer.from(config: config.imap ?? MailClientConfig(host: "demo.belfry.sh"), username: address)
-        if ["mailclientaccount", "mailclientoff", "mailclientname", "mailclientpassword", "mailclientcopied", "mailclientsetup"].contains(screen) {
+        if ["mailclientaccount", "mailclientoff", "mailclientname", "mailclientpassword", "mailclientcopied"].contains(screen) {
             return MailClientStatus(available: true, on: false, address: address, server: server, passwords: [], folders: [])
         }
         let now = Int.now

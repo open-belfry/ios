@@ -32,7 +32,10 @@ enum MailShotRoute: Hashable {
     static func steps(_ screen: String) -> [MailShotRoute] {
         switch screen {
         case "mailclientname", "mailclientpassword", "mailclientcopied": return [.flow(first: true)]
-        case "mailclientsetup": return [.flow(first: true), .setup(name: MailClientWords.suggestions[0])]
+        // Set up alone on Mail client: the three-screen path (New password under it) never showed
+        // Mail client at all (run 49928360694), likely New password's own navigationDestination(isPresented:)
+        // below the top of a path-driven stack
+        case "mailclientsetup": return [.setup(name: MailClientWords.suggestions[0])]
         case "mailclientmore", "mailclientunlockwrong": return [.flow(first: false)]
         case "mailclientdetails": return [.setup(name: nil)]
         default: return []
@@ -448,7 +451,6 @@ struct MailPasswordFlow: View {
         case "mailclientpassword", "mailclientcopied", "mailclientsetup":
             made = MailClientMade(password: AppModel.demoPassword, name: MailClientWords.suggestions[0], server: model.mailClientServer)
             copied = screen == "mailclientcopied"
-            // mailclientsetup: the setup screen is already on the path above this one (MailShotRoute)
         default: break
         }
     }
