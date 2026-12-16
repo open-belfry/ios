@@ -8,22 +8,32 @@ import SwiftUI
 
 struct ConvTodoRoute: Hashable, Identifiable { let id: String }
 
-/// "3 open · 1 on you · Lina on 1 · 1 done": the first part in blue (as e-mails are), then grey.
+/// Under the name: the to-do icon and the number of open ones, blue when one is on me; with an
+/// agent that is on one now, its live ring and the number in orange (board messages/dm-todos-header,
+/// -agent; Xavier, 16 Dec).
 struct ConvTodoHeaderLine: View {
     @EnvironmentObject var model: AppModel
     let conv: String
     var body: some View {
-        let parts = model.convTodoLine(conv)
-        if !parts.isEmpty {
-            HStack(spacing: 3) {
-                ForEach(Array(parts.enumerated()), id: \.offset) { i, p in
-                    if i > 0 { Text("·").foregroundStyle(.secondary) }
-                    Text(p).foregroundStyle(i == 0 ? Color.blue : Color.secondary)
+        if let c = model.convTodoCount(conv) {
+            HStack(spacing: 4) {
+                if c.agentOn {
+                    ZStack {
+                        Circle().stroke(Color.orange.opacity(0.25), lineWidth: 2)
+                        Circle().trim(from: 0, to: 0.33).stroke(Color.orange, style: StrokeStyle(lineWidth: 2, lineCap: .round))
+                            .rotationEffect(.degrees(-90))
+                    }
+                    .frame(width: 11, height: 11)
+                } else {
+                    Image(systemName: "checkmark.circle").foregroundStyle(.secondary)
                 }
+                Text("\(c.open)").fontWeight(.semibold)
+                    .foregroundStyle(c.agentOn ? Color.orange : c.onMe ? Color.blue : Color.secondary)
                 Image(systemName: "chevron.down").font(.system(size: 8, weight: .bold)).foregroundStyle(.tertiary)
             }
             .font(.caption2.weight(.medium)).lineLimit(1)
-            .accessibilityElement(children: .combine)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(c.open == 1 ? "1 open to-do" : "\(c.open) open to-dos")
             .accessibilityHint("Shows the to-dos")
             .accessibilityIdentifier("dm-todo-line")
         }

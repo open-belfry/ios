@@ -65,28 +65,16 @@ extension AppModel {
         }
     }
 
-    /// The header's line: "3 open · 1 on you · Lina on 1 · 1 done" (boards dm-todos-header, group).
-    /// An agent's conversation: "Working on 1 of 5 · 2 done" (dm-todos-agent).
-    func convTodoLine(_ conv: String) -> [String] {
-        let all = convTodos(conv)
-        guard !all.isEmpty else { return [] }
-        let open = all.filter { !$0.done }
-        let done = all.filter(\.doneToday)
-        if let agent = convAgent(conv) {
-            let now = open.filter { $0.assignee == agent && $0.claimed }.count
-            var out = [now > 0 ? "Working on \(now) of \(all.count)" : "\(open.count) open"]
-            if !done.isEmpty { out.append("\(done.count) done") }
-            return out
-        }
-        var out = ["\(open.count) open"]
-        let mine = open.filter { $0.assignee == me }.count
-        if mine > 0 { out[0] += " · \(mine) on you" }
-        let others = Dictionary(grouping: open.compactMap(\.assignee).filter { $0 != me }, by: { $0 })
-        for (pk, n) in others.sorted(by: { $0.value.count > $1.value.count }).prefix(1) {
-            out.append("\(todoFirst(pk)) on \(n.count)")
-        }
-        if !done.isEmpty { out.append("\(done.count) done") }
-        return out
+    /// The header's count (Xavier, 16 Dec: "just the todo icon and number of open ones"; board
+    /// messages/dm-todos-header): the open ones, whether one is on me (the number in blue), and
+    /// for an agent whether it is on one now (its live ring). nil: no to-do here today.
+    func convTodoCount(_ conv: String) -> (open: Int, onMe: Bool, agentOn: Bool)? {
+        let shown = ConvTodoWords.ordered(convTodos(conv))
+        guard !shown.isEmpty else { return nil }
+        let open = shown.filter { !$0.done }
+        let agent = convAgent(conv)
+        return (open.count, open.contains { $0.assignee == me },
+                agent.map { a in open.contains { $0.assignee == a && $0.claimed } } ?? false)
     }
 
     /// The agent of a one-to-one conversation with an agent; nil otherwise.
