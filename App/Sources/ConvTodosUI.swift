@@ -31,7 +31,7 @@ struct ConvTodoHeaderLine: View {
 }
 
 /// Where a to-do stands, in words: "on it", "up next", "Nobody yet", "done 9:30".
-enum ConvTodoWords {
+@MainActor enum ConvTodoWords {
     static func state(_ model: AppModel, _ t: TodoTask, agent: String? = nil, since: Int? = nil) -> String {
         let s = bare(model, t, agent: agent, since: since)
         guard !t.done, let due = t.due else { return s }

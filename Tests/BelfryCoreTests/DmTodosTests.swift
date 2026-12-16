@@ -66,7 +66,8 @@ final class DmTodosTests: XCTestCase {
             let rumors = try sec.list("steps").map { try event($0["rumor"]) }
             let live = Set(ConvTodos.fold(rumors, people: people).map(\.id))
             let steps = ConvTodos.steps(rumors.reversed(), people: people)
-            XCTAssertFalse(steps.isEmpty, key)
+            // a section whose to-dos end deleted has no lines at all
+            XCTAssertEqual(steps.isEmpty, live.isEmpty, key)
             XCTAssertEqual(steps.map(\.at), steps.map(\.at).sorted(), key)
             for st in steps {
                 XCTAssertTrue(live.contains(st.task), key)
