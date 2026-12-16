@@ -357,7 +357,7 @@ final class AppModel: ObservableObject {
     var channelCountsCache: (version: Int, outbox: Int, map: [String: ChannelCounts])?
     var receiptPeopleCache: (version: Int, outbox: Int, map: [String: (people: [String], count: Int)])?
     var myGroupsCache: (version: Int, outbox: Int, list: [Channel])?
-    var myTodosCache: (version: Int, outbox: Int, value: (onMe: [TodoRef], open: [TodoRef]))?
+    var myTodosCache: (version: Int, outbox: Int, day: Int, value: (onMe: [TodoRef], open: [TodoRef], doneToday: [TodoRef]))?
     var guestUntilCache: (version: Int, outbox: Int, date: Date?)?
     var whoisAnsweredCache: (engine: ObjectIdentifier, set: Set<String>)?
     var settingsSeenCache: (engine: ObjectIdentifier, id: String?)?

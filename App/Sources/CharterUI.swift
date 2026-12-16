@@ -292,13 +292,15 @@ struct MyTodosView: View {
         let _ = model.version
         let t = model.myTodos
         List {
-            if t.onMe.isEmpty && t.open.isEmpty {
+            if t.onMe.isEmpty && t.open.isEmpty && t.doneToday.isEmpty {
                 ContentUnavailableView("No to-dos", systemImage: "checkmark.circle",
                                        description: Text("To-dos made in your channels and groups show here."))
                     .listRowBackground(Color.clear)
             }
             if !t.onMe.isEmpty { Section("On you") { ForEach(t.onMe) { r in TodoLine(ref: r) { go(r) } } } }
             if !t.open.isEmpty { Section("Open · nobody on it yet") { ForEach(t.open) { r in TodoLine(ref: r) { go(r) } } } }
+            // CH-104: done today stays until midnight
+            if !t.doneToday.isEmpty { Section("Done today") { ForEach(t.doneToday) { r in TodoLine(ref: r) { go(r) } } } }
         }
         .listStyle(.insetGrouped)
         .navigationTitle("My to-dos")
@@ -335,7 +337,16 @@ private struct TodoLine: View {
         // "Just me" where a channel's name goes (CH-102); it is always mine, so nothing more
         let personal = PersonalTodos.isPlace(ref.group)
         let name = personal ? PersonalTodos.label : model.derive.label(ref.group)
-        TodoRow(t: ref.task, group: ref.group, subtitle: name, subtitleOnly: personal, open: open)
+        TodoRow(t: ref.task, group: ref.group, subtitle: name + doneWords(personal), subtitleOnly: personal || ref.task.done, open: open)
+    }
+
+    /// Done today (CH-104, board todos/my-todos): " · you, 10:42"; personal ones only the time.
+    private func doneWords(_ personal: Bool) -> String {
+        guard ref.task.done, let at = ref.task.doneAt else { return "" }
+        if personal { return " · " + Format.time(at) }
+        let by = model.derive.todoDoneBy(ref.group, ref.task)?.by ?? ref.task.assignee
+        let who = by.map { $0 == model.me ? "you" : model.firstName($0) }
+        return " · " + (who.map { $0 + ", " } ?? "") + Format.time(at)
     }
 }
 

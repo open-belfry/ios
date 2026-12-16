@@ -3096,6 +3096,11 @@ to a member (never a guest, an agent, guest mode or the reader); elsewhere nothi
   first and chosen, then my channels and groups.
 - The first build that reads them opens again, once, every format 3 copy of mine it had marked seen
   (kv `dm-personal-reread`), and takes only their to-do rumors from them.
+- **CH-104** (server requirements 14bb722, 2026-12-16; boards todos/channel-todos, todos/my-todos):
+  a done to-do stays in a channel's To-dos and in My to-dos under "Done today" until midnight of
+  the day it was done, this phone's time zone; then only its activity line and its own screen keep
+  it. My to-dos' "Done today": personal ones, and channel ones on me or ticked by me, latest first,
+  "#Channel · you, 10:42" (`TodoTask.doneToday`). A conversation's pulled list follows with CH-103.
 
 ### 19.77 Activity lines in a channel's feed, folding and reactions (iOS, 2026-11-30; the lead's one rule for iOS, Android and the web; requirements UI-45, CH-85, CH-86; boards channels/activity-*; `vectors/activity.json` written here: copy it to Android and the web)
 
