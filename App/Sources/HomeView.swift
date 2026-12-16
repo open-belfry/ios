@@ -108,7 +108,7 @@ private struct MemberHome: View {
 /// To-dos · Mentions · Messages: three tiles, each pushes its list.
 private struct HomeTiles: View {
     @EnvironmentObject var model: AppModel
-    let todos: (onMe: [TodoRef], open: [TodoRef])
+    let todos: (onMe: [TodoRef], open: [TodoRef], doneToday: [TodoRef])
 
     var body: some View {
         HStack(spacing: 10) {

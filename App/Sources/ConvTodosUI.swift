@@ -64,11 +64,11 @@ struct ConvTodoHeaderLine: View {
     static func since(_ steps: [ConvTodos.Step], _ t: TodoTask) -> Int? {
         steps.last { $0.task == t.id && $0.verb == "claim" && $0.who == t.assignee }?.at
     }
-    /// The order of the pulled list: on it, up next, nobody, then done today (done ones stay
-    /// until midnight).
+    /// The order of the pulled list: on it, up next, nobody, then done today (CH-104: done ones
+    /// stay until midnight, under "Done today").
     static func ordered(_ todos: [TodoTask]) -> [TodoTask] {
         func rank(_ t: TodoTask) -> Int { t.done ? 3 : t.assignee == nil ? 2 : t.claimed ? 0 : 1 }
-        return todos.filter { !$0.done || Calendar.current.isDateInToday(Date(timeIntervalSince1970: TimeInterval($0.doneAt ?? 0))) }
+        return todos.filter { !$0.done || $0.doneToday }
             .enumerated().sorted { (rank($0.element), $0.offset) < (rank($1.element), $1.offset) }.map(\.element)
     }
 }
@@ -98,6 +98,10 @@ struct ConvTodosPulled: View {
             .padding(.horizontal, 16).padding(.top, 8).padding(.bottom, 4)
             ForEach(list) { t in
                 let now = agent != nil && t.assignee == agent && t.claimed && !t.done
+                if t.done && t.id == list.first(where: \.done)?.id {
+                    Text("Done today").font(.footnote.weight(.semibold)).foregroundStyle(.secondary)
+                        .padding(.horizontal, 16).padding(.top, 10).padding(.bottom, 2)
+                }
                 HStack(spacing: 4) {
                     TodoTick(t: t, group: place)
                     Button { open(t.id) } label: {

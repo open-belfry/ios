@@ -71,7 +71,7 @@ extension AppModel {
         let all = convTodos(conv)
         guard !all.isEmpty else { return [] }
         let open = all.filter { !$0.done }
-        let done = all.filter { $0.done && Calendar.current.isDateInToday(Date(timeIntervalSince1970: TimeInterval($0.doneAt ?? 0))) }
+        let done = all.filter(\.doneToday)
         if let agent = convAgent(conv) {
             let now = open.filter { $0.assignee == agent && $0.claimed }.count
             var out = [now > 0 ? "Working on \(now) of \(all.count)" : "\(open.count) open"]

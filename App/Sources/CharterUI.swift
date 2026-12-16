@@ -292,13 +292,15 @@ struct MyTodosView: View {
         let _ = model.version
         let t = model.myTodos
         List {
-            if t.onMe.isEmpty && t.open.isEmpty {
+            if t.onMe.isEmpty && t.open.isEmpty && t.doneToday.isEmpty {
                 ContentUnavailableView("No to-dos", systemImage: "checkmark.circle",
                                        description: Text("To-dos made in your channels and groups show here."))
                     .listRowBackground(Color.clear)
             }
             if !t.onMe.isEmpty { Section("On you") { ForEach(t.onMe) { r in TodoLine(ref: r) { go(r) } } } }
             if !t.open.isEmpty { Section("Open · nobody on it yet") { ForEach(t.open) { r in TodoLine(ref: r) { go(r) } } } }
+            // CH-104: done today stays until midnight
+            if !t.doneToday.isEmpty { Section("Done today") { ForEach(t.doneToday) { r in TodoLine(ref: r) { go(r) } } } }
         }
         .listStyle(.insetGrouped)
         .navigationTitle("My to-dos")
