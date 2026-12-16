@@ -173,8 +173,10 @@ struct TodosTab: View {
                               secondary: { pk in TodoAssign.onWords(model.derive, id, pk) },
                               assign: { pk in if t.assignee != pk { model.assignTodo(t, in: id, to: pk) } })
         }
-        let done = tasks.filter(\.done)
-        if !done.isEmpty { Section("Done") { ForEach(done) { t in TodoRow(t: t, group: id) { open(t) } } } }
+        // CH-104: a done to-do stays here until midnight (this phone's time), then only its
+        // activity line and its own screen keep it
+        let done = tasks.filter(\.doneToday)
+        if !done.isEmpty { Section("Done today") { ForEach(done) { t in TodoRow(t: t, group: id) { open(t) } } } }
     }
 }
 

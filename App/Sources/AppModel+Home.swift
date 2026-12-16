@@ -27,20 +27,28 @@ enum CalendarList: String, CaseIterable, Hashable {
 
 extension AppModel {
     /// To-dos in the channels and groups I'm in: on me first, then open ones nobody took. My
-    /// personal to-dos (CH-102, "Just me") are on me, first.
-    var myTodos: (onMe: [TodoRef], open: [TodoRef]) {
+    /// personal to-dos (CH-102, "Just me") are on me, first. Then, CH-104, the ones done today
+    /// that were mine (on me, or I ticked them), latest first: they leave the list at midnight.
+    var myTodos: (onMe: [TodoRef], open: [TodoRef], doneToday: [TodoRef]) {
         let ev = engine?.outboxVersion ?? -1
-        if let c = myTodosCache, c.version == version, c.outbox == ev { return c.value }
+        let day = Int(Calendar.current.startOfDay(for: Date()).timeIntervalSince1970)
+        if let c = myTodosCache, c.version == version, c.outbox == ev, c.day == day { return c.value }
         let d = derive
-        var onMe = personalTodos.filter { !$0.done }.reversed().map { TodoRef(group: PersonalTodos.place, task: $0) }
+        let personal = personalTodos
+        var onMe = personal.filter { !$0.done }.reversed().map { TodoRef(group: PersonalTodos.place, task: $0) }
         var open = [TodoRef]()
+        var done = personal.filter(\.doneToday).map { TodoRef(group: PersonalTodos.place, task: $0) }
         for g in d.groups() where !Derive.hiddenPlace(g.id) && d.inChannel(g, me) {
-            for t in d.tasks(g.id) where !t.done {
-                if t.assignee == me { onMe.append(TodoRef(group: g.id, task: t)) } else if t.assignee == nil { open.append(TodoRef(group: g.id, task: t)) }
+            for t in d.tasks(g.id) {
+                if t.done {
+                    if t.doneToday && (t.assignee == me || d.todoDoneBy(g.id, t)?.by == me) { done.append(TodoRef(group: g.id, task: t)) }
+                } else if t.assignee == me { onMe.append(TodoRef(group: g.id, task: t)) } else if t.assignee == nil { open.append(TodoRef(group: g.id, task: t)) }
             }
         }
-        myTodosCache = (version, ev, (onMe, open))
-        return (onMe, open)
+        done.sort { ($0.task.doneAt ?? 0) > ($1.task.doneAt ?? 0) }
+        let value = (onMe: onMe, open: open, doneToday: done)
+        myTodosCache = (version, ev, day, value)
+        return value
     }
 
     /// The listed channels and groups with something unread, newest activity first.
@@ -171,4 +179,10 @@ extension AppModel {
         let base = d.group(generalId)?.members ?? []
         return Set(base.filter { !d.isGuest($0) && !d.isAgent($0) })
     }
+}
+
+extension TodoTask {
+    /// CH-104: done today, in this phone's time zone. A done to-do stays in the to-do lists under
+    /// "Done today" until midnight; after that only its activity line and its own screen keep it.
+    var doneToday: Bool { done && Calendar.current.isDateInToday(Date(timeIntervalSince1970: TimeInterval(doneAt ?? 0))) }
 }
