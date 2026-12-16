@@ -574,6 +574,9 @@ public final class DirectMessages: @unchecked Sendable {
         onChange?()
         if engine.localOnly { return }
         do {
+            // never the old way (gift wrap, sealed v1): a to-do goes only in format 3 (the lead,
+            // 2026-12-16: a conversation that isn't format 3 offers no To-do)
+            guard let enc, await enc.sendFormat() == 3 else { throw EncEngine.Held.format }
             try await deliver(rumor, to: people.filter { $0 != me }, conv: conv, silentFor: { ConvTodos.silentCopy(rumor, recipient: $0) })
         } catch {
             lock.lock(); personal[rumor.id] = nil; personalPending.remove(rumor.id); lock.unlock()
