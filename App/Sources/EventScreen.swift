@@ -1106,42 +1106,100 @@ extension View {
     }
 }
 
-/// An event's address (Xavier, 2026-11-22: "When showing the url, make it horizontally scrollable
-/// if necessary and below: Copy url, Share, QR"; board events/event-full-top): the URL on one
-/// line that scrolls sideways, then one row Copy · Share · QR.
-/// One link of an event: its name, the address on one line, then its buttons.
+/// One link of an event: its name, then the address on one line in a grey field (no "https://",
+/// cut with … at its end) with three small round icons at its end: Copy, Share, QR
+/// (Xavier, 2026-12-16; boards events/event-full-top, meeting-full, meeting-full-started).
 struct EventLinkRow: View {
     enum Kind { case outside, ours(String) }
     let title: String
     let url: String
     let kind: Kind
     @State private var qr = false
+    @State private var copied = false
     @Environment(\.openURL) private var openURL
     @EnvironmentObject var model: AppModel
 
     var body: some View {
-        HStack(spacing: 10) {
-            VStack(alignment: .leading, spacing: 2) {
-                Text(title).font(.subheadline.weight(.semibold))
-                Text(url.replacingOccurrences(of: "https://", with: "")).font(.footnote).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
-            }
-            Spacer(minLength: 8)
-            switch kind {
-            case .outside:
+        switch kind {
+        case .outside:
+            HStack(spacing: 10) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(title).font(.subheadline.weight(.semibold))
+                    Text(shown).font(.footnote).foregroundStyle(.secondary).lineLimit(1).truncationMode(.tail)
+                }
+                Spacer(minLength: 8)
                 Button { if let u = URL(string: url) { openURL(u) } } label: { Image(systemName: "arrow.up.right.square").font(.body) }
                     .buttonStyle(.bordered).accessibilityLabel("Open the event website").accessibilityIdentifier("event-website")
-            case .ours(let name):
-                CopyIconButton(text: url)
-                    .buttonStyle(.bordered).disabled(url.isEmpty)
-                Button { hideKeyboard(); qr = true } label: { Image(systemName: "qrcode") }
-                    .buttonStyle(.bordered).disabled(url.isEmpty)
-                    .accessibilityLabel("Show the QR code").accessibilityIdentifier("event-qr")
-                    .sheet(isPresented: $qr) { EventQRSheet(url: url, title: name) }
-                    // screenshots: after the level and the scroll (a sheet asked mid-push is lost)
-                    .task { if model.launch.screen == "eventqr" { try? await Task.sleep(nanoseconds: 2_200_000_000); qr = true } }
             }
+            .padding(.horizontal, 16).padding(.vertical, 8)
+        case .ours(let name):
+            VStack(alignment: .leading, spacing: 6) {
+                Text(title).font(.subheadline.weight(.semibold))
+                // Xavier, 16 Dec ("make those small icons to copy and share"; boards events/event-full-top,
+                // meeting-full, meeting-full-started): the address on one line in a grey field, cut at
+                // its end, and three small round icons at its end
+                HStack(spacing: 6) {
+                    Text(shown).font(.subheadline).foregroundStyle(.secondary)
+                        .lineLimit(1).truncationMode(.tail)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    if copied {
+                        Text("Copied").font(.footnote.weight(.semibold)).foregroundStyle(.green)
+                            .transition(.opacity)
+                    }
+                    EventLinkIcon(symbol: copied ? "checkmark" : "doc.on.doc", tint: copied ? .green : .primary) {
+                        guard !copied else { return }
+                        UIPasteboard.general.string = url
+                        withAnimation(.easeOut(duration: 0.15)) { copied = true }
+                        DispatchQueue.main.asyncAfter(deadline: .now() + 2) { withAnimation { copied = false } }
+                    }
+                    .sensoryFeedback(.success, trigger: copied) { _, new in new }
+                    .accessibilityLabel(copied ? "Copied" : "Copy link").accessibilityIdentifier("event-copy")
+                    if let u = URL(string: url) {
+                        ShareLink(item: u, subject: Text(name)) { EventLinkIcon.face("square.and.arrow.up", tint: .primary) }
+                            .buttonStyle(.plain)
+                            .accessibilityLabel("Share").accessibilityIdentifier("event-share")
+                    }
+                    EventLinkIcon(symbol: "qrcode", tint: .primary) { hideKeyboard(); qr = true }
+                        .accessibilityLabel("QR code").accessibilityIdentifier("event-qr")
+                        .sheet(isPresented: $qr) { EventQRSheet(url: url, title: name) }
+                        // screenshots: after the level and the scroll (a sheet asked mid-push is lost)
+                        .task { if model.launch.screen == "eventqr" { try? await Task.sleep(nanoseconds: 2_200_000_000); qr = true } }
+                }
+                .padding(.leading, 12).padding(.trailing, 4).padding(.vertical, 4)
+                .background(Color(.secondarySystemFill), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                .disabled(url.isEmpty)
+            }
+            .padding(.horizontal, 16).padding(.vertical, 8)
         }
-        .padding(.horizontal, 16).padding(.vertical, 8)
+    }
+
+    /// The address without its scheme (never "https://").
+    private var shown: String {
+        var s = url
+        for p in ["https://", "http://"] where s.hasPrefix(p) { s.removeFirst(p.count) }
+        return s
+    }
+}
+
+/// One of the address's small round icon buttons (38 pt).
+struct EventLinkIcon: View {
+    let symbol: String
+    let tint: Color
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) { Self.face(symbol, tint: tint) }
+            .buttonStyle(.plain)
+    }
+
+    static func face(_ symbol: String, tint: Color) -> some View {
+        Image(systemName: symbol)
+            .font(.system(size: 15, weight: .semibold))
+            .foregroundStyle(tint)
+            .contentTransition(.symbolEffect(.replace))
+            .frame(width: 38, height: 38)
+            .background(Color(.systemBackground), in: Circle())
+            .contentShape(Circle())
     }
 }
 
