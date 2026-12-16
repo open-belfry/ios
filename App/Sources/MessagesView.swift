@@ -191,8 +191,8 @@ struct MessagesView: View {
                 Task { @MainActor in
                     let want: Set<String> = screen.hasPrefix("dmtodosgroup") ? [Demo.signer("lina").pubkey, Demo.signer("ben").pubkey]
                         : screen.hasPrefix("dmtodosagent") ? [Demo.signer("helper").pubkey] : [Demo.signer("lina").pubkey]
-                    for _ in 0..<12 {
-                        try? await Task.sleep(nanoseconds: 600_000_000)
+                    for _ in 0..<40 {
+                        try? await Task.sleep(nanoseconds: 150_000_000)
                         let pick = (model.dms?.threads() ?? []).first { !MailThreads.isMail($0.conv) && Set(MailThreads.peers($0.conv).filter { $0 != model.me }) == want }?.conv
                         if let pick, !model.convTodos(pick).isEmpty { navigate(pick); return }
                     }
@@ -522,6 +522,8 @@ struct ConversationView: View {
             if s.verb == "working" || s.verb == "idle" { continue }
             // given by its maker as it was made (or to themselves): the card already says who is on it
             if s.verb == "assign", s.to == s.who || madeAt[s.task].map({ $0.who == s.who && s.at - $0.at < 60 }) == true { continue }
+            // taken by its maker as it was made: the card says "on it"
+            if s.verb == "claim", madeAt[s.task].map({ $0.who == s.who && s.at - $0.at < 120 }) == true { continue }
             let t = todos[s.task]
             let now = agent != nil && s.who == agent && s.verb == "claim" && t?.done == false && t?.assignee == agent
             out.append(.steps([s], now: now))

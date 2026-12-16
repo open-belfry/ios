@@ -46,7 +46,11 @@ struct ConvTodoHeaderLine: View {
         return d.formatted(.dateTime.day().month(.abbreviated))
     }
     private static func bare(_ model: AppModel, _ t: TodoTask, agent: String?, since: Int?) -> String {
-        if t.done { return (t.assignee.map { model.todoFirst($0) + " · " } ?? "") + "done " + clock(t.doneAt) }
+        if t.done {
+            // an agent's own steps: "Done 9:39" (board dm-todos-agent-pulled)
+            if agent != nil, t.assignee == agent { return "Done " + clock(t.doneAt) }
+            return (t.assignee.map { model.todoFirst($0) + " · " } ?? "") + "done " + clock(t.doneAt)
+        }
         guard let a = t.assignee else { return "Nobody yet" }
         if t.claimed { return a == agent ? "Working on it now" + (since.map { " · since " + clock($0) } ?? "") : model.todoFirst(a) + " · on it" + (since.map { " since " + clock($0) } ?? "") }
         return (a == agent ? model.name(a) : model.todoFirst(a)) + " · up next"
@@ -204,7 +208,8 @@ struct ConvTodoStepLine: View {
     private func words(_ s: ConvTodos.Step) -> AttributedString {
         func b(_ x: String) -> AttributedString { var a = AttributedString(x); a.swiftUI.font = .footnote.weight(.semibold); a.swiftUI.foregroundColor = .primary; return a }
         func p(_ x: String) -> AttributedString { AttributedString(x) }
-        let who = b(s.who == model.me ? "You" : model.name(s.who))
+        // first names, as the boards: "Lina is on Book the hall" (an agent keeps its whole name)
+        let who = b(s.who == model.me ? "You" : model.derive.isAgent(s.who) ? model.name(s.who) : model.firstName(s.who))
         if steps.count > 1 { return who + p(" made \(steps.count) to-dos") }
         let title = b(s.title)
         switch s.verb {
