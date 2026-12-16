@@ -314,6 +314,20 @@ shot 210d-steward-delete stewarddelete light
 shot 65e-cohost-banner cohostbanner light
 shot 65f-cohost-banner-dark cohostbanner dark
 shot 65g-cohost-accepted cohostaccepted light
+# 2026-12-16 discount codes for an event (EV-73, boards events/codes-*, events/code-*)
+shot 65h-codes codes light
+shot 65i-codes-dark codes dark
+shot 65j-codes-empty codesempty light
+shot 65k-codes-new codesnew light
+shot 65l-codes-new-dark codesnew dark
+shot 65m-codes-new-taken codesnewtaken light
+shot 65n-codes-detail codesdetail light
+shot 65o-codes-paused codespaused light
+shot 65p-codes-delete codesdelete light
+shot 65q-checkout-code checkoutcode light
+shot 65r-checkout-code-applied checkoutcodeapplied light
+shot 65s-checkout-code-applied-dark checkoutcodeapplied dark
+shot 65t-checkout-code-paused checkoutcodepaused light
 shot 65d-event-invite eventinvite light
 shot 66-event-photos eventphotos light
 shot 67-event-people eventpeople light

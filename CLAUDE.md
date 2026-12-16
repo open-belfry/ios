@@ -463,3 +463,12 @@ show the sign-in's code screen / the older-belfry state with made-up values (not
   (`DirectMessages.sendReceipt`, `AppModel.writeDmReceipts`; a private group: an 8576 in its
   8572, no 38576 there) is ON since 2026-12-04 by Xavier's word (`Receipts.privateSending`).
   A receipt that fails in the outbox is dropped silently (`OutboxItem.isReceipt`).
+
+- 2026-12-16 discount codes for an event (EV-73, SPEC 19.80, branch `ios-codes`; server docs/sales.md
+  §18): `Net/EventCodes.swift` (`EventCode`, `EventCodeDetail`, `CodeCheck`, `EventCodeDraft`,
+  `EventCodeMath` in cents, the calls; `ApiEvent.codes`), `AppModel+Codes` (`mayManageCodes` = host /
+  co-host by role only, kv `event-codes:<d>` / `event-code:<d>:<CODE>`, the demo's codes on the garden
+  work day), `CodesUI.swift` (`EventCodesScreen` pushed from the event's ⋯ and host rows,
+  `EventCodeScreen`, `NewCodeSheet`, `YourOrderSheet` opened by Buy). Screens `codes`, `codesempty`,
+  `codesnew`, `codesnewtaken`, `codesdetail`, `codespaused`, `codesdelete`, `checkoutcode`,
+  `checkoutcodeapplied`, `checkoutcodepaused`.

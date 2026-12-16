@@ -711,6 +711,11 @@ struct RootView: View {
         case "eventhost", "eventtickets", "eventticket", "eventticketedit":
             selection = .channel(generalId)
             DispatchQueue.main.asyncAfter(deadline: .now() + 2) { model.openEvent = "2026-gwday1" }
+        // discount codes (EV-73): the garden work day Sam hosts; EventScreen and CodesUI open the rest
+        case "codes", "codesempty", "codesnew", "codesnewtaken", "codesdetail", "codespaused", "codesdelete",
+             "checkoutcode", "checkoutcodeapplied", "checkoutcodepaused":
+            selection = .channel(generalId)
+            DispatchQueue.main.asyncAfter(deadline: .now() + 2) { model.openEvent = "2026-gwday1" }
         case "meeting", "meetingpeople":
             selection = .channel(generalId)
             DispatchQueue.main.asyncAfter(deadline: .now() + 2) { model.openEvent = "2026-mtg001" }
