@@ -714,8 +714,14 @@ struct RootView: View {
         // discount codes (EV-73): the garden work day Sam hosts; EventScreen and CodesUI open the rest
         case "codes", "codesempty", "codesnew", "codesnewtaken", "codesdetail", "codespaused", "codesdelete",
              "checkoutcode", "checkoutcodeapplied", "checkoutcodepaused":
+            // as soon as the demo has the event (a slow launch had not seeded it at 2 s: the shot
+            // showed Townsquare or a blank channel, run 49883554363)
             selection = .channel(generalId)
-            DispatchQueue.main.asyncAfter(deadline: .now() + 2) { model.openEvent = "2026-gwday1" }
+            Task { @MainActor in
+                try? await Task.sleep(nanoseconds: 800_000_000)
+                for _ in 0..<60 where model.derive.eventByKey("2026-gwday1") == nil { try? await Task.sleep(nanoseconds: 100_000_000) }
+                model.openEvent = "2026-gwday1"
+            }
         case "meeting", "meetingpeople":
             selection = .channel(generalId)
             DispatchQueue.main.asyncAfter(deadline: .now() + 2) { model.openEvent = "2026-mtg001" }

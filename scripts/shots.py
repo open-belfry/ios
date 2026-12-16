@@ -71,7 +71,10 @@ def blank(path, name):
 
 # screens whose demo waits for data a busy simulator loads late (the closed group, the event): a few
 # seconds more before the picture (210a caught its pull-down still opening, run 48410396062)
-EXTRA = {"stewardoutside": 3, "stewardnone": 3, "stewardhold": 3, "stewarddelete": 3, "cohostaccepted": 3, "sendwhy": 4, "tickssheet": 3}
+EXTRA = {"stewardoutside": 3, "stewardnone": 3, "stewardhold": 3, "stewarddelete": 3, "cohostaccepted": 3, "sendwhy": 4, "tickssheet": 3,
+         # the event, then the codes list, then a sheet / a code / a check (CodesUI)
+         "codesnew": 3, "codesnewtaken": 3, "codesdetail": 3, "codespaused": 3, "codesdelete": 4,
+         "checkoutcode": 2, "checkoutcodeapplied": 3, "checkoutcodepaused": 3}
 
 
 def settle(path, screen=""):
