@@ -471,4 +471,5 @@ show the sign-in's code screen / the older-belfry state with made-up values (not
   `MailPasswordFlow`'s @State; the `unlock` password only in its SecureField's state: never the
   model, the store, the outbox, a log or Diagnostics. Screens `mailclientaccount`, `mailclientoff`,
   `mailclientname`, `mailclientmore`, `mailclientpassword`, `mailclientcopied`, `mailclientsetup`,
-  `mailclienton`, `mailclientturnoff`, `mailclientdetails`, `mailclientdevices`.
+  `mailclienton`, `mailclientturnoff`, `mailclientdetails`, `mailclientdevices`, `mailclientunlockwrong`,
+  `mailclientremove`, `mailclientremovelast`.

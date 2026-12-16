@@ -159,6 +159,9 @@ public enum MailClientWords {
         (since.map { "On since " + SealedWords.date($0, calendar: calendar) } ?? "On") + " · only you can read it"
     }
 
+    /// 409 last_password (board home/mail-client-remove-last: the alert's title).
+    public static let lastPassword = "This is your last password"
+
     /// The API's errors (docs/imap.md §4) as fixed sentences.
     public static let errors = [
         "imap_off": "This belfry has mail clients turned off.",
@@ -170,9 +173,9 @@ public enum MailClientWords {
         "invalid": "A name is 1 to 60 characters.",
         "too_many": "You have 10 passwords already: remove one first.",
         "unknown_password": "That password is gone already.",
-        "last_password": "This is your last password. To stop, turn mail client access off.",
-        "unlock_needed": "Type a password you already have, to unlock your mailbox.",
-        "wrong_unlock": "That password doesn't unlock your mailbox. Check it, or make the first one again by turning access off and on.",
+        "last_password": lastPassword,
+        "unlock_needed": "Type a password you already use, to unlock your mailbox.",
+        "wrong_unlock": "That password doesn't open your mailbox. Type one your mail clients already use.",
         "imap_unavailable": "The mail server didn't answer. Nothing was changed: try again in a moment.",
     ]
 }

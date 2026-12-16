@@ -3121,8 +3121,11 @@ to a member (never a guest, an agent, guest mode or the reader); elsewhere nothi
 - **Off:** what it gives (your address; a folder per closed group with an address; send and reply as
   you or as a group you may answer for; only you can read it), that it is an extra copy, Turn on.
 - **Making a password:** a name (1 to 60 characters, three suggestions), then Make a password. The
-  first one is `on` (it makes the mailbox); a later one is `create` and asks in a secure field for a
-  password the member already has (`unlock`), sent once and never kept. The answer's password is
+  first one is `on` (it makes the mailbox); a later one is `create` and asks in a secure field for
+  "A password you already use" (`unlock`: "It unlocks your mailbox for the new one. Belfry doesn't
+  keep it."), sent once and never kept. 401 `wrong_unlock`: the field turns red and the line under it
+  reads "That password doesn't open your mailbox. Type one your mail clients already use."; nothing
+  is made. The answer's password is
   shown **once** (Copy → "Copied"; copied to this phone's pasteboard only, gone after 5 minutes),
   with "It also unlocks your mailbox. Belfry doesn't keep it", then the setup card. It is held only
   by that screen while it is up: never the model, the store, the Keychain, UserDefaults, a log or
@@ -3132,8 +3135,11 @@ to a member (never a guest, an agent, guest mode or the reader); elsewhere nothi
   each value. From `server` of the answers, else belfry.json's block.
 - **On:** the switch with "On since <day> · only you can read it" (the day this device first saw it
   on, or the oldest password's), In your mailbox (Inbox = the address; one row per folder, named by
-  the group whose address it is when the app knows it), Passwords (name, "Last used …", a red trash
-  that asks nothing), Make a password, Setup details. Switching off asks first ("Turn off and delete
+  the group whose address it is when the app knows it), Passwords (name, "Last used …", a red trash),
+  Make a password, Setup details. The trash asks first ("Remove “<name>”?" · "That mail client stops
+  getting mail. The others keep working." · Remove / Cancel; Remove locks the row with a spinner);
+  on the last password it says instead "This is your last password" · "To stop, turn the mail client
+  off." · OK (and a 409 `last_password` shows the same). Switching off asks first ("Turn off and delete
   your mailbox?") and then calls `off`.
 - **Devices:** the same password rows under the devices, as "Mail client passwords".
 - **Not done:** the group thread's line "Sent from a mail client · as <group address>" (board

@@ -139,7 +139,7 @@ struct MailClientScreen: View {
         try? await Task.sleep(nanoseconds: 1_000_000_000)
         switch screen {
         case "mailclientname", "mailclientpassword", "mailclientcopied", "mailclientsetup": making = MailMakeRoute(first: true)
-        case "mailclientmore": making = MailMakeRoute(first: false)
+        case "mailclientmore", "mailclientunlockwrong": making = MailMakeRoute(first: false)
         case "mailclientturnoff": askOff = true
         case "mailclientdetails": setup = true
         default: break
@@ -147,11 +147,17 @@ struct MailClientScreen: View {
     }
 }
 
-/// The passwords' rows: name, last used, a red trash that asks nothing (the lead's ruling (b) on
-/// the boards). The Mail client screen and Devices both show them.
+/// The passwords' rows: name, last used, a red trash (boards home/mail-client-remove,
+/// -remove-last). The trash asks first ("Remove “name”?"); Remove locks the row with a spinner
+/// until the belfry answered, then the row goes. The last one can't be removed: the trash says
+/// why, with one button (the server refuses it too: 409 last_password). The Mail client screen
+/// and Devices both show them.
 struct MailPasswordRows: View {
     @EnvironmentObject var model: AppModel
     let passwords: [MailClientPassword]
+    @State private var asking: MailClientPassword?
+    @State private var lastOne = false
+    @State private var removing: String?
     @State private var error: String?
 
     var body: some View {
@@ -166,18 +172,61 @@ struct MailPasswordRows: View {
                         Text(MailClientWords.lastUsed(p.lastUsed, now: Int.now)).font(.footnote).foregroundStyle(.secondary)
                     }
                     Spacer(minLength: 4)
-                    BusyButton(role: .destructive, action: {
-                        error = await model.removeMailPassword(p)
-                    }) {
-                        Image(systemName: "trash").foregroundStyle(.red).frame(minWidth: 32, minHeight: 32)
+                    if removing == p.id {
+                        ProgressView()
+                    } else {
+                        // only asks: the work is the alert's Remove
+                        Button(role: .destructive) { trash(p) } label: {
+                            Image(systemName: "trash").foregroundStyle(.red).frame(minWidth: 32, minHeight: 32)
+                        }
+                        .buttonStyle(.borderless)
+                        .disabled(removing != nil)
+                        .accessibilityLabel("Remove \(p.name)")
+                        .accessibilityIdentifier("mailclient-remove")
                     }
-                    .buttonStyle(.borderless)
-                    .accessibilityLabel("Remove \(p.name)")
-                    .accessibilityIdentifier("mailclient-remove")
                 }
                 .accessibilityElement(children: .contain)
             }
         }
+        .alert("Remove “\(asking?.name ?? "")”?", isPresented: Binding(get: { asking != nil }, set: { if !$0 { asking = nil } }), presenting: asking) { p in
+            Button("Remove", role: .destructive) { remove(p) }
+            Button("Cancel", role: .cancel) {}
+        } message: { _ in
+            Text("That mail client stops getting mail. The others keep working.")
+        }
+        .alert("This is your last password", isPresented: $lastOne) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text("To stop, turn the mail client off.")
+        }
+        .task { await demoAsk() }
+    }
+
+    private func trash(_ p: MailClientPassword) {
+        error = nil
+        if passwords.count <= 1 { lastOne = true } else { asking = p }
+    }
+
+    /// The alert's Remove: the row locks with a spinner, then goes when the belfry said so.
+    private func remove(_ p: MailClientPassword) {
+        guard removing == nil else { return }
+        removing = p.id
+        Task { @MainActor in
+            let r = await model.removeMailPassword(p)
+            removing = nil
+            switch r {
+            case .none: break
+            case .some(MailClientWords.lastPassword): lastOne = true
+            case .some(let e): error = e
+            }
+        }
+    }
+
+    /// Screenshots: the question, and the last one's answer.
+    @MainActor private func demoAsk() async {
+        guard model.isDemo, let screen = model.launch.screen, screen == "mailclientremove" || screen == "mailclientremovelast" else { return }
+        try? await Task.sleep(nanoseconds: 1_200_000_000) // after the push: an alert asked during it is dropped
+        if screen == "mailclientremove" { asking = passwords.last } else { lastOne = true }
     }
 }
 
@@ -191,6 +240,8 @@ struct MailPasswordFlow: View {
     /// A password the member already has (only for a later one): never kept, cleared once sent.
     @State private var unlock = ""
     @State private var asksUnlock = false
+    /// The last unlock didn't open the mailbox (401 wrong_unlock): the field is red until edited.
+    @State private var wrongUnlock = false
     @State private var error: String?
     /// The password just made: here and nowhere else, while this screen is up.
     @State private var made: MailClientMade?
@@ -241,14 +292,24 @@ struct MailPasswordFlow: View {
                 }
             }
             if asksUnlock {
+                // board home/mail-client-name-unlock(-wrong): a later password needs one that opens the mailbox
                 Section {
-                    SecureField("A password you already have", text: $unlock)
+                    SecureField("A password you already use", text: $unlock)
                         .font(.body)
                         .textInputAutocapitalization(.never)
                         .autocorrectionDisabled()
+                        .foregroundStyle(wrongUnlock ? Color.red : Color.primary)
+                        .listRowBackground(wrongUnlock ? Color.red.opacity(0.12) : nil)
+                        .onChange(of: unlock) { _, _ in wrongUnlock = false }
                         .accessibilityIdentifier("mailclient-unlock")
+                } header: {
+                    Text("A password you already use")
                 } footer: {
-                    Text("Your mailbox opens only with one of its passwords: type one a mail client uses now. It is sent once to unlock the mailbox for the new one; Belfry doesn't keep it.")
+                    if wrongUnlock {
+                        Text("That password doesn't open your mailbox. Type one your mail clients already use.").foregroundStyle(.red)
+                    } else {
+                        Text("It unlocks your mailbox for the new one. Belfry doesn't keep it.")
+                    }
                 }
             }
             if let error { Section { Label(error, systemImage: "exclamationmark.circle").foregroundStyle(.red) } }
@@ -269,11 +330,14 @@ struct MailPasswordFlow: View {
     @MainActor private func make() async {
         hideKeyboard()
         error = nil
+        wrongUnlock = false
         let key = asksUnlock ? unlock : nil
         unlock = ""
         switch await model.makeMailPassword(name: name, unlock: key) {
         case .success(let m):
             made = m
+        case .failure(let e) where e.code == "wrong_unlock":
+            wrongUnlock = true
         case .failure(let e):
             error = e.message
             // turned on elsewhere meanwhile: a later password needs one that works
@@ -341,7 +405,12 @@ struct MailPasswordFlow: View {
     private func demoState() {
         guard model.isDemo, let screen = model.launch.screen else { return }
         switch screen {
-        case "mailclientname", "mailclientmore": name = MailClientWords.suggestions[0]
+        case "mailclientname": name = MailClientWords.suggestions[0]
+        case "mailclientmore", "mailclientunlockwrong":
+            name = MailClientWords.suggestions[1]
+            // made-up dots for the picture (demo only); nothing is sent
+            unlock = screen == "mailclientunlockwrong" ? "not-a-real-password" : "demo-demo-demo-demo"
+            if screen == "mailclientunlockwrong" { DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { wrongUnlock = true } }
         case "mailclientpassword", "mailclientcopied", "mailclientsetup":
             made = MailClientMade(password: AppModel.demoPassword, name: MailClientWords.suggestions[0], server: model.mailClientServer)
             copied = screen == "mailclientcopied"

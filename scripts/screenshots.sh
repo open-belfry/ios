@@ -179,6 +179,9 @@ shot 213j-mailclient-turnoff mailclientturnoff light
 shot 213k-mailclient-more mailclientmore light
 shot 213l-mailclient-details mailclientdetails light
 shot 213m-mailclient-devices mailclientdevices light
+shot 213n-mailclient-unlock-wrong mailclientunlockwrong light
+shot 213o-mailclient-remove mailclientremove light
+shot 213p-mailclient-remove-last mailclientremovelast light
 # 2026-12-14 the lock sheets (APPROVED, still path sketch) and the MSG-104 locks
 shot 212a-lock-outside-dark outsidelock dark
 shot 212b-lock-e2e e2elock light

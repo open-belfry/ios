@@ -752,7 +752,7 @@ struct RootView: View {
         case "mailclientaccount":
             selection = .channel(generalId)
             DispatchQueue.main.asyncAfter(deadline: .now() + 2) { push(PlaceRoute.me) }
-        case "mailclientoff", "mailclienton", "mailclientname", "mailclientmore", "mailclientpassword", "mailclientcopied", "mailclientsetup", "mailclientturnoff", "mailclientdetails":
+        case "mailclientoff", "mailclienton", "mailclientname", "mailclientmore", "mailclientpassword", "mailclientcopied", "mailclientsetup", "mailclientturnoff", "mailclientdetails", "mailclientunlockwrong", "mailclientremove", "mailclientremovelast":
             selection = .channel(generalId)
             DispatchQueue.main.asyncAfter(deadline: .now() + 2) { push(PlaceRoute.mailClient) }
         case "mailclientdevices":

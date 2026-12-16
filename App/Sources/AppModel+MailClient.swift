@@ -110,12 +110,13 @@ extension AppModel {
         }
     }
 
-    /// The trash on a password (asks nothing, as the lead ruled for the boards: UI-67).
+    /// The alert's Remove on a password (boards -remove, -remove-last). `MailClientWords.lastPassword`
+    /// = the belfry refused: it is the last one.
     @MainActor func removeMailPassword(_ p: MailClientPassword) async -> String? {
         if isDemo {
             try? await Task.sleep(nanoseconds: 500_000_000)
             var s = mailClientNow
-            if s.passwords.count <= 1 { return MailClientWords.errors["last_password"] }
+            if s.passwords.count <= 1 { return MailClientWords.lastPassword }
             s.passwords.removeAll { $0.id == p.id }
             mailClient = s
             return nil
@@ -128,6 +129,7 @@ extension AppModel {
             return nil
         } catch {
             if (error as? ApiError)?.code == "unknown_password" { await refreshMailClient(); return nil }
+            if (error as? ApiError)?.code == "last_password" { await refreshMailClient(); return MailClientWords.lastPassword }
             return (error as? ApiError)?.message ?? BelfryAPI.generic
         }
     }
@@ -148,9 +150,12 @@ extension AppModel {
         }
         let now = Int.now
         let since = Calendar.current.startOfDay(for: Date()).timeIntervalSince1970
+        var passwords = [MailClientPassword(id: "demo0", name: "Thunderbird on laptop", created: Int(since), lastUsed: now - 300),
+                         MailClientPassword(id: "demo1", name: "iPhone Mail", created: Int(since), lastUsed: now - 86400)]
+        // board -remove-last: one password left
+        if screen == "mailclientremovelast" { passwords.removeLast() }
         return MailClientStatus(available: true, on: true, address: address, server: server,
-                                passwords: [MailClientPassword(id: "demo0", name: "Thunderbird on laptop", created: Int(since), lastUsed: now - 300),
-                                            MailClientPassword(id: "demo1", name: "iPhone Mail", created: Int(since), lastUsed: now - 86400)],
+                                passwords: passwords,
                                 folders: AppModel.demoFolders, since: Int(since))
     }
 }
