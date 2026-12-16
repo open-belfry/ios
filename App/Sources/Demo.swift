@@ -727,7 +727,8 @@ extension Demo {
             let r = ConvTodos.create(title: title, people: people, me: by, at: at(m)); dms.demoTodo(r); return r
         }
         func step(_ by: String, _ t: NostrEvent, _ a: String, to: String? = nil, _ people: [String], _ m: Int) {
-            dms.demoTodo(ConvTodos.step(t.id, a, to: to, people: people, me: by, at: at(m)))
+            // a second after its to-do at least: the same second would order by id (§30b)
+            dms.demoTodo(ConvTodos.step(t.id, a, to: to, people: people, me: by, at: max(at(m), t.createdAt + 1)))
         }
         // Lina (dm-todos-header): 3 open · 1 on you · Lina on 1 · 1 done
         let one = [me, lina.pubkey].sorted()

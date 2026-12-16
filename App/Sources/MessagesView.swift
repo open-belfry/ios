@@ -194,7 +194,8 @@ struct MessagesView: View {
                     for _ in 0..<40 {
                         try? await Task.sleep(nanoseconds: 150_000_000)
                         let pick = (model.dms?.threads() ?? []).first { !MailThreads.isMail($0.conv) && Set(MailThreads.peers($0.conv).filter { $0 != model.me }) == want }?.conv
-                        if let pick, !model.convTodos(pick).isEmpty { navigate(pick); return }
+                        // and its people's names are in (else "Somebody")
+                        if let pick, !model.convTodos(pick).isEmpty, want.allSatisfy({ !model.realName($0).isEmpty }) { navigate(pick); return }
                     }
                 }
             }
@@ -518,10 +519,11 @@ struct ConversationView: View {
                 run.append(s)
                 continue
             }
-            flush()
+            // quiet steps don't break a run of "made"
             if s.verb == "working" || s.verb == "idle" { continue }
             // given by its maker as it was made (or to themselves): the card already says who is on it
             if s.verb == "assign", s.to == s.who || madeAt[s.task].map({ $0.who == s.who && s.at - $0.at < 60 }) == true { continue }
+            flush()
             // taken by its maker as it was made: the card says "on it"
             if s.verb == "claim", !folded.contains(s.task), madeAt[s.task].map({ $0.who == s.who && s.at - $0.at < 120 }) == true { continue }
             let t = todos[s.task]
