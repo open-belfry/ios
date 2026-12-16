@@ -58,6 +58,24 @@ final class DmTodosTests: XCTestCase {
         }
     }
 
+    /// The feed's lines: kept steps only, none of a deleted to-do, no comments, in date order.
+    func testSteps() throws {
+        for key in ["one_to_one", "group"] {
+            let sec = try vector("dm-todos").dict(key), people = sec.strs("people")
+            let rumors = try sec.list("steps").map { try event($0["rumor"]) }
+            let live = Set(ConvTodos.fold(rumors, people: people).map(\.id))
+            let steps = ConvTodos.steps(rumors.reversed(), people: people)
+            XCTAssertFalse(steps.isEmpty, key)
+            XCTAssertEqual(steps.map(\.at), steps.map(\.at).sorted(), key)
+            for st in steps {
+                XCTAssertTrue(live.contains(st.task), key)
+                XCTAssertNotEqual(st.verb, "delete", key)
+                XCTAssertTrue(people.contains(st.who), key)
+            }
+            XCTAssertEqual(steps.filter { $0.verb == "made" }.count, live.count, key)
+        }
+    }
+
     /// What this app writes: the same tags (p sorted, then e / action / to) and so the same ids.
     func testWritten() throws {
         let v = try vector("dm-todos")

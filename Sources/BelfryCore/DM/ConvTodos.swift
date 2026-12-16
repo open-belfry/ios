@@ -79,6 +79,33 @@ public enum ConvTodos {
         return order.compactMap { tasks[$0] }
     }
 
+    /// One step of a to-do as the conversation shows it (CH-103 boards: "Lina made a to-do",
+    /// "Lina is on Book the hall", "Lina marked Print the poster done"). Kept steps only, in date
+    /// order; steps of a deleted to-do and comments are left out (they show on the to-do).
+    public struct Step: Hashable, Sendable, Identifiable {
+        public let id: String
+        public let who: String
+        /// made | claim | unclaim | assign | unassign | done | undone | working | idle
+        public let verb: String
+        public let task: String
+        public let title: String
+        public let to: String?
+        public let at: Int
+    }
+
+    public static func steps(_ rumors: [NostrEvent], people: [String]) -> [Step] {
+        let live = Dictionary(fold(rumors, people: people).map { ($0.id, $0.title) }, uniquingKeysWith: { a, _ in a })
+        return rumors.filter { dropWhy($0, people: people) == nil && $0.kind != comment }
+            .sorted { ($0.createdAt, $0.id) < ($1.createdAt, $1.id) }
+            .compactMap { r in
+                let task = r.kind == todo ? r.id : (one(r, "e") ?? "")
+                guard let title = live[task] else { return nil }
+                let verb = r.kind == todo ? "made" : (one(r, "action") ?? "")
+                if verb == "delete" { return nil }
+                return Step(id: r.id, who: r.pubkey, verb: verb, task: task, title: title, to: one(r, "to"), at: r.createdAt)
+            }
+    }
+
     /// What the conversation's header shows: open, of them assigned, done.
     public struct State: Equatable, Sendable {
         public var open = 0, assigned = 0, done = 0

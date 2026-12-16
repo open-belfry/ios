@@ -625,8 +625,12 @@ enum Demo {
         if !reader, dms.personalTodos().isEmpty {
             try? await dms.sendPersonal(PersonalTodos.create(title: "Renew the passport", me: me, at: now - 2 * 3600))
         }
-        // the screenshots of a send that is not out yet (SPEC 19.50): my last message to Ana waits
         let args = ProcessInfo.processInfo.arguments
+        // CH-103 (boards messages/dm-todos-*): to-dos in Lina's conversation, the group's, the agent's
+        if !reader, let i = args.firstIndex(of: "-screen"), i + 1 < args.count, args[i + 1].hasPrefix("dmtodos") {
+            await demoConvTodos(dms, me: me, lina: lina, ps: ps, now: now)
+        }
+        // the screenshots of a send that is not out yet (SPEC 19.50): my last message to Ana waits
         // a direct message with its sender's preview (canvas channels/og-dm; SPEC 19.69): the newest conversation
         if let i = args.firstIndex(of: "-screen"), i + 1 < args.count, args[i + 1] == "ogdm" {
             let link = "https://toolshare.example/stories/street-library"
@@ -707,5 +711,60 @@ extension Demo {
         }
         out.append(ev(ben, 9, now - 3600, [["h", "ev-" + d]], "Bring your seed list, we'll plan the beds for spring."))
         return out
+    }
+}
+
+// CH-103 (boards messages/dm-todos-*): to-dos in three conversations. Steps are timed in the last
+// hours of today, so "done" counts as done today.
+extension Demo {
+    static func demoConvTodos(_ dms: DirectMessages, me: String, lina: LocalSigner, ps: [String: LocalSigner], now: Int) async {
+        let ben = ps["ben"]!, helper = signer("helper")
+        let start = max(Int(Calendar.current.startOfDay(for: Date()).timeIntervalSince1970) + 60, now - 4 * 3600)
+        func at(_ m: Int) -> Int { min(now - 60, start + m * 60) }
+        func made(_ by: String, _ title: String, _ people: [String], _ m: Int) -> NostrEvent {
+            let r = ConvTodos.create(title: title, people: people, me: by, at: at(m)); dms.demoTodo(r); return r
+        }
+        func step(_ by: String, _ t: NostrEvent, _ a: String, to: String? = nil, _ people: [String], _ m: Int) {
+            dms.demoTodo(ConvTodos.step(t.id, a, to: to, people: people, me: by, at: at(m)))
+        }
+        // Lina (dm-todos-header): 3 open · 1 on you · Lina on 1 · 1 done
+        let one = [me, lina.pubkey].sorted()
+        try? await dms.demoDM(from: lina, text: "Can you bring the long ladder on Saturday?", at: at(1))
+        let ladder = made(lina.pubkey, "Bring the long ladder", one, 2)
+        step(lina.pubkey, ladder, "assign", to: me, one, 2)
+        try? await dms.demoSent(to: lina.pubkey, text: "Yes. I'll add the tea lights too.", at: at(4))
+        _ = made(me, "Buy tea lights", one, 5)
+        let poster = made(lina.pubkey, "Print the poster", one, 6)
+        step(lina.pubkey, poster, "claim", one, 7)
+        step(lina.pubkey, poster, "done", one, 30)
+        let hall = made(lina.pubkey, "Book the hall for Saturday", one, 31)
+        step(lina.pubkey, hall, "claim", one, 70)
+        // Lina, Ben and me (dm-todos-group): 4 open · 2 on you · Ben on 1
+        let three = [me, lina.pubkey, ben.pubkey].sorted()
+        try? await dms.demoDM(from: ben, text: "The shed door is off its hinges again.", at: at(10), others: [lina.pubkey])
+        let shed = made(ben.pubkey, "Fix the shed door", three, 11)
+        step(ben.pubkey, shed, "claim", three, 12)
+        let seeds = made(lina.pubkey, "Pick up the seeds", three, 13)
+        step(lina.pubkey, seeds, "claim", three, 14)
+        step(lina.pubkey, seeds, "done", three, 20)
+        let compost = made(ben.pubkey, "Order compost", three, 21)
+        step(ben.pubkey, compost, "assign", to: me, three, 21)
+        let water = made(lina.pubkey, "Water on Sunday", three, 25)
+        step(lina.pubkey, water, "assign", to: me, three, 25)
+        try? await dms.demoSent(to: lina.pubkey, text: "Ok, Sunday is mine.", at: at(27), others: [ben.pubkey])
+        _ = made(me, "Ask the hall about keys", three, 28)
+        // the Minutes helper (dm-todos-agent): its list first, then its steps; Working on 1 of 5 · 2 done
+        let two = [me, helper.pubkey].sorted()
+        try? await dms.demoSent(to: helper.pubkey, text: "Can you write the minutes of Tuesday's Assembly and put them on the website?", at: at(40))
+        try? await dms.demoDM(from: helper, text: "Yes. I made a list so you can follow along.", at: at(41))
+        let list = ["Collect the recordings", "Collect the votes", "Draft the minutes", "Ask Ana to check the draft", "Post the minutes on the website"]
+            .map { made(helper.pubkey, $0, two, 42) }
+        step(helper.pubkey, list[0], "claim", two, 43)
+        step(helper.pubkey, list[0], "done", two, 46)
+        step(helper.pubkey, list[1], "claim", two, 47)
+        step(helper.pubkey, list[1], "done", two, 49)
+        step(helper.pubkey, list[2], "claim", two, 50)
+        for t in list[3...] { step(helper.pubkey, t, "assign", to: helper.pubkey, two, 42) }
+        await dms.process()
     }
 }

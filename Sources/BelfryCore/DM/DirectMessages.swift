@@ -538,7 +538,7 @@ public final class DirectMessages: @unchecked Sendable {
     // Stored as their rumors (kv "dm-personal", every conversation's), folded per conversation.
 
     /// The people of conversation CONV, me included ("n:<me>" = Notes: me alone).
-    func todoPeople(_ conv: String) -> [String] { Array(Set(MailThreads.peers(conv) + [me])).sorted() }
+    public func todoPeople(_ conv: String) -> [String] { Array(Set(MailThreads.peers(conv) + [me])).sorted() }
 
     /// A to-do rumor that counts: I am one of its people and it passes their rules (§30b).
     private func keepTodo(_ r: NostrEvent) -> Bool {
@@ -553,6 +553,12 @@ public final class DirectMessages: @unchecked Sendable {
     public func todos(_ conv: String) -> [TodoTask] {
         let (rumors, pending) = lock.withLock { (personal.values.compactMap(NostrEvent.from(json:)), personalPending) }
         return ConvTodos.fold(rumors.filter { todoConv($0) == conv }, people: todoPeople(conv), pending: pending)
+    }
+
+    /// Conversation CONV's to-do steps (made, on it, done…) for its feed.
+    public func todoSteps(_ conv: String) -> [ConvTodos.Step] {
+        let rumors = lock.withLock { personal.values.compactMap(NostrEvent.from(json:)) }
+        return ConvTodos.steps(rumors.filter { todoConv($0) == conv }, people: todoPeople(conv))
     }
 
     /// Every conversation that has a to-do, with its to-dos (Notes to myself included).
@@ -1878,9 +1884,17 @@ public final class DirectMessages: @unchecked Sendable {
         save()
     }
 
+    /// Demo mode: a conversation's to-do rumor by anyone of its people (CH-103 boards), kept as if
+    /// it had come in its 8572.
+    public func demoTodo(_ r: NostrEvent) {
+        guard keepTodo(r) else { return }
+        lock.lock(); personal[r.id] = Sealed.json(r); lock.unlock()
+        save()
+    }
+
     /// Demo mode: a NIP-17 message of mine to TO (my own copy of it).
-    public func demoSent(to: String, text: String, at: Int, root: String? = nil) async throws {
-        let rumor = GiftWrap.rumor(kind: 14, pubkey: me, tags: [["p", to]] + (root.map { [DmThreads.rootTag($0)] } ?? []), content: text, createdAt: at)
+    public func demoSent(to: String, text: String, at: Int, others: [String] = [], root: String? = nil) async throws {
+        let rumor = GiftWrap.rumor(kind: 14, pubkey: me, tags: ([to] + others).map { ["p", $0] } + (root.map { [DmThreads.rootTag($0)] } ?? []), content: text, createdAt: at)
         engine.add([try await GiftWrap.wrap(rumor, to: me, signer: engine.signer)], verify: false)
     }
 }

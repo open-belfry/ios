@@ -413,6 +413,16 @@ shot 06c-invite-external inviteexternal light
 shot 07-messages messages light
 shot 08-conversation conversation light
 shot 08b-dm-thread dmthread light
+shot 210-dm-todos dmtodos light
+shot 210b-dm-todos-dark dmtodos dark
+shot 211-dm-todos-pulled dmtodospulled light
+shot 212-dm-todos-add dmtodosadd light
+shot 213-dm-todos-assign dmtodosassign light
+shot 214-dm-todos-group dmtodosgroup light
+shot 215-dm-todos-group-pulled dmtodosgrouppulled light
+shot 216-dm-todos-group-add dmtodosgroupadd light
+shot 217-dm-todos-agent dmtodosagent light
+shot 218-dm-todos-agent-pulled dmtodosagentpulled light
 shot 08c-dm-thread-dark dmthread dark
 shot 09-email mail light
 shot 09c-mail-pictures mailpictures light

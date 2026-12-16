@@ -185,6 +185,14 @@ struct MessagesView: View {
             if screen == "typingdm" { DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { navigate("n:" + Demo.signer("ana").pubkey) } }
             if screen == "dmthread" { DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { navigate("n:" + Demo.signer("ana").pubkey) } }
             // boards one-shape/notes-empty, notes-unsealed
+            // CH-103 boards messages/dm-todos-*: Lina's conversation, the group's, the agent's
+            if screen.hasPrefix("dmtodos") {
+                DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) {
+                    let want = Set([Demo.signer("lina").pubkey, Demo.signer("ben").pubkey])
+                    let group = (model.dms?.threads() ?? []).first { !MailThreads.isMail($0.conv) && Set(MailThreads.peers($0.conv).filter { $0 != model.me }) == want }?.conv
+                    navigate(screen.hasPrefix("dmtodosgroup") ? (group ?? "") : screen.hasPrefix("dmtodosagent") ? "n:" + Demo.signer("helper").pubkey : "n:" + Demo.signer("lina").pubkey)
+                }
+            }
             if ["notesempty", "notesunsealed"].contains(screen) { DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) { navigate(Notes.conv(model.me)) } }
             if screen == "enclocked" { DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { navigate("n:" + Demo.signer("ana").pubkey) } }
             // format 3 (Encrypted canvas): Notes to myself, Lina's conversation
@@ -425,16 +433,25 @@ struct ConversationView: View {
     @State private var how = false
     /// A message's thread (one shape: Reply starts it), pushed.
     @State private var threadOf: DmThreadRoute?
+    /// CH-103: the to-dos pulled down from the header, one pushed, New to-do, Assign to.
+    @State private var pull: PullLevel = .closed
+    @State private var todoOpen: ConvTodoRoute?
+    @State private var addingTodo = false
+    @State private var assigningTodo: TodoTask?
 
     /// Messages and device lines, in the order they happened.
     private enum Row: Identifiable {
         case dm(Dm), files([Dm]), notice(DeviceNotice), todo(TodoTask)
+        /// CH-103: a to-do made (its line and card), other steps as one quiet line (several made in a row: folded)
+        case made(ConvTodos.Step, TodoTask), steps([ConvTodos.Step], now: Bool)
         var id: String {
             switch self {
             case .dm(let d): return d.rid
             case .files(let f): return "files:" + (f.first?.rid ?? "")
             case .notice(let n): return "notice:" + n.id
             case .todo(let t): return "todo:" + t.id
+            case .made(let s, _): return "made:" + s.id
+            case .steps(let s, _): return "steps:" + (s.first?.id ?? "")
             }
         }
         var at: Int {
@@ -443,6 +460,8 @@ struct ConversationView: View {
             case .files(let f): return f.first?.at ?? 0
             case .notice(let n): return n.at
             case .todo(let t): return t.madeAt
+            case .made(let s, _): return s.at
+            case .steps(let s, _): return s.first?.at ?? 0
             }
         }
     }
@@ -468,8 +487,42 @@ struct ConversationView: View {
         // Notes to myself: my personal to-dos as cards at their 2100's time (CH-102)
         let todos = Notes.isNotes(conv, me: model.me) ? model.personalTodos : []
         let notices = sealed?.notices ?? []
-        guard !notices.isEmpty || !todos.isEmpty else { return out }
-        return (out + notices.map { Row.notice($0) } + todos.map { Row.todo($0) }).sorted { $0.at < $1.at }
+        let steps = convStepRows()
+        guard !notices.isEmpty || !todos.isEmpty || !steps.isEmpty else { return out }
+        return (out + notices.map { Row.notice($0) } + todos.map { Row.todo($0) } + steps).sorted { $0.at < $1.at }
+    }
+
+    /// CH-103: a card where each to-do was made, a quiet line per step; three or more made in a
+    /// row by one person fold into one line (an agent's list, board dm-todos-agent). An agent's
+    /// claim of a to-do it is still on says NOW.
+    private func convStepRows() -> [Row] {
+        guard model.convTodosOffered(conv) else { return [] }
+        let todos = Dictionary(model.convTodos(conv).map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
+        let agent = model.convAgent(conv)
+        var out = [Row]()
+        var run = [ConvTodos.Step]()
+        func flush() {
+            if run.count >= 3 { out.append(.steps(run, now: false)) } else { for s in run { if let t = todos[s.task] { out.append(.made(s, t)) } } }
+            run = []
+        }
+        let all = model.convSteps(conv)
+        let madeAt = Dictionary(all.filter { $0.verb == "made" }.map { ($0.task, $0) }, uniquingKeysWith: { a, _ in a })
+        for s in all {
+            if s.verb == "made" {
+                if let f = run.first, f.who != s.who { flush() }
+                run.append(s)
+                continue
+            }
+            flush()
+            if s.verb == "working" || s.verb == "idle" { continue }
+            // given by its maker as it was made (or to themselves): the card already says who is on it
+            if s.verb == "assign", s.to == s.who || madeAt[s.task].map({ $0.who == s.who && s.at - $0.at < 60 }) == true { continue }
+            let t = todos[s.task]
+            let now = agent != nil && s.who == agent && s.verb == "claim" && t?.done == false && t?.assignee == agent
+            out.append(.steps([s], now: now))
+        }
+        flush()
+        return out
     }
 
     var body: some View {
@@ -558,6 +611,14 @@ struct ConversationView: View {
                         DmFilesBlock(files: f)
                     case .todo(let t):
                         PersonalTodoCard(t: t)
+                    case .made(let s, let t):
+                        ConvTodoStepLine(conv: conv, steps: [s]) { todoOpen = ConvTodoRoute(id: t.id) }
+                        ConvTodoCard(conv: conv, t: t) { hideKeyboard(); todoOpen = ConvTodoRoute(id: t.id) }
+                    case .steps(let st, let now):
+                        ConvTodoStepLine(conv: conv, steps: st, now: now) {
+                            hideKeyboard()
+                            if st.count > 1 { togglePull() } else { todoOpen = ConvTodoRoute(id: st[0].task) }
+                        }
                     case .notice(let n):
                         // the amber line opens the sheet; every other line the Encryption screen
                         // one to one: nothing about the other person's devices (Xavier, 2026-12-07:
@@ -621,10 +682,24 @@ struct ConversationView: View {
                                     }
                                     if writing {
                                         Text("writing…").font(.caption2.weight(.medium)).foregroundStyle(.blue).accessibilityIdentifier("writing-header")
+                                    } else if model.convTodosOffered(conv), !model.convTodos(conv).isEmpty {
+                                        // CH-103: the to-do line; a tap pulls the to-dos down
+                                        Button { togglePull() } label: { ConvTodoHeaderLine(conv: conv) }.buttonStyle(.plain)
                                     }
                                 }
                             }
                         }
+                    }
+                }
+            } else if !mail, !notes, !outside, model.convTodosOffered(conv), !model.convTodos(conv).isEmpty {
+                // CH-103: a group's names, the lock, then the to-do line (board dm-todos-group)
+                ToolbarItem(placement: .principal) {
+                    VStack(spacing: 1) {
+                        HStack(spacing: 0) {
+                            Text(convName(model, conv)).font(.subheadline.weight(.semibold)).lineLimit(1)
+                            if sealed != nil || model.sealed.notAllowed { SealedLock { hideKeyboard(); e2eLock = true }.frame(width: 18, height: 16) }
+                        }
+                        Button { togglePull() } label: { ConvTodoHeaderLine(conv: conv) }.buttonStyle(.plain)
                     }
                 }
             } else if notes, model.sealed.format3 {
@@ -658,6 +733,39 @@ struct ConversationView: View {
             }
         }
         .navigationDestination(item: $threadOf) { r in DmThreadView(conv: r.conv, root: r.root) }
+        .navigationDestination(item: $todoOpen) { r in ConvTodoScreen(conv: conv, task: r.id) }
+        .overlay(alignment: .top) {
+            if model.convTodosOffered(conv) {
+                PullPanel(level: $pull) { _, close in
+                    ScrollView {
+                        ConvTodosPulled(conv: conv,
+                                        open: { id in close(); todoOpen = ConvTodoRoute(id: id) },
+                                        add: { close(); addingTodo = true },
+                                        assign: { t in assigningTodo = t })
+                            .background(GeometryReader { g in Color.clear.preference(key: PDHeightKey.self, value: g.size.height) })
+                    }
+                    .scrollBounceBehavior(.basedOnSize)
+                }
+            }
+        }
+        .sheet(isPresented: $addingTodo) { NewConvTodoSheet(conv: conv) }
+        .sheet(item: $assigningTodo) { t in ConvAssignSheet(conv: conv, t: t) }
+        .alert("Not saved", isPresented: Binding(get: { model.personalError != nil && !Notes.isNotes(conv, me: model.me) }, set: { if !$0 { model.personalError = nil } })) {
+            Button("OK", role: .cancel) {}
+        } message: { Text(model.personalError ?? "") }
+        .task {
+            // CH-103 screenshots: pulled, New to-do, Assign to
+            let screen = model.launch.screen ?? ""
+            guard screen.hasPrefix("dmtodos") else { return }
+            try? await Task.sleep(nanoseconds: 900_000_000)
+            if screen.hasSuffix("pulled") { togglePull() }
+            if screen.hasSuffix("add") { addingTodo = true }
+            if screen == "dmtodosassign" {
+                togglePull()
+                try? await Task.sleep(nanoseconds: 500_000_000)
+                assigningTodo = model.convTodos(conv).first { !$0.done && $0.assignee == nil }
+            }
+        }
         .navigationDestination(isPresented: $encryption) { EncryptionScreen(conv: conv) }
         .lockPathSheet(.e2e, isPresented: $e2eLock, who: conv)
         .navigationDestination(isPresented: $how) { UnlockHowScreen() }
@@ -716,13 +824,19 @@ struct ConversationView: View {
                 Composer(group: "", placeholder: mail ? (MailThreads.isNewMail(conv) ? "Write an e-mail" : "Reply by e-mail") : notes ? "Note to myself" : "Message",
                          draftKey: "d:" + conv, typing: rich, files: rich, mentions: rich, channels: rich,
                          mentionable: MailThreads.peers(conv),
-                         plusMenu: rich ? AnyView(DmAddMenu(conv: conv, error: $error)) : nil,
+                         plusMenu: rich ? AnyView(DmAddMenu(conv: conv, error: $error,
+                                                            onTodo: model.convTodosOffered(conv) ? { addingTodo = true } : nil)) : nil,
                          preview: rich ? .encrypted(conv: conv) : .off,
                          typingPlace: rich ? Typing.place(conv: conv) : nil,
                          fieldId: "dm-field",
                          above: AnyView(composerAbove)) { t, files, _ in send(t, files) }
             }
         }
+    }
+
+    private func togglePull() {
+        if pull == .closed { hideKeyboard() }
+        withAnimation(.snappy(duration: 0.28)) { pull = pull == .closed ? .full : .closed }
     }
 
     private func openThread(_ d: Dm) {

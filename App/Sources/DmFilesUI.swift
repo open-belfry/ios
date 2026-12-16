@@ -327,6 +327,8 @@ struct DmAddMenu: View {
     @Binding var error: String?
     /// A thread's root: the files go in that thread (the e of a kind 14 reply, Android 0.18.0's form).
     var root: String? = nil
+    /// CH-103: "To-do" first, where the conversation offers it (format 3).
+    var onTodo: (() -> Void)? = nil
     @State private var photoPicker = false
     @State private var photos = [PhotosPickerItem]()
     @State private var filePicker = false
@@ -334,6 +336,14 @@ struct DmAddMenu: View {
 
     var body: some View {
         Menu {
+            if let onTodo {
+                Section {
+                    Button { hideKeyboard(); onTodo() } label: {
+                        Label { Text("To-do"); Text("Something one of you will do") } icon: { Image(systemName: "checklist") }
+                    }
+                    .accessibilityIdentifier("dm-add-todo")
+                }
+            }
             Button { hideKeyboard(); photoPicker = true } label: { Label("Photos", systemImage: "photo.on.rectangle") }
             Button { hideKeyboard(); filePicker = true } label: { Label("File", systemImage: "doc") }
             Button { hideKeyboard(); recording = true } label: { Label("Audio recording", systemImage: "mic") }

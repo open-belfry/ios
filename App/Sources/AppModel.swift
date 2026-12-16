@@ -1149,6 +1149,10 @@ final class AppModel: ObservableObject {
             Task { await sendPersonal(PersonalTodos.action(t.id, action, me: me, at: dms?.personalAt(after: t.id) ?? .now)) }
             return
         }
+        if let conv = AppModel.convOf(place: group) {
+            Task { await convTodo(t.id, conv: conv, action) }
+            return
+        }
         engine?.enqueue(Actions.taskAction(group, taskId: t.id, action: action))
     }
 
@@ -1166,6 +1170,7 @@ final class AppModel: ObservableObject {
 
     /// Who a to-do is on (SPEC 19.41): TO = me claims it; nil lets it go / unassigns it.
     func assignTodo(_ t: TodoTask, in group: String, to: String?) {
+        if let conv = AppModel.convOf(place: group) { Task { await assignConvTodo(t, conv: conv, to: to) }; return }
         engine?.enqueue(Actions.assignTask(group, task: t, to: to, me: me))
     }
 
