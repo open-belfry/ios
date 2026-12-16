@@ -506,8 +506,9 @@ struct ConversationView: View {
         let agent = model.convAgent(conv)
         var out = [Row]()
         var run = [ConvTodos.Step]()
+        var folded = Set<String>()
         func flush() {
-            if run.count >= 3 { out.append(.steps(run, now: false)) } else { for s in run { if let t = todos[s.task] { out.append(.made(s, t)) } } }
+            if run.count >= 3 { out.append(.steps(run, now: false)); folded.formUnion(run.map(\.task)) } else { for s in run { if let t = todos[s.task] { out.append(.made(s, t)) } } }
             run = []
         }
         let all = model.convSteps(conv)
@@ -523,7 +524,7 @@ struct ConversationView: View {
             // given by its maker as it was made (or to themselves): the card already says who is on it
             if s.verb == "assign", s.to == s.who || madeAt[s.task].map({ $0.who == s.who && s.at - $0.at < 60 }) == true { continue }
             // taken by its maker as it was made: the card says "on it"
-            if s.verb == "claim", madeAt[s.task].map({ $0.who == s.who && s.at - $0.at < 120 }) == true { continue }
+            if s.verb == "claim", !folded.contains(s.task), madeAt[s.task].map({ $0.who == s.who && s.at - $0.at < 120 }) == true { continue }
             let t = todos[s.task]
             let now = agent != nil && s.who == agent && s.verb == "claim" && t?.done == false && t?.assignee == agent
             out.append(.steps([s], now: now))
@@ -769,8 +770,10 @@ struct ConversationView: View {
             if screen.hasSuffix("add") { addingTodo = true }
             if screen == "dmtodosassign" {
                 togglePull()
-                try? await Task.sleep(nanoseconds: 500_000_000)
-                assigningTodo = model.convTodos(conv).first { !$0.done && $0.assignee == nil }
+                for _ in 0..<10 where assigningTodo == nil {
+                    try? await Task.sleep(nanoseconds: 400_000_000)
+                    assigningTodo = model.convTodos(conv).first { !$0.done && $0.assignee == nil }
+                }
             }
         }
         .navigationDestination(isPresented: $encryption) { EncryptionScreen(conv: conv) }
