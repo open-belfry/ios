@@ -223,6 +223,7 @@ struct PlaceDestinations: ViewModifier {
             }
             .navigationDestination(for: TodoKey.self) { k in TodoScreen(key: k) }
             .navigationDestination(for: GroupPick.self) { p in NewGroupPickScreen(group: p.id) }
+            .navigationDestination(for: CodesRoute.self) { r in CodesRouteView(route: r) }
     }
 }
 

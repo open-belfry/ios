@@ -11,6 +11,26 @@ import SwiftUI
 // `code=` and `count=` added; the website does the real checkout. The belfry's total is the truth; the phone shows
 // what the code does.
 
+// ---- a route to them (screenshots push the list and a code straight onto the place's stack) --------
+
+/// The codes list (CODE nil) or one code of the event with this key (its d, coord or slug).
+struct CodesRoute: Hashable {
+    let event: String
+    var code: String? = nil
+}
+
+struct CodesRouteView: View {
+    @EnvironmentObject var model: AppModel
+    let route: CodesRoute
+    var body: some View {
+        if let e = model.derive.eventByKey(route.event) {
+            if let c = route.code { EventCodeScreen(e: e, code: c) } else { EventCodesScreen(e: e) }
+        } else {
+            ProgressView()
+        }
+    }
+}
+
 // ---- the list (boards events/codes-empty, -list) --------------------------------------------------
 
 struct EventCodesScreen: View {
@@ -109,12 +129,8 @@ struct EventCodesScreen: View {
         let s = model.launch.screen ?? ""
         guard !model.launchCodesDone, s.hasPrefix("codes") else { return }
         model.launchCodesDone = true
-        switch s {
-        case "codesnew", "codesnewtaken": DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { creating = true }
-        case "codesdetail", "codesdelete": DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { open = "NEIGHBOUR10" }
-        case "codespaused": DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { open = "EARLYMILL" }
-        default: break
-        }
+        // codesdetail / codespaused / codesdelete: RootView pushes the code itself (CodesRoute)
+        if s == "codesnew" || s == "codesnewtaken" { DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { creating = true } }
     }
 }
 
@@ -767,7 +783,7 @@ struct YourOrderSheet: View {
         default: return
         }
         // after the field's onChange (which clears a refusal) has run
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { Task { await apply() } }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { Task { await apply() } }
     }
 }
 

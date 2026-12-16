@@ -472,6 +472,7 @@ show the sign-in's code screen / the older-belfry state with made-up values (not
   `EventCodeScreen`, `NewCodeSheet`, `YourOrderSheet` opened by Buy). Buy needs `can_pay` + a
   `checkout_url` on the belfry's own names (`checkoutPage`); members' events get them from the
   viewer refresh's `GET /events/<link>` (`EventSales`, kv `event-sales:<d>`). Pay adds `code` and
-  `count` (1–20). `/codes/check` passes the guest-mode gate. Screens `codes`, `codesempty`,
+  `count` (1–20). `/codes/check` passes the guest-mode gate. `CodesRoute` (a place destination) pushes the list or a code
+  directly: the codes screenshots use it rather than pushes chained through the event screen. Screens `codes`, `codesempty`,
   `codesnew`, `codesnewtaken`, `codesdetail`, `codespaused`, `codesdelete`, `checkoutcode`,
   `checkoutcodeapplied`, `checkoutcodepaused`.

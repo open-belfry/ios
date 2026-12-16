@@ -517,7 +517,16 @@ struct EventScreenBody: View {
         if let ticket, !launched { launched = true; scanCard = ticket }
         guard !model.launchEventDone else { return }
         let s = model.launch.screen ?? ""
-        guard s.hasPrefix("event") || s.hasPrefix("codes") || s.hasPrefix("checkoutcode") || ["ticket", "checkin", "eventrole", "meetingpeople"].contains(s) else { return }
+        if s.hasPrefix("checkoutcode") {
+            // the buyer's order for the demo's Lunch ticket (boards events/code-*), early: the sheet
+            // was still sliding up when the picture was taken (run 49892314491)
+            model.launchEventDone = true
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) {
+                ordering = model.derive.tickets(e).first { !$0.implicit && $0.price(now: .now).priced && !$0.closed }
+            }
+            return
+        }
+        guard s.hasPrefix("event") || ["ticket", "checkin", "eventrole", "meetingpeople"].contains(s) else { return }
         model.launchEventDone = true
         DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) {
             switch s {
@@ -534,11 +543,6 @@ struct EventScreenBody: View {
             case "checkin": checkingIn = true
             case "eventtickets", "eventticket", "eventticketedit": ticketsSheet = true
             case "eventrole": openProfile(Demo.signer("ana").pubkey)
-            // discount codes (boards events/codes-*): the list, then CodesUI opens the rest
-            case "codes", "codesempty", "codesnew", "codesnewtaken", "codesdetail", "codespaused", "codesdelete": codesOpen = true
-            // the buyer's order for the demo's Lunch ticket (boards events/code-*)
-            case "checkoutcode", "checkoutcodeapplied", "checkoutcodepaused":
-                ordering = model.derive.tickets(e).first { !$0.implicit && $0.price(now: .now).priced && !$0.closed }
             default: break
             }
         }
