@@ -752,7 +752,7 @@ extension Demo {
         step(lina.pubkey, seeds, "done", three, 20)
         let compost = made(ben.pubkey, "Order compost", three, 21)
         step(ben.pubkey, compost, "assign", to: me, three, 21)
-        let sunday = Calendar.current.nextDate(after: Date(), matching: DateComponents(weekday: 1), matchingPolicy: .nextTime).map { Int(Calendar.current.startOfDay(for: $0).timeIntervalSince1970) }
+        let sunday = Calendar.current.nextDate(after: Date(), matching: DateComponents(weekday: 1), matchingPolicy: .nextTime).map { Int(Calendar.current.startOfDay(for: $0).timeIntervalSince1970) + 9 * 3600 }
         let water = ConvTodos.create(title: "Water on Sunday", people: three, me: lina.pubkey, at: at(25), due: sunday); dms.demoTodo(water)
         step(lina.pubkey, water, "assign", to: me, three, 25)
         try? await dms.demoSent(to: lina.pubkey, text: "Ok, Sunday is mine.", at: at(27), others: [ben.pubkey])

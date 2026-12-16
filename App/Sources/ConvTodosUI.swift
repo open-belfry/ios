@@ -37,13 +37,14 @@ struct ConvTodoHeaderLine: View {
         guard !t.done, let due = t.due else { return s }
         return s + " · due " + dueWords(due)
     }
-    /// "Sun", or "12 Jan" beyond a week; "today", "tomorrow".
+    /// "Sat 5 Dec, 9 AM" (as Android; fixed English like the app's other day labels; minutes only
+    /// when they aren't :00).
     static func dueWords(_ due: Int) -> String {
-        let d = Date(timeIntervalSince1970: TimeInterval(due)), cal = Calendar.current
-        if cal.isDateInToday(d) { return "today" }
-        if cal.isDateInTomorrow(d) { return "tomorrow" }
-        if d > Date(), d.timeIntervalSinceNow < 6 * 86400 { return d.formatted(.dateTime.weekday(.abbreviated)) }
-        return d.formatted(.dateTime.day().month(.abbreviated))
+        let d = Date(timeIntervalSince1970: TimeInterval(due))
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "en_US_POSIX")
+        f.dateFormat = Calendar.current.component(.minute, from: d) == 0 ? "EEE d MMM, h a" : "EEE d MMM, h:mm a"
+        return f.string(from: d)
     }
     private static func bare(_ model: AppModel, _ t: TodoTask, agent: String?, since: Int?) -> String {
         if t.done {
@@ -241,8 +242,6 @@ struct NewConvTodoSheet: View {
     let conv: String
     @State private var title = ""
     @State private var who = ""   // "" = nobody
-    @State private var hasDue = false
-    @State private var due = Calendar.current.startOfDay(for: Date().addingTimeInterval(86400))
     @FocusState private var focused: Bool
 
     var body: some View {
@@ -270,14 +269,8 @@ struct NewConvTodoSheet: View {
                         .pickerStyle(.menu)
                     }
                 }
-                // Due (optional): ["due", <unix seconds>] on the 2100 (§30b)
-                Section {
-                    Toggle("Due", isOn: $hasDue.animation()).tint(Theme.toggle)
-                        .accessibilityIdentifier("dm-todo-due")
-                    if hasDue {
-                        DatePicker("Date", selection: $due, in: Calendar.current.startOfDay(for: Date())..., displayedComponents: .date)
-                    }
-                }
+                // no Due here yet (the lead, 2026-12-16): a due date is read and shown, written by
+                // no DM until a board draws the picker
             }
             .navigationTitle("New to-do")
             .navigationBarTitleDisplayMode(.inline)
@@ -285,8 +278,7 @@ struct NewConvTodoSheet: View {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
                 ToolbarItem(placement: .confirmationAction) {
                     BusyButton {
-                        await model.addConvTodo(title, conv: conv, to: who.isEmpty ? nil : who,
-                                                due: hasDue ? Int(Calendar.current.startOfDay(for: due).timeIntervalSince1970) : nil)
+                        await model.addConvTodo(title, conv: conv, to: who.isEmpty ? nil : who)
                         dismiss()
                     } label: { Text("Add").bold() }
                     .disabled(title.jsTrim().isEmpty || Actions.taskOver(title.jsTrim()) > 0)

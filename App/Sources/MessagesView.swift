@@ -447,7 +447,7 @@ struct ConversationView: View {
     /// Messages and device lines, in the order they happened.
     private enum Row: Identifiable {
         case dm(Dm), files([Dm]), notice(DeviceNotice), todo(TodoTask)
-        /// CH-103: a to-do made (its line and card), other steps as one quiet line (several made in a row: folded)
+        /// CH-103: a to-do made (its line and card), any other step as one quiet line
         case made(ConvTodos.Step, TodoTask), steps([ConvTodos.Step], now: Bool)
         var id: String {
             switch self {
@@ -497,40 +497,31 @@ struct ConversationView: View {
         return (out + notices.map { Row.notice($0) } + todos.map { Row.todo($0) } + steps).sorted { $0.at < $1.at }
     }
 
-    /// CH-103: a card where each to-do was made, a quiet line per step; three or more made in a
-    /// row by one person fold into one line (an agent's list, board dm-todos-agent). An agent's
-    /// claim of a to-do it is still on says NOW.
+    /// CH-103: a card where each to-do was made, a quiet line per step, none folded (the lead,
+    /// 2026-12-16). An agent's claim of a to-do it is still on says NOW.
     private func convStepRows() -> [Row] {
         guard model.convTodosOffered(conv) else { return [] }
         let todos = Dictionary(model.convTodos(conv).map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
         let agent = model.convAgent(conv)
         var out = [Row]()
-        var run = [ConvTodos.Step]()
-        var folded = Set<String>()
-        func flush() {
-            if run.count >= 3 { out.append(.steps(run, now: false)); folded.formUnion(run.map(\.task)) } else { for s in run { if let t = todos[s.task] { out.append(.made(s, t)) } } }
-            run = []
-        }
         let all = model.convSteps(conv)
         let madeAt = Dictionary(all.filter { $0.verb == "made" }.map { ($0.task, $0) }, uniquingKeysWith: { a, _ in a })
         for s in all {
+            // each step its own line, no folding this round (the lead, 2026-12-16; when it comes:
+            // from four, as CH-85)
             if s.verb == "made" {
-                if let f = run.first, f.who != s.who { flush() }
-                run.append(s)
+                if let t = todos[s.task] { out.append(.made(s, t)) }
                 continue
             }
-            // quiet steps don't break a run of "made"
             if s.verb == "working" || s.verb == "idle" { continue }
             // given by its maker as it was made (or to themselves): the card already says who is on it
             if s.verb == "assign", s.to == s.who || madeAt[s.task].map({ $0.who == s.who && s.at - $0.at < 60 }) == true { continue }
-            flush()
             // taken by its maker as it was made: the card says "on it"
-            if s.verb == "claim", !folded.contains(s.task), madeAt[s.task].map({ $0.who == s.who && s.at - $0.at < 120 }) == true { continue }
+            if s.verb == "claim", madeAt[s.task].map({ $0.who == s.who && s.at - $0.at < 120 }) == true { continue }
             let t = todos[s.task]
             let now = agent != nil && s.who == agent && s.verb == "claim" && t?.done == false && t?.assignee == agent
             out.append(.steps([s], now: now))
         }
-        flush()
         return out
     }
 
