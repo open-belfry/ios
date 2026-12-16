@@ -762,7 +762,10 @@ extension Demo {
         try? await dms.demoSent(to: helper.pubkey, text: "Can you write the minutes of Tuesday's Assembly and put them on the website?", at: at(40))
         try? await dms.demoDM(from: helper, text: "Yes. I made a list so you can follow along.", at: at(41))
         let list = ["Collect the recordings", "Collect the votes", "Draft the minutes", "Ask Ana to check the draft", "Post the minutes on the website"]
-            .map { made(helper.pubkey, $0, two, 42) }
+            .enumerated().map { i, title in
+                // a second apart: the same second orders by id, not as the agent wrote its list
+                let r = ConvTodos.create(title: title, people: two, me: helper.pubkey, at: at(42) + i); dms.demoTodo(r); return r
+            }
         step(helper.pubkey, list[0], "claim", two, 43)
         step(helper.pubkey, list[0], "done", two, 46)
         step(helper.pubkey, list[1], "claim", two, 47)
