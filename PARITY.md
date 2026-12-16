@@ -266,9 +266,7 @@ Not in the web chat or Android yet: the iPhone app leads here. Screenshots 100�
 
 Boards approved by Xavier on 2026-12-16; the pulled list is the To-dos column (canvas "Belfry ·
 To-dos column", boards todo-column/*). Where iOS differs from the boards, for the canvas to check:
-- The column's sections: Working on now = someone is on it (claimed); Up next = given to someone
-  who is not on it yet; Open = nobody yet. (On the board some given ones sit under Open.)
-- The column has no close button and no title line of names: it hangs under the conversation's
+- The column has no close button and no title line of names: it hangs under the conversation’s
   own header, which already names them.
 - The pull-down of a conversation holds only its to-dos (no Photos, Files, Notifications rows: a
   conversation has none of those screens yet).
