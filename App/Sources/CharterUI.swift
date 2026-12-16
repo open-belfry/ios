@@ -337,7 +337,16 @@ private struct TodoLine: View {
         // "Just me" where a channel's name goes (CH-102); it is always mine, so nothing more
         let personal = PersonalTodos.isPlace(ref.group)
         let name = personal ? PersonalTodos.label : model.derive.label(ref.group)
-        TodoRow(t: ref.task, group: ref.group, subtitle: name, subtitleOnly: personal, open: open)
+        TodoRow(t: ref.task, group: ref.group, subtitle: name + doneWords(personal), subtitleOnly: personal || ref.task.done, open: open)
+    }
+
+    /// Done today (CH-104, board todos/my-todos): " · you, 10:42"; personal ones only the time.
+    private func doneWords(_ personal: Bool) -> String {
+        guard ref.task.done, let at = ref.task.doneAt else { return "" }
+        if personal { return " · " + Format.time(at) }
+        let by = model.derive.todoDoneBy(ref.group, ref.task)?.by ?? ref.task.assignee
+        let who = by.map { $0 == model.me ? "you" : model.firstName($0) }
+        return " · " + (who.map { $0 + ", " } ?? "") + Format.time(at)
     }
 }
 
