@@ -217,6 +217,7 @@ struct PlaceDestinations: ViewModifier {
             .navigationDestination(for: ChannelRoute.self) { r in ChannelScreen(id: r.id, pushed: true) }
             .navigationDestination(for: ChatRoute.self) { r in ChannelScreen(id: r.id, focus: r.focus, pushed: true) }
             .navigationDestination(for: PlaceRoute.self) { r in r.view }
+            .navigationDestination(for: MailShotRoute.self) { r in r.view }
             .navigationDestination(for: ConvRoute.self) { r in
                 // Message requests ride on the conversations' route (pushed like one, from Messages)
                 if r.conv == OutsideRequestsScreen.route { OutsideRequestsScreen() } else { ConversationView(conv: r.conv) }
@@ -229,12 +230,13 @@ struct PlaceDestinations: ViewModifier {
 
 /// Screens a place pushes by name (the Home tiles, the drawer's town rows, the person row).
 enum PlaceRoute: Hashable {
-    case messages, mentions, todos, members, charter, me, settings, archived, events, channels, accounts, about, almostIn, devices, linked, addChannel, newGroup
+    case messages, mentions, todos, members, charter, me, settings, archived, events, channels, accounts, about, almostIn, devices, linked, addChannel, newGroup, mailClient
 
     @MainActor @ViewBuilder var view: some View {
         switch self {
         case .messages: MessagesView()
         case .devices: DevicesView()
+        case .mailClient: MailClientScreen()
         // screenshots: "iPad is linked" (the demo has no address of its own to link)
         case .linked:
             if let a = MemberAddress.parse("sam@demo.belfry.sh") { LinkDeviceScreen(address: a, linked: "iPad") }

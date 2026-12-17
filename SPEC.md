@@ -3127,6 +3127,44 @@ to a member (never a guest, an agent, guest mode or the reader); elsewhere nothi
 - **Folding (CH-85).** Four or more consecutive lines with the same author and the same verb fold into one line ("Dev made 27 to-dos", "Ben marked 4 to-dos done", "Ana took 5 to-dos", "Lina gave 4 to-dos to others", "Ben is going to 4 events", "Ben might go to 4 events", "Ben voted on 6 proposals"; the count part bold); four or more consecutive joins by anyone fold into "5 people joined" (faces stacked). One, two or three stay plain lines. A message or a new day ends a run; no time window. The only control is a caret at the start (› folded, ⌄ open; the line toggles too); an opened run shows its rows in place and folds again when the channel is left.
 - **Reactions (CH-86).** Kind 7 with `h` = the channel, `e` = the line's event id, `p` = the line's author, `k` = that event's kind (2100 made; 2101 took, gave, done; 31925 going / maybe; 1018 voted). Chips under the line as on a message (holding a chip opens who reacted); a folded run shows its lines' chips added up, read-only. Holding a line: the reactions, then only what applies: Open the to-do, Reply (the channel's composer focused with an @mention of the line's author; no thread), Copy link.
 
+### 19.78 Mail client access, IMAP + SMTP (iOS, 2026-12-16; contract open-belfry/server docs/imap.md; Home canvas boards home/mail-client-*, approved by Xavier 2026-12-16)
+
+- **Shown** only when belfry.json has `"imap": {"host", "imap", "smtp", "submission"}` (absent = the
+  belfry has it off: no row anywhere) and only to members: no row for a guest, an agent, guest mode or
+  the reader. Me › Apps › **Mail client** (On / Off), pushed; every step pushed.
+- **The API:** `POST <api>/imap`, NIP-98, body `{"action": status | on {name} | off | create {name,
+  unlock} | delete {id}}`; answers and errors as docs/imap.md §4, errors shown as fixed sentences by
+  code (`MailClientWords.errors`). Called directly, never through the outbox (the answer is needed,
+  and `unlock` must not be stored). The `status` answer (no secret in it) is kept in kv
+  `imap-status` and drawn at once; read again when the screen or Devices opens.
+- **Off:** what it gives (your address; a folder per closed group with an address; send and reply as
+  you or as a group you may answer for; only you can read it), that it is an extra copy, Turn on.
+- **Making a password:** a name (1 to 60 characters, three suggestions), then Make a password. The
+  first one is `on` (it makes the mailbox); a later one is `create` and asks in a secure field for
+  "A password you already use" (`unlock`: "It unlocks your mailbox for the new one. Belfry doesn't
+  keep it."), sent once and never kept. 401 `wrong_unlock`: the field turns red and the line under it
+  reads "That password doesn't open your mailbox. Type one your mail clients already use."; nothing
+  is made. The answer's password is
+  shown **once** (Copy → "Copied"; copied to this phone's pasteboard only, gone after 5 minutes),
+  with "It also unlocks your mailbox. Belfry doesn't keep it", then the setup card. It is held only
+  by that screen while it is up: never the model, the store, the Keychain, UserDefaults, a log or
+  Diagnostics. Its id (first group) is never shown apart from it.
+- **Setup card:** name, address, user name (= the address), password "the one you just made"; IMAP
+  host, port, SSL/TLS; SMTP host, first port and its security, the others in a line under it. Copy on
+  each value. From `server` of the answers, else belfry.json's block.
+- **On:** the switch with "On since <day> · only you can read it" (the day this device first saw it
+  on, or the oldest password's), In your mailbox (Inbox = the address; one row per folder, named by
+  the group whose address it is when the app knows it), Passwords (name, "Last used …", a red trash),
+  Make a password, Setup details. The trash asks first ("Remove “<name>”?" · "That mail client stops
+  getting mail. The others keep working." · Remove / Cancel; Remove locks the row with a spinner);
+  on the last password it says instead "This is your last password" · "To stop, turn the mail client
+  off." · OK (and a 409 `last_password` shows the same). Switching off asks first ("Turn off and delete
+  your mailbox?") and then calls `off`.
+- **Devices:** the same password rows under the devices, as "Mail client passwords".
+- A group's sent card with `["via", "mail-client"]` (docs/imap.md §11, server 99e5765) shows one
+  line under it: "Sent from a mail client · as <group address>" (board home/mail-client-group-reply);
+  the apps' cards carry no `via` (`MailItem.viaMailClient`).
+
 ### 19.79 An agent's prompt, changed by its owner (iOS, 2026-12-16; open-belfry/server docs/belfry-agents.md §12, `agentprompt.py`; boards home/agent-prompt, -edit, -saving, -error, -long, -discard, -empty, -empty-edit, approved by Xavier 2026-12-16)
 
 - **Wire.** `GET <api>/agents/<pubkey>/prompt` → `{"prompt", "max": 4000, "editable": true}`;

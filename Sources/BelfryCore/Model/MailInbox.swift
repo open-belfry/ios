@@ -27,6 +27,8 @@ public struct MailItem: Hashable, Sendable {
     public let by: String?
     /// the whole e-mail on Blossom (in only)
     public let original: MailOriginal?
+    /// out: sent from a mail app (IMAP/SMTP), the card's ["via", "mail-client"] (server docs/imap.md §11)
+    public var viaMailClient = false
 }
 
 public struct InboxThread: Hashable, Sendable, Identifiable {
@@ -96,7 +98,7 @@ extension Derive {
         let mid = e.tag("message-id").flatMap { $0.isEmpty ? nil : $0 }
         let by = e.tag("sent-by").flatMap { $0.isEmpty ? nil : $0 }
         return MailItem(m: m, dir: .outgoing, address: e.tag("mail-to") ?? "", name: "", subject: e.tag("subject") ?? "",
-                        messageId: mid, verified: true, by: by, original: nil)
+                        messageId: mid, verified: true, by: by, original: nil, viaMailClient: e.tag("via") == "mail-client")
     }
 
     static func mailSubjectKey(_ address: String, _ s: String) -> String {

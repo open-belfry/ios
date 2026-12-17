@@ -481,3 +481,13 @@ show the sign-in's code screen / the older-belfry state with made-up values (not
   directly: the codes screenshots use it rather than pushes chained through the event screen. Screens `codes`, `codesempty`,
   `codesnew`, `codesnewtaken`, `codesdetail`, `codespaused`, `codesdelete`, `checkoutcode`,
   `checkoutcodeapplied`, `checkoutcodepaused`.
+- 2026-12-16 mail client access (SPEC 19.78; server docs/imap.md; Home canvas boards
+  home/mail-client-*): `Net/MailClient.swift` (belfry.json `imap` → `BelfryConfig.imap`, reading 5;
+  the API calls; `MailClientWords`), `AppModel+MailClient.swift` (`mailClientShown`, kv
+  `imap-status`, demo data), `MailClientUI.swift`. The app password is shown once and lives only in
+  `MailPasswordFlow`'s @State; the `unlock` password only in its SecureField's state: never the
+  model, the store, the outbox, a log or Diagnostics. Screens `mailclientaccount`, `mailclientoff`,
+  `mailclientname`, `mailclientmore`, `mailclientpassword`, `mailclientcopied`, `mailclientsetup`,
+  `mailclienton`, `mailclientturnoff`, `mailclientdetails`, `mailclientdevices`, `mailclientunlockwrong`,
+  `mailclientremove`, `mailclientremovelast`. RootView seeds the demo state and pushes each one's whole stack
+  at once (`.mailClient` + `MailShotRoute.steps`); only the alerts wait on the pushed screen.

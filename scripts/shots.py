@@ -81,7 +81,11 @@ EXTRA = {"stewardoutside": 3, "stewardnone": 3, "stewardhold": 3, "stewarddelete
          # my agent's profile opens at 2 s, the Prompt screen a second later (run 49877612427 caught
          # five of seven still on Members)
          **{k: 5 for k in ["agentprompt", "agentpromptedit", "agentprompterror", "agentpromptlong", "agentpromptdiscard",
-                           "agentpromptempty", "agentpromptemptyedit", "myagent", "agentrename"]}}
+                           "agentpromptempty", "agentpromptemptyedit", "myagent", "agentrename"]},
+         # an alert asked ~1 s after the Mail client push (one asked during the push is dropped)
+         "mailclientturnoff": 2, "mailclientremove": 2, "mailclientremovelast": 2,
+         # caught mid-slide on run 49928360694
+         "mailclientcopied": 2}
 
 
 def settle(path, screen=""):

@@ -342,6 +342,9 @@ final class AppModel: ObservableObject {
     /// My sessions as the belfry last listed them: the one source of every list of my devices
     /// (UI-67). Kept for the next launch (kv `my-sessions`), read again when a list opens.
     @Published var mySessions: [SessionInfo]?
+    /// Mail client access as the belfry last said (SPEC 19.78; kv `imap-status`, nothing secret in
+    /// it): Me's row, the Mail client screen and Devices draw from it at once.
+    @Published var mailClient: MailClientStatus?
     var freshNameAsked = Set<String>()
     /// The session names of my head's devices, while this device waits to be allowed.
     var unlockerNames = [String]()
@@ -711,6 +714,7 @@ final class AppModel: ObservableObject {
             agentRequests = (db.get("agent-requests", as: [AgentRequest].self) ?? []).filter { $0.failed || !hideG.contains($0.id) }
             // Devices: the last list at once (it was stored and never read back), refreshed on open
             mySessions = db.get("my-sessions", as: [SessionInfo].self)
+            mailClient = db.get(AppModel.mailClientKey, as: MailClientStatus.self)
         }
         pinsCheck()
         phase = .ready
@@ -976,6 +980,7 @@ final class AppModel: ObservableObject {
         agentPrompts = [:]
         freshDeviceNames = [:]
         mySessions = nil
+        mailClient = nil
         freshNameAsked = []
         unlockerNames = []
         drawerQuery = ""
@@ -1059,6 +1064,8 @@ final class AppModel: ObservableObject {
         // boards messages/outside-*: a belfry with outside messages, its key the demo's belfry
         let outsideShot = launch.screen?.hasPrefix("outside") == true
         if outsideShot { cfg.outsideMessages = true; cfg.belfryKey = Demo.signer("belfry").pubkey }
+        // boards home/mail-client-*: the demo belfry has mail clients on (Me › Apps › Mail client)
+        cfg.imap = MailClientConfig(host: "demo.belfry.sh")
         open(s, config: cfg)
         groupsKey = Demo.signer("groups").pubkey
         groupsAbsent = [Demo.deletedGroup: 0] // what the relay's answer would leave (SPEC 19.30)

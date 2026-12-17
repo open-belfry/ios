@@ -62,5 +62,12 @@ final class OneShapeMailTests: XCTestCase {
             ["subject", "Re: Park"], ["in-reply-to", "<1@x>"], ["message-id", "<5@x>"]], content: "Thanks")
         let d3 = Derive(events: [inbox, draft, team, sent, again], context: WorldContext(me: ana, domain: "r.example", groupsKey: key))
         XCTAssertEqual(d3.mailThread("c", of: id(1))!.state.status, .open)
+        // server docs/imap.md §11: a card sent from a mail app carries ["via", "mail-client"]
+        let viaApp = NostrEvent(id: id(6), pubkey: key, createdAt: 140, kind: 9, tags: [["h", "c"], ["client", "belfry-mail-out"], ["via", "mail-client"]], content: "From Thunderbird")
+        let fromApp = NostrEvent(id: id(7), pubkey: key, createdAt: 141, kind: 9, tags: [["h", "c"], ["client", "belfry-mail-out"]], content: "From the app")
+        let d4 = Derive(events: [viaApp, fromApp], context: WorldContext(me: ana, domain: "r.example", groupsKey: key))
+        let outs = d4.messages("c").compactMap { d4.mailOut($0) }
+        XCTAssertEqual(outs.first { $0.m.ev.id == id(6) }?.viaMailClient, true)
+        XCTAssertEqual(outs.first { $0.m.ev.id == id(7) }?.viaMailClient, false, "sent from the app: no via")
     }
 }

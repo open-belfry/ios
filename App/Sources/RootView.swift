@@ -771,6 +771,25 @@ struct RootView: View {
         case "dmtodos", "dmtodospulled", "dmtodosadd", "dmtodosassign", "dmtodosgroup", "dmtodosgrouppulled", "dmtodosgroupadd", "dmtodosagent", "dmtodosagentpulled", "dmtodosgroupfilter": selection = .messages
         case "e3notes", "e3noteswho", "e3who", "e3card", "e3cardremove", "e3earlier", "e3earlierthread", "e3asked", "e3fork", "e3strange", "e3full": selection = .messages
         case "encthread", "e2elock", "encdevices", "encgroup", "encmail", "encmaildevices", "encnewdevice", "encdeviceadded", "encdeviceswaiting", "encwaitinglist", "encchecking", "enchow", "encfresh", "encfreshconfirm", "encallow", "encallowfull", "encallowwaiting", "encwaiting", "encheld", "encshare", "enclocked", "encshared", "encsharedwhy": selection = .messages
+        // boards home/mail-client-*: Me (the Apps row), the Mail client screen and its steps, Devices
+        case "mailclientaccount":
+            selection = .channel(generalId)
+            DispatchQueue.main.asyncAfter(deadline: .now() + 2) { push(PlaceRoute.me) }
+        case "mailclientoff", "mailclienton", "mailclientname", "mailclientmore", "mailclientpassword", "mailclientcopied", "mailclientsetup", "mailclientturnoff", "mailclientdetails", "mailclientunlockwrong", "mailclientremove", "mailclientremovelast":
+            selection = .channel(generalId)
+            // the demo state first, then the whole stack in one push (Mail client and the step on
+            // it), as Devices: steps chained at fixed delays were caught before or mid-slide
+            let screen = model.launch.screen ?? ""
+            DispatchQueue.main.asyncAfter(deadline: .now() + 2) {
+                if model.isDemo, model.mailClient == nil { model.mailClient = model.demoMailClient() }
+                var p = current.wrappedValue
+                p.append(PlaceRoute.mailClient)
+                for step in MailShotRoute.steps(screen) { p.append(step) }
+                current.wrappedValue = p
+            }
+        case "mailclientdevices":
+            selection = .channel(generalId)
+            DispatchQueue.main.asyncAfter(deadline: .now() + 2) { push(PlaceRoute.devices) }
         case "encremove", "encdevicesnotallowed", "encdevicesadded":
             selection = .channel(generalId)
             DispatchQueue.main.asyncAfter(deadline: .now() + 2) { push(PlaceRoute.devices) }
