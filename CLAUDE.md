@@ -491,3 +491,14 @@ show the sign-in's code screen / the older-belfry state with made-up values (not
   `mailclienton`, `mailclientturnoff`, `mailclientdetails`, `mailclientdevices`, `mailclientunlockwrong`,
   `mailclientremove`, `mailclientremovelast`. RootView seeds the demo state and pushes each one's whole stack
   at once (`.mailClient` + `MailShotRoute.steps`); only the alerts wait on the pushed screen.
+- 2026-12-17 a community's own backdrop (UI-87, SPEC 19.81; server docs/branding.md §2; Branding canvas
+  boards branding/backdrop-*): `Net/Backdrop.swift` (`Backdrop.parse` / `fill` / `saveBody` / `safe`,
+  `BelfryConfig.backdrop` = own hosts only, `BackdropWords`; `Branding.backdrop`, belfry.json reading 6),
+  `BackdropView.swift` (`BackdropLayer` behind an empty `ChannelView` as a `.background` decoration,
+  `BackdropPicture` bottom-centre fill + veil, `LoopingVideo`, `BackdropFiles` video cache),
+  `BackdropUI.swift` (the Backdrop row in Branding, the kinds, `BackdropEditor`, `BackdropPreviewScreen`,
+  `BackdropVideoPrep`), `AppModel+Backdrop.swift` (upload, save, the demo valley). Never a web view: a live
+  page is never loaded, an SVG never drawn (plain background). Screens `backdropchannel`,
+  `backdroplivechannel` (Tool library, empty), `backdroprow`, `backdropkind`, `backdroppicture`,
+  `backdroppicturecustom`, `backdropsaving`, `backdropvideo`, `backdroplive`, `backdroppreview`
+  (`BackdropShotRoute.steps`, pushed over Belfry settings in one go).
