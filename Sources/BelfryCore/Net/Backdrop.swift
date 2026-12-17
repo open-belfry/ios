@@ -59,7 +59,7 @@ public enum BackdropKind: String, Codable, CaseIterable, Sendable {
         case .picture: return "photo"
         case .video: return "video"
         case .svg: return "scribble.variable"
-        case .live: return "sparkles.rectangle.stack"
+        case .live: return "globe"
         }
     }
 
@@ -182,7 +182,7 @@ public struct Backdrop: Codable, Hashable, Sendable {
     }
 
     /// A page's file name: the last part, at most 100 characters, nothing that is not printable.
-    static func cleanName(_ s: String?) -> String? {
+    public static func cleanName(_ s: String?) -> String? {
         guard let s else { return nil }
         let last = s.split(whereSeparator: { $0 == "/" || $0 == "\\" }).last.map(String.init) ?? ""
         let clean = String(last.unicodeScalars.filter { !CharacterSet.controlCharacters.contains($0) }.map(Character.init))
@@ -269,7 +269,7 @@ public struct Backdrop: Codable, Hashable, Sendable {
                 var p: [String: Any] = [:]
                 if let page { p["sha256"] = page }
                 if let n = cleanName(pageName) { p["name"] = n }
-                body["page"] = page == nil ? NSNull() : p
+                body["page"] = page == nil ? NSNull() as Any : p as Any
             }
         }
         if let clientId { body["client_id"] = clientId }
@@ -325,6 +325,14 @@ public enum BackdropWords {
         let day = SealedWords.date(at, calendar: calendar)
         guard let name, !name.isEmpty else { return day }
         return day + " · " + name
+    }
+
+    /// "Uploaded 16 Dec by Sam Rivera" (the editor's footer).
+    public static func uploadedBy(at: Int?, name: String?, calendar: Calendar = .current) -> String? {
+        guard let at else { return nil }
+        let day = "Uploaded " + SealedWords.date(at, calendar: calendar)
+        guard let name, !name.isEmpty else { return day }
+        return day + " by " + name
     }
 
     /// "0:24"

@@ -74,6 +74,8 @@ struct ChannelView: View {
         let pinnedIds = Set(d.pinned(id).map(\.id))
         // archived (SPEC 19.30): everything is readable, every write action is hidden
         let locked = d.isArchived(id)
+        // UI-87: the community's own backdrop behind an empty channel, header and composer on glass
+        let backdrop = rows.isEmpty && !embedded && topic == nil && model.config.backdrop.drawnHere
         ScrollViewReader { proxy in
             ScrollView {
                 // an event's chat (embedded) is a plain stack: it is short, and a lazy stack's
@@ -88,7 +90,7 @@ struct ChannelView: View {
                             // an event's chat with nothing said yet: the short menu
                             EventQuickMenu(e: ev)
                         } else {
-                            EmptyChannel(name: g?.named == true ? g!.name : BelfryCore.Group.neutral(id, capital: true), filtered: topic != nil) { invite = true }
+                            EmptyChannel(name: g?.named == true ? g!.name : BelfryCore.Group.neutral(id, capital: true), filtered: topic != nil, onBackdrop: backdrop) { invite = true }
                         }
                     }
                     // CH-85: four or more similar activity lines in a row fold into one
@@ -320,6 +322,9 @@ struct ChannelView: View {
             }
         }
         .navigationBarTitleDisplayMode(.inline)
+        // a decoration under everything (nothing is measured from it: CLAUDE.md's layout rules)
+        .background { if backdrop { BackdropLayer().ignoresSafeArea() } }
+        .toolbarBackground(backdrop ? .visible : .automatic, for: .navigationBar)
         .toolbar {
             if !embedded {
             ToolbarItem(placement: .principal) {
@@ -725,8 +730,19 @@ struct FlowRow: Layout {
 struct EmptyChannel: View {
     let name: String
     var filtered = false
+    /// Over the community's backdrop (UI-87): on a glass card so it reads on any picture.
+    var onBackdrop = false
     let invite: () -> Void
     var body: some View {
+        if onBackdrop {
+            words.glass(in: RoundedRectangle(cornerRadius: 24, style: .continuous))
+                .padding(.horizontal, 24).padding(.vertical, 16)
+        } else {
+            words
+        }
+    }
+
+    private var words: some View {
         VStack(spacing: 10) {
             if filtered {
                 Text("Nothing with this topic yet").font(.title3.bold())

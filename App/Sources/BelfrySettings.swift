@@ -93,7 +93,9 @@ struct BrandingSettings: View {
             Section {
                 image("Logo", b.logo, $logoItem, square: true)
                 image("Cover", b.cover, $coverItem, square: false)
-            } footer: { Text("The logo stands before the community's name; the cover at the top of the channel list.") }
+                // UI-87: what is behind the chat (its own screens, pushed)
+                BackdropRow()
+            } footer: { Text("The logo stands before the community's name; the cover at the top of the channel list; the backdrop behind the chat.") }
             Section {
                 Toggle("Primary colour", isOn: $usePrimary).tint(Theme.toggle)
                 if usePrimary { ColorPicker("Primary", selection: $primary, supportsOpacity: false) }
@@ -115,7 +117,11 @@ struct BrandingSettings: View {
             guard !loaded else { return }
             loaded = true
             var cur = model.config.branding ?? Branding()
-            if model.engine?.localOnly != true, let fresh = try? await model.api.branding() { cur = fresh }
+            if model.engine?.localOnly != true, let fresh = try? await model.api.branding() {
+                cur = fresh
+                // the belfry's backdrop as it is now (another steward may have changed it)
+                if let fb = fresh.backdrop, fb != model.config.branding?.backdrop { model.setBackdrop(fb) }
+            }
             b = cur
             if let (r, g, bl) = Branding.rgb(cur.primary) { primary = Color(red: r, green: g, blue: bl); usePrimary = true }
             if let (r, g, bl) = Branding.rgb(cur.secondary) { secondary = Color(red: r, green: g, blue: bl); useSecondary = true }
@@ -160,12 +166,16 @@ struct BrandingSettings: View {
         error = nil
         let change: [String: String] = ["logo": b.logo, "cover": b.cover, "primary": usePrimary ? primary.hex : "", "secondary": useSecondary ? secondary.hex : "", "description": b.description]
         if model.engine?.localOnly == true {
-            model.config.branding = Branding.clean(change)
+            var kept = Branding.clean(change)
+            kept.backdrop = model.config.branding?.backdrop
+            model.config.branding = kept
             saved = true
             return
         }
         do {
-            let got = try await model.api.saveBranding(change)
+            var got = try await model.api.saveBranding(change)
+            // the backdrop is saved on its own screen: an answer without it keeps the one held
+            if got.backdrop == nil { got.backdrop = model.config.branding?.backdrop }
             model.config.branding = got.isEmpty ? nil : got
             await model.revalidateConfig(force: true)
             saved = true
