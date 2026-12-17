@@ -502,3 +502,10 @@ show the sign-in's code screen / the older-belfry state with made-up values (not
   `backdroplivechannel` (Tool library, empty), `backdroprow`, `backdropkind`, `backdroppicture`,
   `backdroppicturecustom`, `backdropsaving`, `backdropvideo`, `backdroplive`, `backdroppreview`
   (`BackdropShotRoute.steps`, pushed over Belfry settings in one go).
+- 2026-12-17 the belfry's homepage (UI-88, SPEC 19.82; server docs/branding.md §3; Branding canvas boards
+  branding/belfry-home-*): `Net/BelfryHome.swift` (`BelfryHome.parse` per audience, keys never names,
+  `BelfryHomeWords`, `belfryHome()` / `followUpdates` (unsigned) / `mostActivePrivacy`), `AppModel+BelfryHome.swift`
+  (`homeAudience`, `belfryHomeNow` = kv `belfry-home:<audience>`, the demo's three answers), `BelfryHomeUI.swift`
+  (`BelfryHomeScreen` = `PlaceRoute.belfryHome`, pushed from the drawer's name; `HomeBand` = the backdrop;
+  `MostActivePrivacySection` in Me › Privacy). Screens `belfryhome`, `member-belfryhome`, `guest-belfryhome`,
+  `guest-belfryhomefollowed`, `belfryhomeedit`, `belfryhomesaving`, `belfryhomeoffline`, `privacyactive`.
