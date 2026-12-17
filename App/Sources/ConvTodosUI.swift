@@ -125,14 +125,14 @@ struct TodoProgressRing: View {
 /// Pulled down: the To-dos column (canvas "Belfry · To-dos column", boards todo-column/phone-group,
 /// -phone-person, and -agent; Xavier approved 16 Dec). With people, their faces, each ringed with its progress today and done/all,
 /// Nobody yet last (dashed); a face tapped shows only theirs (tap again, or Show all, to clear);
-/// with an agent, its face and "2 of 5 done today". Then Add a to-do, Working on now, Up next,
+/// with an agent, its face and "2 of 5 done today". Then Working on now, Up next,
 /// Open, Done today (done ones leave at midnight, CH-104).
 struct ConvTodosPulled: View {
     @EnvironmentObject var model: AppModel
     let conv: String
     let open: (String) -> Void
-    /// Add a to-do, for the face picked ("" = nobody, nil = no one picked).
-    let add: (String?) -> Void
+    /// Kept for callers: no add row on a phone since 17 Dec (＋ in the composer instead).
+    var add: (String?) -> Void = { _ in }
     /// The screenshot of board dm-todos-assign: Assign to opens on the first to-do nobody is on.
     var autoAssign = false
     /// The screenshot of board todo-column/group-person: the first other face picked.
@@ -156,21 +156,9 @@ struct ConvTodosPulled: View {
                 faces(shown)
             }
             if let f = filter { filterLine(f, list) }
-            Button { add(filter) } label: {
-                HStack(spacing: 10) {
-                    Image(systemName: "plus").foregroundStyle(.secondary)
-                    Text(addWords).foregroundStyle(.secondary)
-                    Spacer()
-                }
-                .font(.body).padding(.horizontal, 14).frame(minHeight: 44)
-                .overlay(RoundedRectangle(cornerRadius: 12).stroke(Color.secondary.opacity(0.3), lineWidth: 1))
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .padding(.horizontal, 16).padding(.vertical, 8)
-            .accessibilityIdentifier("dm-todo-add")
+            // no add field here on a phone (Xavier, 17 Dec): ＋ in the composer makes the to-do
             if shown.isEmpty {
-                Text("No to-dos yet. Add one, or use ＋ in the conversation.")
+                Text("No to-dos yet. Use ＋ in the conversation to add one.")
                     .font(.subheadline).foregroundStyle(.secondary).padding(.horizontal, 16).padding(.bottom, 8)
             }
             let working = list.filter { !$0.done && $0.claimed && $0.assignee != nil }
@@ -194,11 +182,6 @@ struct ConvTodosPulled: View {
             try? await Task.sleep(nanoseconds: 700_000_000)
             assigning = model.convTodos(conv).first { !$0.done && $0.assignee == nil }
         }
-    }
-
-    private var addWords: String {
-        guard let f = filter, !f.isEmpty else { return "Add a to-do…" }
-        return f == model.me ? "Add a to-do for you…" : "Add a to-do for \(model.firstName(f))…"
     }
 
     /// An agent's conversation: no faces; its face ringed in its working colour, "2 of 5 done today".
