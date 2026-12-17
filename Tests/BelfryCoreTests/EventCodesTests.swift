@@ -84,6 +84,18 @@ final class EventCodesTests: XCTestCase {
         XCTAssertEqual(d.uses.map(\.held), [false, true, false, false])
     }
 
+    func testEachUseCarriesWhatItTookOff() {
+        // §18.3 `off`: euros like used.value, kept in cents; absent from an older belfry
+        let d = EventCodeDetail.parse([
+            "code": "SUMMER25", "kind": "percent", "value": 25, "state": "active",
+            "uses": [["name": "Lina Moreau", "tickets": 2, "off": 16.0, "state": "paid", "at": 1_765_901_000],
+                     ["name": "Somebody", "tickets": 1, "off": "8.00", "state": "held", "at": 1_765_902_000],
+                     ["name": "Ana Silva", "tickets": 1, "state": "paid", "at": 2]],
+        ])!
+        XCTAssertEqual(d.uses.map(\.off), [1600, 800, nil])
+        XCTAssertEqual(EventCodeMath.money(800, "EUR"), "€8.00")
+    }
+
     // ---- the buyer's check --------------------------------------------------------------------
 
     func testParsesACheck() {

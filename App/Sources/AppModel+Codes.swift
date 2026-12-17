@@ -195,7 +195,9 @@ extension AppModel {
                    EventCodeUse(name: "Ben Okafor", tickets: 2, held: false, at: now - 4 * day),
                    EventCodeUse(name: "Emma Lind", tickets: 2, held: false, at: now - 6 * day),
                    EventCodeUse(name: "Chloé Martin", tickets: 1, held: true, at: now - 3600)]
-        return Array(all.prefix(c.orders))
+        // what the code took off each order, on the demo's €20 tickets
+        let each = c.kind == .percent ? 2000 * c.value / 100 : c.value
+        return all.prefix(c.orders).map { var u = $0; u.off = each * u.tickets; return u }
     }
 
     /// The demo's answers: the belfry's refusals in its order, the price before and after.

@@ -317,7 +317,7 @@ struct EventCodeScreen: View {
     @ViewBuilder private func uses(_ c: EventCode, _ uses: [EventCodeUse]?) -> some View {
         Section {
             if let uses, !uses.isEmpty {
-                ForEach(Array(uses.enumerated()), id: \.offset) { _, u in useRow(u) }
+                ForEach(Array(uses.enumerated()), id: \.offset) { _, u in useRow(u, c) }
             } else if uses != nil || c.orders == 0 {
                 Text("Nobody has used it yet.").foregroundStyle(.secondary)
             } else if !loaded {
@@ -335,7 +335,7 @@ struct EventCodeScreen: View {
         }
     }
 
-    private func useRow(_ u: EventCodeUse) -> some View {
+    private func useRow(_ u: EventCodeUse, _ c: EventCode) -> some View {
         HStack(spacing: 12) {
             Text(String(u.name.prefix(1)).uppercased())
                 .font(.subheadline.weight(.semibold)).foregroundStyle(.secondary)
@@ -345,7 +345,8 @@ struct EventCodeScreen: View {
             VStack(alignment: .leading, spacing: 2) {
                 Text(u.name).font(.body)
                 let n = u.tickets == 1 ? "1 ticket" : "\(u.tickets) tickets"
-                Text(n + " · " + (u.held ? "waiting for payment" : CodeWords.day(u.at))).font(.footnote).foregroundStyle(.secondary)
+                let off = u.off.map { " · " + EventCodeMath.money($0, c.currency ?? "EUR") } ?? ""
+                Text(n + " · " + (u.held ? "waiting for payment" : CodeWords.day(u.at)) + off).font(.footnote).foregroundStyle(.secondary)
             }
             Spacer(minLength: 0)
             if u.held { Chip(text: "held", tint: .orange) }

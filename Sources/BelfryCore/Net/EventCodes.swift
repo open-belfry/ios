@@ -105,14 +105,19 @@ public struct EventCode: Codable, Hashable, Sendable, Identifiable {
     }
 }
 
-/// One order that used a code: the buyer's name (never an address, key or amount), its tickets,
-/// `held` or `paid`, when.
+/// One order that used a code: the buyer's name (never an address or key), its tickets,
+/// `held` or `paid`, when, and what the code took off that order (`off`, §18.3, cents in the
+/// ticket price's own terms like `used.value`; nil from a belfry that doesn't send it).
 public struct EventCodeUse: Codable, Hashable, Sendable {
     public var name: String
     public var tickets: Int
     public var held: Bool
     public var at: Int
-    public init(name: String, tickets: Int, held: Bool, at: Int) { self.name = name; self.tickets = tickets; self.held = held; self.at = at }
+    /// Cents.
+    public var off: Int?
+    public init(name: String, tickets: Int, held: Bool, at: Int, off: Int? = nil) {
+        self.name = name; self.tickets = tickets; self.held = held; self.at = at; self.off = off
+    }
 
     static let keyish = Rx("^(npub1[0-9a-z]{20,}|[0-9a-f]{32,})$")
 
@@ -121,7 +126,8 @@ public struct EventCodeUse: Codable, Hashable, Sendable {
         var name = (o["name"] as? String ?? "").split(whereSeparator: { $0.isWhitespace }).joined(separator: " ").sliceUnits(100)
         // the belfry already says "Somebody" for these; never shown as text here either
         if name.isEmpty || name.contains("@") || keyish.test(name.lowercased()) { name = "Somebody" }
-        return EventCodeUse(name: name, tickets: max(0, n), held: o["state"] as? String == "held", at: BelfryAPI.int(o["at"]) ?? 0)
+        return EventCodeUse(name: name, tickets: max(0, n), held: o["state"] as? String == "held", at: BelfryAPI.int(o["at"]) ?? 0,
+                            off: EventCodeMath.cents(of: o["off"]).map { max(0, $0) })
     }
 }
 
