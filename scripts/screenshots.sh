@@ -366,6 +366,16 @@ shot 214i-backdrop-video backdropvideo light
 shot 214j-backdrop-live backdroplive light
 shot 214k-backdrop-preview backdroppreview light
 shot 214l-backdrop-preview-dark backdroppreview dark
+# 2026-12-17 the belfry's homepage (UI-88, boards branding/belfry-home-*): the community's name in the drawer
+shot 215a-belfry-home belfryhome light
+shot 215b-belfry-home-dark belfryhome dark
+shot 215c-belfry-home-member member-belfryhome light
+shot 215d-belfry-home-visitor guest-belfryhome light
+shot 215e-belfry-home-followed guest-belfryhomefollowed light
+shot 215f-belfry-home-edit belfryhomeedit light
+shot 215g-belfry-home-saving belfryhomesaving light
+shot 215h-belfry-home-offline belfryhomeoffline light
+shot 215i-privacy-most-active privacyactive light
 shot 65d-event-invite eventinvite light
 shot 66-event-photos eventphotos light
 shot 67-event-people eventpeople light

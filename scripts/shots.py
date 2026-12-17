@@ -88,7 +88,10 @@ EXTRA = {"stewardoutside": 3, "stewardnone": 3, "stewardhold": 3, "stewarddelete
          "mailclientcopied": 2,
          # UI-87: Belfry settings, then Branding › Backdrop › … pushed at 2 s in one go
          **{k: 2 for k in ["backdroprow", "backdropkind", "backdroppicture", "backdroppicturecustom", "backdropsaving",
-                           "backdropvideo", "backdroplive", "backdroppreview"]}}
+                           "backdropvideo", "backdroplive", "backdroppreview"]},
+         # UI-88: the homepage pushed at 2 s (Me › Privacy in one go)
+         **{k: 2 for k in ["belfryhome", "member-belfryhome", "guest-belfryhome", "guest-belfryhomefollowed", "belfryhomeedit",
+                           "belfryhomesaving", "belfryhomeoffline", "privacyactive"]}}
 
 
 def settle(path, screen=""):
