@@ -674,18 +674,22 @@ struct ConversationView: View {
                                         .accessibilityLabel("Open \(convName(model, conv))’s profile")
                                         .accessibilityIdentifier("dm-header")
                                         if sealed != nil || model.sealed.notAllowed { SealedLock { hideKeyboard(); e2eLock = true }.frame(width: 18, height: 16) }
-                                        Button { model.openProfile = peer } label: {
-                                            Image(systemName: "chevron.right").font(.system(size: 8, weight: .bold)).foregroundStyle(.tertiary)
-                                                .padding(.leading, 3).frame(height: 16).contentShape(Rectangle())
+                                        if model.convTodosOffered(conv), !model.convTodos(conv).isEmpty {
+                                            // CH-103: the to-dos after the lock, on the name's line (Xavier, 17 Dec:
+                                            // "keep everything on two lines instead of 3"); a tap pulls them down
+                                            Button { togglePull() } label: { ConvTodoHeaderLine(conv: conv) }.buttonStyle(.plain)
+                                                .padding(.leading, 4)
+                                        } else {
+                                            Button { model.openProfile = peer } label: {
+                                                Image(systemName: "chevron.right").font(.system(size: 8, weight: .bold)).foregroundStyle(.tertiary)
+                                                    .padding(.leading, 3).frame(height: 16).contentShape(Rectangle())
+                                            }
+                                            .buttonStyle(.plain)
+                                            .accessibilityHidden(true)
                                         }
-                                        .buttonStyle(.plain)
-                                        .accessibilityHidden(true)
                                     }
                                     if writing {
                                         Text("writing…").font(.caption2.weight(.medium)).foregroundStyle(.blue).accessibilityIdentifier("writing-header")
-                                    } else if model.convTodosOffered(conv), !model.convTodos(conv).isEmpty {
-                                        // CH-103: the to-do line; a tap pulls the to-dos down
-                                        Button { togglePull() } label: { ConvTodoHeaderLine(conv: conv) }.buttonStyle(.plain)
                                     }
                                 }
                             }
@@ -693,17 +697,17 @@ struct ConversationView: View {
                     }
                 }
             } else if !mail, !notes, !outside, model.convTodosOffered(conv), !model.convTodos(conv).isEmpty {
-                // CH-103: a group's names, the lock, then the to-do line (board dm-todos-group)
+                // CH-103: a group's names, the lock, then the to-dos on the same line (board dm-todos-group)
                 ToolbarItem(placement: .principal) {
                     HStack(spacing: 6) {
                         // the others' faces, each with its open to-dos (Xavier, 16 Dec; board dm-todos-group)
                         ConvTodoFaces(conv: conv)
-                        VStack(alignment: .leading, spacing: 1) {
-                            HStack(spacing: 0) {
-                                Text(convName(model, conv)).font(.subheadline.weight(.semibold)).lineLimit(1)
-                                if sealed != nil || model.sealed.notAllowed { SealedLock { hideKeyboard(); e2eLock = true }.frame(width: 18, height: 16) }
-                            }
+                        // the names, the lock, then the to-dos on one line (Xavier, 17 Dec)
+                        HStack(spacing: 0) {
+                            Text(convName(model, conv)).font(.subheadline.weight(.semibold)).lineLimit(1)
+                            if sealed != nil || model.sealed.notAllowed { SealedLock { hideKeyboard(); e2eLock = true }.frame(width: 18, height: 16) }
                             Button { togglePull() } label: { ConvTodoHeaderLine(conv: conv) }.buttonStyle(.plain)
+                                .padding(.leading, 4).fixedSize()
                         }
                     }
                 }

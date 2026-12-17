@@ -8,7 +8,7 @@ import SwiftUI
 
 struct ConvTodoRoute: Hashable, Identifiable { let id: String }
 
-/// Under the name: the to-do icon and the number of open ones, blue when one is on me; with an
+/// After the lock, on the name's line (Xavier, 17 Dec): the to-do icon and the number of open ones, blue when one is on me; with an
 /// agent, its ring filling with today's progress and "3/11", done of all today, in orange
 /// (boards messages/dm-todos-header, -agent; Xavier, 16 Dec; CH-105).
 struct ConvTodoHeaderLine: View {
