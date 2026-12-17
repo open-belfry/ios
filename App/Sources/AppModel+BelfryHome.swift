@@ -143,7 +143,7 @@ extension AppModel {
 extension Demo {
     /// The demo belfry's homepage for AUDIENCE (the boards' numbers; authors are the demo's people,
     /// by name; their keys only for members).
-    static func belfryHome(_ audience: HomeAudience, model: AppModel) -> BelfryHome {
+    @MainActor static func belfryHome(_ audience: HomeAudience, model: AppModel) -> BelfryHome {
         let member = audience != .visitor
         let now = Int.now
         func person(_ who: String, _ fallback: String) -> HomePerson {
@@ -173,7 +173,7 @@ extension Demo {
         let about = model.config.branding?.description.isEmpty == false ? model.config.branding!.description
             : "Neighbours sharing tools, food and time along the river. A kitchen on Sundays, a garden all year, a repair café every month."
         return BelfryHome(audience: audience, name: model.config.name.isEmpty ? "Riverside Commons" : model.config.name, description: about,
-                          logo: model.config.branding?.logo.flatMap { $0.isEmpty ? nil : $0 }, domain: d, since: "2025-03", links: links, stats: stats, updates: updates,
+                          logo: (model.config.branding?.logo).flatMap { $0.isEmpty ? nil : $0 }, domain: d, since: "2025-03", links: links, stats: stats, updates: updates,
                           mostActive: active, meMostActive: member ? (model.mostActiveOn ?? true) : nil)
     }
 }
