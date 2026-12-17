@@ -55,7 +55,7 @@ public struct BelfryConfig: Codable, Hashable, Sendable {
     /// Which reading of belfry.json made this copy: a stored copy of an earlier reading is read
     /// again in full (no If-None-Match), so a key this version learnt to read is not missed.
     public var reading: Int?
-    public static let reading = 5
+    public static let reading = 6
 
     public var agents: [String: String] { agentsMap ?? [:] }
 
@@ -206,6 +206,9 @@ public struct Branding: Codable, Hashable, Sendable {
     /// (2026-11-20): `accent` reads on that mode's page and raised surface, `onAccent` is the
     /// label on a button filled with it. Nil: an older belfry, or no brand colour: the app's own tint.
     public var colors: Colors?
+    /// `backdrop` (UI-87, SPEC 19.81): what is behind the chat. Nil = the belfry says nothing (an
+    /// older one): Belfry's drawing.
+    public var backdrop: Backdrop?
 
     public struct Mode: Codable, Hashable, Sendable {
         public var accent: String
@@ -219,12 +222,12 @@ public struct Branding: Codable, Hashable, Sendable {
         public init(light: Mode, dark: Mode) { self.light = light; self.dark = dark }
     }
 
-    public init(logo: String = "", cover: String = "", primary: String = "", secondary: String = "", description: String = "", colors: Colors? = nil) {
+    public init(logo: String = "", cover: String = "", primary: String = "", secondary: String = "", description: String = "", colors: Colors? = nil, backdrop: Backdrop? = nil) {
         self.logo = logo; self.cover = cover; self.primary = primary; self.secondary = secondary; self.description = description
-        self.colors = colors
+        self.colors = colors; self.backdrop = backdrop
     }
 
-    public var isEmpty: Bool { logo.isEmpty && cover.isEmpty && primary.isEmpty && secondary.isEmpty && description.isEmpty }
+    public var isEmpty: Bool { logo.isEmpty && cover.isEmpty && primary.isEmpty && secondary.isEmpty && description.isEmpty && backdrop == nil }
 
     public static func clean(_ b: [String: Any]) -> Branding {
         func url(_ v: Any?) -> String {
@@ -245,7 +248,8 @@ public struct Branding: Codable, Hashable, Sendable {
         }
         let c = b["colors"] as? [String: Any]
         let colors = mode(c?["light"]).flatMap { l in mode(c?["dark"]).map { Colors(light: l, dark: $0) } }
-        return Branding(logo: url(b["logo"]), cover: url(b["cover"]), primary: hex(b["primary"]), secondary: hex(b["secondary"]), description: d, colors: colors)
+        return Branding(logo: url(b["logo"]), cover: url(b["cover"]), primary: hex(b["primary"]), secondary: hex(b["secondary"]), description: d, colors: colors,
+                        backdrop: Backdrop.parse(b["backdrop"]))
     }
 
     /// RGB 0...1 of a #rrggbb colour.
