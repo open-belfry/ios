@@ -1061,6 +1061,10 @@ final class AppModel: ObservableObject {
             cfg.branding = Branding(primary: "#2b402e", secondary: "#ad6e21",
                                     colors: .init(light: .init(accent: "#2b402e", onAccent: "#ffffff"), dark: .init(accent: "#608f67", onAccent: "#111111")))
         }
+        // boards branding/backdrop-*: the demo belfry's own backdrop (a valley drawn on the phone)
+        if let s = launch.screen, s.hasPrefix("backdrop") {
+            cfg.branding = Branding(backdrop: AppModel.demoBackdrop(screen: s, me: (try! LocalSigner(secret: Demo.meSecret)).pubkey))
+        }
         // boards messages/outside-*: a belfry with outside messages, its key the demo's belfry
         let outsideShot = launch.screen?.hasPrefix("outside") == true
         if outsideShot { cfg.outsideMessages = true; cfg.belfryKey = Demo.signer("belfry").pubkey }

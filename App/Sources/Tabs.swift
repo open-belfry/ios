@@ -218,6 +218,7 @@ struct PlaceDestinations: ViewModifier {
             .navigationDestination(for: ChatRoute.self) { r in ChannelScreen(id: r.id, focus: r.focus, pushed: true) }
             .navigationDestination(for: PlaceRoute.self) { r in r.view }
             .navigationDestination(for: MailShotRoute.self) { r in r.view }
+            .navigationDestination(for: BackdropShotRoute.self) { r in r.view }
             .navigationDestination(for: ConvRoute.self) { r in
                 // Message requests ride on the conversations' route (pushed like one, from Messages)
                 if r.conv == OutsideRequestsScreen.route { OutsideRequestsScreen() } else { ConversationView(conv: r.conv) }

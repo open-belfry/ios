@@ -85,7 +85,10 @@ EXTRA = {"stewardoutside": 3, "stewardnone": 3, "stewardhold": 3, "stewarddelete
          # an alert asked ~1 s after the Mail client push (one asked during the push is dropped)
          "mailclientturnoff": 2, "mailclientremove": 2, "mailclientremovelast": 2,
          # caught mid-slide on run 49928360694
-         "mailclientcopied": 2}
+         "mailclientcopied": 2,
+         # UI-87: Belfry settings, then Branding › Backdrop › … pushed at 2 s in one go
+         **{k: 2 for k in ["backdroprow", "backdropkind", "backdroppicture", "backdroppicturecustom", "backdropsaving",
+                           "backdropvideo", "backdroplive", "backdroppreview"]}}
 
 
 def settle(path, screen=""):

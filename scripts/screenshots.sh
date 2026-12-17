@@ -353,6 +353,19 @@ shot 65q-checkout-code checkoutcode light
 shot 65r-checkout-code-applied checkoutcodeapplied light
 shot 65s-checkout-code-applied-dark checkoutcodeapplied dark
 shot 65t-checkout-code-paused checkoutcodepaused light
+# 2026-12-17 a community's own backdrop (UI-87, boards branding/backdrop-*)
+shot 214a-backdrop-channel backdropchannel light
+shot 214b-backdrop-channel-dark backdropchannel dark
+shot 214c-backdrop-live-channel backdroplivechannel light
+shot 214d-backdrop-row backdroprow light
+shot 214e-backdrop-kind backdropkind light
+shot 214f-backdrop-picture backdroppicture light
+shot 214g-backdrop-picture-custom backdroppicturecustom light
+shot 214h-backdrop-saving backdropsaving light
+shot 214i-backdrop-video backdropvideo light
+shot 214j-backdrop-live backdroplive light
+shot 214k-backdrop-preview backdroppreview light
+shot 214l-backdrop-preview-dark backdroppreview dark
 shot 65d-event-invite eventinvite light
 shot 66-event-photos eventphotos light
 shot 67-event-people eventpeople light

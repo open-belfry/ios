@@ -787,6 +787,17 @@ struct RootView: View {
                 for step in MailShotRoute.steps(screen) { p.append(step) }
                 current.wrappedValue = p
             }
+        // UI-87 boards branding/backdrop-*: an empty channel over the backdrop; Belfry settings ›
+        // Branding › Backdrop and its screens, pushed in one go over Belfry settings
+        case "backdropchannel", "backdroplivechannel": selection = .channel("tools-2b8e")
+        case "backdroprow", "backdropkind", "backdroppicture", "backdroppicturecustom", "backdropsaving", "backdropvideo", "backdroplive", "backdroppreview":
+            selection = .settings
+            let screen = model.launch.screen ?? ""
+            DispatchQueue.main.asyncAfter(deadline: .now() + 2) {
+                var p = current.wrappedValue
+                for step in BackdropShotRoute.steps(screen) { p.append(step) }
+                current.wrappedValue = p
+            }
         case "mailclientdevices":
             selection = .channel(generalId)
             DispatchQueue.main.asyncAfter(deadline: .now() + 2) { push(PlaceRoute.devices) }
