@@ -332,6 +332,8 @@ struct PrivacyScreen: View {
             }
             // messages/outside-privacy: only where the belfry has outside messages for me
             if model.outsideHere { OutsidePrivacySection() }
+            // UI-88: the belfry's homepage lists the five most active members; members only
+            if model.mostActiveShown { MostActivePrivacySection() }
         }
         .navigationTitle("Privacy")
         .navigationBarTitleDisplayMode(.inline)

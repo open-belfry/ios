@@ -345,6 +345,12 @@ final class AppModel: ObservableObject {
     /// Mail client access as the belfry last said (SPEC 19.78; kv `imap-status`, nothing secret in
     /// it): Me's row, the Mail client screen and Devices draw from it at once.
     @Published var mailClient: MailClientStatus?
+    /// UI-88: the belfry's homepage as last read for my audience (kv `belfry-home:<audience>`), and
+    /// whether the last refresh failed (the page stays, a quiet line says so).
+    @Published var belfryHome: BelfryHome?
+    @Published var belfryHomeFailed = false
+    /// Me › Privacy: may I appear in "Most active lately" (kv `privacy-most-active`); nil = not known yet.
+    @Published var mostActiveOn: Bool?
     var freshNameAsked = Set<String>()
     /// The session names of my head's devices, while this device waits to be allowed.
     var unlockerNames = [String]()
@@ -981,6 +987,9 @@ final class AppModel: ObservableObject {
         freshDeviceNames = [:]
         mySessions = nil
         mailClient = nil
+        belfryHome = nil
+        belfryHomeFailed = false
+        mostActiveOn = nil
         freshNameAsked = []
         unlockerNames = []
         drawerQuery = ""

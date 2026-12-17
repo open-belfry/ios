@@ -560,6 +560,11 @@ struct RootView: View {
         case "drawer":
             model.tab = .town
             DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { openDrawer() }
+        // UI-88: a guest's homepage (the visitor's), and after Follow
+        case "belfryhome", "belfryhomefollowed":
+            model.tab = .town
+            selection = .channel(generalId)
+            DispatchQueue.main.asyncAfter(deadline: .now() + 2) { push(PlaceRoute.belfryHome) }
         case .some: model.tab = .town
         case nil: break
         }
@@ -796,6 +801,18 @@ struct RootView: View {
             DispatchQueue.main.asyncAfter(deadline: .now() + 2) {
                 var p = current.wrappedValue
                 for step in BackdropShotRoute.steps(screen) { p.append(step) }
+                current.wrappedValue = p
+            }
+        // UI-88 boards branding/belfry-home-*: the homepage pushed on Town (`-member`: a member's)
+        case "belfryhome", "belfryhomeedit", "belfryhomesaving", "belfryhomeoffline":
+            selection = .channel(generalId)
+            DispatchQueue.main.asyncAfter(deadline: .now() + 2) { push(PlaceRoute.belfryHome) }
+        case "privacyactive", "privacyactiveoff":
+            selection = .channel(generalId)
+            DispatchQueue.main.asyncAfter(deadline: .now() + 2) {
+                var p = current.wrappedValue
+                p.append(PlaceRoute.me)
+                p.append(PlaceRoute.privacy)
                 current.wrappedValue = p
             }
         case "mailclientdevices":

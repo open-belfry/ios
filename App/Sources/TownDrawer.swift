@@ -55,12 +55,21 @@ struct TownDrawer: View {
 
     private func header(guest: Bool) -> some View {
         HStack(spacing: 10) {
-            BelfryLogo(size: 30)
-            VStack(alignment: .leading, spacing: 1) {
-                Text(model.config.name).font(.title3.bold()).lineLimit(1).minimumScaleFactor(0.7)
-                Text(guest ? model.guestLine : memberLine).font(.footnote).foregroundStyle(.secondary).lineLimit(1)
+            // UI-88: the community's name opens its homepage (pushed, like every drawer row)
+            Button { push(.belfryHome) } label: {
+                HStack(spacing: 10) {
+                    BelfryLogo(size: 30)
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text(model.config.name).font(.title3.bold()).lineLimit(1).minimumScaleFactor(0.7)
+                        Text(guest ? model.guestLine : memberLine).font(.footnote).foregroundStyle(.secondary).lineLimit(1)
+                    }
+                }
+                .contentShape(Rectangle())
             }
+            .buttonStyle(.plain)
             .accessibilityElement(children: .combine)
+            .accessibilityHint("Opens the homepage")
+            .accessibilityIdentifier("drawer-home-page")
             Spacer(minLength: 8)
             if !guest && model.derive.isCommunityAdmin {
                 Button { select(.settings) } label: {
