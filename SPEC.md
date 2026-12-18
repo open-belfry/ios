@@ -27,7 +27,8 @@ built for one community MAY ship with its domain.
    without `relays`), the same path at `https://belfry.<domain>`: a belfry can be set up before its
    root domain points to it. The root wins whenever it answers; the name that answered is remembered
    per domain until the app is next cold-started (then the root first again). The same order for
-   `/.well-known/nostr.json?name=` (a root's "no such name" is an answer). The domain stays the one
+   `/.well-known/nostr.json?name=` (a root's "no such name" is an answer; so is a root that answers nostr.json with JSON of its
+   own, such as an old site's NIP-05 file: it wins by the rule, accepted for now, same on the web). The domain stays the one
    given (endpoints, own names). Tests: `BelfrySubdomainTests`.
 2. Endpoints, with the fallback when a field is missing (`src/config.ts`):
 
