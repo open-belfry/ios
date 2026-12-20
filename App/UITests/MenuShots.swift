@@ -511,7 +511,8 @@ final class MenuShots: XCTestCase {
         // the To-dos column opens on Nobody (CH-110); its row is found by its title (a container's
         // identifier reaches every button in it)
         func rowNamed(_ words: String...) -> XCUIElement {
-            var q = app.buttons.matching(identifier: "channel-todos-column")
+            // the rows are lazy since 2026-12-20: there they keep their own identifier
+            var q = app.buttons.matching(NSPredicate(format: "identifier IN %@", ["channel-todos-column", "todo-col-open"]))
             for w in words { q = q.matching(NSPredicate(format: "label CONTAINS %@", w)) }
             return q.firstMatch
         }
