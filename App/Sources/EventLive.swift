@@ -68,8 +68,8 @@ extension AppModel {
         guard ActivityAuthorizationInfo().areActivitiesEnabled else { return }
         let slot = accounts.current ?? ""
         let want = liveEvents(now: .now)
-        var have: [String: Activity<EventLiveAttributes>] = [:]
-        for a in Activity<EventLiveAttributes>.activities where a.attributes.account == slot {
+        var have: [String: ActivityKit.Activity<EventLiveAttributes>] = [:]
+        for a in ActivityKit.Activity<EventLiveAttributes>.activities where a.attributes.account == slot {
             if a.activityState == .ended || a.activityState == .dismissed { continue }
             // one card per event: a second one is taken away
             if have[a.attributes.event] != nil { Task { await a.end(nil, dismissalPolicy: .immediate) }; continue }
@@ -101,10 +101,10 @@ extension AppModel {
         let showAt = s.start.addingTimeInterval(-TimeInterval(AppModel.liveLead))
         do {
             if showAt <= Date() {
-                _ = try Activity.request(attributes: attrs, content: content, pushType: nil)
+                _ = try ActivityKit.Activity.request(attributes: attrs, content: content, pushType: nil)
             } else if #available(iOS 26.0, *) {
                 let alert = AlertConfiguration(title: "\(s.title)", body: "\(AppModel.liveStartsWords(s.start))", sound: .default)
-                _ = try Activity.request(attributes: attrs, content: content, pushType: nil, style: .standard,
+                _ = try ActivityKit.Activity.request(attributes: attrs, content: content, pushType: nil, style: .standard,
                                          alertConfiguration: alert, start: showAt)
             }
         } catch {
