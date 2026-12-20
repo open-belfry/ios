@@ -1117,5 +1117,411 @@
     }
    }
   ]
+ },
+ "files": {
+  "about": "CH-111 (owner 2026-12-20; wire: the lead, server main bd623322; the web's shape, chat 90d1198, for the 2100; the lead's ruling for the 2103). Written by belfry-ios 2026-12-20. Files on a conversation's to-do (rumor 2100) and comment (rumor 2103): the content is the title / the text ALONE (no file address); after the sorted p tags (and e on a 2103) one imeta per file, fields in this order: url, m, size (PLAIN byte length), x (sha256 of the ciphertext), ox (sha256 of the plain file), encryption-algorithm aes-gcm, decryption-key (32 bytes hex), decryption-nonce (12 bytes hex), then dim for image/* only, then alt (the name, cut at 120) only for a file that is neither image/* nor audio/* and has a name. AES-256-GCM, no additional data, the 16-byte tag appended; the ciphertext is uploaded before the rumor. Reader: a file counts when its imeta has url https://<no spaces>; the first of a repeated field wins; at most 20 per rumor; with a decryption-key it is sealed (readable only when the algorithm is aes-gcm, key 64 hex, nonce 24 hex, x and ox 64 lowercase hex; else kept and \"can't be opened\"); without one it is shown from its address. An imeta file's address is never shown in the title or the text. A 2100 or 2103 with no words is kept when it carries a file: a to-do is then titled with its first file's name (alt, else File / Picture / Audio recording). write: imeta = the tag a client writes for the file. cases: the rumors of one conversation (people = me and b); expected to-dos in the order made: title, files, comments (text, files).",
+  "people": [
+   "1b84c5567b126440995d3ed5aaba0565d71e1834604819ff9c17f5e9d5dd078f",
+   "4d4b6cd1361032ca9bd2aeb9d900aa4d45d9ead80ac9423374c451a7254d0766"
+  ],
+  "write": [
+   {
+    "name": "a picture",
+    "file": {
+     "url": "https://files.example.org/abababababababababababababababababababababababababababababababab",
+     "m": "image/jpeg",
+     "size": 48213,
+     "x": "abababababababababababababababababababababababababababababababab",
+     "ox": "cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd",
+     "key": "1111111111111111111111111111111111111111111111111111111111111111",
+     "nonce": "222222222222222222222222",
+     "dim": "1200x900",
+     "name": "IMG_0042.jpg"
+    },
+    "imeta": [
+     "imeta",
+     "url https://files.example.org/abababababababababababababababababababababababababababababababab",
+     "m image/jpeg",
+     "size 48213",
+     "x abababababababababababababababababababababababababababababababab",
+     "ox cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd",
+     "encryption-algorithm aes-gcm",
+     "decryption-key 1111111111111111111111111111111111111111111111111111111111111111",
+     "decryption-nonce 222222222222222222222222",
+     "dim 1200x900"
+    ]
+   },
+   {
+    "name": "a file",
+    "file": {
+     "url": "https://files.example.org/1212121212121212121212121212121212121212121212121212121212121212",
+     "m": "application/pdf",
+     "size": 9000,
+     "x": "1212121212121212121212121212121212121212121212121212121212121212",
+     "ox": "3434343434343434343434343434343434343434343434343434343434343434",
+     "key": "1111111111111111111111111111111111111111111111111111111111111111",
+     "nonce": "222222222222222222222222",
+     "dim": null,
+     "name": "quote.pdf"
+    },
+    "imeta": [
+     "imeta",
+     "url https://files.example.org/1212121212121212121212121212121212121212121212121212121212121212",
+     "m application/pdf",
+     "size 9000",
+     "x 1212121212121212121212121212121212121212121212121212121212121212",
+     "ox 3434343434343434343434343434343434343434343434343434343434343434",
+     "encryption-algorithm aes-gcm",
+     "decryption-key 1111111111111111111111111111111111111111111111111111111111111111",
+     "decryption-nonce 222222222222222222222222",
+     "alt quote.pdf"
+    ]
+   }
+  ],
+  "cases": [
+   {
+    "name": "a to-do with a picture and a file, commented with files",
+    "rumors": [
+     {
+      "pubkey": "1b84c5567b126440995d3ed5aaba0565d71e1834604819ff9c17f5e9d5dd078f",
+      "created_at": 1797500000,
+      "kind": 2100,
+      "tags": [
+       [
+        "p",
+        "1b84c5567b126440995d3ed5aaba0565d71e1834604819ff9c17f5e9d5dd078f"
+       ],
+       [
+        "p",
+        "4d4b6cd1361032ca9bd2aeb9d900aa4d45d9ead80ac9423374c451a7254d0766"
+       ],
+       [
+        "imeta",
+        "url https://files.example.org/abababababababababababababababababababababababababababababababab",
+        "m image/jpeg",
+        "size 48213",
+        "x abababababababababababababababababababababababababababababababab",
+        "ox cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd",
+        "encryption-algorithm aes-gcm",
+        "decryption-key 1111111111111111111111111111111111111111111111111111111111111111",
+        "decryption-nonce 222222222222222222222222",
+        "dim 1200x900"
+       ],
+       [
+        "imeta",
+        "url https://files.example.org/1212121212121212121212121212121212121212121212121212121212121212",
+        "m application/pdf",
+        "size 9000",
+        "x 1212121212121212121212121212121212121212121212121212121212121212",
+        "ox 3434343434343434343434343434343434343434343434343434343434343434",
+        "encryption-algorithm aes-gcm",
+        "decryption-key 1111111111111111111111111111111111111111111111111111111111111111",
+        "decryption-nonce 222222222222222222222222",
+        "alt quote.pdf"
+       ]
+      ],
+      "content": "Order compost",
+      "id": "ad0d6b959b81af3f0f6371218d91feee5dcc700310cb9b5d066a1b8f8c7342bf"
+     },
+     {
+      "pubkey": "4d4b6cd1361032ca9bd2aeb9d900aa4d45d9ead80ac9423374c451a7254d0766",
+      "created_at": 1797500040,
+      "kind": 2103,
+      "tags": [
+       [
+        "p",
+        "1b84c5567b126440995d3ed5aaba0565d71e1834604819ff9c17f5e9d5dd078f"
+       ],
+       [
+        "p",
+        "4d4b6cd1361032ca9bd2aeb9d900aa4d45d9ead80ac9423374c451a7254d0766"
+       ],
+       [
+        "e",
+        "ad0d6b959b81af3f0f6371218d91feee5dcc700310cb9b5d066a1b8f8c7342bf"
+       ],
+       [
+        "imeta",
+        "url https://files.example.org/abababababababababababababababababababababababababababababababab",
+        "m image/jpeg",
+        "size 48213",
+        "x abababababababababababababababababababababababababababababababab",
+        "ox cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd",
+        "encryption-algorithm aes-gcm",
+        "decryption-key 1111111111111111111111111111111111111111111111111111111111111111",
+        "decryption-nonce 222222222222222222222222",
+        "dim 1200x900"
+       ]
+      ],
+      "content": "Like this one",
+      "id": "83330d742474ecefa2f0b6cc7316b748caf2e884025aaa770c7f4ac1b6251114"
+     },
+     {
+      "pubkey": "1b84c5567b126440995d3ed5aaba0565d71e1834604819ff9c17f5e9d5dd078f",
+      "created_at": 1797500050,
+      "kind": 2103,
+      "tags": [
+       [
+        "p",
+        "1b84c5567b126440995d3ed5aaba0565d71e1834604819ff9c17f5e9d5dd078f"
+       ],
+       [
+        "p",
+        "4d4b6cd1361032ca9bd2aeb9d900aa4d45d9ead80ac9423374c451a7254d0766"
+       ],
+       [
+        "e",
+        "ad0d6b959b81af3f0f6371218d91feee5dcc700310cb9b5d066a1b8f8c7342bf"
+       ],
+       [
+        "imeta",
+        "url https://files.example.org/1212121212121212121212121212121212121212121212121212121212121212",
+        "m application/pdf",
+        "size 9000",
+        "x 1212121212121212121212121212121212121212121212121212121212121212",
+        "ox 3434343434343434343434343434343434343434343434343434343434343434",
+        "encryption-algorithm aes-gcm",
+        "decryption-key 1111111111111111111111111111111111111111111111111111111111111111",
+        "decryption-nonce 222222222222222222222222",
+        "alt quote.pdf"
+       ]
+      ],
+      "content": "",
+      "id": "c07490d79d975f4934d87e2268fd8b130075758e11eaa373f163f4169af4745c"
+     },
+     {
+      "pubkey": "1b84c5567b126440995d3ed5aaba0565d71e1834604819ff9c17f5e9d5dd078f",
+      "created_at": 1797500060,
+      "kind": 2103,
+      "tags": [
+       [
+        "p",
+        "1b84c5567b126440995d3ed5aaba0565d71e1834604819ff9c17f5e9d5dd078f"
+       ],
+       [
+        "p",
+        "4d4b6cd1361032ca9bd2aeb9d900aa4d45d9ead80ac9423374c451a7254d0766"
+       ],
+       [
+        "e",
+        "ad0d6b959b81af3f0f6371218d91feee5dcc700310cb9b5d066a1b8f8c7342bf"
+       ]
+      ],
+      "content": "",
+      "id": "4060e90f898aa2b8696db6cb9f99590520a0175e85e6abefcedfa1635ba27c0d"
+     }
+    ],
+    "todos": [
+     {
+      "title": "Order compost",
+      "files": [
+       {
+        "url": "https://files.example.org/abababababababababababababababababababababababababababababababab",
+        "m": "image/jpeg",
+        "alt": null,
+        "dim": "1200x900",
+        "sealed": true,
+        "readable": true
+       },
+       {
+        "url": "https://files.example.org/1212121212121212121212121212121212121212121212121212121212121212",
+        "m": "application/pdf",
+        "alt": "quote.pdf",
+        "dim": null,
+        "sealed": true,
+        "readable": true
+       }
+      ],
+      "comments": [
+       {
+        "text": "Like this one",
+        "files": [
+         {
+          "url": "https://files.example.org/abababababababababababababababababababababababababababababababab",
+          "m": "image/jpeg",
+          "alt": null,
+          "dim": "1200x900",
+          "sealed": true,
+          "readable": true
+         }
+        ]
+       },
+       {
+        "text": "",
+        "files": [
+         {
+          "url": "https://files.example.org/1212121212121212121212121212121212121212121212121212121212121212",
+          "m": "application/pdf",
+          "alt": "quote.pdf",
+          "dim": null,
+          "sealed": true,
+          "readable": true
+         }
+        ]
+       }
+      ]
+     }
+    ],
+    "dropped": [
+     "4060e90f898aa2b8696db6cb9f99590520a0175e85e6abefcedfa1635ba27c0d"
+    ]
+   },
+   {
+    "name": "only a file: kept, titled with its name",
+    "rumors": [
+     {
+      "pubkey": "4d4b6cd1361032ca9bd2aeb9d900aa4d45d9ead80ac9423374c451a7254d0766",
+      "created_at": 1797500010,
+      "kind": 2100,
+      "tags": [
+       [
+        "p",
+        "1b84c5567b126440995d3ed5aaba0565d71e1834604819ff9c17f5e9d5dd078f"
+       ],
+       [
+        "p",
+        "4d4b6cd1361032ca9bd2aeb9d900aa4d45d9ead80ac9423374c451a7254d0766"
+       ],
+       [
+        "imeta",
+        "url https://files.example.org/1212121212121212121212121212121212121212121212121212121212121212",
+        "m application/pdf",
+        "size 9000",
+        "x 1212121212121212121212121212121212121212121212121212121212121212",
+        "ox 3434343434343434343434343434343434343434343434343434343434343434",
+        "encryption-algorithm aes-gcm",
+        "decryption-key 1111111111111111111111111111111111111111111111111111111111111111",
+        "decryption-nonce 222222222222222222222222",
+        "alt quote.pdf"
+       ]
+      ],
+      "content": "",
+      "id": "c453f1ed1c87d2003bf63ca48898e26f5c765950200140c2031c949faa76da38"
+     }
+    ],
+    "todos": [
+     {
+      "title": "quote.pdf",
+      "files": [
+       {
+        "url": "https://files.example.org/1212121212121212121212121212121212121212121212121212121212121212",
+        "m": "application/pdf",
+        "alt": "quote.pdf",
+        "dim": null,
+        "sealed": true,
+        "readable": true
+       }
+      ],
+      "comments": []
+     }
+    ],
+    "dropped": []
+   },
+   {
+    "name": "a plain file; its address leaves the title",
+    "rumors": [
+     {
+      "pubkey": "1b84c5567b126440995d3ed5aaba0565d71e1834604819ff9c17f5e9d5dd078f",
+      "created_at": 1797500020,
+      "kind": 2100,
+      "tags": [
+       [
+        "p",
+        "1b84c5567b126440995d3ed5aaba0565d71e1834604819ff9c17f5e9d5dd078f"
+       ],
+       [
+        "p",
+        "4d4b6cd1361032ca9bd2aeb9d900aa4d45d9ead80ac9423374c451a7254d0766"
+       ],
+       [
+        "imeta",
+        "url https://files.example.org/plain.pdf",
+        "m application/pdf",
+        "alt plain.pdf"
+       ]
+      ],
+      "content": "Read this https://files.example.org/plain.pdf",
+      "id": "c94d10b3713408e1cc841f3538b821df00c2290f01aa2a593708b85aaf778932"
+     }
+    ],
+    "todos": [
+     {
+      "title": "Read this",
+      "files": [
+       {
+        "url": "https://files.example.org/plain.pdf",
+        "m": "application/pdf",
+        "alt": "plain.pdf",
+        "dim": null,
+        "sealed": false,
+        "readable": true
+       }
+      ],
+      "comments": []
+     }
+    ],
+    "dropped": []
+   },
+   {
+    "name": "a sealed file with a wrong key can't be opened; no https address is no file",
+    "rumors": [
+     {
+      "pubkey": "1b84c5567b126440995d3ed5aaba0565d71e1834604819ff9c17f5e9d5dd078f",
+      "created_at": 1797500030,
+      "kind": 2100,
+      "tags": [
+       [
+        "p",
+        "1b84c5567b126440995d3ed5aaba0565d71e1834604819ff9c17f5e9d5dd078f"
+       ],
+       [
+        "p",
+        "4d4b6cd1361032ca9bd2aeb9d900aa4d45d9ead80ac9423374c451a7254d0766"
+       ],
+       [
+        "imeta",
+        "url https://files.example.org/abababababababababababababababababababababababababababababababab",
+        "m image/jpeg",
+        "size 1",
+        "x abababababababababababababababababababababababababababababababab",
+        "ox cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd",
+        "encryption-algorithm aes-gcm",
+        "decryption-key 1234",
+        "decryption-nonce 222222222222222222222222"
+       ],
+       [
+        "imeta",
+        "url javascript:alert(1)",
+        "m image/png"
+       ],
+       [
+        "imeta",
+        "url http://files.example.org/a.png",
+        "m image/png"
+       ]
+      ],
+      "content": "Fix the gate",
+      "id": "d9d49bef2fce778b8cbad7cde57ed94b793d9bbdf322c6c9082c90ecca733d7a"
+     }
+    ],
+    "todos": [
+     {
+      "title": "Fix the gate",
+      "files": [
+       {
+        "url": "https://files.example.org/abababababababababababababababababababababababababababababababab",
+        "m": "image/jpeg",
+        "alt": null,
+        "dim": null,
+        "sealed": true,
+        "readable": false
+       }
+      ],
+      "comments": []
+     }
+    ],
+    "dropped": []
+   }
+  ]
  }
 }

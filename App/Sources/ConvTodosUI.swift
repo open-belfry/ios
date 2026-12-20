@@ -448,9 +448,9 @@ struct ConvTodosPulled: View {
                             .font(.footnote).foregroundStyle(now ? Color.orange : Color.secondary).lineLimit(1)
                     }
                     Spacer(minLength: 4)
-                    if !t.media.isEmpty {
+                    if t.hasFiles {
                         // CH-111: it has pictures or files
-                        Image(systemName: "paperclip").font(.footnote).foregroundStyle(.secondary).accessibilityLabel(t.media.count == 1 ? "1 file" : "\(t.media.count) files")
+                        Image(systemName: "paperclip").font(.footnote).foregroundStyle(.secondary).accessibilityLabel("Has files")
                     }
                     if filter == nil, agent == nil, person == nil {
                         if let a = t.assignee { Avatar(pubkey: a, size: 22).accessibilityHidden(true) }
@@ -504,9 +504,10 @@ struct PersonTodosScreen: View {
         // Xavier, 17 and 20 Dec): it goes in our conversation, already on them
         .safeAreaInset(edge: .bottom, spacing: 0) {
             if let conv {
-                TodoFootComposer(placeholder: "New to-do for \(model.firstName(pubkey))",
-                                 note: "It goes in your DM with \(model.firstName(pubkey)), already on them.") { text in
-                    await model.addConvTodo(text, conv: conv, to: pubkey)
+                // the one composer, with its ＋ (CH-111): the files are sealed like that conversation's own
+                Composer(group: "", placeholder: "New to-do for \(model.firstName(pubkey))", threadMode: true, draftKey: "newtodo:d:\(conv)", typing: false,
+                         audio: false, mentions: false, channels: false, preview: .off, fieldId: "todo-new", todoTitle: true) { text, files, _ in
+                    Task { await model.addConvTodo(text, conv: conv, to: pubkey, files: files) }
                 }
             }
         }
@@ -673,52 +674,19 @@ extension AppModel {
     }
 }
 
-/// THE composer at the foot of a To-dos screen (boards todo-column/add, add-channel, add-person,
-/// add-count, add-too-long): one field, Send; from 250 characters "268 of 300" under it, over 300
-/// a red line and Send off (nothing is ever cut). In a conversation (and the one-person screen, which
-/// adds in our DM): no ＋ yet, a conversation's to-do has no wire for files (asked of the lead,
-/// 2026-12-20); a channel's and a group's use `Composer(todoTitle:)`, with the ＋ (CH-111).
-struct TodoFootComposer: View {
-    let placeholder: String
-    var note: String? = nil
-    let send: (String) async -> Void
-    @State private var text = ""
-    @FocusState private var focused: Bool
-
+/// The files of a conversation's to-do or comment (CH-111): sealed ones opened as that
+/// conversation's message files (pictures, then file rows); plain ones as a message's.
+struct TodoFilesBlock: View {
+    let files: [DmFile]
+    var media: [Media] = []
     var body: some View {
-        let over = Actions.taskOver(text) > 0
-        VStack(alignment: .trailing, spacing: 4) {
-            HStack(alignment: .bottom, spacing: 6) {
-                TextField(placeholder, text: $text, axis: .vertical).lineLimit(1...6).font(.body)
-                    .focused($focused)
-                    .padding(.leading, 14).padding(.vertical, 8)
-                    .accessibilityIdentifier("todo-new")
-                BusyButton {
-                    let t = text
-                    text = ""
-                    await send(t)
-                } label: {
-                    Image(systemName: "arrow.up.circle.fill").font(.system(size: 28))
-                }
-                .buttonStyle(.borderless)
-                .disabled(text.jsTrim().isEmpty || over)
-                .padding(.trailing, 5).padding(.bottom, 4)
-                .accessibilityLabel("Add the to-do")
-                .accessibilityIdentifier("todo-new-send")
-            }
-            .frame(minHeight: Composer.height)
-            .background(Color(uiColor: .secondarySystemBackground), in: RoundedRectangle(cornerRadius: 19, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: 19, style: .continuous).stroke(Color.secondary.opacity(0.25), lineWidth: 0.5))
-            if let line = Actions.taskLimitLine(text) {
-                Text(line).font(.footnote).foregroundStyle(over ? Color.red : Color.secondary)
-                    .frame(maxWidth: .infinity, alignment: over ? .leading : .trailing).padding(.horizontal, 6)
-            } else if focused, let note {
-                Text(note).font(.footnote).foregroundStyle(.secondary)
-                    .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 6)
-            }
+        let pictures = files.filter(\.isPicture)
+        VStack(alignment: .leading, spacing: 6) {
+            if pictures.count == 1 { DmPicture(file: pictures[0], width: 240, all: pictures, index: 0) }
+            else if pictures.count > 1 { DmPictureGrid(files: pictures, mine: false) }
+            ForEach(Array(files.filter { !$0.isPicture }.enumerated()), id: \.offset) { _, f in DmFileRow(file: f, mine: false) }
+            if !media.isEmpty { MediaBlock(media: media) }
         }
-        .padding(.horizontal, 12).padding(.top, 8).padding(.bottom, 8)
-        .background(.bar)
     }
 }
 
@@ -964,7 +932,6 @@ struct ConvTodoScreen: View {
     let task: String
     @State private var assigning = false
     @State private var askDelete = false
-    @State private var comment = ""
 
     var body: some View {
         let _ = model.version
@@ -985,6 +952,8 @@ struct ConvTodoScreen: View {
         var comment: String? = nil
         var words = ""
         var icon = "circle"
+        var files: [DmFile] = []
+        var media: [Media] = []
     }
 
     /// The to-do's steps and its comments, by time.
@@ -1005,7 +974,7 @@ struct ConvTodoScreen: View {
             }
             if let w { out.append(Entry(id: s.id, who: s.who, at: s.at, words: w.0, icon: w.1)) }
         }
-        for (i, c) in t.comments.enumerated() { out.append(Entry(id: "c\(i)-\(c.at)", who: c.author, at: c.at, comment: c.text)) }
+        for (i, c) in t.comments.enumerated() { out.append(Entry(id: "c\(i)-\(c.at)", who: c.author, at: c.at, comment: c.text, files: c.files, media: c.media)) }
         return out.enumerated().sorted { ($0.element.at, $0.offset) < ($1.element.at, $1.offset) }.map(\.element)
     }
 
@@ -1019,6 +988,11 @@ struct ConvTodoScreen: View {
             if t.pending {
                 Label("Not sent yet", systemImage: "clock").font(.footnote).foregroundStyle(.secondary).listRowSeparator(.hidden)
             }
+            if t.hasFiles {
+                // CH-111: the to-do's own pictures and files
+                TodoFilesBlock(files: t.files, media: t.media).listRowSeparator(.hidden)
+                    .listRowInsets(EdgeInsets(top: 6, leading: 16, bottom: 6, trailing: 16))
+            }
             ForEach(feed) { e in
                 SwiftUI.Group {
                     if let text = e.comment {
@@ -1029,7 +1003,8 @@ struct ConvTodoScreen: View {
                                     Text(e.who == model.me ? "You" : model.name(e.who)).font(.subheadline.weight(.semibold))
                                     Text(ConvTodoWords.clock(e.at)).font(.caption).foregroundStyle(.secondary)
                                 }
-                                Text(text)
+                                if !text.isEmpty { Text(text) }
+                                TodoFilesBlock(files: e.files, media: e.media)
                             }
                             Spacer(minLength: 0)
                         }
@@ -1051,25 +1026,11 @@ struct ConvTodoScreen: View {
         .environment(\.defaultMinListRowHeight, 10)
         .scrollDismissesKeyboard(.interactively)
         .safeAreaInset(edge: .bottom, spacing: 0) {
-            HStack(alignment: .bottom, spacing: 6) {
-                TextField("Comment", text: $comment, axis: .vertical).lineLimit(1...6).font(.body)
-                    .padding(.leading, 14).padding(.vertical, 8)
-                    .accessibilityIdentifier("dm-todo-comment")
-                BusyButton {
-                    let s = comment
-                    comment = ""
-                    await model.commentConvTodo(t, conv: conv, text: s)
-                } label: { Image(systemName: "arrow.up.circle.fill").font(.system(size: 28)) }
-                .buttonStyle(.borderless)
-                .disabled(comment.jsTrim().isEmpty)
-                .padding(.trailing, 5).padding(.bottom, 4)
-                .accessibilityLabel("Send")
+            // the one composer with its ＋ (CH-111; no audio: as a channel's to-do comment)
+            Composer(group: "", placeholder: "Comment", threadMode: true, draftKey: "todo:d:\(conv):\(t.id)", typing: false,
+                     audio: false, mentions: false, channels: false, preview: .off, fieldId: "dm-todo-comment") { text, files, _ in
+                Task { await model.commentConvTodo(t, conv: conv, text: text, files: files) }
             }
-            .frame(minHeight: Composer.height)
-            .background(Color(uiColor: .secondarySystemBackground), in: RoundedRectangle(cornerRadius: 19, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: 19, style: .continuous).stroke(Color.secondary.opacity(0.25), lineWidth: 0.5))
-            .padding(.horizontal, 12).padding(.vertical, 8)
-            .background(.bar)
         }
         .navigationTitle(t.title)
         .navigationBarTitleDisplayMode(.inline)

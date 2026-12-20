@@ -65,4 +65,38 @@ final class TodoFilesTests: XCTestCase {
                                 ev(C, 2101, 150, [["e", task.id], ["action", "claim"]] + Actions.taskTags("g"))], me: A)
         XCTAssertEqual(d.recentAssignees(), [B, C])
     }
+
+    /// Files on a conversation's to-do and comment (vectors/dm-todos.json "files").
+    func testConversationFiles() throws {
+        let v = try vector("dm-todos").dict("files")
+        let people = v.strs("people")
+        for w in v.list("write") {
+            let f = w.dict("file")
+            let file = DmFile(url: f.str("url") ?? "", mime: f.str("m") ?? "", key: f.str("key") ?? "", nonce: f.str("nonce") ?? "", x: f.str("x") ?? "",
+                              ox: f.str("ox") ?? "", size: f.int("size") ?? 0, name: f.str("name"), dim: f.str("dim"))
+            XCTAssertEqual(ConvTodos.imeta(file), w.strs("imeta"), w.str("name") ?? "")
+        }
+        func same(_ t: (sealed: [DmFile], plain: [Media]), _ want: [[String: Any]], _ label: String) {
+            let got: [[String?]] = t.sealed.map { [$0.url, $0.mime, $0.name, $0.dim, "sealed", $0.key.isEmpty ? "no" : "yes"] }
+                + t.plain.map { m in [m.url, m.mime, m.name, nil, "plain", "yes"] }
+            let exp: [[String?]] = want.map { [$0.str("url"), $0.str("m"), $0.str("alt"), ($0["sealed"] as? Bool) == true ? $0.str("dim") : nil,
+                                               ($0["sealed"] as? Bool) == true ? "sealed" : "plain", ($0["readable"] as? Bool) == false ? "no" : "yes"] }
+            XCTAssertEqual(got, exp, label)
+        }
+        for c in v.list("cases") {
+            let label = c.str("name") ?? ""
+            let rumors = try events(c["rumors"])
+            for r in rumors { XCTAssertEqual(r.id, r.computedId, label) }
+            let dropped = Set(c.strs("dropped"))
+            for r in rumors { XCTAssertEqual(ConvTodos.dropWhy(r, people: people) != nil, dropped.contains(r.id), label) }
+            let got = ConvTodos.fold(rumors, people: people)
+            let want = c.list("todos")
+            XCTAssertEqual(got.map(\.title), want.map { $0.str("title") ?? "" }, label)
+            for (t, w) in zip(got, want) {
+                same((t.files, t.media), w.list("files"), label)
+                XCTAssertEqual(t.comments.map(\.text), w.list("comments").map { $0.str("text") ?? "" }, label)
+                for (cm, cw) in zip(t.comments, w.list("comments")) { same((cm.files, cm.media), cw.list("files"), label + " comment") }
+            }
+        }
+    }
 }

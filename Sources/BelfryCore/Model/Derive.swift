@@ -430,6 +430,8 @@ public struct TaskComment: Hashable, Sendable {
     public let at: Int
     /// Its pictures and files (imeta).
     public var media: [Media] = []
+    /// A conversation's comment: its encrypted files (CH-111), opened as that conversation's message files.
+    public var files: [DmFile] = []
 }
 
 public struct TodoTask: Hashable, Sendable, Identifiable {
@@ -462,6 +464,10 @@ public struct TodoTask: Hashable, Sendable, Identifiable {
     public var madeAt = 0
     /// Its pictures and files (CH-111): the 2100's `imeta` tags, as on a kind 9.
     public var media: [Media] = []
+    /// A conversation's to-do: its encrypted files (key and nonce in the sealed rumor's imeta).
+    public var files: [DmFile] = []
+    /// It carries a picture or a file.
+    public var hasFiles: Bool { !media.isEmpty || !files.isEmpty }
 
     public static let beatFresh = 300
     /// Someone is on it now: not done, a heartbeat in the last 5 minutes (web isWorking).

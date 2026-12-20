@@ -832,8 +832,10 @@ struct ConversationView: View {
                 if pull != .closed, model.convTodosOffered(conv) {
                     // the to-dos are pulled down: THE composer at the foot adds a to-do (boards
                     // todo-column/add, add-person; Xavier, 17 and 20 Dec); a face picked: for them
-                    TodoFootComposer(placeholder: todoPlaceholder) { text in
-                        await model.addConvTodo(text, conv: conv, to: (todoFor ?? "").isEmpty ? nil : todoFor)
+                    Composer(group: "", placeholder: todoPlaceholder, threadMode: true, draftKey: "newtodo:d:" + conv, typing: false,
+                             audio: false, mentions: false, channels: false, preview: .off, fieldId: "todo-new", todoTitle: true) { text, files, _ in
+                        let to = (todoFor ?? "").isEmpty ? nil : todoFor
+                        Task { await model.addConvTodo(text, conv: conv, to: to, files: files) }
                     }
                 } else {
                 Composer(group: "", placeholder: mail ? (MailThreads.isNewMail(conv) ? "Write an e-mail" : "Reply by e-mail") : notes ? "Note to myself" : "Message",

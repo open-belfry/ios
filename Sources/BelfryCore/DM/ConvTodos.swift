@@ -23,9 +23,10 @@ public enum ConvTodos {
         let want = Array(Set(people)).sorted(), ps = Array(Set(vals(r, "p"))).sorted()
         if ps != want { return "its p are not the conversation’s people" }
         if !want.contains(r.pubkey) { return "its author is not a participant" }
-        if r.kind == todo { return trimmed(r.content).isEmpty ? "no title" : nil }
+        // CH-111: one that is only files is kept (named after the first file)
+        if r.kind == todo { return trimmed(r.content).isEmpty && !carriesFiles(r) ? "no title" : nil }
         guard let e = one(r, "e"), Enc.isKey(e) else { return "no single e" }
-        if r.kind == comment { return trimmed(r.content).isEmpty ? "an empty comment" : nil }
+        if r.kind == comment { return trimmed(r.content).isEmpty && !carriesFiles(r) ? "an empty comment" : nil }
         guard let a = one(r, "action"), actions.contains(a) else { return "an unknown action" }
         if a == "assign" || a == "unassign" {
             let to = vals(r, "to")
@@ -49,7 +50,10 @@ public enum ConvTodos {
         for r in kept {
             if r.kind == todo {
                 guard tasks[r.id] == nil else { continue }
-                var t = TodoTask(id: r.id, title: trimmed(r.content).sliceUnits(300), author: r.pubkey, pending: pending.contains(r.id), source: nil)
+                let f = files(of: r)
+                var t = TodoTask(id: r.id, title: title(r, f), author: r.pubkey, pending: pending.contains(r.id), source: nil)
+                t.files = f.sealed
+                t.media = f.plain
                 t.madeAt = r.createdAt
                 t.due = due(r)
                 tasks[r.id] = t
@@ -58,7 +62,8 @@ public enum ConvTodos {
             }
             guard let tid = one(r, "e"), var t = tasks[tid] else { continue }
             if r.kind == comment {
-                t.comments.append(TaskComment(author: r.pubkey, text: r.content.sliceUnits(2000), at: r.createdAt))
+                let f = files(of: r)
+                t.comments.append(TaskComment(author: r.pubkey, text: strip(r.content, f).sliceUnits(2000), at: r.createdAt, media: f.plain, files: f.sealed))
                 tasks[tid] = t
                 continue
             }
@@ -107,6 +112,89 @@ public enum ConvTodos {
             }
     }
 
+    // ---- files (CH-111, the web's convtodos.ts imetaOf; vectors/dm-todos.json "files") ------------
+
+    static let fileLimit = 20
+    private static let hexRx = Rx("^[0-9a-f]+$")
+    private static func hex(_ s: String?, _ bytes: Int) -> String? {
+        guard let s, s.utf8.count == bytes * 2, hexRx.test(s) else { return nil }
+        return s
+    }
+
+    /// One imeta's fields ("name value"; the first of a repeated field wins).
+    private static func fields(_ t: Tag) -> [String: String] {
+        var f = [String: String]()
+        for p in t.dropFirst() {
+            guard let sp = p.firstIndex(of: " ") else { continue }
+            let k = String(p[..<sp])
+            if f[k] == nil { f[k] = String(p[p.index(after: sp)...]) }
+        }
+        return f
+    }
+
+    private static func isFile(_ f: [String: String]) -> Bool {
+        guard let u = f["url"], u.hasPrefix("https://"), u.utf8.count > 8, !u.contains(where: { $0 == " " || $0.isNewline }) else { return false }
+        return true
+    }
+
+    static func carriesFiles(_ r: NostrEvent) -> Bool {
+        r.tags.contains { $0.first == "imeta" && isFile(fields($0)) }
+    }
+
+    /// A rumor's files, at most 20, in tag order: SEALED ones carry a key (downloaded, x checked,
+    /// decrypted, ox checked, like the conversation's message files; a sealed one whose fields are
+    /// wrong keeps an empty key and "can't be opened"); PLAIN ones are shown from their address.
+    public static func files(of r: NostrEvent) -> (sealed: [DmFile], plain: [Media]) {
+        var sealed = [DmFile](), plain = [Media]()
+        for t in r.tags where t.first == "imeta" {
+            if sealed.count + plain.count >= fileLimit { break }
+            let f = fields(t)
+            guard isFile(f), let url = f["url"] else { continue }
+            let mime = f["m"] ?? "application/octet-stream"
+            let dim = f["dim"]
+            guard f["decryption-key"] != nil else {
+                let d = (dim ?? "").split(separator: "x").map { Int($0) ?? 0 }
+                plain.append(Media(url: url, mime: mime, name: f["alt"], w: d.count > 0 && d[0] > 0 ? d[0] : nil, h: d.count > 1 && d[1] > 0 ? d[1] : nil))
+                continue
+            }
+            let ok = f["encryption-algorithm"] == "aes-gcm"
+            if ok, let key = hex(f["decryption-key"], 32), let nonce = hex(f["decryption-nonce"], 12), let x = hex(f["x"], 32), let ox = hex(f["ox"], 32) {
+                sealed.append(DmFile(url: url, mime: mime, key: key, nonce: nonce, x: x, ox: ox, size: Int(f["size"] ?? "") ?? 0, name: f["alt"], dim: dim))
+            } else {
+                sealed.append(DmFile(url: url, mime: mime, key: "", nonce: "", x: "", ox: "", size: 0, name: f["alt"], dim: dim))
+            }
+        }
+        return (sealed, plain)
+    }
+
+    /// TEXT without its files' addresses (a conversation's rumor has none; one that came with
+    /// them is never shown with them).
+    static func strip(_ text: String, _ f: (sealed: [DmFile], plain: [Media])) -> String {
+        var s = text
+        for u in f.sealed.map(\.url) + f.plain.map(\.url) { s = s.components(separatedBy: u).joined() }
+        return trimmed(s)
+    }
+
+    /// A to-do's title: its content without file addresses, 300 units; only files: the first file's name.
+    static func title(_ r: NostrEvent, _ f: (sealed: [DmFile], plain: [Media])) -> String {
+        let t = strip(r.content, f).sliceUnits(300)
+        if !t.isEmpty { return t }
+        if let s = f.sealed.first { return s.shownName.sliceUnits(300) }
+        if let p = f.plain.first { return DmFiles.shownName(p.name, mime: p.mime).sliceUnits(300) }
+        return t
+    }
+
+    /// The imeta of one sealed file, as the web writes it: url, m, size (plain bytes), x (of the
+    /// ciphertext), ox (of the plain file), the algorithm, key, nonce; dim for a picture; alt (the
+    /// name, 120 units) for a file that is neither a picture nor audio.
+    public static func imeta(_ f: DmFile) -> Tag {
+        var t: Tag = ["imeta", "url \(f.url)", "m \(f.mime.isEmpty ? "application/octet-stream" : f.mime)", "size \(f.size)", "x \(f.x)", "ox \(f.ox)",
+                      "encryption-algorithm aes-gcm", "decryption-key \(f.key)", "decryption-nonce \(f.nonce)"]
+        if f.isPicture, let d = f.dim, !d.isEmpty { t.append("dim \(d)") }
+        if !f.isPicture, !f.isAudio, let n = f.name?.jsTrim(), !n.isEmpty { t.append("alt \(n.sliceUnits(120))") }
+        return t
+    }
+
     /// The 2100's due date: one `due` tag of digits only (a positive number); anything else is
     /// ignored and the to-do kept (vectors/dm-todos.json, chat bc6d58d).
     static func due(_ r: NostrEvent) -> Int? {
@@ -140,8 +228,9 @@ public enum ConvTodos {
     }
 
     /// DUE: ["due", <unix seconds>] on the 2100, as a channel's to-do (§30b, the lead 2026-12-16).
-    public static func create(title: String, people: [String], me: String, at: Int, due: Int? = nil) -> NostrEvent {
-        GiftWrap.rumor(kind: todo, pubkey: me, tags: tags(people, due.map { [["due", String($0)]] } ?? []), content: title, createdAt: at)
+    /// FILES: sealed and uploaded already; one imeta each, in the order picked. The content is the title alone.
+    public static func create(title: String, people: [String], me: String, at: Int, due: Int? = nil, files: [DmFile] = []) -> NostrEvent {
+        GiftWrap.rumor(kind: todo, pubkey: me, tags: tags(people, (due.map { [["due", String($0)]] } ?? []) + files.map(imeta)), content: title, createdAt: at)
     }
 
     /// ACTION: claim | unclaim | working | idle | done | undone | assign | unassign | delete; TO for
@@ -152,7 +241,7 @@ public enum ConvTodos {
         return GiftWrap.rumor(kind: action, pubkey: me, tags: tags(people, more), content: "", createdAt: at)
     }
 
-    public static func remark(_ task: String, text: String, people: [String], me: String, at: Int) -> NostrEvent {
-        GiftWrap.rumor(kind: comment, pubkey: me, tags: tags(people, [["e", task]]), content: text, createdAt: at)
+    public static func remark(_ task: String, text: String, people: [String], me: String, at: Int, files: [DmFile] = []) -> NostrEvent {
+        GiftWrap.rumor(kind: comment, pubkey: me, tags: tags(people, [["e", task]] + files.map(imeta)), content: text, createdAt: at)
     }
 }

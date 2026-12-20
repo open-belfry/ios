@@ -205,6 +205,20 @@ extension DirectMessages {
         resumeFiles()
     }
 
+    /// One file of a conversation's to-do or comment (CH-111): encrypted here with a fresh key
+    /// (AES-256-GCM, the tag appended), only the ciphertext uploaded, BEFORE the rumor that names
+    /// it; its plain bytes are kept on this device so it opens at once.
+    public func sealTodoFile(_ plain: Data, mime: String, name: String?, dim: String?, guest: Bool = false) async throws -> DmFile {
+        try engine.guestMode.check()
+        if plain.count > (guest ? DmFiles.guestMaxBytes : DmFiles.maxBytes) { throw BelfryError.invalid(DmFiles.tooLarge(guest: guest)) }
+        let (cipher, prepared) = try DmFiles.prepare(plain, mime: mime.isEmpty ? "application/octet-stream" : mime, name: name, dim: dim)
+        try? plain.write(to: plainPath(prepared.ox), options: .completeFileProtection)
+        var f = prepared
+        f.url = engine.localOnly ? "https://blossom.demo.belfry.sh/" + prepared.x
+                                 : try await engine.upload(cipher, name: "file", mime: "application/octet-stream", sha: prepared.x) { _, _ in }
+        return f
+    }
+
     /// The plain bytes of F: from this device's private folder, else downloaded, x checked,
     /// decrypted, ox checked, and kept. Nil: "This file can't be opened" (or no connection).
     public func plain(_ f: DmFile) async -> Data? {

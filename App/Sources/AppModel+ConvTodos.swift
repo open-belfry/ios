@@ -24,11 +24,13 @@ extension AppModel {
     }
 
     /// A new to-do in CONV, on TO (me: I take it; another: given to them; nil: nobody).
-    func addConvTodo(_ title: String, conv: String, to: String?, due: Int? = nil) async {
+    func addConvTodo(_ title: String, conv: String, to: String?, due: Int? = nil, files: [Attachment] = []) async {
         let t = title.jsTrim()
         guard !t.isEmpty, Actions.taskOver(t) == 0, let dms else { return }
         let people = dms.todoPeople(conv)
-        let made = ConvTodos.create(title: t, people: people, me: me, at: dms.todoAt(after: nil), due: due)
+        // CH-111: its files are sealed and uploaded first, then named in the rumor
+        guard let sealed = await sealTodoFiles(files) else { return }
+        let made = ConvTodos.create(title: t, people: people, me: me, at: dms.todoAt(after: nil), due: due, files: sealed)
         guard await sendConvTodo(made, conv: conv) else { return }
         if let to { await convTodo(made.id, conv: conv, to == me ? "claim" : "assign", to: to == me ? nil : to) }
     }
@@ -49,10 +51,32 @@ extension AppModel {
         }
     }
 
-    func commentConvTodo(_ t: TodoTask, conv: String, text: String) async {
+    func commentConvTodo(_ t: TodoTask, conv: String, text: String, files: [Attachment] = []) async {
         let s = text.jsTrim()
-        guard !s.isEmpty, let dms else { return }
-        _ = await sendConvTodo(ConvTodos.remark(t.id, text: s, people: dms.todoPeople(conv), me: me, at: dms.todoAt(after: t.id)), conv: conv)
+        guard !s.isEmpty || !files.isEmpty, let dms else { return }
+        guard let sealed = await sealTodoFiles(files) else { return }
+        _ = await sendConvTodo(ConvTodos.remark(t.id, text: s, people: dms.todoPeople(conv), me: me, at: dms.todoAt(after: t.id), files: sealed), conv: conv)
+    }
+
+    /// The files of a conversation's to-do or comment (CH-111), each encrypted on the phone and
+    /// uploaded (ten at most a send, as the web); nil when one could not go: nothing is sent then.
+    private func sealTodoFiles(_ files: [Attachment]) async -> [DmFile]? {
+        guard let dms else { return files.isEmpty ? [] : nil }
+        var out = [DmFile]()
+        for a in files.prefix(10) {
+            guard let data = try? Data(contentsOf: AppModel.attachmentsDir.appendingPathComponent(a.file)) else { continue }
+            let dim = a.width.flatMap { w in a.height.map { "\(w)x\($0)" } }
+            do {
+                out.append(try await dms.sealTodoFile(data, mime: a.mime, name: a.name, dim: dim, guest: derive.amGuest))
+            } catch {
+                let guest = derive.amGuest
+                let big = data.count > (guest ? DmFiles.guestMaxBytes : DmFiles.maxBytes)
+                personalError = big ? DmFiles.tooLarge(guest: guest) : "The file could not be uploaded. Try again."
+                objectWillChange.send()
+                return nil
+            }
+        }
+        return out
     }
 
     /// Sends one rumor; refused: said in the alert line, nothing kept.

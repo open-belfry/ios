@@ -520,7 +520,8 @@ show the sign-in's code screen / the older-belfry state with made-up values (not
 - 2026-12-20 later (CH-110…113, SPEC 19.82; Xavier through the lead): the column opens on Nobody (first face;
   `chosen` in `ConvTodosPulled`), no Show all bar; a channel's foot composer is the one `Composer(todoTitle:)`
   with its ＋ (files on the 2100, `Derive.todoTitleAndFiles`, `TodoTask.media`, `vectors/todo-files.json` ours);
-  conversations keep `TodoFootComposer` (no wire for a rumor's files yet); rows swipe right with
+  conversations too (a rumor's files: sealed imeta, content the title alone; `ConvTodos.files(of:)` / `imeta`,
+  `DirectMessages.sealTodoFile`, `TodoFilesBlock`; vectors/dm-todos.json "files" is ours); rows swipe right with
   `TodoAssignSwipe` (Me, then resting open on recent faces + Other…; `AppModel.todoRecentPeople`,
   `Derive.recentAssignees`); `TodoScreen` / `ConvTodoScreen` are one feed and the top bar is the assign menu
   (`TodoHeader`; `WhoIsOnItCard` stays for e-mail threads only). An outbox item may name another queued one
