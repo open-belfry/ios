@@ -345,6 +345,10 @@ final class AppModel: ObservableObject {
     /// Mail client access as the belfry last said (SPEC 19.78; kv `imap-status`, nothing secret in
     /// it): Me's row, the Mail client screen and Devices draw from it at once.
     @Published var mailClient: MailClientStatus?
+    /// EV-94: the application threads and hosts' groups this device knows (id → record; kv `appgroups`).
+    var appGroups: [String: AppGroup] = [:]
+    var appGroupsAt: Date?
+    var appGroupsAsked: [String: Date] = [:]
     var freshNameAsked = Set<String>()
     /// The session names of my head's devices, while this device waits to be allowed.
     var unlockerNames = [String]()
@@ -486,6 +490,7 @@ final class AppModel: ObservableObject {
                                agents: config.agents, kinds: kinds, pending: pendingIds, groupsAbsent: groupsAbsent)
         ctx.belfryKey = isDemo ? Demo.signer("belfry").pubkey : config.belfryKey
         ctx.placeNames = true // #general reads Townsquare (SPEC 19.31)
+        ctx.appGroups = appGroups // EV-94
         ctx.hideUnverifiedMail = true // CH-96: only in the channel's "Unverified senders"
         let list = engine?.snapshot() ?? []
         let d = Derive(events: list, context: ctx)
@@ -715,6 +720,8 @@ final class AppModel: ObservableObject {
             // Devices: the last list at once (it was stored and never read back), refreshed on open
             mySessions = db.get("my-sessions", as: [SessionInfo].self)
             mailClient = db.get(AppModel.mailClientKey, as: MailClientStatus.self)
+            appGroups = db.get(AppModel.appGroupsKey, as: [String: AppGroup].self) ?? [:]
+            appGroupsAt = nil; appGroupsAsked = [:]
         }
         pinsCheck()
         phase = .ready
@@ -981,6 +988,7 @@ final class AppModel: ObservableObject {
         freshDeviceNames = [:]
         mySessions = nil
         mailClient = nil
+        appGroups = [:]; appGroupsAt = nil; appGroupsAsked = [:]
         freshNameAsked = []
         unlockerNames = []
         drawerQuery = ""

@@ -508,3 +508,11 @@ show the sign-in's code screen / the older-belfry state with made-up values (not
   via `Derive.personTodos / personTodosToday`, plus the conversations' I share with them, place
   "dm:<conv>"); `AnyTodoScreen` opens either kind. Add goes in our DM (`personAddConv`). Screens
   `profiletodos`, `profiletodosall` (Lina, `Demo.demoPersonTodos`).
+- 2026-12-20 (Xavier's remarks on TestFlight 29962569): a channel's / group's To-dos screen is the
+  To-dos column (`ConvTodosPulled(channel:)` inside `TodosTab`; the add is still the field on top, the
+  boards' composer at the foot is not built); the drawer's Groups section folds (`drawer-groups-folded`)
+  and shows five (`TownDrawer.groupsShown`, new ones first) with "N more"; the ☰ count stays inside
+  the label (the bar's glass cut it); application threads and hosts' groups read by their record
+  (EV-94: `Model/AppGroups.swift`, `WorldContext.appGroups`, `AppModel+AppGroups`, kv `appgroups`;
+  unnamed until the record is known, never the relay's "Application" / "Hosts"). The screens of an
+  application thread are NOT built on iPhone (waiting for Xavier's go through the lead).

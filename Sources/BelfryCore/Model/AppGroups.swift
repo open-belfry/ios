@@ -1,0 +1,61 @@
+import Foundation
+
+// The groups the belfry makes for an event's applications, as people see them (EV-94, Xavier
+// 2026-12-18; web src/core/appgroups.ts): "<Name>'s application to <event>" and "Hosts of <event>".
+// Worked out on the device from the application's records (mine: GET /me/applications; an event I
+// host: GET /events/<link>/applications), kept on the device and never written to the group: the
+// relay serves a private group's name to every member of the belfry (encrypted.md §22), so the name
+// on the relay stays "Application" / "Hosts". Until the record is known the group has no name here.
+public struct AppGroup: Codable, Hashable, Sendable {
+    public enum Kind: String, Codable, Sendable { case thread, hosts }
+    public var kind: Kind
+    /// The event: its d, its link and the title the record gave.
+    public var d: String
+    public var link: String
+    public var title: String
+    /// A thread: whose application it is, and the name the belfry gave for them.
+    public var applicant: String?
+    public var person: String?
+
+    public init(kind: Kind, d: String, link: String, title: String, applicant: String? = nil, person: String? = nil) {
+        self.kind = kind; self.d = d; self.link = link; self.title = title; self.applicant = applicant; self.person = person
+    }
+}
+
+public enum AppGroups {
+    static let thread = Rx("^pod-apply-[a-z0-9-]{4,40}$")
+    static let hosts = Rx("^pod-hosts-[a-z0-9-]{4,40}$")
+    public static func isThread(_ id: String) -> Bool { thread.test(id) }
+    public static func isHosts(_ id: String) -> Bool { hosts.test(id) }
+    /// A group of these kinds by its id (the relay's name of it is never shown).
+    public static func isAppGroup(_ id: String) -> Bool { id.hasPrefix("pod-apply-") || id.hasPrefix("pod-hosts-") }
+
+    /// What one record says: its thread and its hosts' group. MINE: the record is my own application
+    /// (the applicant is ME); EVENT: the event the list was asked for (an older belfry gives its d alone).
+    public static func take(_ raw: Any?, mine: Bool, me: String, event: (d: String, link: String, title: String)? = nil,
+                            known: [String: AppGroup] = [:]) -> [String: AppGroup] {
+        guard let r = raw as? [String: Any], let t = r["thread"] as? String, isThread(t),
+              let h = r["hosts"] as? String, isHosts(h) else { return [:] }
+        let ev = r["event"] as? [String: Any]
+        let d = event?.d ?? (ev?["d"] as? String) ?? (r["event"] as? String) ?? ""
+        guard !d.isEmpty else { return [:] }
+        let link = event?.link ?? (ev?["link"] as? String) ?? d
+        let title = String((event?.title ?? (ev?["title"] as? String) ?? "").prefix(200))
+        let person = ((r["person"] as? [String: Any])?["name"] as? String).map { String($0.prefix(100)) }
+        let key = (r["pubkey"] as? String).flatMap { isHex64($0) ? $0 : nil }
+        let applicant = mine ? me : key ?? known[t]?.applicant
+        return [t: AppGroup(kind: .thread, d: d, link: link, title: title, applicant: applicant,
+                            person: mine ? nil : person ?? known[t]?.person),
+                h: AppGroup(kind: .hosts, d: d, link: link, title: title)]
+    }
+
+    /// The name people read. PROFILE: the applicant's own name when their profile is on the device ("" = not).
+    public static func name(_ g: AppGroup, me: String, profile: String = "") -> String {
+        let ev = g.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "an event" : g.title
+        if g.kind == .hosts { return "Hosts of \(ev)" }
+        if let a = g.applicant, a == me { return "Your application to \(ev)" }
+        let given = (g.person ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        let who = !profile.isEmpty ? profile : !given.isEmpty ? given : "Someone"
+        return "\(who)’s application to \(ev)"
+    }
+}

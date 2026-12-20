@@ -43,6 +43,8 @@ public struct WorldContext: Hashable, Sendable {
     public var hideUnverifiedMail: Bool = false
     /// belfry.json `nostr.pubkey`: with the groups key, the handler of `belfry:` buttons.
     public var belfryKey: String?
+    /// EV-94: what this device knows of the application threads and hosts' groups (id → record).
+    public var appGroups: [String: AppGroup] = [:]
 
     public init(me: String, domain: String = "", communityName: String = "", communityAdmins: Set<String> = [],
                 groupsKey: String? = nil, bridgeKey: String? = nil, groupsRelay: String = "",
@@ -878,6 +880,11 @@ public final class Derive {
         for i in groups.indices {
             if (groups[i].isPod || groups[i].isProposal) && groups[i].parent == nil { groups[i].parent = generalId }
             if ctx.placeNames, let n = PlaceNames.display(id: groups[i].id, name: groups[i].name) { groups[i].name = n }
+            // EV-94: an application's thread / a hosts' group reads by its record, never by the relay's word
+            if AppGroups.isAppGroup(groups[i].id) {
+                let rec = ctx.appGroups[groups[i].id]
+                groups[i].name = rec.map { AppGroups.name($0, me: me, profile: $0.applicant.map { Derive.realName($0, profileMap) } ?? "") } ?? ""
+            }
             if !groups[i].reading.isEmpty { groups[i].members.subtract(groups[i].reading.subtracting([me])) }
         }
         for k in appliedOrder {

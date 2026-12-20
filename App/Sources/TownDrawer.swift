@@ -156,6 +156,7 @@ struct TownDrawer: View {
         .scrollDismissesKeyboard(.immediately)
         .refreshable { await model.refresh(); await model.loadRequests(force: true) }
         .task { await model.loadRequests(); await model.loadDirectoryCount() }
+        .task(id: model.myGroups.count) { await model.refreshAppGroups() }
     }
 
     static let groupsShown = 5
