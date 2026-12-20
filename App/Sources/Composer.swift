@@ -52,6 +52,9 @@ struct Composer: View {
     var typingPlace: String? = nil
     /// The field's accessibility identifier.
     var fieldId: String? = nil
+    /// What is written is a to-do's title (CH-111, boards todo-column/add-count, add-too-long): it
+    /// needs words, "268 of 300" shows from 250, and over 300 Send is off (nothing is ever cut).
+    var todoTitle = false
     /// Lines of the place's own over the field (a refusal, a new e-mail's subject).
     var above: AnyView? = nil
     let onSend: (String, [Attachment], Bool) -> Void
@@ -143,6 +146,12 @@ struct Composer: View {
             // the link being typed: its preview, read from this phone, with ✕ (channels/og-composer)
             if let link = previewLink, link != previewOff {
                 ComposerLinkPreview(center: model.linkPreviews, link: link, mode: preview.isEncrypted ? .encrypted : .plain) { previewOff = link }
+            }
+            if todoTitle, let line = Actions.taskLimitLine(text) {
+                let over = Actions.taskOver(text) > 0
+                Text(line).font(.footnote).foregroundStyle(over ? Color.red : Color.secondary)
+                    .frame(maxWidth: .infinity, alignment: over ? .leading : .trailing).padding(.horizontal, 6)
+                    .accessibilityIdentifier("todo-limit")
             }
             if !attachments.isEmpty {
                 FlowRow(spacing: 6) {
@@ -304,7 +313,10 @@ struct Composer: View {
         return group.isEmpty ? nil : Typing.place(group: group, root: typingRoot)
     }
 
-    private var canSend: Bool { !(text.jsTrim().isEmpty && attachments.isEmpty) }
+    private var canSend: Bool {
+        if todoTitle { return !text.jsTrim().isEmpty && Actions.taskOver(text) == 0 }
+        return !(text.jsTrim().isEmpty && attachments.isEmpty)
+    }
 
     /// Send, inside the field: filled with the tint when there is something to send.
     private var sendButton: some View {
@@ -437,7 +449,7 @@ struct Composer: View {
 
     func send() {
         let typed = text.jsTrim()
-        guard !typed.isEmpty || !attachments.isEmpty else { return }
+        guard canSend else { return }
         let t = ChannelRefs.substitute(Mentions.substitute(typed, picked: picked), picked: refs)
         sending = true
         // the preview goes with the message (or "none" after ✕): the sender takes it with takePreview

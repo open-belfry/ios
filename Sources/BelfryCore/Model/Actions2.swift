@@ -288,6 +288,12 @@ public extension Actions {
     /// Who a to-do is on (SPEC 19.41 = Android 19.40). TO = me: `claim`; TO = someone else:
     /// `assign` + `["p", TO]`; nil while it is on me: `unclaim`; nil while it is on someone else:
     /// `unassign` + `["p", <that assignee>]`.
+    /// A to-do by its id alone, given to TO (a new one, still queued: its local id, CH-110).
+    static func assignTask(_ group: String, taskId: String, to: String, me: String) -> Draft {
+        if to == me { return taskAction(group, taskId: taskId, action: "claim") }
+        return Draft(kind: 2101, tags: [["e", taskId], ["action", "assign"], ["p", to]] + taskTags(group))
+    }
+
     static func assignTask(_ group: String, task: TodoTask, to: String?, me: String) -> Draft {
         if let to {
             if to == me { return taskAction(group, taskId: task.id, action: "claim") }

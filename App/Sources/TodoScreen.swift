@@ -135,23 +135,9 @@ struct TodoScreen: View {
         let about = d.todoDescription(key.group, t)
         ScrollViewReader { proxy in
             List {
-                // IOS-31: who is on it, at the top; nobody: Assign to me · Assign to…
-                if !t.done && !locked {
-                    WhoIsOnItCard(title: "Who is on it", state: d.todoAssignState(key.group, t), nobody: "Nobody on it yet", sinceWord: "On it since",
-                                  assignMe: { model.assignTodo(t, in: key.group, to: model.me) },
-                                  pick: { hideKeyboard(); picking = true },
-                                  markDone: { model.todo(t, in: key.group, "done") })
-                        .listRowSeparator(.hidden)
-                        .listRowBackground(Color.clear)
-                        .listRowInsets(EdgeInsets(top: 8, leading: 16, bottom: 8, trailing: 16))
-                }
-                // CH-87 (todos/done-iphone): done = who did it and the day, no assign rows; the due date hidden
-                if t.done {
-                    DoneBox(step: d.todoDoneBy(key.group, t), doneAt: t.doneAt)
-                        .listRowSeparator(.hidden)
-                        .listRowBackground(Color.clear)
-                        .listRowInsets(EdgeInsets(top: 8, leading: 16, bottom: 8, trailing: 16))
-                }
+                // CH-113 (Xavier, 20 Dec): no big header, no big buttons: the top bar says who is on
+                // it and offers Assign to me / Give to someone…; under it ONE feed, the steps (made,
+                // taken, given, done) and the discussion by time
                 if t.done ? about != nil || t.source != nil : lv == .pulled || (lv == .mid && (t.due != nil || about != nil)) {
                     TodoTop(t: t.done ? t.withoutDue : t, group: key.group, about: about, pulled: lv == .pulled, mayEdit: t.author == model.me && !locked, go: go,
                             more: { withAnimation(.snappy) { level = .pulled } }, due: { hideKeyboard(); dueOpen = true },
@@ -162,12 +148,13 @@ struct TodoScreen: View {
                 if t.pending {
                     Label("Not sent yet", systemImage: "clock").font(.footnote).foregroundStyle(.secondary).listRowSeparator(.hidden)
                 }
-                if t.done {
-                    TodoTimelineSection(steps: d.todoTimeline(key.group, t.id))
-                    Text("Discussion").font(.footnote.weight(.semibold)).foregroundStyle(.secondary).textCase(.uppercase)
-                        .listRowSeparator(.hidden).listRowInsets(EdgeInsets(top: 16, leading: 16, bottom: 4, trailing: 16))
+                if !t.media.isEmpty {
+                    // CH-111: the to-do's own pictures and files
+                    MediaBlock(media: t.media).listRowSeparator(.hidden)
+                        .listRowInsets(EdgeInsets(top: 6, leading: 16, bottom: 6, trailing: 16))
+                        .accessibilityIdentifier("todo-files")
                 }
-                ForEach(Array(TodoDay.group(t.done ? lines.filter(\.isComment) : lines).enumerated()), id: \.offset) { _, day in
+                ForEach(Array(TodoDay.group(lines).enumerated()), id: \.offset) { _, day in
                     Text(day.title).font(.footnote.weight(.semibold)).foregroundStyle(.secondary)
                         .frame(maxWidth: .infinity).listRowSeparator(.hidden)
                         .listRowInsets(EdgeInsets(top: 12, leading: 16, bottom: 4, trailing: 16))
@@ -190,7 +177,9 @@ struct TodoScreen: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .principal) {
-                TodoHeader(t: t, group: key.group, open: lv == .pulled) {
+                TodoHeader(t: t, group: key.group, open: lv == .pulled, mayAssign: !locked && !t.done,
+                           assign: { to in model.assignTodo(t, in: key.group, to: to) },
+                           pick: { hideKeyboard(); picking = true }) {
                     withAnimation(.snappy) { level = lv == .pulled ? (TodoLevel.start(t, me: model.me) == .mid ? .mid : .folded) : .pulled }
                 }
             }
@@ -422,20 +411,40 @@ struct TodoHeader: View {
     let t: TodoTask
     let group: String
     let open: Bool
+    /// Open and writable: the menu offers who it goes on (CH-113).
+    var mayAssign = false
+    /// Me, or nil to take it off whoever has it.
+    var assign: (String?) -> Void = { _ in }
+    /// The list of everyone.
+    var pick: () -> Void = {}
     let tap: () -> Void
 
     var body: some View {
         HStack(spacing: 2) {
             TodoTick(t: t, group: group, size: 30)
-            Button(action: tap) {
+            // CH-113: the top bar shows who is on it; a tap offers Assign to me / Give to someone…
+            Menu {
+                if mayAssign {
+                    if t.assignee != model.me {
+                        Button { assign(model.me) } label: { Label("Assign to me", systemImage: "person.crop.circle.badge.checkmark") }
+                    }
+                    Button(action: pick) { Label("Give to someone…", systemImage: "person.crop.circle.badge.plus") }
+                    if t.assignee == model.me {
+                        Button { assign(nil) } label: { Label("Take off me", systemImage: "person.crop.circle.badge.minus") }
+                    }
+                    Divider()
+                }
+                Button(action: tap) { Label(open ? "Show less" : "Show details", systemImage: open ? "chevron.up" : "text.alignleft") }
+            } label: {
                 VStack(alignment: .leading, spacing: 1) {
                     Text(MarkdownText.plainLinks(t.title)).font(.headline).strikethrough(t.done).foregroundStyle(.primary).lineLimit(1)
                         .accessibilityIdentifier("todo-title")
                     IconRow(items: items, font: .caption2)
                 }
             }
+            .menuOrder(.fixed)
             .buttonStyle(.plain)
-            .accessibilityHint(open ? "Shows less" : "Shows the to-do")
+            .accessibilityHint("Who is on it, and the details")
             .accessibilityIdentifier("todo-header")
         }
     }
@@ -454,7 +463,7 @@ struct TodoHeader: View {
         }
         if let c = HeaderItem.count("comments", "bubble.left", t.comments.count, "comment", "comments") { out.append(c) }
         // a picture counts as a photo, not as a file (canvas v180)
-        let media = t.comments.flatMap(\.media)
+        let media = t.media + t.comments.flatMap(\.media)
         if let f = HeaderItem.count("files", "doc", media.filter { !$0.isImage }.count, "file", "files") { out.append(f) }
         if let p = HeaderItem.count("photos", "photo", media.filter(\.isImage).count, "photo", "photos") { out.append(p) }
         return out

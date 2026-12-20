@@ -460,6 +460,8 @@ public struct TodoTask: Hashable, Sendable, Identifiable {
     public var about: String?
     /// The time it was made (its 2100).
     public var madeAt = 0
+    /// Its pictures and files (CH-111): the 2100's `imeta` tags, as on a kind 9.
+    public var media: [Media] = []
 
     public static let beatFresh = 300
     /// Someone is on it now: not done, a heartbeat in the last 5 minutes (web isWorking).
@@ -1761,10 +1763,12 @@ public final class Derive {
         var stretch = [String: (start: Int, last: Int)]() // per task + person: the current working stretch
         for e in listEvents {
             if e.kind == 2100 {
-                let title = e.content.jsTrim().sliceUnits(300)
+                // CH-111: its files ride as imeta, their addresses in the text as on a kind 9: not part of the title
+                let (title, media) = Derive.todoTitleAndFiles(e)
                 guard !title.isEmpty else { continue }
                 if tasks[e.id] == nil { order.append(e.id) }
                 var t = TodoTask(id: e.id, title: title, author: e.pubkey, pending: isPending(e.id), source: e.tag("q"))
+                t.media = media
                 t.due = TodoDue.parse(e.tags)
                 t.about = TodoDue.description(e.tags)
                 t.madeAt = e.createdAt
@@ -1818,6 +1822,31 @@ public final class Derive {
         }
         let out = order.compactMap { tasks[$0] }
         tasksCache[groupId] = out
+        return out
+    }
+
+    /// A 2100's title and files (CH-111, vectors/todo-files.json): the `imeta` tags are its files;
+    /// their addresses leave the text; what is left, trimmed, at most 300 units, is the title. A
+    /// to-do that is only files is named after the first one.
+    public static func todoTitleAndFiles(_ e: NostrEvent) -> (title: String, media: [Media]) {
+        let media = mediaOf(e)
+        guard !media.isEmpty else { return (e.content.jsTrim().sliceUnits(300), []) }
+        var text = e.content
+        for m in media { text = text.components(separatedBy: m.url).joined() }
+        var title = text.jsTrim().sliceUnits(300)
+        if title.isEmpty { title = (media[0].name ?? "").jsTrim().sliceUnits(300) }
+        return (title, media)
+    }
+
+    /// The people to-dos were given to lately (CH-112), newest first, without ME: from the 2101
+    /// `assign`s this device holds, in every channel and group.
+    public func recentAssignees() -> [String] {
+        var seen = Set<String>()
+        var out = [String]()
+        for e in ofKind(2101).sorted(by: { $0.createdAt > $1.createdAt }) where e.tag("action") == "assign" {
+            guard let p = e.tag("p"), isHex64(p), p != ctx.me, seen.insert(p).inserted else { continue }
+            out.append(p)
+        }
         return out
     }
 

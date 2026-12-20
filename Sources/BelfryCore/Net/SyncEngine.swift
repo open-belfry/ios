@@ -475,6 +475,7 @@ public final class SyncEngine: @unchecked Sendable {
                 self.lock.lock(); self.events[ev.id] = ev; self.lock.unlock()
                 self.db.add([ev])
             }
+            if let ev, item.http == nil { self.rememberSent(item.localId, as: ev.id) }
             self.drop(item.localId)
             self.onSent?(item, ev)
         }, onUpdate: { updated in
@@ -525,6 +526,36 @@ public final class SyncEngine: @unchecked Sendable {
         let others = item.dm.map { dm in outbox.values.contains { $0.dm == dm && $0.localId != item.localId && $0.status == .queued } } ?? false
         lock.unlock()
         trace.end(id, said, left: retry || others)
+    }
+
+    /// What a queued item was sent as (local id → event id), for the items queued behind it that
+    /// name it by `e`. Kept (the newest 200) so a step still waiting after a restart finds it.
+    private func rememberSent(_ local: String, as id: String) {
+        lock.lock()
+        var m = sentAs ?? (db.get("outbox-sent", as: [String: String].self) ?? [:])
+        m[local] = id
+        if m.count > 200 { for k in m.keys.sorted().prefix(m.count - 200) { m[k] = nil } }
+        sentAs = m
+        lock.unlock()
+        db.set("outbox-sent", m)
+    }
+    private var sentAs: [String: String]?
+
+    /// TAGS with every `e` that names a queued item by its local id replaced by the id it was sent
+    /// as. Still queued: this one waits its turn ("hold:"); gone unsent: it can never be sent.
+    func resolveLocal(_ tags: [Tag]) throws -> [Tag] {
+        guard tags.contains(where: { $0.count > 1 && $0[0] == "e" && $0[1].hasPrefix("local-") }) else { return tags }
+        lock.lock()
+        let m = sentAs ?? (db.get("outbox-sent", as: [String: String].self) ?? [:])
+        sentAs = m
+        let waiting = Set(outbox.keys)
+        lock.unlock()
+        return try tags.map { t in
+            guard t.count > 1, t[0] == "e", t[1].hasPrefix("local-") else { return t }
+            if let id = m[t[1]] { var n = t; n[1] = id; return n }
+            if waiting.contains(t[1]) { throw BelfryError.relay("hold: waits for what it is about") }
+            throw BelfryError.relay("invalid: what it is about was never sent")
+        }
     }
 
     private func send(_ item: OutboxItem, step: @escaping (String) -> Void = { _ in }) async throws -> NostrEvent? {
@@ -579,7 +610,9 @@ public final class SyncEngine: @unchecked Sendable {
             return wrapped
         }
         var content = item.content
-        var tags = item.tags
+        // a step queued behind the to-do it is about (CH-110: "New to-do for Ben" offline) names it
+        // by its local id until it is out
+        var tags = try resolveLocal(item.tags)
         // format 3: a write in a private group is encrypted, or waits; decided BEFORE any upload
         let mode = item.target == .groups ? writeMode(EventTemplate(kind: item.kind, content: content, tags: tags, createdAt: item.createdAt)) : .plain
         if mode == .hold { throw BelfryError.relay(SyncEngine.encHold) }

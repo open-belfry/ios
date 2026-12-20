@@ -1,0 +1,68 @@
+import Foundation
+import XCTest
+@testable import BelfryCore
+
+// CH-110…112 (Xavier, 2026-12-20): a to-do's files on its 2100 (vectors/todo-files.json), a step
+// queued behind the to-do it is about, the people to-dos were given to lately.
+
+private let A = String(repeating: "a", count: 64)
+private let B = String(repeating: "b", count: 64)
+private let C = String(repeating: "c", count: 64)
+
+private func ev(_ pk: String, _ kind: Int, _ at: Int, _ tags: [Tag], _ c: String = "") -> NostrEvent {
+    NostrEvent(id: Crypto.sha256("\(pk)\(kind)\(at)\(tags)\(c)").hex, pubkey: pk, createdAt: at, kind: kind, tags: tags, content: c)
+}
+
+final class TodoFilesTests: XCTestCase {
+    func testVectors() throws {
+        let v = try vector("todo-files")
+        for c in v.list("cases") {
+            let label = c.str("name") ?? ""
+            let tags = (c["tags"] as? [[String]] ?? []) + Actions.taskTags("g")
+            let e = ev(A, 2100, 100, tags, c.str("content") ?? "")
+            let t = try XCTUnwrap(Derive(events: [e], me: A).tasks("g").first, label)
+            XCTAssertEqual(t.title, c.str("title"), label)
+            let want = c.list("files")
+            XCTAssertEqual(t.media.map(\.url), want.map { $0.str("url") ?? "" }, label)
+            XCTAssertEqual(t.media.map(\.mime), want.map { $0.str("m") ?? "" }, label)
+            XCTAssertEqual(t.media.map { $0.name ?? "" }, want.map { $0.str("alt") ?? "" }, label)
+            XCTAssertEqual(t.media.map { m in m.w.flatMap { w in m.h.map { "\(w)x\($0)" } } ?? "" }, want.map { $0.str("dim") ?? "" }, label)
+        }
+    }
+
+    /// "New to-do for Ben" with no connection: the assign is queued behind the 2100 and names it
+    /// by its local id; shown on Ben at once, and sent with the signed id.
+    func testAssignQueuedBehindItsTodo() async throws {
+        let db = try Database(path: NSTemporaryDirectory() + "belfry-test-\(UUID().uuidString).sqlite")
+        let me = try LocalSigner(secret: Keys.generateSecret())
+        let e = SyncEngine(config: .defaults(domain: "example.org"), db: db, signer: me, localOnly: true,
+                           attachmentsDir: URL(fileURLWithPath: NSTemporaryDirectory()))
+        let local = e.enqueue(Actions.addTask("g", title: "Water the beds"))
+        XCTAssertTrue(local.hasPrefix("local-"))
+        e.enqueue(Actions.assignTask("g", taskId: local, to: B, me: me.pubkey))
+        // while both wait: one to-do, already on B
+        let before = Derive(events: e.snapshot(), me: me.pubkey).tasks("g")
+        XCTAssertEqual(before.map(\.assignee), [B])
+        await e.flush()
+        XCTAssertTrue(e.outboxItems().isEmpty)
+        let sent = e.snapshot()
+        let made = try XCTUnwrap(sent.first { $0.kind == 2100 })
+        let step = try XCTUnwrap(sent.first { $0.kind == 2101 })
+        XCTAssertTrue(made.isValid && step.isValid)
+        XCTAssertEqual(step.tag("e"), made.id)
+        XCTAssertEqual(Derive(events: sent, me: me.pubkey).tasks("g").map(\.assignee), [B])
+        // a step about something that was never sent can never go
+        XCTAssertThrowsError(try e.resolveLocal([["e", "local-0000"]]))
+        XCTAssertEqual(try e.resolveLocal([["e", local], ["h", "g"]]), [["e", made.id], ["h", "g"]])
+    }
+
+    func testRecentAssignees() {
+        let task = ev(A, 2100, 100, Actions.taskTags("g"), "One")
+        func give(_ by: String, _ to: String, _ at: Int) -> NostrEvent {
+            ev(by, 2101, at, [["e", task.id], ["action", "assign"], ["p", to]] + Actions.taskTags("g"))
+        }
+        let d = Derive(events: [task, give(A, B, 110), give(B, C, 120), give(C, A, 130), give(A, B, 140),
+                                ev(C, 2101, 150, [["e", task.id], ["action", "claim"]] + Actions.taskTags("g"))], me: A)
+        XCTAssertEqual(d.recentAssignees(), [B, C])
+    }
+}

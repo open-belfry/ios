@@ -145,8 +145,15 @@ struct ConvTodosPulled: View {
     /// The screenshot of board todo-column/group-person: the first other face picked.
     var autoFilter = false
     @State private var assigning: PersonTodo? = nil
-    /// The face picked: a pubkey, "" for Nobody yet, nil for everyone.
-    @State private var filter: String? = nil
+    /// The face picked: a pubkey, "" for Nobody, nil for everyone. Nobody is picked when the list
+    /// opens (CH-110, Xavier 20 Dec); the picked face tapped again shows everything.
+    @State private var chosen: String? = ""
+    /// A column without faces (one person, an agent's conversation) shows everything.
+    private var filter: String? {
+        if person != nil { return nil }
+        if let conv, model.convAgent(conv) != nil { return nil }
+        return chosen
+    }
     /// Told the face picked: the composer at the foot says "New to-do for Ben" (board todo-column/add-person).
     var onFilter: (String?) -> Void = { _ in }
 
@@ -196,7 +203,7 @@ struct ConvTodosPulled: View {
         }
     }
 
-    /// A channel's faces: me (when I have some), then everyone a to-do here is on, most open first.
+    /// A channel's faces: me, then everyone a to-do here is on, most open first.
     private func channelPeople(_ shown: [TodoTask]) -> [String] {
         var open = [String: Int]()
         var order = [String]()
@@ -206,7 +213,7 @@ struct ConvTodosPulled: View {
             open[a, default: 0] += t.done ? 0 : 1
         }
         let rest = order.filter { $0 != model.me }.sorted { (open[$0] ?? 0) > (open[$1] ?? 0) }
-        return (order.contains(model.me) ? [model.me] : []) + rest
+        return [model.me] + rest
     }
 
     var body: some View {
@@ -225,7 +232,6 @@ struct ConvTodosPulled: View {
             } else if channel != nil, !shown.isEmpty {
                 faces(channelPeople(shown.map(\.task)), shown.map(\.task))
             }
-            if let f = filter { filterLine(f, list.map(\.task)) }
             if let add {
                 Button { add(filter) } label: {
                     HStack(spacing: 10) {
@@ -247,7 +253,10 @@ struct ConvTodosPulled: View {
                 }
             }
             if shown.isEmpty {
-                Text(person != nil || channel != nil ? "No to-dos yet." : "No to-dos yet. Write one below.")
+                Text("No to-dos yet. Write one below.")
+                    .font(.subheadline).foregroundStyle(.secondary).padding(.horizontal, 16).padding(.vertical, 8)
+            } else if list.isEmpty, let f = filter {
+                Text(f.isEmpty ? "Every to-do is on someone. Tap a face to see theirs." : "Nothing on \(f == model.me ? "you" : model.firstName(f)) today.")
                     .font(.subheadline).foregroundStyle(.secondary).padding(.horizontal, 16).padding(.vertical, 8)
             }
             let working = list.filter { AppModel.todoIsOn($0, now: now) }
@@ -261,7 +270,7 @@ struct ConvTodosPulled: View {
         }
         .padding(.bottom, 8)
         .accessibilityIdentifier(person != nil ? "person-todos-column" : channel != nil ? "channel-todos-column" : "dm-todos-pulled")
-        .onChange(of: filter) { _, f in onFilter(f) }
+        .onChange(of: chosen) { _, f in onFilter(f) }
         .sheet(item: $assigning) { r in
             if let c = AppModel.convOf(place: r.group) { ConvAssignSheet(conv: c, t: r.task) }
             else {
@@ -274,7 +283,7 @@ struct ConvTodosPulled: View {
             guard let conv else { return }
             if autoFilter {
                 try? await Task.sleep(nanoseconds: 500_000_000)
-                filter = model.convPeople(conv).first { $0 != model.me }
+                chosen = model.convPeople(conv).first { $0 != model.me }
             }
             guard autoAssign else { return }
             try? await Task.sleep(nanoseconds: 700_000_000)
@@ -333,11 +342,18 @@ struct ConvTodosPulled: View {
              note: " · only what you can see")
     }
 
-    /// The people's faces (me first), each with its ring and done/all today; Nobody yet last.
+    /// The faces (CH-110): Nobody first, then me, then the others, each with its ring and done/all today.
     private func faces(_ people: [String], _ shown: [TodoTask]) -> some View {
         let nobody = shown.filter { !$0.done && $0.assignee == nil }.count
         return ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 4) {
+                face(key: "", name: "Nobody", count: "\(nobody)", label: "Nobody yet: \(nobody) open") {
+                    ZStack {
+                        Circle().strokeBorder(Color.secondary.opacity(0.5), style: StrokeStyle(lineWidth: 1.5, dash: [3, 3]))
+                            .frame(width: 36, height: 36)
+                        Image(systemName: "person").font(.system(size: 15)).foregroundStyle(.secondary)
+                    }
+                }
                 ForEach(people, id: \.self) { pk in
                     let theirs = shown.filter { $0.assignee == pk }
                     let done = theirs.filter(\.done).count
@@ -346,15 +362,6 @@ struct ConvTodosPulled: View {
                         ZStack {
                             TodoProgressRing(fraction: theirs.isEmpty ? 0 : Double(done) / Double(theirs.count))
                             Avatar(pubkey: pk, size: 36)
-                        }
-                    }
-                }
-                if nobody > 0 {
-                    face(key: "", name: "Nobody", count: "\(nobody)", label: "Nobody yet: \(nobody) open") {
-                        ZStack {
-                            Circle().strokeBorder(Color.secondary.opacity(0.5), style: StrokeStyle(lineWidth: 1.5, dash: [3, 3]))
-                                .frame(width: 36, height: 36)
-                            Image(systemName: "person").font(.system(size: 15)).foregroundStyle(.secondary)
                         }
                     }
                 }
@@ -367,7 +374,7 @@ struct ConvTodosPulled: View {
     private func face<V: View>(key: String, name: String, count: String, label: String, @ViewBuilder pic: () -> V) -> some View {
         let sel = filter == key
         return Button {
-            filter = sel ? nil : key
+            chosen = sel ? nil : key
         } label: {
             VStack(spacing: 3) {
                 pic().frame(width: 50, height: 50)
@@ -382,19 +389,6 @@ struct ConvTodosPulled: View {
         .accessibilityLabel(label)
         .accessibilityAddTraits(sel ? .isSelected : [])
         .accessibilityIdentifier("dm-todo-face")
-    }
-
-    private func filterLine(_ f: String, _ list: [TodoTask]) -> some View {
-        let words: String = f.isEmpty
-            ? "Showing Nobody yet · \(list.count) open"
-            : "Showing \(f == model.me ? "your" : model.firstName(f) + "’s") to-dos · \(list.filter(\.done).count) of \(list.count) done"
-        return HStack {
-            Text(words).font(.subheadline).lineLimit(1)
-            Spacer()
-            Button("Show all") { filter = nil }.font(.subheadline.weight(.semibold))
-        }
-        .padding(.horizontal, 16).padding(.vertical, 9)
-        .background(Color.accentColor.opacity(0.1))
     }
 
     @ViewBuilder
@@ -441,9 +435,12 @@ struct ConvTodosPulled: View {
         let t = r.task
         let now = agent != nil && t.assignee == agent && t.claimed && !t.done
         let rowConv = AppModel.convOf(place: r.group)
-        return HStack(spacing: 4) {
+        return TodoAssignSwipe(r: r, fill: channel != nil ? Color(uiColor: .secondarySystemGroupedBackground) : Color(.systemBackground),
+                               other: { hideKeyboard(); assigning = r }) { clock in
+          HStack(spacing: 4) {
             TodoTick(t: t, group: r.group)
-            Button { open(r) } label: {
+            // the finger lifting at the end of a swipe is no tap on the row
+            Button { if !clock.recent { open(r) } } label: {
                 HStack(spacing: 8) {
                     VStack(alignment: .leading, spacing: 1) {
                         Text(t.title).font(.body).foregroundStyle(t.done ? .secondary : .primary).strikethrough(t.done).lineLimit(2)
@@ -451,6 +448,10 @@ struct ConvTodosPulled: View {
                             .font(.footnote).foregroundStyle(now ? Color.orange : Color.secondary).lineLimit(1)
                     }
                     Spacer(minLength: 4)
+                    if !t.media.isEmpty {
+                        // CH-111: it has pictures or files
+                        Image(systemName: "paperclip").font(.footnote).foregroundStyle(.secondary).accessibilityLabel(t.media.count == 1 ? "1 file" : "\(t.media.count) files")
+                    }
                     if filter == nil, agent == nil, person == nil {
                         if let a = t.assignee { Avatar(pubkey: a, size: 22).accessibilityHidden(true) }
                         else { Circle().strokeBorder(Color.secondary.opacity(0.5), style: StrokeStyle(lineWidth: 1, dash: [2, 2])).frame(width: 22, height: 22).accessibilityHidden(true) }
@@ -462,8 +463,9 @@ struct ConvTodosPulled: View {
             .buttonStyle(.plain)
             .accessibilityIdentifier(channel != nil ? "todo-col-open" : "todo-row-open")
         }
-        .padding(.trailing, 16).padding(.leading, 6).padding(.vertical, 2)
-        .background(now ? Color.orange.opacity(0.08) : Color.clear)
+          .padding(.trailing, 16).padding(.leading, 6).padding(.vertical, 2)
+          .background(now ? Color.orange.opacity(0.08) : Color.clear)
+        }
         .contextMenu {
             if channel != nil, !t.done, !model.locked(r.group), !model.guestReading {
                 Button { model.assignTodo(t, in: r.group, to: model.me) } label: { Label("Me", systemImage: "person.crop.circle.badge.checkmark") }
@@ -526,9 +528,156 @@ struct PersonTodosScreen: View {
     }
 }
 
+/// A to-do row swiped right (CH-112, Xavier 20 Dec; boards todo-column/swipe-me, -swipe-people,
+/// -swipe-other). First level: Me (blue); let go past it and the to-do is on me. Pulled further:
+/// the row stays open on the faces of the people to-dos were given to lately (four at most, newest
+/// first) and Other… last, which opens the list of everyone; a face tapped gives it. Already on
+/// me: no Me, the faces come first. The column is a stack in a scroll view, not a List, so the
+/// swipe is a sideways drag of its own (as `SwipeRow`): scrolling stays.
+struct TodoAssignSwipe<Content: View>: View {
+    @EnvironmentObject var model: AppModel
+    let r: PersonTodo
+    var fill: Color = Color(.systemBackground)
+    let other: () -> Void
+    @ViewBuilder var content: (SwipeClock) -> Content
+    @State private var clock = SwipeClock()
+    @State private var dx: CGFloat = 0
+    @State private var axis: Axis?
+    /// Resting open on the faces.
+    @State private var open = false
+    @State private var stage = 0
+    static var cell: CGFloat { 58 }
+
+    private var enabled: Bool { !r.task.done && !model.locked(r.group) && !model.guestReading }
+    private var offersMe: Bool { r.task.assignee != model.me }
+    private var people: [String] { Array(model.todoRecentPeople(r.group).filter { $0 != r.task.assignee }.prefix(4)) }
+    /// How far the faces need: one cell each and Other….
+    private var openWidth: CGFloat { CGFloat(people.count + 1) * TodoAssignSwipe.cell + 12 }
+    /// Past this the faces show: after Me's level when Me is offered, else at once.
+    private var facesAt: CGFloat { offersMe ? 150 : 60 }
+
+    var body: some View {
+        content(clock)
+            .background(fill)
+            .overlay {
+                // open on the faces: a tap on the row closes it
+                if open { Color.clear.contentShape(Rectangle()).onTapGesture { close() } }
+            }
+            .offset(x: dx)
+            .background(alignment: .leading) { under }
+            .clipped()
+            .simultaneousGesture(drag, including: enabled ? .all : .subviews)
+            .accessibilityActions {
+                if enabled {
+                    if offersMe { Button("Assign to me") { give(model.me) } }
+                    ForEach(people, id: \.self) { pk in Button("Give to \(model.firstName(pk))") { give(pk) } }
+                    Button("Give to someone else") { other() }
+                }
+            }
+    }
+
+    private func close() { withAnimation(.snappy) { dx = 0; open = false } }
+
+    private func give(_ pk: String) {
+        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+        model.assignTodo(r.task, in: r.group, to: pk)
+        close()
+    }
+
+    @ViewBuilder private var under: some View {
+        if dx > 0 {
+            if open || dx >= facesAt {
+                HStack(spacing: 0) {
+                    ForEach(people, id: \.self) { pk in
+                        Button { give(pk) } label: {
+                            VStack(spacing: 2) {
+                                Avatar(pubkey: pk, size: 30)
+                                Text(model.firstName(pk)).font(.caption2).foregroundStyle(.primary).lineLimit(1)
+                            }
+                            .frame(width: TodoAssignSwipe.cell).frame(maxHeight: .infinity).contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel("Give to \(model.firstName(pk))")
+                        .accessibilityIdentifier("todo-swipe-person")
+                    }
+                    Button { close(); other() } label: {
+                        VStack(spacing: 2) {
+                            Image(systemName: "ellipsis").font(.system(size: 14, weight: .semibold)).frame(width: 30, height: 30)
+                                .background(Color.secondary.opacity(0.18), in: Circle())
+                            Text("Other…").font(.caption2).foregroundStyle(.primary).lineLimit(1)
+                        }
+                        .frame(width: TodoAssignSwipe.cell).frame(maxHeight: .infinity).contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityIdentifier("todo-swipe-other")
+                    Spacer(minLength: 0)
+                }
+                .padding(.leading, 6)
+                .frame(width: max(dx, openWidth), alignment: .leading)
+                .frame(maxHeight: .infinity)
+                .background(Color(uiColor: .tertiarySystemFill))
+            } else {
+                let on = dx >= SwipeRow<EmptyView>.first
+                HStack {
+                    Label("Me", systemImage: "person.badge.plus").labelStyle(.titleAndIcon)
+                        .font(.subheadline.weight(.semibold)).foregroundStyle(.white).lineLimit(1).fixedSize()
+                        .padding(.horizontal, 20)
+                    Spacer(minLength: 0)
+                }
+                .frame(width: dx, alignment: .leading).frame(maxHeight: .infinity).clipped()
+                .background(on ? Color.blue : Color(.systemGray3))
+                .accessibilityHidden(true)
+            }
+        }
+    }
+
+    private var drag: some Gesture {
+        DragGesture(minimumDistance: 16, coordinateSpace: .local)
+            .onChanged { v in
+                if axis == nil { axis = abs(v.translation.width) > abs(v.translation.height) * 1.5 ? .horizontal : .vertical }
+                guard axis == .horizontal else { return }
+                clock.at = Date()
+                let base: CGFloat = open ? openWidth : 0
+                dx = max(0, min(base + v.translation.width, openWidth + 40))
+                let s = dx >= facesAt ? 2 : offersMe && dx >= SwipeRow<EmptyView>.first ? 1 : 0
+                if s != stage { stage = s; if s > 0 { UIImpactFeedbackGenerator(style: .light).impactOccurred() } }
+            }
+            .onEnded { _ in
+                let sideways = axis == .horizontal
+                axis = nil
+                stage = 0
+                guard sideways else { return }
+                if dx >= facesAt {
+                    withAnimation(.snappy) { dx = openWidth; open = true }
+                } else if offersMe, !open, dx >= SwipeRow<EmptyView>.first {
+                    give(model.me)
+                } else {
+                    close()
+                }
+            }
+    }
+}
+
+extension AppModel {
+    /// The people a to-do of PLACE is likely given to (CH-112), newest first, without me: in a
+    /// conversation its people, the ones given to-dos there first; in a channel or group the
+    /// people of it that to-dos were given to lately anywhere (the 2101 assigns this phone holds).
+    func todoRecentPeople(_ place: String) -> [String] {
+        if let conv = AppModel.convOf(place: place) {
+            let given = convSteps(conv).filter { $0.verb == "assign" }.reversed().compactMap(\.to)
+            var out = [String]()
+            for pk in given + convPeople(conv) where pk != me && !out.contains(pk) { out.append(pk) }
+            return out
+        }
+        return derive.recentAssignees().filter { derive.inChannel(place, $0) }
+    }
+}
+
 /// THE composer at the foot of a To-dos screen (boards todo-column/add, add-channel, add-person,
 /// add-count, add-too-long): one field, Send; from 250 characters "268 of 300" under it, over 300
-/// a red line and Send off (nothing is ever cut). No ＋ for files yet.
+/// a red line and Send off (nothing is ever cut). In a conversation (and the one-person screen, which
+/// adds in our DM): no ＋ yet, a conversation's to-do has no wire for files (asked of the lead,
+/// 2026-12-20); a channel's and a group's use `Composer(todoTitle:)`, with the ＋ (CH-111).
 struct TodoFootComposer: View {
     let placeholder: String
     var note: String? = nil
@@ -828,55 +977,128 @@ struct ConvTodoScreen: View {
         }
     }
 
+    /// One line of the feed: a step ("took it", "gave it to Ben") or a comment.
+    struct Entry: Identifiable {
+        let id: String
+        let who: String
+        let at: Int
+        var comment: String? = nil
+        var words = ""
+        var icon = "circle"
+    }
+
+    /// The to-do's steps and its comments, by time.
+    private func entries(_ t: TodoTask, _ steps: [ConvTodos.Step]) -> [Entry] {
+        func name(_ pk: String?) -> String { pk.map { $0 == model.me ? "you" : model.firstName($0) } ?? "someone" }
+        var out = [Entry]()
+        for s in steps where s.task == t.id {
+            let w: (String, String)?
+            switch s.verb {
+            case "made": w = ("made this to-do", "plus.circle")
+            case "claim": w = ("took it", "person.crop.circle.badge.checkmark")
+            case "unclaim": w = ("let it go", "person.crop.circle.badge.minus")
+            case "assign": w = ("gave it to " + name(s.to), "person.crop.circle.badge.plus")
+            case "unassign": w = ("took it off " + name(s.to), "person.crop.circle.badge.minus")
+            case "done": w = ("marked it done", "checkmark.circle")
+            case "undone": w = ("reopened it", "arrow.uturn.backward.circle")
+            default: w = nil
+            }
+            if let w { out.append(Entry(id: s.id, who: s.who, at: s.at, words: w.0, icon: w.1)) }
+        }
+        for (i, c) in t.comments.enumerated() { out.append(Entry(id: "c\(i)-\(c.at)", who: c.author, at: c.at, comment: c.text)) }
+        return out.enumerated().sorted { ($0.element.at, $0.offset) < ($1.element.at, $1.offset) }.map(\.element)
+    }
+
     @ViewBuilder private func content(_ t: TodoTask) -> some View {
         let steps = model.convSteps(conv)
         let agent = model.convAgent(conv)
+        // CH-113 (Xavier, 20 Dec): ONE feed, the steps and the comments by time; no big header:
+        // the top bar says who is on it and offers Assign to me / Give to someone…
+        let feed = entries(t, steps)
         List {
-            Section {
-                HStack(spacing: 4) {
-                    TodoTick(t: t, group: AppModel.convPlace(conv))
-                    Text(t.title).font(.title3.weight(.semibold)).strikethrough(t.done)
-                }
-                .listRowInsets(EdgeInsets(top: 4, leading: 6, bottom: 4, trailing: 16))
+            if t.pending {
+                Label("Not sent yet", systemImage: "clock").font(.footnote).foregroundStyle(.secondary).listRowSeparator(.hidden)
             }
-            Section("Who’s on it") {
-                Button { hideKeyboard(); assigning = true } label: {
-                    HStack(spacing: 12) {
-                        if let a = t.assignee { Avatar(pubkey: a, size: 28) } else { Image(systemName: "person.crop.circle.badge.questionmark").font(.title2).foregroundStyle(.secondary) }
-                        VStack(alignment: .leading, spacing: 1) {
-                            Text(t.assignee.map { $0 == model.me ? "You" : model.name($0) } ?? "Nobody yet").foregroundStyle(.primary)
-                            Text(ConvTodoWords.state(model, t, agent: agent, since: ConvTodoWords.since(steps, t))).font(.footnote).foregroundStyle(.secondary)
+            ForEach(feed) { e in
+                SwiftUI.Group {
+                    if let text = e.comment {
+                        HStack(alignment: .top, spacing: 10) {
+                            Avatar(pubkey: e.who, size: 32)
+                            VStack(alignment: .leading, spacing: 2) {
+                                HStack(spacing: 6) {
+                                    Text(e.who == model.me ? "You" : model.name(e.who)).font(.subheadline.weight(.semibold))
+                                    Text(ConvTodoWords.clock(e.at)).font(.caption).foregroundStyle(.secondary)
+                                }
+                                Text(text)
+                            }
+                            Spacer(minLength: 0)
                         }
-                        Spacer()
-                        if !t.done { Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(.tertiary) }
+                    } else {
+                        HStack(alignment: .firstTextBaseline, spacing: 8) {
+                            Image(systemName: e.icon).font(.footnote).frame(width: 20)
+                            (Text(e.who == model.me ? "You" : model.name(e.who)).fontWeight(.semibold) + Text(" " + e.words)
+                                + Text("  " + ConvTodoWords.clock(e.at)).foregroundColor(.secondary)).font(.footnote)
+                        }
+                        .foregroundStyle(.secondary)
+                        .accessibilityElement(children: .combine)
                     }
                 }
-                .disabled(t.done)
-                .accessibilityIdentifier("dm-todo-who")
-            }
-            Section("Comments") {
-                if t.comments.isEmpty { Text("No comments yet.").foregroundStyle(.secondary) }
-                ForEach(Array(t.comments.enumerated()), id: \.offset) { _, c in
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(c.author == model.me ? "You" : model.name(c.author)).font(.footnote.weight(.semibold))
-                        Text(c.text)
-                    }
-                }
-                HStack {
-                    TextField("Comment", text: $comment, axis: .vertical).font(.body)
-                    BusyButton {
-                        let s = comment
-                        comment = ""
-                        await model.commentConvTodo(t, conv: conv, text: s)
-                    } label: { Image(systemName: "arrow.up.circle.fill").font(.title2) }
-                    .disabled(comment.jsTrim().isEmpty)
-                    .accessibilityLabel("Send")
-                }
+                .listRowSeparator(.hidden)
+                .listRowInsets(EdgeInsets(top: 6, leading: 16, bottom: 6, trailing: 16))
             }
         }
-        .navigationTitle("To-do")
+        .listStyle(.plain)
+        .environment(\.defaultMinListRowHeight, 10)
+        .scrollDismissesKeyboard(.interactively)
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            HStack(alignment: .bottom, spacing: 6) {
+                TextField("Comment", text: $comment, axis: .vertical).lineLimit(1...6).font(.body)
+                    .padding(.leading, 14).padding(.vertical, 8)
+                    .accessibilityIdentifier("dm-todo-comment")
+                BusyButton {
+                    let s = comment
+                    comment = ""
+                    await model.commentConvTodo(t, conv: conv, text: s)
+                } label: { Image(systemName: "arrow.up.circle.fill").font(.system(size: 28)) }
+                .buttonStyle(.borderless)
+                .disabled(comment.jsTrim().isEmpty)
+                .padding(.trailing, 5).padding(.bottom, 4)
+                .accessibilityLabel("Send")
+            }
+            .frame(minHeight: Composer.height)
+            .background(Color(uiColor: .secondarySystemBackground), in: RoundedRectangle(cornerRadius: 19, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 19, style: .continuous).stroke(Color.secondary.opacity(0.25), lineWidth: 0.5))
+            .padding(.horizontal, 12).padding(.vertical, 8)
+            .background(.bar)
+        }
+        .navigationTitle(t.title)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
+            ToolbarItem(placement: .principal) {
+                HStack(spacing: 2) {
+                    TodoTick(t: t, group: AppModel.convPlace(conv), size: 30)
+                    Menu {
+                        if !t.done {
+                            if t.assignee != model.me {
+                                Button { Task { await model.assignConvTodo(t, conv: conv, to: model.me) } } label: { Label("Assign to me", systemImage: "person.crop.circle.badge.checkmark") }
+                            }
+                            Button { hideKeyboard(); assigning = true } label: { Label("Give to someone…", systemImage: "person.crop.circle.badge.plus") }
+                            if t.assignee == model.me {
+                                Button { Task { await model.assignConvTodo(t, conv: conv, to: nil) } } label: { Label("Take off me", systemImage: "person.crop.circle.badge.minus") }
+                            }
+                        }
+                    } label: {
+                        VStack(alignment: .leading, spacing: 1) {
+                            Text(t.title).font(.headline).strikethrough(t.done).foregroundStyle(.primary).lineLimit(1)
+                            Text(ConvTodoWords.state(model, t, agent: agent, since: ConvTodoWords.since(steps, t)))
+                                .font(.caption2).foregroundStyle(.secondary).lineLimit(1)
+                        }
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(t.done)
+                    .accessibilityIdentifier("dm-todo-who")
+                }
+            }
             ToolbarItem(placement: .topBarTrailing) {
                 Menu {
                     if t.done {

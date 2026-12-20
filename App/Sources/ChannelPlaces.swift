@@ -78,10 +78,14 @@ struct ChannelPlaceView: View {
         .navigationBarTitleDisplayMode(.inline)
         .navigationDestination(item: $todo) { k in TodoScreen(key: k, go: go).overRoot() }
         // To-dos: THE composer at the foot, as everywhere text is written (boards todo-column/add-channel,
-        // add-person; Xavier, 17 and 20 Dec). No ＋ for files on a channel's to-do yet.
+        // add-person; Xavier, 17 and 20 Dec).
         .safeAreaInset(edge: .bottom, spacing: 0) {
             if place == .todos, !model.locked(id), !model.guestReading {
-                TodoFootComposer(placeholder: todoPlaceholder) { text in model.addTodo(text, in: id, for: todoFor) }
+                // the one composer (UI-84) with its ＋ for a picture or a file (CH-111): they ride on the 2100
+                Composer(group: id, placeholder: todoPlaceholder, threadMode: true, draftKey: "newtodo:\(id)", typing: false,
+                         audio: false, mentions: false, channels: false, preview: .off, fieldId: "todo-new", todoTitle: true) { text, files, _ in
+                    model.addTodo(text, in: id, for: todoFor, files: files)
+                }
             }
         }
         .task {

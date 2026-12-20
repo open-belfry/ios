@@ -53,8 +53,14 @@ struct SwipeRow<Content: View>: View {
     private func chosen(_ d: CGFloat) -> SwipeAction? {
         let list = d >= 0 ? leading : trailing
         let m = abs(d)
-        guard m >= SwipeRow.first, let first = list.first else { return nil }
-        return m >= SwipeRow.second && list.count > 1 ? list[1] : first
+        let s = SwipeRow.stage(m, of: list.count)
+        return s > 0 ? list[s - 1] : nil
+    }
+
+    /// Which of COUNT actions a pull of M points chooses (0: none yet): 80 and 190 pt.
+    static func stage(_ m: CGFloat, of count: Int) -> Int {
+        guard m >= first, count > 0 else { return 0 }
+        return m >= second && count > 1 ? 2 : 1
     }
 
     @ViewBuilder private var under: some View {
@@ -89,7 +95,7 @@ struct SwipeRow<Content: View>: View {
                 var w = v.translation.width
                 if w > 0 && leading.isEmpty || w < 0 && trailing.isEmpty { w = 0 }
                 dx = w
-                let s = abs(w) >= SwipeRow.second && (w > 0 ? leading : trailing).count > 1 ? 2 : abs(w) >= SwipeRow.first ? 1 : 0
+                let s = SwipeRow.stage(abs(w), of: (w > 0 ? leading : trailing).count)
                 if s != stage { stage = s; if s > 0 { UIImpactFeedbackGenerator(style: .light).impactOccurred() } }
             }
             .onEnded { v in
