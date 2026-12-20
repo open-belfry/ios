@@ -245,6 +245,12 @@ public struct TodoCounts: Hashable, Sendable {
         self.unclaimed = unclaimed; self.upNext = upNext; self.inProgress = inProgress; self.closedToday = closedToday
     }
     public var total: Int { unclaimed + upNext + inProgress + closedToday }
+    /// One line for a menu row or a bar (Xavier, 2026-12-20: "1/58 done, 8 in progress"): done
+    /// today of everything counted, then what is being worked on; "" with nothing to count.
+    public var short: String {
+        guard total > 0 else { return "" }
+        return "\(closedToday)/\(total) done" + (inProgress > 0 ? ", \(inProgress) in progress" : "")
+    }
     /// "2 unclaimed, 1 up next, 2 in progress, 1 closed today"; a part at 0 is left out.
     public var parts: String {
         [(unclaimed, "unclaimed"), (upNext, "up next"), (inProgress, "in progress"), (closedToday, "closed today")]

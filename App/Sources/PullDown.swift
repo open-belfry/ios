@@ -227,7 +227,8 @@ struct PDRowLabel<Icon: View>: View {
             icon().font(.body).foregroundStyle(destructive ? Color.red : Color.secondary).frame(width: 28)
             VStack(alignment: .leading, spacing: 1) {
                 Text(title).font(.body).foregroundStyle(destructive ? Color.red : Color.primary).lineLimit(2)
-                if let subtitle { Text(subtitle).font(.footnote).foregroundStyle(.secondary).lineLimit(2) }
+                // a row's subtext is ONE line, always (Xavier, 2026-12-20)
+                if let subtitle { Text(subtitle).font(.footnote).foregroundStyle(.secondary).lineLimit(1) }
             }
             Spacer(minLength: 8)
             if let value { Text(value).font(.body).foregroundStyle(.secondary).monospacedDigit() }
@@ -393,8 +394,8 @@ struct PullDownList: View {
         if c.events > 0 { out.append(PDPlace(place: .events, value: "\(c.events)")) }
         if c.proposals > 0 { out.append(PDPlace(place: .proposals, value: "\(c.proposals)")) }
         if c.todos > 0 {
-            // the same parts as the header's line (board channels/header-todos)
-            let parts = model.derive.todoCounts(id, dayStart: Derive.midnight(before: .now)).parts
+            // one short line (Xavier, 2026-12-20): "1/67 done, 8 in progress"
+            let parts = model.derive.todoCounts(id, dayStart: Derive.midnight(before: .now)).short
             out.append(PDPlace(place: .todos, value: "\(c.todos - c.todosDone)", subtitle: parts.isEmpty ? nil : parts))
         }
         if c.photos > 0 { out.append(PDPlace(place: .photos, value: "\(c.photos)")) }

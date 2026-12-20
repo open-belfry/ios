@@ -136,6 +136,9 @@ final class CategoriesTests: XCTestCase {
         let old = Derive(events: base + [task, act(other, 450, task, "done")], me: me)
         XCTAssertNil(old.todoLine("garden", now: 1000, dayStart: 900))
         XCTAssertEqual(TodoCounts(unclaimed: 0, upNext: 0, inProgress: 0, closedToday: 1).parts, "1 closed today")
+        XCTAssertEqual(TodoCounts(unclaimed: 58, upNext: 0, inProgress: 8, closedToday: 1).short, "1/67 done, 8 in progress")
+        XCTAssertEqual(TodoCounts(unclaimed: 2, upNext: 1, inProgress: 0, closedToday: 0).short, "0/3 done")
+        XCTAssertEqual(TodoCounts().short, "")
     }
 }
 
