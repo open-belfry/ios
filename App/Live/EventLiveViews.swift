@@ -32,7 +32,7 @@ struct EventLiveButtons: View {
             if s.main == "join" || s.main == "directions" {
                 Link(destination: a.url(s.main)) {
                     Text(s.main == "join" ? "Join meeting" : "Directions")
-                        .font(.subheadline.weight(.semibold)).foregroundStyle(.white).lineLimit(1)
+                        .font(.subheadline.weight(.semibold)).foregroundStyle(.white).lineLimit(1).fixedSize()
                         .padding(.horizontal, 14).frame(height: 40)
                         .background(Color.blue, in: Capsule())
                 }
