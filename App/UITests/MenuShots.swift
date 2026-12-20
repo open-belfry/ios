@@ -523,7 +523,7 @@ final class MenuShots: XCTestCase {
         row.coordinate(withNormalizedOffset: CGVector(dx: 0.2, dy: 0.5))
             .press(forDuration: 0.1, thenDragTo: row.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)), withVelocity: .slow, thenHoldForDuration: 0.3)
         // it left Nobody; the picked face tapped again shows everything
-        let nobody = app.buttons.matching(identifier: "channel-todos-column").matching(NSPredicate(format: "label BEGINSWITH %@", "Nobody yet")).firstMatch
+        let nobody = app.buttons.matching(identifier: "dm-todo-face").matching(NSPredicate(format: "label BEGINSWITH %@", "Nobody yet")).firstMatch
         XCTAssertTrue(nobody.waitForExistence(timeout: 5), "no Nobody face")
         nobody.tap()
         XCTAssertTrue(rowNamed(title, "You").waitForExistence(timeout: 8), "the right swipe did not put it on me")
