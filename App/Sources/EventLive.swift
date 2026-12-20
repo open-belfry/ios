@@ -68,7 +68,7 @@ extension AppModel {
         guard ActivityAuthorizationInfo().areActivitiesEnabled else { return }
         let slot = accounts.current ?? ""
         let want = liveEvents(now: .now)
-        var have = [String: Activity<EventLiveAttributes>]()
+        var have: [String: Activity<EventLiveAttributes>] = [:]
         for a in Activity<EventLiveAttributes>.activities where a.attributes.account == slot {
             if a.activityState == .ended || a.activityState == .dismissed { continue }
             // one card per event: a second one is taken away
@@ -176,14 +176,21 @@ struct EventAsk: Equatable {
 struct EventLivePreview: View {
     @EnvironmentObject var model: AppModel
 
+    private func s(_ title: String, _ place: String, _ more: String, _ main: String, _ round: String) -> EventLiveAttributes.ContentState {
+        let t = Date(timeIntervalSince1970: TimeInterval((Int.now / 3600 + 1) * 3600))
+        return EventLiveAttributes.ContentState(title: title, start: t, end: t.addingTimeInterval(7200), place: place, placeMore: more, main: main, round: round)
+    }
+
+    private func ticketed(_ x: EventLiveAttributes.ContentState) -> EventLiveAttributes.ContentState {
+        var y = x
+        y.round = "ticket"
+        return y
+    }
+
     var body: some View {
         let a = EventLiveAttributes(event: "demo", account: "")
-        let t = Date(timeIntervalSince1970: TimeInterval((Int.now / 3600 + 1) * 3600))
-        func s(_ title: String, _ place: String, _ more: String, _ main: String, _ round: String) -> EventLiveAttributes.ContentState {
-            EventLiveAttributes.ContentState(title: title, start: t, end: t.addingTimeInterval(7200), place: place, placeMore: more, main: main, round: round)
-        }
         let first = model.derive.calendar.first { $0.status != .cancelled && !($0.location ?? "").isEmpty }.map { model.liveState($0) }
-        let cards = [first.map { var x = $0; x.round = "ticket"; return x } ?? s("Repair café", "Riverside hall", "12 Mill Lane", "directions", "ticket"),
+        let cards = [first.map(ticketed) ?? s("Repair café", "Riverside hall", "12 Mill Lane", "directions", "ticket"),
                      s("Budget 2027 review", "Video meeting", "", "join", "record"),
                      s("Garden work day", "Community garden", "Behind the hall", "directions", "record"),
                      s("Walk along the river", "", "", "", "record")]
