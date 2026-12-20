@@ -147,9 +147,13 @@ struct ConvTodosPulled: View {
     @State private var assigning: PersonTodo? = nil
     /// The face picked: a pubkey, "" for Nobody yet, nil for everyone.
     @State private var filter: String? = nil
+    /// Told the face picked: the composer at the foot says "New to-do for Ben" (board todo-column/add-person).
+    var onFilter: (String?) -> Void = { _ in }
 
     /// A conversation's column; OPEN gets the to-do's id.
-    init(conv: String, open: @escaping (String) -> Void, add: @escaping (String?) -> Void = { _ in }, autoAssign: Bool = false, autoFilter: Bool = false) {
+    init(conv: String, open: @escaping (String) -> Void, add: @escaping (String?) -> Void = { _ in }, autoAssign: Bool = false, autoFilter: Bool = false,
+         onFilter: @escaping (String?) -> Void = { _ in }) {
+        self.onFilter = onFilter
         source = .conv(conv)
         self.open = { open($0.task.id) }
         // no add row in a conversation on a phone (Xavier, 17 Dec): ＋ in the composer makes the to-do
@@ -167,10 +171,11 @@ struct ConvTodosPulled: View {
 
     /// A channel's or a group's column (its To-dos screen): the same faces and sections
     /// (Xavier, 20 Dec: "so that I can see the breakdown per person").
-    init(channel: String, open: @escaping (PersonTodo) -> Void) {
+    init(channel: String, onFilter: @escaping (String?) -> Void = { _ in }, open: @escaping (PersonTodo) -> Void) {
         source = .channel(channel)
         self.open = open
         self.add = nil
+        self.onFilter = onFilter
     }
 
     private var conv: String? { if case .conv(let c) = source { return c } else { return nil } }
@@ -242,7 +247,7 @@ struct ConvTodosPulled: View {
                 }
             }
             if shown.isEmpty {
-                Text(person != nil || channel != nil ? "No to-dos yet." : "No to-dos yet. Use ＋ in the conversation to add one.")
+                Text(person != nil || channel != nil ? "No to-dos yet." : "No to-dos yet. Write one below.")
                     .font(.subheadline).foregroundStyle(.secondary).padding(.horizontal, 16).padding(.vertical, 8)
             }
             let working = list.filter { AppModel.todoIsOn($0, now: now) }
@@ -256,6 +261,7 @@ struct ConvTodosPulled: View {
         }
         .padding(.bottom, 8)
         .accessibilityIdentifier(person != nil ? "person-todos-column" : channel != nil ? "channel-todos-column" : "dm-todos-pulled")
+        .onChange(of: filter) { _, f in onFilter(f) }
         .sheet(item: $assigning) { r in
             if let c = AppModel.convOf(place: r.group) { ConvAssignSheet(conv: c, t: r.task) }
             else {
@@ -481,16 +487,25 @@ struct PersonTodosScreen: View {
     @EnvironmentObject var model: AppModel
     let pubkey: String
     @State private var opening: TodoKey?
-    @State private var adding = false
 
     var body: some View {
         let _ = model.version
         let conv = model.personAddConv(pubkey)
-        let addOne: ((String?) -> Void)? = conv == nil ? nil : { _ in hideKeyboard(); adding = true }
         ScrollView {
             ConvTodosPulled(person: pubkey,
                             open: { r in opening = TodoKey(group: r.group, task: r.task.id) },
-                            add: addOne)
+                            add: nil)
+        }
+        .scrollDismissesKeyboard(.interactively)
+        // THE composer at the foot, as everywhere text is written (boards todo-column/add, add-person;
+        // Xavier, 17 and 20 Dec): it goes in our conversation, already on them
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            if let conv {
+                TodoFootComposer(placeholder: "New to-do for \(model.firstName(pubkey))",
+                                 note: "It goes in your DM with \(model.firstName(pubkey)), already on them.") { text in
+                    await model.addConvTodo(text, conv: conv, to: pubkey)
+                }
+            }
         }
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
@@ -503,13 +518,57 @@ struct PersonTodosScreen: View {
             }
         }
         .navigationDestination(item: $opening) { k in AnyTodoScreen(key: k).overRoot() }
-        .sheet(isPresented: $adding) {
-            if let conv { NewConvTodoSheet(conv: conv, preset: pubkey) }
-        }
         .alert("Not saved", isPresented: Binding(get: { model.personalError != nil }, set: { if !$0 { model.personalError = nil } })) {
             Button("OK", role: .cancel) {}
         } message: { Text(model.personalError ?? "") }
         .accessibilityIdentifier("person-todos")
+    }
+}
+
+/// THE composer at the foot of a To-dos screen (boards todo-column/add, add-channel, add-person,
+/// add-count, add-too-long): one field, Send; from 250 characters "268 of 300" under it, over 300
+/// a red line and Send off (nothing is ever cut). No ＋ for files yet.
+struct TodoFootComposer: View {
+    let placeholder: String
+    var note: String? = nil
+    let send: (String) async -> Void
+    @State private var text = ""
+    @FocusState private var focused: Bool
+
+    var body: some View {
+        let over = Actions.taskOver(text) > 0
+        VStack(alignment: .trailing, spacing: 4) {
+            HStack(alignment: .bottom, spacing: 6) {
+                TextField(placeholder, text: $text, axis: .vertical).lineLimit(1...6).font(.body)
+                    .focused($focused)
+                    .padding(.leading, 14).padding(.vertical, 8)
+                    .accessibilityIdentifier("todo-new")
+                BusyButton {
+                    let t = text
+                    text = ""
+                    await send(t)
+                } label: {
+                    Image(systemName: "arrow.up.circle.fill").font(.system(size: 28))
+                }
+                .buttonStyle(.borderless)
+                .disabled(text.jsTrim().isEmpty || over)
+                .padding(.trailing, 5).padding(.bottom, 4)
+                .accessibilityLabel("Add the to-do")
+                .accessibilityIdentifier("todo-new-send")
+            }
+            .frame(minHeight: Composer.height)
+            .background(Color(uiColor: .secondarySystemBackground), in: RoundedRectangle(cornerRadius: 19, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 19, style: .continuous).stroke(Color.secondary.opacity(0.25), lineWidth: 0.5))
+            if let line = Actions.taskLimitLine(text) {
+                Text(line).font(.footnote).foregroundStyle(over ? Color.red : Color.secondary)
+                    .frame(maxWidth: .infinity, alignment: over ? .leading : .trailing).padding(.horizontal, 6)
+            } else if focused, let note {
+                Text(note).font(.footnote).foregroundStyle(.secondary)
+                    .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 6)
+            }
+        }
+        .padding(.horizontal, 12).padding(.top, 8).padding(.bottom, 8)
+        .background(.bar)
     }
 }
 

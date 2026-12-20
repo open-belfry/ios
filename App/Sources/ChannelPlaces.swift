@@ -60,6 +60,8 @@ struct ChannelPlaceView: View {
     let filter: (String) -> Void
     /// A to-do opened from the To-dos screen (its own screen, pushed).
     @State private var todo: TodoKey?
+    /// To-dos: the face picked in the column (a pubkey, "" = Nobody yet, nil = everyone).
+    @State private var todoFor: String?
 
     var body: some View {
         let _ = model.version
@@ -75,6 +77,13 @@ struct ChannelPlaceView: View {
         .navigationTitle(place == .members ? (model.group(id)?.peopleTitle ?? place.title) : place.title)
         .navigationBarTitleDisplayMode(.inline)
         .navigationDestination(item: $todo) { k in TodoScreen(key: k, go: go).overRoot() }
+        // To-dos: THE composer at the foot, as everywhere text is written (boards todo-column/add-channel,
+        // add-person; Xavier, 17 and 20 Dec). No ＋ for files on a channel's to-do yet.
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            if place == .todos, !model.locked(id), !model.guestReading {
+                TodoFootComposer(placeholder: todoPlaceholder) { text in model.addTodo(text, in: id, for: todoFor) }
+            }
+        }
         .task {
             // screenshots: a to-do's own screen (and its Assign to…). The demo's to-dos may not be
             // derived yet when this appears (the dark pass of 44337540709 shot the list): wait for them.
@@ -96,13 +105,19 @@ struct ChannelPlaceView: View {
         }
     }
 
+    /// "New to-do in #garden"; a face picked: "New to-do for Ben" / "for you".
+    private var todoPlaceholder: String {
+        if let f = todoFor, !f.isEmpty { return f == model.me ? "New to-do for you" : "New to-do for \(model.firstName(f))" }
+        return "New to-do in \(model.derive.label(id))"
+    }
+
     private var list: some View {
         ScrollViewReader { proxy in
         List {
             switch place {
             case .pinned: PinnedSection(id: id, go: go)
             case .proposals: ProposalsSection(id: id)
-            case .todos: TodosTab(id: id) { t in todo = TodoKey(group: id, task: t.id) }
+            case .todos: TodosTab(id: id, open: { t in todo = TodoKey(group: id, task: t.id) }, onFilter: { todoFor = $0 })
             case .photos: PhotosSection(id: id)
             case .files: FilesTab(id: id)
             case .groups: GroupsSection(id: id)

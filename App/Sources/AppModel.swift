@@ -1158,7 +1158,8 @@ final class AppModel: ObservableObject {
         engine?.enqueue(Actions.addTask(group, title: text, from: m.id))
     }
 
-    func addTodo(_ title: String, in group: String, from: String? = nil) {
+    /// FOR: the person it goes on at once (the column's face picked, board todo-column/add-person).
+    func addTodo(_ title: String, in group: String, from: String? = nil, for who: String? = nil) {
         let t = title.jsTrim()
         guard !t.isEmpty, Actions.taskOver(t) == 0 else { return }
         if PersonalTodos.isPlace(group) {
@@ -1166,6 +1167,20 @@ final class AppModel: ObservableObject {
             return
         }
         engine?.enqueue(Actions.addTask(group, title: t, from: from))
+        if let who, !who.isEmpty { assignWhenSent(title: t, in: group, to: who) }
+    }
+
+    /// A to-do just queued goes on WHO once it is out (an assign names the to-do's signed id, which
+    /// it only has then): looked for by its title among mine nobody is on, for 30 s.
+    private func assignWhenSent(title: String, in group: String, to who: String) {
+        Task { @MainActor [weak self] in
+            for _ in 0..<60 {
+                try? await Task.sleep(for: .milliseconds(500))
+                guard let self else { return }
+                let mine = self.derive.tasks(group).last { $0.author == self.me && $0.title == title && $0.assignee == nil && !$0.done && !$0.id.hasPrefix("local-") }
+                if let t = mine { self.assignTodo(t, in: group, to: who); return }
+            }
+        }
     }
 
     /// ACTION: claim | unclaim | done | undone | delete

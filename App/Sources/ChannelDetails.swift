@@ -134,31 +134,14 @@ struct TodosTab: View {
     let id: String
     /// Opens a to-do's own screen (pushed by the screen this list is in).
     let open: (TodoTask) -> Void
-    @State private var newTodo = ""
+    /// The face picked in the column: the screen's composer at the foot adds for them.
+    var onFilter: (String?) -> Void = { _ in }
 
     var body: some View {
-        let locked = model.locked(id) || model.guestReading
-        if !locked {
-        Section {
-            HStack(alignment: .bottom) {
-                TextField("Add a to-do", text: $newTodo, axis: .vertical).lineLimit(1...6).font(.body)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .accessibilityIdentifier("todo-new")
-                BusyButton { model.addTodo(newTodo, in: id); newTodo = "" } label: { Image(systemName: "plus.circle.fill").font(.title2) }
-                    .buttonStyle(.borderless)
-                    .disabled(newTodo.jsTrim().isEmpty || Actions.taskOver(newTodo) > 0)
-                    .accessibilityLabel("Add the to-do")
-            }
-        } footer: {
-            if let line = Actions.taskLimitLine(newTodo) {
-                Text(line).foregroundStyle(Actions.taskOver(newTodo) > 0 ? Color.red : Color.secondary)
-            }
-        }
-        }
         // the column: faces with each person's progress (tap to see only theirs), then Working on
         // now, Up next, Open, Done today (Xavier, 20 Dec; boards todo-column/*)
         Section {
-            ConvTodosPulled(channel: id) { r in open(r.task) }
+            ConvTodosPulled(channel: id, onFilter: onFilter) { r in open(r.task) }
                 .listRowInsets(EdgeInsets(top: 8, leading: 0, bottom: 0, trailing: 0))
         }
     }

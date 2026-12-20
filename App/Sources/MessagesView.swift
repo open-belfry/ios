@@ -441,6 +441,8 @@ struct ConversationView: View {
     @State private var threadOf: DmThreadRoute?
     /// CH-103: the to-dos pulled down from the header, one pushed, New to-do, Assign to.
     @State private var pull: PullLevel = .closed
+    /// The face picked in the pulled-down to-dos (a pubkey, "" = Nobody yet, nil = everyone).
+    @State private var todoFor: String?
     @State private var todoOpen: ConvTodoRoute?
     @State private var addingTodo = false
     @State private var addingFor = ""
@@ -751,7 +753,8 @@ struct ConversationView: View {
                                         open: { id in close(); todoOpen = ConvTodoRoute(id: id) },
                                         add: { who in close(); addingFor = who ?? ""; addingTodo = true },
                                         autoAssign: model.launch.screen == "dmtodosassign",
-                                        autoFilter: model.launch.screen == "dmtodosgroupfilter")
+                                        autoFilter: model.launch.screen == "dmtodosgroupfilter",
+                                        onFilter: { todoFor = $0 })
                             .background(GeometryReader { g in Color.clear.preference(key: PDHeightKey.self, value: g.size.height) })
                     }
                     .scrollBounceBehavior(.basedOnSize)
@@ -826,6 +829,13 @@ struct ConversationView: View {
             } else {
                 // the one composer (UI-84): what this conversation's wire can carry (the lead, 2026-12-14)
                 let rich = !mail && !outside
+                if pull != .closed, model.convTodosOffered(conv) {
+                    // the to-dos are pulled down: THE composer at the foot adds a to-do (boards
+                    // todo-column/add, add-person; Xavier, 17 and 20 Dec); a face picked: for them
+                    TodoFootComposer(placeholder: todoPlaceholder) { text in
+                        await model.addConvTodo(text, conv: conv, to: (todoFor ?? "").isEmpty ? nil : todoFor)
+                    }
+                } else {
                 Composer(group: "", placeholder: mail ? (MailThreads.isNewMail(conv) ? "Write an e-mail" : "Reply by e-mail") : notes ? "Note to myself" : "Message",
                          draftKey: "d:" + conv, typing: rich, files: rich, mentions: rich, channels: rich,
                          mentionable: MailThreads.peers(conv),
@@ -835,8 +845,15 @@ struct ConversationView: View {
                          typingPlace: rich ? Typing.place(conv: conv) : nil,
                          fieldId: "dm-field",
                          above: AnyView(composerAbove)) { t, files, _ in send(t, files) }
+                }
             }
         }
+    }
+
+    /// "New to-do"; a face picked: "New to-do for Ben" / "for you".
+    private var todoPlaceholder: String {
+        guard let f = todoFor, !f.isEmpty else { return "New to-do" }
+        return f == model.me ? "New to-do for you" : "New to-do for \(model.firstName(f))"
     }
 
     private func togglePull() {
