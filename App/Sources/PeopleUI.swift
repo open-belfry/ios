@@ -876,7 +876,7 @@ struct ActivityRow: View {
         switch a.what {
         case .wrote(let t):
             // as the channel list's last line: no markdown marks, mentions and links by name (never an id as text)
-            let plain = Rx("\\*\\*|__|~~|`").replace(t, with: "")
+            let plain = Rx("\\*\\*|__|~~|`").replace(Markdown.beforeFold(t), with: "")
             // a reference it can't name (a list, a note) is left out: never an id as text
             var named = Rx("nostr:[a-z0-9]+").replace(model.derive.plainRefs(plain), with: "")
             // a link as its site only: an address can carry a key (never an id as text)

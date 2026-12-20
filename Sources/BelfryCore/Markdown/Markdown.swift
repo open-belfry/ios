@@ -96,6 +96,10 @@ public enum Markdown {
         return nil
     }
 
+    /// What a one-line snippet is made of (MSG-111): the text before the author's `---` line;
+    /// the whole text without one. Every one-line preview of a message goes through it.
+    public static func beforeFold(_ text: String) -> String { fold(text)?.before ?? text }
+
     public static func parse(_ text: String, plain: Plain = rich) -> [MDBlock] {
         var blocks = [MDBlock]()
         let normalized = text.replacingOccurrences(of: "\r\n", with: "\n").replacingOccurrences(of: "\r", with: "\n")

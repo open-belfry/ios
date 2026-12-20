@@ -1269,7 +1269,7 @@ struct ChannelRow: View {
     }
 
     func preview(_ t: String) -> String {
-        let plain = Rx("\\*\\*|__|~~|`").replace(t, with: "")
+        let plain = Rx("\\*\\*|__|~~|`").replace(Markdown.beforeFold(t), with: "")
         return model.derive.plainRefs(plain).replacingOccurrences(of: "\n", with: " ")
     }
 }

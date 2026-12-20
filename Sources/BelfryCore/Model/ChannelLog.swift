@@ -31,7 +31,7 @@ public enum ChannelLog {
 
     /// On one line, at most N UTF-16 units ("…" at the cut).
     public static func short(_ text: String, _ n: Int = 80) -> String {
-        let x = Rx("\\s+").replace(text, with: " ").jsTrim()
+        let x = Rx("\\s+").replace(Markdown.beforeFold(text), with: " ").jsTrim()
         return (x as NSString).length > n ? x.sliceUnits(n - 1) + "…" : x
     }
 

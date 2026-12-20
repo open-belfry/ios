@@ -206,7 +206,7 @@ public enum References {
 
     /// A message's text as its box shows it: one line of at most 160 units.
     public static func excerpt(_ text: String) -> String {
-        let s = Rx("\\s+").replace(text, with: " ").jsTrim()
+        let s = Rx("\\s+").replace(Markdown.beforeFold(text), with: " ").jsTrim()
         let ns = s as NSString
         return ns.length > 160 ? ns.substring(to: 159) + "…" : s
     }

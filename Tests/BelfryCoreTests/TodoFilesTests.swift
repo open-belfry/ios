@@ -118,5 +118,10 @@ final class TodoFilesTests: XCTestCase {
         let short = Markdown.fold("Website updated\n---\nHome page\nAbout\nContact")
         XCTAssertEqual(short?.before, "Website updated")
         XCTAssertEqual(short?.after, "Home page\nAbout\nContact")
+        // one-line snippets use only what is before the line (the lead, 2026-12-20)
+        XCTAssertEqual(Markdown.beforeFold("Website updated\n---\nHome page"), "Website updated")
+        XCTAssertEqual(Markdown.beforeFold("No line here"), "No line here")
+        XCTAssertEqual(ChannelLog.short("Website updated\n---\nHome page"), "Website updated")
+        XCTAssertEqual(References.excerpt("Website updated\n---\nHome page"), "Website updated")
     }
 }

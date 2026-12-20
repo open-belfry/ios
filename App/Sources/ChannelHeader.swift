@@ -50,7 +50,7 @@ enum ChannelHeaderItems {
         guard let r = model.derive.message(group, root) else { return "Thread" }
         // a mention reads as its name, never "@…" (Xavier's recording, 2026-12-07)
         let d = model.derive
-        let base = !r.text.isEmpty ? mentionNames(d, r.text) : r.media.isEmpty ? "" : "a photo"
+        let base = !r.text.isEmpty ? mentionNames(d, Markdown.beforeFold(r.text)) : r.media.isEmpty ? "" : "a photo"
         let line = d.plainRefs(base).split(whereSeparator: \.isNewline).first.map(String.init) ?? ""
         let cut = line.count > 80 ? String(line.prefix(80)).trimmingCharacters(in: .whitespaces) + "…" : line
         return cut.isEmpty ? "Thread" : cut

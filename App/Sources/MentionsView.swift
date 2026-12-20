@@ -71,7 +71,8 @@ struct MentionsView: View {
     }
 
     /// nostr:npub… as @Name, channel addresses as #name, no Markdown marks, one line.
-    private func preview(_ text: String) -> String {
+    private func preview(_ whole: String) -> String {
+        let text = Markdown.beforeFold(whole)
         var t = text
         for m in Rx("nostr:(npub1[02-9ac-hj-np-z]+)").matches(text) {
             if let npub = m[1], let hex = Bech32.pubkey(npub: npub) { t = t.replacingOccurrences(of: m.whole, with: "@" + mentionName(hex)) }
