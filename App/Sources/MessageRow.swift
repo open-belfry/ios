@@ -95,6 +95,8 @@ struct MessageRow: View {
                     ForEach(m.eventRefs, id: \.self) { r in EventCardView(ref: r) }
                 }
                 MediaBlock(media: m.media).environment(\.pictureBleed, 26)   // the row's 16 + the 10 before its trailing Spacer
+                // MSG-111: folded at its author's `---`: the pictures stay, then Show more
+                if case .none = m.special { AuthorFoldButton(id: m.id, text: m.text) }
                 if let e = m.edited { Text("edited").font(.caption2).foregroundStyle(.secondary).accessibilityLabel("Edited \(Format.ago(e))") }
                 let extra = d.extraTopics(m, openTopic: openTopic)
                 if !extra.isEmpty {
@@ -217,7 +219,7 @@ struct SpecialBody: View {
             InboxCardView(m: m, group: group)
         case .none:
             if !m.text.isEmpty {
-                LongMessage(id: m.id, text: m.text) { MessageText(text: m.text, shownEvents: m.eventRefs) }
+                LongMessage(id: m.id, text: m.text, part: { AnyView(MessageText(text: $0, shownEvents: m.eventRefs)) }) { MessageText(text: m.text, shownEvents: m.eventRefs) }
                 if let p = model.preview(of: m) { LinkPreviewCard(p: p) }
             }
         }
@@ -536,11 +538,12 @@ struct ReplyRow: View {
                     }
                 }
                 if !r.text.isEmpty {
-                    LongMessage(id: r.id, text: r.text) { MessageText(text: r.text, shownEvents: r.eventRefs) }
+                    LongMessage(id: r.id, text: r.text, part: { AnyView(MessageText(text: $0, shownEvents: r.eventRefs)) }) { MessageText(text: r.text, shownEvents: r.eventRefs) }
                     if let p = model.preview(of: r) { LinkPreviewCard(p: p) }
                 }
                 MessageButtonsView(m: r, group: group.isEmpty ? (r.ev.tag("h") ?? "") : group)
                 MediaBlock(media: r.media)
+                AuthorFoldButton(id: r.id, text: r.text)
                 // reactions on a reply (Xavier 2026-11-18), as on a message
                 let g = group.isEmpty ? (r.ev.tag("h") ?? "") : group
                 let reactions = model.derive.reactions(g)[r.id] ?? []
@@ -601,7 +604,7 @@ struct ThreadActivity: View {
                         Text(Format.time(last.ev.createdAt)).font(.caption).foregroundStyle(.secondary)
                         if last.edited != nil { Text("edited").font(.caption2).foregroundStyle(.secondary) }
                     }
-                    if !last.text.isEmpty { MarkdownText(text: last.text).lineLimit(8) }
+                    if !last.text.isEmpty { MarkdownText(text: Markdown.fold(last.text)?.before ?? last.text).lineLimit(8) }
                     MediaBlock(media: last.media)
                     let g = group.isEmpty ? (last.ev.tag("h") ?? "") : group
                     let reactions = d.reactions(g)[last.id] ?? []

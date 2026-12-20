@@ -56,16 +56,59 @@ enum SeenLong {
     }
 }
 
+/// The messages folded at their author's `---` that were opened (MSG-111): shared, so the
+/// "Show more" under a message's pictures and its text agree.
+@MainActor final class AuthorFolds: ObservableObject {
+    static let shared = AuthorFolds()
+    @Published var open = Set<String>()
+    func toggle(_ id: String) { if open.contains(id) { open.remove(id) } else { open.insert(id) } }
+}
+
+/// "Show more" / "Show less" of a message folded at its `---` line (MSG-111): drawn after the
+/// message's pictures; nothing for a message without such a line.
+struct AuthorFoldButton: View {
+    let id: String
+    let text: String
+    @ObservedObject private var folds = AuthorFolds.shared
+
+    var body: some View {
+        if LongMessage<EmptyView>.authorFold(text) != nil {
+            let isOpen = folds.open.contains(id)
+            Button(isOpen ? "Show less" : "Show more") { withAnimation(.snappy(duration: 0.2)) { folds.toggle(id) } }
+                .font(.subheadline.weight(.semibold))
+                .buttonStyle(.borderless)
+                .accessibilityIdentifier(isOpen ? "show-less" : "show-more")
+        }
+    }
+}
+
 /// A message's text, shortened to about eight lines with "Show more" when it is long and was seen
-/// before; "Show less" puts it back.
+/// before; "Show less" puts it back. A line holding only `---` is where its author folds it
+/// (MSG-111): what is before it shows, always (also the first time); open, the line is a thin rule.
 struct LongMessage<Content: View>: View {
     let id: String
     let text: String
+    /// The author's fold draws PART (the text before the line, or after it): given, the message
+    /// folds at its `---`; its button is `AuthorFoldButton`, placed by the row after the pictures.
+    var part: ((String) -> AnyView)? = nil
     @ViewBuilder var content: () -> Content
     @State private var open: Bool?
+    @ObservedObject private var folds = AuthorFolds.shared
+
+    /// Where the author folds it: only when that comes before the place it would fold anyway.
+    static func authorFold(_ text: String) -> (before: String, after: String)? {
+        guard let f = Markdown.fold(text), !SeenLong.isLong(f.before) else { return nil }
+        return f
+    }
 
     var body: some View {
-        if !SeenLong.isLong(text) { content() } else {
+        if let part, let f = LongMessage.authorFold(text) {
+            part(f.before)
+            if folds.open.contains(id) {
+                Divider().padding(.vertical, 4)
+                if !f.after.isEmpty { part(f.after) }
+            }
+        } else if !SeenLong.isLong(text) { content() } else {
             let isOpen = open ?? SeenLong.whole(id)
             VStack(alignment: .leading, spacing: 4) {
                 if isOpen {

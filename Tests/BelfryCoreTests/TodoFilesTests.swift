@@ -103,4 +103,16 @@ final class TodoFilesTests: XCTestCase {
             }
         }
     }
+
+    /// MSG-111: a line holding only `---` is where a message folds.
+    func testAuthorFold() {
+        XCTAssertNil(Markdown.fold("One line"))
+        XCTAssertNil(Markdown.fold("a --- b\nc"))
+        XCTAssertNil(Markdown.fold("---\nonly after"))
+        XCTAssertEqual(Markdown.fold("Website updated\n---\nThe details")?.before, "Website updated")
+        XCTAssertEqual(Markdown.fold("Website updated\n  ---  \r\nThe details\n---\nmore")?.after, "The details\n---\nmore")
+        XCTAssertNil(Markdown.fold("```\n---\n```"))
+        XCTAssertEqual(Markdown.fold("Top\n```\n---\n```\n---\nRest")?.before, "Top\n```\n---\n```")
+        XCTAssertNil(Markdown.fold("Top\n----\nRest"))
+    }
 }

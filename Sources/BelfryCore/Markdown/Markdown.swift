@@ -79,6 +79,23 @@ public enum Markdown {
         return out
     }
 
+    /// MSG-111 (Xavier, 2026-12-20): a line holding only `---` (spaces around allowed) is where its
+    /// author folds the message: BEFORE is shown, AFTER only on "Show more". The first such line
+    /// wins; never one inside a code block (between ``` fences); nil: none, or nothing before it.
+    public static func fold(_ text: String) -> (before: String, after: String)? {
+        let lines = text.components(separatedBy: "\n")
+        var inCode = false
+        for (i, raw) in lines.enumerated() {
+            let l = raw.trimmingCharacters(in: .whitespaces.union(CharacterSet(charactersIn: "\r")))
+            if l.hasPrefix("```") { inCode.toggle(); continue }
+            guard !inCode, l == "---" else { continue }
+            let before = lines[..<i].joined(separator: "\n").jsTrim()
+            let after = lines[(i + 1)...].joined(separator: "\n").jsTrim()
+            return before.isEmpty ? nil : (before, after)
+        }
+        return nil
+    }
+
     public static func parse(_ text: String, plain: Plain = rich) -> [MDBlock] {
         var blocks = [MDBlock]()
         let normalized = text.replacingOccurrences(of: "\r\n", with: "\n").replacingOccurrences(of: "\r", with: "\n")
