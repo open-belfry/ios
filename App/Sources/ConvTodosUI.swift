@@ -670,7 +670,8 @@ extension AppModel {
             for pk in given + convPeople(conv) where pk != me && !out.contains(pk) { out.append(pk) }
             return out
         }
-        return derive.recentAssignees().filter { derive.inChannel(place, $0) }
+        let g = group(place)
+        return derive.recentAssignees().filter { derive.inChannel(g, $0) }
     }
 }
 
