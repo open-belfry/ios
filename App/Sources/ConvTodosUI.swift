@@ -450,7 +450,7 @@ struct ConvTodosPulled: View {
                     Spacer(minLength: 4)
                     if t.hasFiles {
                         // CH-111: it has pictures or files
-                        Image(systemName: "paperclip").font(.footnote).foregroundStyle(.secondary).accessibilityLabel("Has files")
+                        TodoRowThumb(t: t)
                     }
                     if filter == nil, agent == nil, person == nil {
                         if let a = t.assignee { Avatar(pubkey: a, size: 22).accessibilityHidden(true) }
@@ -688,6 +688,42 @@ struct TodoFilesBlock: View {
             ForEach(Array(files.filter { !$0.isPicture }.enumerated()), id: \.offset) { _, f in DmFileRow(file: f, mine: false) }
             if !media.isEmpty { MediaBlock(media: media) }
         }
+    }
+}
+
+/// What a row shows of a to-do's files (CH-111, board todo-column/phone-all): its first picture
+/// as a 36 pt thumb, or a tile with the first file's type ("PDF"). Never tappable: the row opens.
+struct TodoRowThumb: View {
+    let t: TodoTask
+    static let side: CGFloat = 36
+
+    /// The tile's word: the name's or address's extension, at most four letters; "FILE" without one.
+    static func word(name: String?, url: String) -> String {
+        let ext = [name, URL(string: url)?.path].compactMap { $0 }
+            .map { ($0 as NSString).pathExtension }.first { !$0.isEmpty && $0.count <= 4 && $0.allSatisfy { $0.isLetter || $0.isNumber } }
+        return (ext ?? "file").uppercased()
+    }
+
+    var body: some View {
+        let shape = RoundedRectangle(cornerRadius: 8, style: .continuous)
+        Group {
+            if let f = t.files.first(where: \.isPicture) {
+                DmPicture(file: f, width: Self.side, height: Self.side, radius: 8).allowsHitTesting(false)
+            } else if let m = t.media.first(where: \.isImage) {
+                CachedImage(url: URL(string: m.url)) { phase in
+                    if case .success(let img) = phase { img.resizable().scaledToFill() } else { Color(uiColor: .tertiarySystemFill) }
+                }
+            } else {
+                let w = t.files.first.map { Self.word(name: $0.name, url: $0.url) } ?? t.media.first.map { Self.word(name: $0.name, url: $0.url) } ?? "FILE"
+                Text(w).font(.system(size: 10, weight: .bold)).foregroundStyle(.secondary).lineLimit(1).minimumScaleFactor(0.7)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity).background(Color(uiColor: .tertiarySystemFill))
+            }
+        }
+        .frame(width: Self.side, height: Self.side)
+        .clipShape(shape)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Has files")
+        .accessibilityIdentifier("todo-row-thumb")
     }
 }
 
