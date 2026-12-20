@@ -518,7 +518,11 @@ final class MenuShots: XCTestCase {
         }
         let title = "Comment on the 2027 budget"
         let row = rowNamed(title)
-        XCTAssertTrue(row.waitForExistence(timeout: 12), "no to-do row under Nobody in the To-dos column")
+        if !row.waitForExistence(timeout: 12) {
+            // what is on screen instead (the log of a failed run is the only eye here)
+            print("TODOASSIGN-TREE-BEGIN\n" + app.debugDescription + "\nTODOASSIGN-TREE-END")
+        }
+        XCTAssertTrue(row.exists, "no to-do row under Nobody in the To-dos column")
         XCTAssertFalse(rowNamed("front door lock").exists, "the column did not open on Nobody")
         // CH-112: swiped right past the first level and let go = Me (a slow drag: the strip follows the finger)
         row.coordinate(withNormalizedOffset: CGVector(dx: 0.2, dy: 0.5))
