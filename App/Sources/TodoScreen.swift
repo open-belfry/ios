@@ -545,7 +545,7 @@ struct TodoTop: View {
                     .accessibilityIdentifier("todo-due-add")
             }
             if let about {
-                if pulled { MarkdownText(text: about) } else { Text(Markdown.unmarked(MarkdownText.plainLinks(about))).font(.body).lineLimit(2) }
+                if pulled { MarkdownText(text: about) } else { Text(MarkdownText.plainLinks(Markdown.unmarked(about))).font(.body).lineLimit(2) }
                 if !pulled {
                     Button("More", action: more).font(.subheadline.weight(.semibold)).buttonStyle(.borderless)
                         .accessibilityIdentifier("todo-more-text")
