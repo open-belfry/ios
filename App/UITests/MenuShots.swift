@@ -512,7 +512,9 @@ final class MenuShots: XCTestCase {
         // identifier reaches every button in it)
         func rowNamed(_ words: String...) -> XCUIElement {
             // the rows are lazy since 2026-12-20: there they keep their own identifier
-            var q = app.buttons.matching(NSPredicate(format: "identifier IN %@", ["channel-todos-column", "todo-col-open"]))
+            // by its words alone: in the scroll view the row's button carries no identifier at all
+            // (run 50684728822's printed screen), in the List it had the column's
+            var q: XCUIElementQuery = app.buttons
             for w in words { q = q.matching(NSPredicate(format: "label CONTAINS %@", w)) }
             return q.firstMatch
         }
