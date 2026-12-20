@@ -567,6 +567,11 @@ struct ThreadActivity: View {
     let last: Message
     let open: Bool
     let toggle: () -> Void
+    /// Holding the reply: its menu (react, reply, copy…), as on any message (Xavier, 2026-12-19:
+    /// "it can't react or open the menu on replies").
+    @Environment(\.messageMenu) private var menu
+    var group = ""
+    var onHold: () -> Void = {}
     private var hasLinks: Bool { !Links.inMarkdown(last.text).isEmpty }
 
     var body: some View {
@@ -598,6 +603,11 @@ struct ThreadActivity: View {
                     }
                     if !last.text.isEmpty { MarkdownText(text: last.text).lineLimit(8) }
                     MediaBlock(media: last.media)
+                    let g = group.isEmpty ? (last.ev.tag("h") ?? "") : group
+                    let reactions = d.reactions(g)[last.id] ?? []
+                    if !reactions.isEmpty {
+                        ReactionBar(reactions: reactions) { emoji in model.toggleReaction(emoji, on: last, in: g) }.padding(.top, 4)
+                    }
                 }
                 Spacer(minLength: 0)
             }
@@ -614,6 +624,8 @@ struct ThreadActivity: View {
         .accessibilityLabel("\(model.name(last.ev.pubkey)) replied to \(model.name(root.ev.pubkey)): \(d.activityReply(last))")
         .accessibilityAddTraits(.isButton)
         .accessibilityHint("Opens the thread")
+        .messageMenu(last, group: group.isEmpty ? (last.ev.tag("h") ?? "") : group, handlers: menu,
+                     guest: model.guestReading || model.locked(group.isEmpty ? (last.ev.tag("h") ?? "") : group), hold: onHold)
     }
 }
 

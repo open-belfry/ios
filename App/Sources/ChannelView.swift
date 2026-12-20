@@ -130,7 +130,7 @@ struct ChannelView: View {
                             ActivityPreviewRow(a: a, group: id).id("do:" + a.id)
                         case .activity(let root, let last):
                             let key = "act:" + root.id
-                            ThreadActivity(root: root, last: last, open: false) { thread = ThreadRoute(group: id, root: root.id) }
+                            ThreadActivity(root: root, last: last, open: false, toggle: { thread = ThreadRoute(group: id, root: root.id) }, group: id, onHold: { hold(last) })
                             if openThreads.contains(key) {
                                 InlineThread(group: id, root: root, onOpen: { thread = ThreadRoute(group: id, root: root.id) },
                                              onHold: { hold($0) }) { toggle(key) }

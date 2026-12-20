@@ -306,8 +306,8 @@ public enum Discovery {
 
     /// belfry.json is revalidated, never trusted from a cache (SPEC 19.15): `Cache-Control:
     /// no-cache` and `If-None-Match` with the ETag of the copy held. nil = 304, the copy is current.
-    public static func revalidate(domain: String, etag: String?, session: URLSession = .shared) async throws -> BelfryConfig? {
-        try await revalidate(domain: domain, etag: etag, load: load(session))
+    public static func revalidate(domain: String, etag: String?, current: BelfryConfig? = nil, session: URLSession = .shared) async throws -> BelfryConfig? {
+        try await revalidate(domain: domain, etag: etag, current: current, load: load(session))
     }
 
     /// The same with LOAD. A usable answer is a 304 or a 2xx JSON object with `relays`; anything
@@ -315,7 +315,7 @@ public enum Discovery {
     /// (SRV-129). The config keeps DOMAIN as its domain whichever name answered. When no name gives
     /// a usable answer, a JSON answer without `relays` is still taken (as before SRV-129), else the
     /// first error is thrown.
-    public static func revalidate(domain: String, etag: String?, load: Load) async throws -> BelfryConfig? {
+    public static func revalidate(domain: String, etag: String?, current: BelfryConfig? = nil, load: Load) async throws -> BelfryConfig? {
         guard URL(string: "https://\(domain)/.well-known/belfry.json") != nil else { throw BelfryError.invalid("bad domain") }
         var firstError: Error?
         var partial: BelfryConfig?
@@ -335,7 +335,7 @@ public enum Discovery {
             guard (200..<300).contains(status), let doc = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] else {
                 firstError = firstError ?? BelfryError.network("no belfry.json"); continue
             }
-            var c = BelfryConfig.from(domain: domain, document: doc)
+            var c = BelfryConfig.from(domain: domain, document: doc, current: current)
             c.etag = http?.value(forHTTPHeaderField: "ETag")
             guard doc["relays"] is [String: Any] else { partial = partial ?? c; continue }
             answered.set(domain.lowercased(), host)
