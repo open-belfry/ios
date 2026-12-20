@@ -16,6 +16,7 @@ extension AppModel {
 
     /// A guest link opened (https://chat.<domain>/join/<token>): only its domain and token are kept.
     func handle(url: URL) {
+        if handleLive(url) { return }
         if handleTicketURL(url) { return }
         if let c = CardLink.parse(url) { openCard(PendingCard(domain: c.domain, id: c.id, confirm: CardLink.confirmToken(url))); return }
         if let a = LoginLink.parse(url) { pendingLinkSecret = LoginLink.linkSecret(url); Task { await logIn(with: a) }; return }

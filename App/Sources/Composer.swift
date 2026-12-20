@@ -292,6 +292,14 @@ struct Composer: View {
         .onChange(of: model.launchMeetingForm) { _, on in
             if on, !compact, !threadMode { model.launchMeetingForm = false; meeting = true }
         }
+        // an event's Lock Screen card, its microphone: the recorder, here (EventLive.swift)
+        .onChange(of: model.recordIn) { _, id in
+            if let id, id == group, !compact, !threadMode, files, audio, !model.derive.amGuest {
+                model.recordIn = nil
+                hideKeyboard()
+                recording = true
+            }
+        }
     }
 
     static let height: CGFloat = 38

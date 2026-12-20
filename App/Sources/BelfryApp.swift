@@ -36,7 +36,9 @@ struct BelfryApp: App {
                             SignInView(domainHint: model.signInDomainHint ?? model.pendingInvite?.domain)
                         }
                     case .ready:
-                        if model.guestReading, model.sessionMemberLink != nil { MemberInviteScreen() } else { RootView().id(model.activeSlot) }
+                        if model.guestReading, model.sessionMemberLink != nil { MemberInviteScreen() }
+                        else if model.launch.screen == "eventlive" { EventLivePreview() }
+                        else { RootView().id(model.activeSlot) }
                     }
                 }
             }
@@ -69,8 +71,11 @@ struct BelfryApp: App {
                     model.wake()
                     // belfry.json again (ETag; at most every 30 s): a moved relay is used without a restart (SRV-78)
                     if model.phase == .ready { Task { await model.checkPush(); await model.revalidateConfig() } }
+                    // the Lock Screen cards of the events I'm going to (EventLive.swift)
+                    model.syncEventLiveSoon()
                 }
             }
+            .onChange(of: model.version) { _, _ in if scenePhase == .active { model.syncEventLiveSoon() } }
         }
     }
 }

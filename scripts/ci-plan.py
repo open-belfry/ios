@@ -42,6 +42,7 @@ MAP = [
     (r"App/Sources/(GroupsView|GroupPage|NewGroupUI|ArchiveUI|AppModel\+Archive)", "groups.*|group.*|pod|archivedlist", ""),
     (r"App/Sources/(EventScreen|EventInviteUI|EventsUI|Tickets|AppModel\+Events|AppModel\+Checkin|GroupRoles)", "event.*|events|ticket|checkin.*|calendar|cohost.*|codes|checkoutcode", "testEventHeaderDrag testEventChatTyping"),
     (r"Sources/BelfryCore/Model/EventShape", "event.*", ""),
+    (r"App/(Sources/EventLive|Live/|LiveActivity/)", "eventlive|event", ""),
     (r"App/Sources/(CodesUI|AppModel\+Codes)|Sources/BelfryCore/Net/EventCodes", "codes.*|checkoutcode.*", ""),
     (r"App/Sources/(MeetingUI|AppModel\+Meetings)", "meeting.*", ""),
     (r"App/Sources/(GuestUI|JoinUI|AppModel\+Guest|AppModel\+MemberLink|AppModel\+Apply)", "guest-.*|join-member|card-TPCHAT", "testMemberLinkSignUp"),
@@ -77,7 +78,7 @@ MAP = [
 DOCS = re.compile(r"(\.md$|^LICENSE|^\.gitignore$|^tools/)")
 # a change to the workflow itself runs the core tests and the app build (and TestFlight on main)
 CORE = re.compile(r"^(Sources/|Tests/|vectors/|\.github/workflows/|Package\.(swift|resolved)$)")
-APP = re.compile(r"^(App/Sources/|App/NotificationService/|Sources/|\.github/workflows/|project\.yml$|Package\.(swift|resolved)$)")
+APP = re.compile(r"^(App/Sources/|App/NotificationService/|App/Live/|App/LiveActivity/|Sources/|\.github/workflows/|project\.yml$|Package\.(swift|resolved)$)")
 PER_JOB = 45  # app launches one simulator job takes in about ten minutes
 
 

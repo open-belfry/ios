@@ -1369,6 +1369,11 @@ final class AppModel: ObservableObject {
 
     /// An event to show (its coordinate or link), from a card anywhere: pushed on the main stack.
     @Published var openEvent: String?
+    /// Asked by an event's Lock Screen card (EventLive.swift): my ticket, or the recorder in its chat.
+    @Published var eventAsk: EventAsk?
+    /// The channel whose composer opens the recorder now (the card's microphone).
+    @Published var recordIn: String?
+    var liveSyncWork: DispatchWorkItem?
     /// With `openEvent`: a ticket's code from a scanned / opened ticket link (never shown).
     var openEventTicket: String?
     /// What the belfry said about me per event (`viewer`), kept on the phone (SPEC 19.29).

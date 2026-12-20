@@ -20,10 +20,14 @@ targets:
     sources:
       - path: App/Sources
       - path: App/Resources
+      # what the app hands the Lock Screen card (shared with the BelfryLive extension)
+      - path: App/Live
     dependencies:
       - package: BelfryCore
         product: BelfryCore
       - target: NotificationService
+        embed: true
+      - target: BelfryLive
         embed: true
     entitlements:
       path: App/Belfry.entitlements
@@ -65,6 +69,8 @@ targets:
         BelfryPrivateKeychainGroup: $(AppIdentifierPrefix)sh.belfry.app
         # audio: a recording goes on with the screen locked (Recorder.swift)
         UIBackgroundModes: [remote-notification, audio]
+        # the Lock Screen card of an event I'm going to (EventLive.swift)
+        NSSupportsLiveActivities: true
         ITSAppUsesNonExemptEncryption: false
     settings:
       base:
@@ -106,6 +112,27 @@ targets:
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: sh.belfry.app.notifications
+        TARGETED_DEVICE_FAMILY: "1,2"
+        CODE_SIGN_STYLE: Automatic
+        DEVELOPMENT_TEAM: $(BELFRY_TEAM_ID)
+  BelfryLive:
+    # draws the Lock Screen card of an event I'm going to (a Live Activity); no network, no keys
+    type: app-extension
+    platform: iOS
+    sources:
+      - path: App/LiveActivity
+      - path: App/Live
+    info:
+      path: App/BelfryLive-Info.plist
+      properties:
+        CFBundleDisplayName: Belfry
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.widgetkit-extension
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: sh.belfry.app.live
         TARGETED_DEVICE_FAMILY: "1,2"
         CODE_SIGN_STYLE: Automatic
         DEVELOPMENT_TEAM: $(BELFRY_TEAM_ID)

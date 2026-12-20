@@ -526,3 +526,9 @@ show the sign-in's code screen / the older-belfry state with made-up values (not
   `Derive.recentAssignees`); `TodoScreen` / `ConvTodoScreen` are one feed and the top bar is the assign menu
   (`TodoHeader`; `WhoIsOnItCard` stays for e-mail threads only). An outbox item may name another queued one
   by its local id in `e` (`SyncEngine.resolveLocal`, kv `outbox-sent`).
+- 2026-12-20 the Lock Screen card of an event I'm going to (Xavier's own ask; `EventLive.swift`, target
+  `BelfryLive` = `sh.belfry.app.live`, a Live Activity; `App/Live` is compiled into both): scheduled 30 min
+  before the start (iOS 26 `Activity.request(… start:)`, asked only while the app is on screen), the next two
+  events; buttons are links `sh.belfry.app://live/<open|directions|join|ticket|record>` handled by
+  `AppModel.handleLive` (`eventAsk`, `recordIn`). No server part: nothing takes the card away at the event's
+  end until the app is opened (a push-ended activity needs the lead). Screen `eventlive` = the cards drawn in the app.

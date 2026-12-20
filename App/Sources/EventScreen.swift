@@ -187,6 +187,21 @@ struct EventScreenBody: View {
         .onChange(of: showTicket || checkingIn || getTickets || editing) { _, open in if open { hideKeyboard() } }
         .task(id: e.d) { await model.loadViewer(e) }
         .onAppear(perform: applyLaunch)
+        .onAppear(perform: applyAsk)
+        .onChange(of: model.eventAsk) { _, _ in applyAsk() }
+    }
+
+    /// Its Lock Screen card's round button: my ticket's QR code, or the recorder in its chat.
+    private func applyAsk() {
+        guard let a = model.eventAsk, a.link == e.link else { return }
+        model.eventAsk = nil
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) {
+            if a.what == "ticket", model.viewer(e)?.ticketCode != nil, !e.meeting { showTicket = true }
+            else if a.what == "record", !model.locked(e.groupId), !model.guestReading {
+                sub = nil
+                model.recordIn = e.groupId
+            }
+        }
     }
 
     // ---- levels --------------------------------------------------------------------------------

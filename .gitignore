@@ -12,3 +12,4 @@ App/Belfry.entitlements
 App/NotificationService.entitlements
 App/NotificationService-Info.plist
 .claude/
+App/BelfryLive-Info.plist
