@@ -1846,7 +1846,11 @@ public final class Derive {
 
     /// The people to-dos were given to lately (CH-112), newest first, without ME: from the 2101
     /// `assign`s this device holds, in every channel and group.
-    public func recentAssignees() -> [String] {
+    public func recentAssignees() -> [String] { recentAssigneesOnce }
+
+    /// Kept per snapshot: every row of a to-dos column asked for it on every redraw, each time
+    /// sorting every 2101 this phone holds (the column stopped scrolling, Xavier 2026-12-20).
+    private lazy var recentAssigneesOnce: [String] = {
         var seen = Set<String>()
         var out = [String]()
         for e in ofKind(2101).sorted(by: { $0.createdAt > $1.createdAt }) where e.tag("action") == "assign" {
@@ -1854,7 +1858,7 @@ public final class Derive {
             out.append(p)
         }
         return out
-    }
+    }()
 
     /// The to-dos made from messages, by the message's id.
     public func todosBySource(_ groupId: String) -> [String: TodoTask] {

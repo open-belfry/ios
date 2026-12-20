@@ -236,6 +236,13 @@ show the sign-in's code screen / the older-belfry state with made-up values (not
   iOS 18 ScrollPosition), never by the id of a lazy row; an event's chat is a plain stack. The UI
   test `testEventChatTyping` focuses, types and dismisses three times and fails with "it hangs"
   when a query takes over 20 s; on a stall the job saves `sample-<mode>-*.txt` and `watchdog-*.txt`.
+- A row's `body` (and everything it calls: computed properties used in `.accessibilityActions`,
+  labels, `enabled`) does no work that grows with the log: no sort or scan of events, no per-row call
+  into an uncached `Derive` view. Work it out ONCE in the list and hand it to the rows; anything a
+  list asks `Derive` for is a cached view of the snapshot. Long lists are lazy stacks. (2026-12-20:
+  a channel's To-dos with ~70 rows stopped answering to scrolling on Xavier's phone: every row
+  sorted every 2101 of the phone on every redraw, in a plain VStack. The demo's three rows never
+  show this: think in hundreds of rows and tens of thousands of events.)
 - Views inside animated containers stay in the tree (opacity / allowsHitTesting /
   accessibilityHidden), never inserted mid-animation (drawer shade fix 4c549e1, pull-down).
 - An event is one screen, pushed on the stack (`model.openEvent` → `EventRoute`; an `ev-` group

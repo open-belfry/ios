@@ -263,10 +263,15 @@ struct ConvTodosPulled: View {
             let next = list.filter { !$0.task.done && $0.task.assignee != nil && !AppModel.todoIsOn($0, now: now) }
             let nobody = list.filter { !$0.task.done && $0.task.assignee == nil }
             let done = list.filter(\.task.done)
-            section("Working on now", working, steps: steps, agent: agent, count: false)
-            section("Up next", next, steps: steps, agent: agent)
-            section("Open", nobody, steps: steps, agent: agent)
-            section("Done today", done, steps: steps, agent: agent)
+            // who a swipe offers, once per place (not once per row per redraw)
+            let recent = Dictionary(uniqueKeysWithValues: Set(list.map(\.group)).map { ($0, model.todoRecentPeople($0)) })
+            // lazy: a long column builds only the rows on screen
+            LazyVStack(alignment: .leading, spacing: 0) {
+                section("Working on now", working, steps: steps, agent: agent, recent: recent, count: false)
+                section("Up next", next, steps: steps, agent: agent, recent: recent)
+                section("Open", nobody, steps: steps, agent: agent, recent: recent)
+                section("Done today", done, steps: steps, agent: agent, recent: recent)
+            }
         }
         .padding(.bottom, 8)
         .accessibilityIdentifier(person != nil ? "person-todos-column" : channel != nil ? "channel-todos-column" : "dm-todos-pulled")
@@ -392,11 +397,11 @@ struct ConvTodosPulled: View {
     }
 
     @ViewBuilder
-    private func section(_ title: String, _ items: [PersonTodo], steps: [String: [ConvTodos.Step]], agent: String?, count: Bool = true) -> some View {
+    private func section(_ title: String, _ items: [PersonTodo], steps: [String: [ConvTodos.Step]], agent: String?, recent: [String: [String]], count: Bool = true) -> some View {
         if !items.isEmpty {
             Text(count ? "\(title) · \(items.count)" : title).font(.caption.weight(.semibold)).textCase(.uppercase)
                 .foregroundStyle(.secondary).padding(.horizontal, 16).padding(.top, 10).padding(.bottom, 2)
-            ForEach(items) { r in row(r, steps: steps, agent: agent) }
+            ForEach(items) { r in row(r, steps: steps, agent: agent, recent: recent) }
         }
     }
 
@@ -431,11 +436,11 @@ struct ConvTodosPulled: View {
         return s
     }
 
-    private func row(_ r: PersonTodo, steps: [String: [ConvTodos.Step]], agent: String?) -> some View {
+    private func row(_ r: PersonTodo, steps: [String: [ConvTodos.Step]], agent: String?, recent: [String: [String]]) -> some View {
         let t = r.task
         let now = agent != nil && t.assignee == agent && t.claimed && !t.done
         let rowConv = AppModel.convOf(place: r.group)
-        return TodoAssignSwipe(r: r, fill: channel != nil ? Color(uiColor: .secondarySystemGroupedBackground) : Color(.systemBackground),
+        return TodoAssignSwipe(r: r, recent: recent[r.group] ?? [], fill: channel != nil ? Color(uiColor: .secondarySystemGroupedBackground) : Color(.systemBackground),
                                other: { hideKeyboard(); assigning = r }) { clock in
           HStack(spacing: 4) {
             TodoTick(t: t, group: r.group)
@@ -538,6 +543,8 @@ struct PersonTodosScreen: View {
 struct TodoAssignSwipe<Content: View>: View {
     @EnvironmentObject var model: AppModel
     let r: PersonTodo
+    /// The faces it rests open on: worked out ONCE by the column, never by each row's body.
+    let recent: [String]
     var fill: Color = Color(.systemBackground)
     let other: () -> Void
     @ViewBuilder var content: (SwipeClock) -> Content
@@ -551,7 +558,7 @@ struct TodoAssignSwipe<Content: View>: View {
 
     private var enabled: Bool { !r.task.done && !model.locked(r.group) && !model.guestReading }
     private var offersMe: Bool { r.task.assignee != model.me }
-    private var people: [String] { Array(model.todoRecentPeople(r.group).filter { $0 != r.task.assignee }.prefix(4)) }
+    private var people: [String] { Array(recent.filter { $0 != r.task.assignee }.prefix(4)) }
     /// How far the faces need: one cell each and Other….
     private var openWidth: CGFloat { CGFloat(people.count + 1) * TodoAssignSwipe.cell + 12 }
     /// Past this the faces show: after Me's level when Me is offered, else at once.
