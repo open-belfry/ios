@@ -129,24 +129,6 @@ struct MembersTab: View {
     }
 }
 
-struct TodosTab: View {
-    @EnvironmentObject var model: AppModel
-    let id: String
-    /// Opens a to-do's own screen (pushed by the screen this list is in).
-    let open: (TodoTask) -> Void
-    /// The face picked in the column: the screen's composer at the foot adds for them.
-    var onFilter: (String?) -> Void = { _ in }
-
-    var body: some View {
-        // the column: faces with each person's progress (tap to see only theirs), then Working on
-        // now, Up next, Open, Done today (Xavier, 20 Dec; boards todo-column/*)
-        Section {
-            ConvTodosPulled(channel: id, onFilter: onFilter) { r in open(r.task) }
-                .listRowInsets(EdgeInsets(top: 8, leading: 0, bottom: 0, trailing: 0))
-        }
-    }
-}
-
 struct FilesTab: View {
     @EnvironmentObject var model: AppModel
     let id: String

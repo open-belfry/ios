@@ -243,6 +243,9 @@ show the sign-in's code screen / the older-belfry state with made-up values (not
   a channel's To-dos with ~70 rows stopped answering to scrolling on Xavier's phone: every row
   sorted every 2101 of the phone on every redraw, in a plain VStack. The demo's three rows never
   show this: think in hundreds of rows and tens of thousands of events.)
+  And never put a whole list inside ONE row of a `List` (the To-dos column was a single List
+  row: one self-sizing cell holding every to-do, measured again on each change, its row swipes
+  inside the List's own gestures): a screen that is one custom column is a `ScrollView`.
 - Views inside animated containers stay in the tree (opacity / allowsHitTesting /
   accessibilityHidden), never inserted mid-animation (drawer shade fix 4c549e1, pull-down).
 - An event is one screen, pushed on the stack (`model.openEvent` → `EventRoute`; an `ev-` group
@@ -295,7 +298,7 @@ show the sign-in's code screen / the older-belfry state with made-up values (not
   `ChannelPlaceView` in `ChannelPlaces.swift`, via `navigationDestination(item:)` on ChannelView):
   Pinned, Events, To decide, To-dos, Photos, Files, Groups, Topics, Members (Invite inside),
   Notifications, Log, Settings (canAdmin). Never a sheet, never a list unfolded in place. Channel
-  info (the tabbed sheet) is gone; its tab views (`MembersTab`, `TodosTab`, `FilesTab`,
+  info (the tabbed sheet) is gone; its tab views (`MembersTab`, `FilesTab`,
   `LogTab`, `SettingsTab`, `FollowBell`) are the screens' contents. The header's right side is
   search only.
 - Channel categories (SPEC 19.34, `Model/Categories.swift`): the drawer's categories are one

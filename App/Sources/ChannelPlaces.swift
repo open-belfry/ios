@@ -122,13 +122,33 @@ struct ChannelPlaceView: View {
         return "New to-do in \(model.derive.label(id))"
     }
 
-    private var list: some View {
+    /// A channel's To-dos: the column in a plain scroll view. NEVER as one row of a List (it was,
+    /// until 2026-12-20): a List row is one self-sizing cell, so the whole column (70 rows on
+    /// Xavier's phone, each with its swipe) was measured again on every change and fought the
+    /// List's own gestures; scrolling stopped answering.
+    private var todosColumn: some View {
+        ScrollView {
+            ConvTodosPulled(channel: id, onFilter: { todoFor = $0 }) { r in todo = TodoKey(group: id, task: r.task.id) }
+                .padding(.top, 8)
+                .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 26, style: .continuous))
+                .clipShape(RoundedRectangle(cornerRadius: 26, style: .continuous))
+                .padding(.horizontal, 16).padding(.top, 8).padding(.bottom, 12)
+        }
+        .background(Color(uiColor: .systemGroupedBackground))
+        .scrollDismissesKeyboard(.interactively)
+    }
+
+    @ViewBuilder private var list: some View {
+        if place == .todos { todosColumn } else { otherList }
+    }
+
+    private var otherList: some View {
         ScrollViewReader { proxy in
         List {
             switch place {
             case .pinned: PinnedSection(id: id, go: go)
             case .proposals: ProposalsSection(id: id)
-            case .todos: TodosTab(id: id, open: { t in todo = TodoKey(group: id, task: t.id) }, onFilter: { todoFor = $0 })
+            case .todos: EmptyView() // `todosColumn`
             case .photos: PhotosSection(id: id)
             case .files: FilesTab(id: id)
             case .groups: GroupsSection(id: id)
