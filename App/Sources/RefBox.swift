@@ -101,6 +101,18 @@ struct LongMessage<Content: View>: View {
         return f
     }
 
+    /// The whole message; its `---` line, when it has one, is the thin rule and never the three
+    /// dashes (also where the length fold cut first: the text before the line was long itself).
+    @ViewBuilder private var whole: some View {
+        if let part, let f = Markdown.fold(text) {
+            part(f.before)
+            Divider().padding(.vertical, 4)
+            if !f.after.isEmpty { part(f.after) }
+        } else {
+            content()
+        }
+    }
+
     var body: some View {
         if let part, let f = LongMessage.authorFold(text) {
             part(f.before)
@@ -108,13 +120,13 @@ struct LongMessage<Content: View>: View {
                 Divider().padding(.vertical, 4)
                 if !f.after.isEmpty { part(f.after) }
             }
-        } else if !SeenLong.isLong(text) { content() } else {
+        } else if !SeenLong.isLong(text) { whole } else {
             let isOpen = open ?? SeenLong.whole(id)
             VStack(alignment: .leading, spacing: 4) {
                 if isOpen {
-                    content()
+                    whole
                 } else {
-                    VStack(alignment: .leading, spacing: 4) { content() }
+                    VStack(alignment: .leading, spacing: 4) { whole }
                         .fixedSize(horizontal: false, vertical: true)
                         .frame(height: UIFont.preferredFont(forTextStyle: .body).lineHeight * 8, alignment: .top)
                         .clipped()
