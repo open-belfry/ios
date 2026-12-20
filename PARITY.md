@@ -292,3 +292,9 @@ To-dos column", boards todo-column/*). Where iOS differs from the boards, for th
   our DM, already on her (New to-do preset to her); not shown on my own profile, for a guest, or
   where the DM offers no to-dos. On a channel's to-do the long press has no Assign / Delete: they
   are on its screen. Screens `profiletodos`, `profiletodosall` (Lina).
+
+- 2026-12-20 to-dos (CH-110…113, SPEC 19.82) and the `---` fold (MSG-111, SPEC 19.83): done as the
+  SPEC says. NOT done: a conversation's to-do reads no 1010 edit (its title, due date, description
+  or files changed later on the web don't show here; the lead, 20 Dec: not for this build); a
+  row's picture thumb or file tile (a paperclip marks it); the header summary "8 open · 3 of 11
+  done today"; the canvas's proposal for a to-do on me (Start / Mark as done / Put it back to Nobody).

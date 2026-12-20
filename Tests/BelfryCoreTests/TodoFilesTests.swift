@@ -114,5 +114,9 @@ final class TodoFilesTests: XCTestCase {
         XCTAssertNil(Markdown.fold("```\n---\n```"))
         XCTAssertEqual(Markdown.fold("Top\n```\n---\n```\n---\nRest")?.before, "Top\n```\n---\n```")
         XCTAssertNil(Markdown.fold("Top\n----\nRest"))
+        // a short message that would never fold by its length folds too (the lead's check)
+        let short = Markdown.fold("Website updated\n---\nHome page\nAbout\nContact")
+        XCTAssertEqual(short?.before, "Website updated")
+        XCTAssertEqual(short?.after, "Home page\nAbout\nContact")
     }
 }
