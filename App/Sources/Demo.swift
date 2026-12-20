@@ -238,8 +238,8 @@ enum Demo {
         // CH-111: a to-do with a file (the row's tile, the file in the open to-do); on nobody
         let quote = "https://files.example.org/roof-quote.pdf"
         evs.append(ev(ps["emma"]!, 2100, now - 5000,
-                      Actions.addTask("general", title: "Read the roof quote").tags + [["imeta", "url " + quote, "m application/pdf", "alt roof-quote.pdf"]],
-                      "Read the roof quote\n" + quote))
+                      Actions.addTask("general", title: "Read the roof quote and tell Emma which of the three offers the hall should take before Friday").tags + [["imeta", "url " + quote, "m application/pdf", "alt roof-quote.pdf"]],
+                      "Read the roof quote and tell Emma which of the three offers the hall should take before Friday\n" + quote))
         let pod = "pod-seed-swap-5e1d"
         evs.append(ev(ps["ben"]!, 9007, now - 6 * day, [["h", pod]]))
         evs.append(ev(ps["ben"]!, 9002, now - 6 * day, [["h", pod], ["name", "Seed swap"], ["about", "Saving and swapping seeds"], ["closed"], ["prompt", "Which seeds would you bring?"]]))

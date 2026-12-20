@@ -170,6 +170,7 @@ struct TodoScreen: View {
             .onAppear { if let last = lines.last { proxy.scrollTo(last.id, anchor: .bottom) } }
             .onChange(of: lines.count) { _, _ in if let last = lines.last { withAnimation { proxy.scrollTo(last.id, anchor: .bottom) } } }
         }
+        .safeAreaInset(edge: .top, spacing: 0) { TodoTitleBlock(t: t, group: key.group) }
         .safeAreaInset(edge: .bottom, spacing: 0) {
             if !locked { commentBar(t) }
         }
@@ -420,9 +421,11 @@ struct TodoHeader: View {
     let tap: () -> Void
 
     var body: some View {
-        HStack(spacing: 2) {
-            TodoTick(t: t, group: group, size: 30)
-            // CH-113: the top bar shows who is on it; a tap offers Assign to me / Give to someone…
+        // Xavier, 20 Dec (a long title ran under the back and ⋯ buttons): the bar holds only the
+        // BEGINNING of the title and, on a line of its own, who it is on; never the tick (it is
+        // on the full title under the bar, `TodoTitleBlock`), so every to-do's bar looks the same.
+        SwiftUI.Group {
+            // CH-113: a tap offers Assign to me / Give to someone…
             Menu {
                 if mayAssign {
                     if t.assignee != model.me {
@@ -436,11 +439,14 @@ struct TodoHeader: View {
                 }
                 Button(action: tap) { Label(open ? "Show less" : "Show details", systemImage: open ? "chevron.up" : "text.alignleft") }
             } label: {
-                VStack(alignment: .leading, spacing: 1) {
-                    Text(MarkdownText.plainLinks(t.title)).font(.headline).strikethrough(t.done).foregroundStyle(.primary).lineLimit(1)
+                VStack(spacing: 1) {
+                    Text(MarkdownText.plainLinks(t.title)).font(.headline).foregroundStyle(.primary).lineLimit(1).truncationMode(.tail)
                         .accessibilityIdentifier("todo-title")
-                    IconRow(items: items, font: .caption2)
+                    IconRow(items: items, font: .caption2, budget: TodoBar.width)
                 }
+                .frame(width: TodoBar.width)
+                .clipped()
+                .contentShape(Rectangle())
             }
             .menuOrder(.fixed)
             .buttonStyle(.plain)
@@ -467,6 +473,33 @@ struct TodoHeader: View {
         if let f = HeaderItem.count("files", "doc", media.filter { !$0.isImage }.count, "file", "files") { out.append(f) }
         if let p = HeaderItem.count("photos", "photo", media.filter(\.isImage).count, "photo", "photos") { out.append(p) }
         return out
+    }
+}
+
+/// The room a to-do's top bar leaves between the back button and ⋯: a FIXED width, so a long
+/// title is cut with … and can never run under the buttons (a Menu's label takes what it asks).
+enum TodoBar {
+    @MainActor static var width: CGFloat { max(120, min(UIScreen.main.bounds.width, 440) - 172) }
+}
+
+/// Under the top bar, always there: the tick and the WHOLE title (Xavier, 20 Dec).
+struct TodoTitleBlock: View {
+    let t: TodoTask
+    let group: String
+    var body: some View {
+        HStack(alignment: .top, spacing: 4) {
+            TodoTick(t: t, group: group)
+            Text(MarkdownText.plainLinks(t.title)).font(.body.weight(.semibold)).strikethrough(t.done)
+                .foregroundStyle(t.done ? .secondary : .primary)
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(.vertical, 11)
+                .textSelection(.enabled)
+                .accessibilityIdentifier("todo-full-title")
+            Spacer(minLength: 0)
+        }
+        .padding(.leading, 6).padding(.trailing, 16)
+        .background(Color(uiColor: .systemBackground))
+        .overlay(alignment: .bottom) { Divider() }
     }
 }
 

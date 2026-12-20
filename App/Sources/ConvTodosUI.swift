@@ -1069,6 +1069,7 @@ struct ConvTodoScreen: View {
         .listStyle(.plain)
         .environment(\.defaultMinListRowHeight, 10)
         .scrollDismissesKeyboard(.interactively)
+        .safeAreaInset(edge: .top, spacing: 0) { TodoTitleBlock(t: t, group: AppModel.convPlace(conv)) }
         .safeAreaInset(edge: .bottom, spacing: 0) {
             // the one composer with its ＋ (CH-111; no audio: as a channel's to-do comment)
             Composer(group: "", placeholder: "Comment", threadMode: true, draftKey: "todo:d:\(conv):\(t.id)", typing: false,
@@ -1080,8 +1081,7 @@ struct ConvTodoScreen: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .principal) {
-                HStack(spacing: 2) {
-                    TodoTick(t: t, group: AppModel.convPlace(conv), size: 30)
+                SwiftUI.Group {
                     Menu {
                         if !t.done {
                             if t.assignee != model.me {
@@ -1093,11 +1093,15 @@ struct ConvTodoScreen: View {
                             }
                         }
                     } label: {
-                        VStack(alignment: .leading, spacing: 1) {
-                            Text(t.title).font(.headline).strikethrough(t.done).foregroundStyle(.primary).lineLimit(1)
+                        // the beginning of the title, then who it is on; the tick is under the bar
+                        VStack(spacing: 1) {
+                            Text(t.title).font(.headline).foregroundStyle(.primary).lineLimit(1).truncationMode(.tail)
                             Text(ConvTodoWords.state(model, t, agent: agent, since: ConvTodoWords.since(steps, t)))
                                 .font(.caption2).foregroundStyle(.secondary).lineLimit(1)
                         }
+                        .frame(width: TodoBar.width)
+                        .clipped()
+                        .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
                     .disabled(t.done)
