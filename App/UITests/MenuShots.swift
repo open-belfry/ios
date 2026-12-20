@@ -504,31 +504,23 @@ final class MenuShots: XCTestCase {
     private func endRow(_ app: XCUIApplication, _ text: String) -> XCUIElement {
         app.buttons.matching(identifier: "channel-end").matching(NSPredicate(format: "label CONTAINS %@", text)).firstMatch
     }
-    /// IOS-31: a to-do row swiped right offers Me and Someone else…; its screen says who is on
+    /// IOS-31: a to-do row held offers Me and Assign to… (swiped right before the column); its screen says who is on
     /// it at the top: Assign to… opens the people list (a sheet), a person puts it on them (Take it
     /// over · Reassign… then), ••• → Unassign takes it off again (Assign to me back).
     func testTodoAssign() {
         let app = launch("todos")
-        // the To-dos screen's own list cell (the feed under it keeps its own to-do buttons in the tree)
-        let cell = app.cells.containing(.button, identifier: "todo-open").firstMatch
-        XCTAssertTrue(cell.waitForExistence(timeout: 12), "no to-do row in the To-dos list")
-        let row = cell.buttons["todo-open"].firstMatch
-        // a slow drag from the row's left edge (a fast swipeRight() left the row in place, run 46506622424)
-        func dragRight() {
-            let from = cell.coordinate(withNormalizedOffset: CGVector(dx: 0.05, dy: 0.5))
-            from.press(forDuration: 0.1, thenDragTo: cell.coordinate(withNormalizedOffset: CGVector(dx: 0.4, dy: 0.5)),
-                       withVelocity: .default, thenHoldForDuration: 0.3)
-        }
-        dragRight()
-        if !app.buttons["Me"].firstMatch.waitForExistence(timeout: 3) { dragRight() }
-        XCTAssertTrue(app.buttons["Me"].firstMatch.waitForExistence(timeout: 5), "the right swipe offers no Me")
-        XCTAssertTrue(app.buttons["Someone else…"].firstMatch.exists, "the right swipe offers no Someone else…")
+        // the To-dos column's own row (the feed under it keeps its own to-do buttons in the tree)
+        let row = app.buttons["todo-col-open"].firstMatch
+        XCTAssertTrue(row.waitForExistence(timeout: 12), "no to-do row in the To-dos column")
+        // since 2026-12-20 the screen is the per-person column: a held row offers Me and Assign to…
+        row.press(forDuration: 1.0)
+        XCTAssertTrue(app.buttons["Me"].firstMatch.waitForExistence(timeout: 5), "a held row offers no Me")
+        XCTAssertTrue(app.buttons["Assign to…"].firstMatch.exists, "a held row offers no Assign to…")
         sleep(1)
-        shot("58a-todo-swipe")
-        // close the actions: a tap on the row's text side closes them without opening
-        cell.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.5)).tap()
+        shot("58a-todo-held")
+        // close the menu: a tap at the top of the screen
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.08)).tap()
         sleep(1)
-        if !row.isHittable { cell.swipeLeft(); sleep(1) }
         row.tap()
         let more = app.buttons["todo-more"].firstMatch
         XCTAssertTrue(more.waitForExistence(timeout: 5), "the to-do's screen did not open")

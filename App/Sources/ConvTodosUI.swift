@@ -460,6 +460,7 @@ struct ConvTodosPulled: View {
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
+            .accessibilityIdentifier(channel != nil ? "todo-col-open" : "todo-row-open")
         }
         .padding(.trailing, 16).padding(.leading, 6).padding(.vertical, 2)
         .background(now ? Color.orange.opacity(0.08) : Color.clear)
@@ -476,7 +477,7 @@ struct ConvTodosPulled: View {
                 }
             }
         }
-        .accessibilityIdentifier("dm-todo-row")
+        .accessibilityIdentifier(channel != nil ? "" : "dm-todo-row")
     }
 }
 
