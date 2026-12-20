@@ -43,7 +43,11 @@ final class TodoFilesTests: XCTestCase {
         // while both wait: one to-do, already on B
         let before = Derive(events: e.snapshot(), me: me.pubkey).tasks("g")
         XCTAssertEqual(before.map(\.assignee), [B])
-        await e.flush()
+        // (enqueue starts a pass of its own: wait until the outbox is empty)
+        for _ in 0..<100 where !e.outboxItems().isEmpty {
+            await e.flush()
+            try await Task.sleep(nanoseconds: 50_000_000)
+        }
         XCTAssertTrue(e.outboxItems().isEmpty)
         let sent = e.snapshot()
         let made = try XCTUnwrap(sent.first { $0.kind == 2100 })
