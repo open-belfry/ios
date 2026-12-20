@@ -838,7 +838,10 @@ struct DrawerButton: View {
             // groups, messages), a black total; the red count is on Mentions
             let n = model.menuUnread
             Button(action: openDrawer) {
+                // the count stays inside the label's own frame: drawn outside it, the bar's glass
+                // circle cut it for a second while a screen came in (Xavier, 20 Dec)
                 Image(systemName: "line.3.horizontal")
+                    .frame(width: 40, height: 36)
                     .overlay(alignment: .topTrailing) {
                         if n > 0 {
                             Text(n > 99 ? "99+" : "\(n)")
@@ -846,7 +849,7 @@ struct DrawerButton: View {
                                 .foregroundStyle(Color(uiColor: .systemBackground))
                                 .padding(.horizontal, 4).frame(minWidth: 16, minHeight: 16)
                                 .background(Color.primary, in: Capsule())
-                                .offset(x: 10, y: -8)
+                                .offset(x: 2, y: 0)
                         }
                     }
             }

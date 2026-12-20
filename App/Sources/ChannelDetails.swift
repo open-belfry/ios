@@ -135,10 +135,8 @@ struct TodosTab: View {
     /// Opens a to-do's own screen (pushed by the screen this list is in).
     let open: (TodoTask) -> Void
     @State private var newTodo = ""
-    @State private var assigning: TodoTask?
 
     var body: some View {
-        let tasks = model.derive.tasks(id)
         let locked = model.locked(id) || model.guestReading
         if !locked {
         Section {
@@ -157,26 +155,12 @@ struct TodosTab: View {
             }
         }
         }
-        Section("To do") {
-            let todo = tasks.filter { !$0.done }
-            if todo.isEmpty { Text("Nothing to do.").foregroundStyle(.secondary) }
-            ForEach(todo) { t in
-                TodoRow(t: t, group: id) { open(t) }
-                    // IOS-31: right swipe: Me; further: Someone else… (the people list)
-                    .assignSwipe(!model.locked(id) && !model.guestReading,
-                                 me: { model.assignTodo(t, in: id, to: model.me) },
-                                 someoneElse: { assigning = t })
-            }
+        // the column: faces with each person's progress (tap to see only theirs), then Working on
+        // now, Up next, Open, Done today (Xavier, 20 Dec; boards todo-column/*)
+        Section {
+            ConvTodosPulled(channel: id) { r in open(r.task) }
+                .listRowInsets(EdgeInsets(top: 8, leading: 0, bottom: 0, trailing: 0))
         }
-        .sheet(item: $assigning) { t in
-            AssignPickerSheet(subtitle: t.title, group: id, current: t.assignee,
-                              secondary: { pk in TodoAssign.onWords(model.derive, id, pk) },
-                              assign: { pk in if t.assignee != pk { model.assignTodo(t, in: id, to: pk) } })
-        }
-        // CH-104: a done to-do stays here until midnight (this phone's time), then only its
-        // activity line and its own screen keep it
-        let done = tasks.filter(\.doneToday)
-        if !done.isEmpty { Section("Done today") { ForEach(done) { t in TodoRow(t: t, group: id) { open(t) } } } }
     }
 }
 

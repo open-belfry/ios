@@ -30,6 +30,9 @@ struct TownDrawer: View {
     /// A screen pushed on the place on screen (Mentions, Add a channel).
     var push: (PlaceRoute) -> Void = { _ in }
     var newGroup: () -> Void = {}
+    /// The Groups section folded away (kept on the phone), and all of its rows rather than five.
+    @AppStorage("drawer-groups-folded") private var groupsFolded = false
+    @State private var groupsAll = false
 
     var body: some View {
         let _ = model.version
@@ -117,8 +120,19 @@ struct TownDrawer: View {
                     }
                 }
                 Section {
-                    sectionHeader("Groups", add: "New group", id: "drawer-new-group", action: newGroup)
-                    ForEach(groups) { g in townRow(g, glyph: true) }
+                    // Xavier, 20 Dec: the list was too long. Groups fold away; at most five show
+                    // (the ones with something new first), "N more" opens the rest.
+                    sectionHeader("Groups", add: "New group", id: "drawer-new-group", folded: $groupsFolded,
+                                  count: groups.reduce(0) { $0 + model.unread($1.id) }, action: newGroup)
+                    if !groupsFolded {
+                        let shown = shownGroups(groups)
+                        ForEach(shown) { g in townRow(g, glyph: true) }
+                        if groups.count > shown.count {
+                            moreRow("\(groups.count - shown.count) more", id: "drawer-groups-more") { withAnimation { groupsAll = true } }
+                        } else if groupsAll, groups.count > TownDrawer.groupsShown {
+                            moreRow("Show fewer", id: "drawer-groups-fewer") { withAnimation { groupsAll = false } }
+                        }
+                    }
                 }
                 Section {
                     sectionHeader("Channels", add: "Add a channel", id: "drawer-add-channel") { push(.addChannel) }
@@ -144,10 +158,53 @@ struct TownDrawer: View {
         .task { await model.loadRequests(); await model.loadDirectoryCount() }
     }
 
-    /// A section's title in small caps, ＋ on its right.
-    private func sectionHeader(_ name: String, add: String, id: String, action: @escaping () -> Void) -> some View {
+    static let groupsShown = 5
+
+    /// At most five groups until "N more": the ones with something new first, and the open one.
+    private func shownGroups(_ groups: [Channel]) -> [Channel] {
+        guard !groupsAll, groups.count > TownDrawer.groupsShown else { return groups }
+        let first = groups.filter { model.unread($0.id) > 0 || current == .channel($0.id) }
+        let rest = groups.filter { !(model.unread($0.id) > 0 || current == .channel($0.id)) }
+        return Array((first + rest).prefix(TownDrawer.groupsShown))
+    }
+
+    private func moreRow(_ title: String, id: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            HStack(spacing: 12) {
+                Image(systemName: "ellipsis").font(.body.weight(.medium)).foregroundStyle(.secondary).frame(width: 24)
+                Text(title).font(.body).foregroundStyle(.secondary)
+                Spacer()
+            }
+            .frame(minHeight: 32).contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .listRowBackground(Color.clear)
+        .accessibilityIdentifier(id)
+    }
+
+    /// A section's title in small caps, ＋ on its right. With FOLDED, the title is a button that
+    /// folds the section (a chevron beside it; COUNT = what is new inside, shown while folded).
+    private func sectionHeader(_ name: String, add: String, id: String, folded: Binding<Bool>? = nil, count: Int = 0, action: @escaping () -> Void) -> some View {
         HStack {
-            Text(name.uppercased()).font(.footnote.weight(.semibold)).foregroundStyle(.secondary)
+            if let folded {
+                Button { withAnimation { folded.wrappedValue.toggle() } } label: {
+                    HStack(spacing: 6) {
+                        Text(name.uppercased()).font(.footnote.weight(.semibold)).foregroundStyle(.secondary)
+                        Image(systemName: "chevron.right").font(.caption2.weight(.bold)).foregroundStyle(.secondary)
+                            .rotationEffect(.degrees(folded.wrappedValue ? 0 : 90))
+                        if folded.wrappedValue, count > 0 {
+                            Text(count > 99 ? "99+" : "\(count)").font(.footnote.weight(.semibold)).monospacedDigit().foregroundStyle(.primary)
+                        }
+                    }
+                    .frame(minHeight: 28).contentShape(Rectangle())
+                }
+                .buttonStyle(.borderless)
+                .accessibilityLabel(folded.wrappedValue ? "\(name), folded" : name)
+                .accessibilityHint(folded.wrappedValue ? "Shows them" : "Hides them")
+                .accessibilityIdentifier(id + "-fold")
+            } else {
+                Text(name.uppercased()).font(.footnote.weight(.semibold)).foregroundStyle(.secondary)
+            }
             Spacer()
             Button(action: action) {
                 Image(systemName: "plus").font(.subheadline.weight(.semibold)).foregroundStyle(.secondary)
