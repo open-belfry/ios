@@ -510,7 +510,8 @@ final class MenuShots: XCTestCase {
     func testTodoAssign() {
         let app = launch("todos")
         // the To-dos column's own row (the feed under it keeps its own to-do buttons in the tree)
-        let row = app.buttons["todo-col-open"].firstMatch
+        // (a container's identifier reaches every button in it: the row is found by its title)
+        let row = app.buttons.matching(identifier: "channel-todos-column").matching(NSPredicate(format: "label CONTAINS %@", "Comment on the 2027 budget")).firstMatch
         XCTAssertTrue(row.waitForExistence(timeout: 12), "no to-do row in the To-dos column")
         // since 2026-12-20 the screen is the per-person column: a held row offers Me and Assign to…
         row.press(forDuration: 1.0)
