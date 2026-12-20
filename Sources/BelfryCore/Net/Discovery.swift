@@ -277,23 +277,72 @@ public enum Discovery {
         return fresh
     }
 
+    /// SRV-129: a belfry also answers at `belfry.<domain>`, so it can be set up before its root
+    /// domain points to it. The names to ask, in order: the root, then `belfry.<domain>`; when
+    /// `belfry.<domain>` answered earlier in this launch it goes first (a cold start tries the
+    /// root first again). A domain that already starts with `belfry.` has no fallback.
+    public static func hosts(for domain: String) -> [String] {
+        let d = domain.lowercased()
+        let sub = "belfry." + d
+        guard !d.hasPrefix("belfry."), isDomain(sub) else { return [d] }
+        return answered.get(d) == sub ? [sub, d] : [d, sub]
+    }
+
+    /// Which name answered for each domain in this launch (memory only, never stored).
+    static let answered = Answered()
+    final class Answered: @unchecked Sendable {
+        private let lock = NSLock()
+        private var hosts = [String: String]()
+        func get(_ d: String) -> String? { lock.lock(); defer { lock.unlock() }; return hosts[d] }
+        func set(_ d: String, _ h: String) { lock.lock(); hosts[d] = h; lock.unlock() }
+        func reset() { lock.lock(); hosts = [:]; lock.unlock() }
+    }
+
+    /// One HTTP read: the body and the response (tests give their own).
+    public typealias Load = @Sendable (URLRequest) async throws -> (Data, HTTPURLResponse?)
+    static func load(_ session: URLSession) -> Load {
+        { req in let (d, r) = try await session.data(for: req); return (d, r as? HTTPURLResponse) }
+    }
+
     /// belfry.json is revalidated, never trusted from a cache (SPEC 19.15): `Cache-Control:
     /// no-cache` and `If-None-Match` with the ETag of the copy held. nil = 304, the copy is current.
-    public static func revalidate(domain: String, etag: String?, current: BelfryConfig? = nil, session: URLSession = .shared) async throws -> BelfryConfig? {
-        guard let url = URL(string: "https://\(domain)/.well-known/belfry.json") else { throw BelfryError.invalid("bad domain") }
-        var req = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 15)
-        req.setValue("application/json", forHTTPHeaderField: "Accept")
-        req.setValue("no-cache", forHTTPHeaderField: "Cache-Control")
-        if let etag, !etag.isEmpty { req.setValue(etag, forHTTPHeaderField: "If-None-Match") }
-        let (data, resp) = try await session.data(for: req)
-        let http = resp as? HTTPURLResponse
-        if http?.statusCode == 304 { return nil }
-        guard http?.statusCode == 200, let doc = try JSONSerialization.jsonObject(with: data) as? [String: Any] else {
-            throw BelfryError.network("no belfry.json")
+    public static func revalidate(domain: String, etag: String?, session: URLSession = .shared) async throws -> BelfryConfig? {
+        try await revalidate(domain: domain, etag: etag, load: load(session))
+    }
+
+    /// The same with LOAD. A usable answer is a 304 or a 2xx JSON object with `relays`; anything
+    /// else (an error, a timeout, another status, not JSON, no `relays`) moves on to the next name
+    /// (SRV-129). The config keeps DOMAIN as its domain whichever name answered. When no name gives
+    /// a usable answer, a JSON answer without `relays` is still taken (as before SRV-129), else the
+    /// first error is thrown.
+    public static func revalidate(domain: String, etag: String?, load: Load) async throws -> BelfryConfig? {
+        guard URL(string: "https://\(domain)/.well-known/belfry.json") != nil else { throw BelfryError.invalid("bad domain") }
+        var firstError: Error?
+        var partial: BelfryConfig?
+        for host in hosts(for: domain) {
+            guard let url = URL(string: "https://\(host)/.well-known/belfry.json") else { continue }
+            var req = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 15)
+            req.setValue("application/json", forHTTPHeaderField: "Accept")
+            req.setValue("no-cache", forHTTPHeaderField: "Cache-Control")
+            if let etag, !etag.isEmpty { req.setValue(etag, forHTTPHeaderField: "If-None-Match") }
+            let data: Data, http: HTTPURLResponse?
+            do { (data, http) = try await load(req) } catch {
+                if error is CancellationError || (error as? URLError)?.code == .cancelled { throw error }
+                firstError = firstError ?? error; continue
+            }
+            let status = http?.statusCode ?? 0
+            if status == 304 { answered.set(domain.lowercased(), host); return nil }
+            guard (200..<300).contains(status), let doc = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] else {
+                firstError = firstError ?? BelfryError.network("no belfry.json"); continue
+            }
+            var c = BelfryConfig.from(domain: domain, document: doc)
+            c.etag = http?.value(forHTTPHeaderField: "ETag")
+            guard doc["relays"] is [String: Any] else { partial = partial ?? c; continue }
+            answered.set(domain.lowercased(), host)
+            return c
         }
-        var c = BelfryConfig.from(domain: domain, document: doc, current: current)
-        c.etag = http?.value(forHTTPHeaderField: "ETag")
-        return c
+        if let partial { return partial }
+        throw firstError ?? BelfryError.network("no belfry.json")
     }
 
     /// NIP-05: the key behind NAME@DOMAIN, or nil.
@@ -301,13 +350,23 @@ public enum Discovery {
 
     /// The same question, telling "no such name" (the belfry answered) from "no answer".
     public static func nip05Answer(name: String, domain: String, session: URLSession = .shared) async -> Nip05Answer {
-        var comps = URLComponents()
-        comps.scheme = "https"
-        comps.host = domain
-        comps.path = "/.well-known/nostr.json"
-        comps.queryItems = [URLQueryItem(name: "name", value: name)]
-        guard let url = comps.url, let (data, resp) = try? await session.data(from: url) else { return .failed }
-        return nip05Read(data, status: (resp as? HTTPURLResponse)?.statusCode ?? 0, name: name)
+        await nip05Answer(name: name, domain: domain, load: load(session))
+    }
+
+    /// The same with LOAD: the root first, then `belfry.<domain>` when the root gives no answer
+    /// (SRV-129); a "no such name" from the root is an answer.
+    public static func nip05Answer(name: String, domain: String, load: Load) async -> Nip05Answer {
+        for host in hosts(for: domain) {
+            var comps = URLComponents()
+            comps.scheme = "https"
+            comps.host = host
+            comps.path = "/.well-known/nostr.json"
+            comps.queryItems = [URLQueryItem(name: "name", value: name)]
+            guard let url = comps.url, let (data, resp) = try? await load(URLRequest(url: url)) else { continue }
+            let a = nip05Read(data, status: resp?.statusCode ?? 0, name: name)
+            if a != .failed { answered.set(domain.lowercased(), host); return a }
+        }
+        return .failed
     }
 
     /// Only a 200 with a `names` object is an answer; anything else is no answer.
@@ -319,15 +378,8 @@ public enum Discovery {
     }
 
     public static func nip05(name: String, domain: String, session: URLSession = .shared) async -> String? {
-        var comps = URLComponents()
-        comps.scheme = "https"
-        comps.host = domain
-        comps.path = "/.well-known/nostr.json"
-        comps.queryItems = [URLQueryItem(name: "name", value: name)]
-        guard let url = comps.url, let (data, _) = try? await session.data(from: url),
-              let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-              let names = obj["names"] as? [String: Any], let k = names[name] as? String, isHex64(k) else { return nil }
-        return k
+        if case .key(let k) = await nip05Answer(name: name, domain: domain, session: session) { return k }
+        return nil
     }
 }
 

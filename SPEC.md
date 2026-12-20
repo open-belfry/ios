@@ -22,7 +22,14 @@ A client asks the person for one thing: the community's **domain** (e.g. `belfry
 built for one community MAY ship with its domain.
 
 1. `GET https://<domain>/.well-known/belfry.json` (no auth; CORS open). Cache it; on failure use
-   the cached copy (the app MUST open offline).
+   the cached copy (the app MUST open offline). (iOS, SRV-129, 2026-12-18) When the root gives no
+   usable answer (a network error, a timeout, a status other than 2xx / 304, not JSON, or JSON
+   without `relays`), the same path at `https://belfry.<domain>`: a belfry can be set up before its
+   root domain points to it. The root wins whenever it answers; the name that answered is remembered
+   per domain until the app is next cold-started (then the root first again). The same order for
+   `/.well-known/nostr.json?name=` (a root's "no such name" is an answer; so is a root that answers nostr.json with JSON of its
+   own, such as an old site's NIP-05 file: it wins by the rule, accepted for now, same on the web). The domain stays the one
+   given (endpoints, own names). Tests: `BelfrySubdomainTests`.
 2. Endpoints, with the fallback when a field is missing (`src/config.ts`):
 
 | What | belfry.json | Fallback |

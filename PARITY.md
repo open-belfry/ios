@@ -31,6 +31,7 @@ and gestures are untested in the real world. XCTest covers the core (BelfryCore)
 | Belfry events (rule B, hosts, tickets, applications, holders, my state, lists, cards from URLs), proposals, the channel line | done | `EventsTests`, `LineAndLinksTests`, `EventsApiTests` (the API's answer). |
 | Profiles: tags and places (30078 `belfry:profile`) | done | Parse / write test; subscription filter on the community relay. |
 | belfry.json revalidated (`Cache-Control: no-cache`, `If-None-Match`, 304 keeps the copy) | done | At start, on a profile / members list (30 s), after admin / agent changes. No test against a server. |
+| `belfry.<domain>` when the root gives no usable answer (SRV-129): belfry.json and nostr.json, root first, the name that answered remembered until a cold start | done, never run live | SPEC 1; `Discovery.hosts(for:)`, `BelfrySubdomainTests` (both orders, what is not an answer, 304, nostr.json's "no such name"). |
 | HTTP API (guest links, channel guests, whois, agents, invites, join, guest save, places, admins, follows, username, sessions, website, events) | done, never run live | `Net/Api.swift`, `Net/EventsApi.swift`; fixed messages by `error` code. |
 | Relay, NIP-46, sync engine, DMs, e-mail | done (milestone 1) | Engine tests against fakes. |
 
