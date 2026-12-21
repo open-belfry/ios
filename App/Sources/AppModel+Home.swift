@@ -41,8 +41,8 @@ extension AppModel {
         for g in d.groups() where !Derive.hiddenPlace(g.id) && d.inChannel(g, me) {
             for t in d.tasks(g.id) {
                 if t.done {
-                    if t.doneToday && (t.assignee == me || d.todoDoneBy(g.id, t)?.by == me) { done.append(TodoRef(group: g.id, task: t)) }
-                } else if t.assignee == me { onMe.append(TodoRef(group: g.id, task: t)) } else if t.assignee == nil { open.append(TodoRef(group: g.id, task: t)) }
+                    if t.doneToday && (t.isOn(me) || d.todoDoneBy(g.id, t)?.by == me) { done.append(TodoRef(group: g.id, task: t)) }
+                } else if t.isOn(me) { onMe.append(TodoRef(group: g.id, task: t)) } else if t.assignee == nil { open.append(TodoRef(group: g.id, task: t)) }
             }
         }
         done.sort { ($0.task.doneAt ?? 0) > ($1.task.doneAt ?? 0) }

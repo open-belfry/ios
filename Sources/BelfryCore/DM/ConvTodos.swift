@@ -68,6 +68,14 @@ public enum ConvTodos {
                 continue
             }
             let to = one(r, "to")
+            let whoWas = t.whoKey
+            defer {
+                // CH-115: a change of who that is still on its way
+                if var now = tasks[tid], now.whoKey != whoWas {
+                    now.whoPendingFrom = pending.contains(r.id) ? whoWas : nil
+                    tasks[tid] = now
+                }
+            }
             switch one(r, "action") ?? "" {
             case "claim": t.assignee = r.pubkey; t.claimed = true
             case "unclaim": if t.assignee == r.pubkey { t.assignee = nil; t.claimed = false }

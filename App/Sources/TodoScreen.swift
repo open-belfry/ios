@@ -112,6 +112,8 @@ struct TodoScreen: View {
     @State private var picking = false
     @State private var dueOpen = false
     @State private var editOpen = false
+    /// The message it was made from, pushed from ⋯ outside a channel's To-dos.
+    @State private var fromMessage: ChatRoute?
     /// nil = the default for this to-do (mid while it needs me, else folded).
     @State private var level: TodoLevel?
 
@@ -177,16 +179,8 @@ struct TodoScreen: View {
         .navigationTitle(t.title)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
-            ToolbarItem(placement: .principal) {
-                TodoHeader(t: t, group: key.group, open: lv == .pulled, mayAssign: !locked && (!t.done || t.assignee == model.me),
-                           assign: { to in model.assignTodo(t, in: key.group, to: to) },
-                           pick: { hideKeyboard(); picking = true },
-                           working: PersonalTodos.isPlace(key.group) ? nil : t.isWorking(now: Int.now),
-                           act: { model.todo(t, in: key.group, $0) }) {
-                    withAnimation(.snappy) { level = lv == .pulled ? (TodoLevel.start(t, me: model.me) == .mid ? .mid : .folded) : .pulled }
-                }
-            }
-            if !locked { ToolbarItem(placement: .topBarTrailing) { moreMenu(t) } }
+            ToolbarItem(placement: .principal) { TodoHeader(t: t) }
+            if !locked { ToolbarItem(placement: .topBarTrailing) { moreMenu(t, lv) } }
         }
         .confirmationDialog("Delete this to-do?", isPresented: $askDelete, titleVisibility: .visible) {
             Button("Delete", role: .destructive) {
@@ -195,10 +189,9 @@ struct TodoScreen: View {
             }
         } message: { Text("It goes for everyone in \(channelName).") }
         .sheet(isPresented: $picking) {
-            AssignPickerSheet(subtitle: t.title, group: key.group, current: t.assignee,
-                              secondary: { pk in TodoAssign.onWords(d, key.group, pk) },
-                              assign: { pk in if t.assignee != pk { model.assignTodo(t, in: key.group, to: pk) } })
+            TodoAssignSheet(group: key.group, t: t)
         }
+        .navigationDestination(item: $fromMessage) { r in ChannelScreen(id: r.id, focus: r.focus, pushed: true) }
         .navigationDestination(isPresented: $dueOpen) { TodoDueScreen(key: key).overRoot() }
         .navigationDestination(isPresented: $editOpen) { TodoEditScreen(key: key).overRoot() }
         .onAppear {
@@ -211,40 +204,40 @@ struct TodoScreen: View {
         }
     }
 
-    /// Claim / take over, assign, unassign, the due date (its author), delete (its author).
-    private func moreMenu(_ t: TodoTask) -> some View {
-        let mine = t.assignee == model.me
-        return Menu {
-            // IOS-31: Assign to me / Take it over / Reassign… are on the screen; Unassign and Delete here
-            if !t.done {
-                // mine: "Put it back to Nobody" in the top bar's menu is the one name for it (the lead, 21 Dec)
-                if t.assignee != nil, !mine {
-                    Button { model.assignTodo(t, in: key.group, to: nil) } label: {
-                        Label("Unassign", systemImage: "person.crop.circle.badge.minus")
-                    }
+    /// ⋯ (CH-116): who it is on and how far, then the details, the due date (its author), the
+    /// message it came from, the link, delete (its author).
+    private func moreMenu(_ t: TodoTask, _ lv: TodoLevel) -> some View {
+        Menu {
+            TodoWhoRows(t: t, me: model.me, working: PersonalTodos.isPlace(key.group) ? nil : t.isWorking(now: Int.now),
+                        assign: { to in model.assignTodo(t, in: key.group, to: to) },
+                        pick: { hideKeyboard(); picking = true },
+                        act: { model.todo(t, in: key.group, $0) })
+            Divider()
+            Button {
+                withAnimation(.snappy) { level = lv == .pulled ? (TodoLevel.start(t, me: model.me) == .mid ? .mid : .folded) : .pulled }
+            } label: { Label(lv == .pulled ? "Show less" : "Show details", systemImage: lv == .pulled ? "chevron.up" : "text.alignleft") }
+            if t.author == model.me, !t.done {
+                Button { hideKeyboard(); dueOpen = true } label: {
+                    Label(t.due == nil ? "Add a due date" : "Change the due date", systemImage: "calendar")
                 }
             }
-            if t.done, !mine {
-                // CH-87: back to the open screen; the timeline adds "Reopened by". Mine: it is in the
-                // top bar's menu. "Open it again" is the one wording (the lead, 21 Dec).
-                Button { model.todo(t, in: key.group, "undone") } label: { Label("Open it again", systemImage: "arrow.uturn.backward.circle") }
-            }
-            if t.author == model.me {
-                if !t.done {
-                    Button { hideKeyboard(); dueOpen = true } label: {
-                        Label(t.due == nil ? "Add a due date" : "Change the due date", systemImage: "calendar")
-                    }
-                }
-                Divider()
-                Button(role: .destructive) { askDelete = true } label: { Label("Delete the to-do", systemImage: "trash") }
+            if let src = t.source {
+                Button {
+                    hideKeyboard()
+                    if let go { go(.thread(src)) } else { fromMessage = ChatRoute(id: key.group, focus: src) }
+                } label: { Label("The message it came from", systemImage: "bubble.left.and.bubble.right") }
             }
             // Xavier: "the ... menu top right should also allow me to get the link to the todo"
-            Divider()
             Button {
                 UIPasteboard.general.string = model.derive.todoURL(key.group, t.id)
                 UINotificationFeedbackGenerator().notificationOccurred(.success)
             } label: { Label("Copy link", systemImage: "link") }
+            if t.author == model.me {
+                Divider()
+                Button(role: .destructive) { askDelete = true } label: { Label("Delete the to-do", systemImage: "trash") }
+            }
         } label: { Image(systemName: "ellipsis.circle") }
+        .menuOrder(.fixed)
         .accessibilityLabel("More")
         .accessibilityIdentifier("todo-more")
     }
@@ -409,80 +402,77 @@ struct TodoDay {
     }
 }
 
-/// The header in the navigation bar: the tick (its own button) and the title, then the icon row.
-/// A tap on the title opens or closes the pulled level.
+/// The top bar of an open to-do (CH-116, Xavier 21 Dec): "To-do: <the beginning of the title>" and,
+/// on a line of its own, who it is on and how far; left aligned like everything under it. No
+/// menu behind it: what can be done is in ⋯ (`TodoWhoRows`). Never the tick (it is on the full
+/// title under the bar, `TodoTitleBlock`), so every to-do's bar looks the same.
 struct TodoHeader: View {
     @EnvironmentObject var model: AppModel
     let t: TodoTask
-    let group: String
-    let open: Bool
-    /// Open and writable: the menu offers who it goes on (CH-113).
-    var mayAssign = false
-    /// Me, or nil to take it off whoever has it.
-    var assign: (String?) -> Void = { _ in }
-    /// The list of everyone.
-    var pick: () -> Void = {}
-    /// Am I working on it now; nil where a to-do has no such step (my own to-dos).
-    var working: Bool? = nil
-    /// working | idle | done | undone, on a to-do that is on me.
-    var act: (String) -> Void = { _ in }
-    let tap: () -> Void
 
     var body: some View {
-        // Xavier, 20 Dec (a long title ran under the back and ⋯ buttons): the bar holds only the
-        // BEGINNING of the title and, on a line of its own, who it is on; never the tick (it is
-        // on the full title under the bar, `TodoTitleBlock`), so every to-do's bar looks the same.
-        SwiftUI.Group {
-            // CH-113: a tap offers Assign to me / Give to someone…
-            Menu {
-                if mayAssign {
-                    // board todo-column/todo-who-mine (Xavier, 21 Dec; the words are Android's TodoWho)
-                    if t.assignee != model.me {
-                        Button { assign(model.me) } label: { Label("Assign to me", systemImage: "person.crop.circle.badge.checkmark") }
-                    } else {
-                        if t.done {
-                            // board todo-column/todo-who-mine-done (the lead, 21 Dec): no Start on a done one
-                            Button { act("undone") } label: { Label("Open it again", systemImage: "arrow.uturn.backward.circle") }
-                        } else {
-                            if let working {
-                                Button { act(working ? "idle" : "working") } label: {
-                                    Label(working ? "Stop working on it" : "Start working on it", systemImage: working ? "pause.circle" : "play.circle")
-                                }
-                            }
-                            Button { act("done") } label: { Label("Mark as done", systemImage: "checkmark.circle") }
-                        }
-                    }
-                    Button(action: pick) { Label("Give to someone…", systemImage: "person.crop.circle.badge.plus") }
-                    if t.assignee == model.me {
-                        Button { assign(nil) } label: { Label("Put it back to Nobody", systemImage: "person.crop.circle.badge.minus") }
-                    }
-                    Divider()
-                }
-                Button(action: tap) { Label(open ? "Show less" : "Show details", systemImage: open ? "chevron.up" : "text.alignleft") }
-            } label: {
-                VStack(spacing: 1) {
-                    Text(MarkdownText.plainLinks(t.title)).font(.headline).foregroundStyle(.primary).lineLimit(1).truncationMode(.tail)
-                        .accessibilityIdentifier("todo-title")
-                    Text(whoLine).font(.caption2).foregroundStyle(.secondary).lineLimit(1).truncationMode(.tail)
-                        .accessibilityIdentifier("todo-who-line")
-                }
-                .frame(width: TodoBar.width)
-                .clipped()
-                .contentShape(Rectangle())
-            }
-            .menuOrder(.fixed)
-            .buttonStyle(.plain)
-            .accessibilityHint("Who is on it, and the details")
-            .accessibilityIdentifier("todo-header")
+        VStack(alignment: .leading, spacing: 1) {
+            Text(TodoBar.title(MarkdownText.plainLinks(t.title))).font(.headline).foregroundStyle(.primary).lineLimit(1).truncationMode(.tail)
+                .accessibilityIdentifier("todo-title")
+            // CH-115: dimmed until the change of who has reached the belfry
+            Text(whoLine).font(.caption2).foregroundStyle(.secondary).lineLimit(1).truncationMode(.tail)
+                .opacity(t.whoPendingFrom == nil ? 1 : TodoBar.dim)
+                .accessibilityIdentifier("todo-who-line")
         }
+        .frame(width: TodoBar.width, alignment: .leading)
+        .clipped()
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier("todo-header")
     }
 
     /// Who it is on and how far (board todo-column/phone-todo, 21 Dec; Android's `TodoWho`):
     /// "Ben Okafor · Working on it", "You · Up next", "Nobody yet", "Ben Okafor · Done".
     private var whoLine: String {
+        if t.everybody { return "Everybody · " + (t.done ? "Done by you" : t.doneBy.isEmpty ? "Open" : "\(t.doneBy.count) done") }
         guard let a = t.assignee else { return t.done ? "Done" : "Nobody yet" }
         let who = a == model.me ? "You" : model.name(a)
         return who + " · " + (t.done ? "Done" : t.isWorking(now: Int.now) ? "Working on it" : "Up next")
+    }
+}
+
+/// Who a to-do is on and how far, as rows of its ⋯ menu (CH-116; boards todo-column/todo-who,
+/// -todo-who-mine, -todo-who-mine-done): one wording per action, here and nowhere else.
+struct TodoWhoRows: View {
+    let t: TodoTask
+    let me: String
+    /// Am I working on it now; nil where a to-do has no such step (my own to-dos).
+    var working: Bool? = nil
+    /// Me, or nil to put it back to Nobody.
+    let assign: (String?) -> Void
+    /// The list of everyone.
+    let pick: () -> Void
+    /// working | idle | done | undone
+    let act: (String) -> Void
+
+    var body: some View {
+        let mine = t.assignee == me
+        if t.done {
+            // done (everybody's: done by me): it opens again; mine can also change hands
+            Button { act("undone") } label: { Label("Open it again", systemImage: "arrow.uturn.backward.circle") }
+        } else {
+            if mine, let working {
+                Button { act(working ? "idle" : "working") } label: {
+                    Label(working ? "Stop working on it" : "Start working on it", systemImage: working ? "pause.circle" : "play.circle")
+                }
+            }
+            if mine || t.everybody {
+                Button { act("done") } label: { Label("Mark as done", systemImage: "checkmark.circle") }
+            }
+        }
+        if !t.done || mine || t.everybody {
+            if !mine {
+                Button { assign(me) } label: { Label("Assign to me", systemImage: "person.crop.circle.badge.checkmark") }
+            }
+            Button(action: pick) { Label("Give to someone…", systemImage: "person.crop.circle.badge.plus") }
+            if t.assignee != nil || t.everybody {
+                Button { assign(nil) } label: { Label("Put it back to Nobody", systemImage: "person.crop.circle.badge.minus") }
+            }
+        }
     }
 }
 
@@ -490,6 +480,10 @@ struct TodoHeader: View {
 /// title is cut with … and can never run under the buttons (a Menu's label takes what it asks).
 enum TodoBar {
     @MainActor static var width: CGFloat { max(120, min(UIScreen.main.bounds.width, 440) - 172) }
+    /// "To-do: <title>" (CH-116).
+    static func title(_ t: AttributedString) -> AttributedString { var a = AttributedString("To-do: "); a.append(t); return a }
+    /// How far a line fades while its change is on its way (CH-115).
+    static let dim = 0.45
 }
 
 /// Under the top bar, always there: the tick and the WHOLE title (Xavier, 20 Dec).
@@ -694,7 +688,8 @@ struct TodoLineRow: View {
         switch line.what {
         case .made: return "checklist"
         case .claimed, .assigned: return "person"
-        case .unassigned, .letGo: return "person.crop.circle.badge.minus"
+        case .unassigned, .letGo, .notEverybody: return "person.crop.circle.badge.minus"
+        case .everybody: return "person.3"
         case .done: return "checkmark.circle.fill"
         case .reopened: return "arrow.uturn.backward.circle"
         case .due: return "calendar"
@@ -711,6 +706,8 @@ struct TodoLineRow: View {
         case .assigned(let to): return "assigned it to " + (to == model.me ? "you" : model.name(to))
         case .unassigned(let p): return "took it off " + (p == model.me ? "you" : model.name(p))
         case .letGo: return "let it go"
+        case .everybody: return "gave it to everybody"
+        case .notEverybody: return "took it off everybody"
         case .done: return "marked it done"
         case .reopened: return "reopened it"
         case .due(let at): return at.map { "set the due date to " + TodoFormat.due($0) } ?? "removed the due date"

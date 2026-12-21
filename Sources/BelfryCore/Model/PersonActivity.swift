@@ -107,10 +107,10 @@ extension Derive {
         let ticked = todosTicked(by: pk)
         let since = now - Derive.doneLatelyDays * 86400
         for g in profileTodoGroups() {
-            for t in tasks(g.id) {
-                if !t.done, t.assignee == pk {
+            for t in tasks(g.id).map({ $0.seen(by: pk) }) {
+                if t.openFor(pk) {
                     if t.isWorking(now: now) { out.working.append(PersonTodo(group: g.id, task: t)) } else { out.onIt.append(PersonTodo(group: g.id, task: t)) }
-                } else if t.done, let at = t.doneAt, at >= since, t.assignee == pk || ticked.contains(t.id) {
+                } else if t.done, let at = t.doneAt, at >= since, t.isOn(pk) || ticked.contains(t.id) {
                     out.done.append(PersonTodo(group: g.id, task: t))
                 }
             }
@@ -128,9 +128,9 @@ extension Derive {
         let ticked = todosTicked(by: pk)
         var out = [PersonTodo]()
         for g in profileTodoGroups() {
-            for t in tasks(g.id) {
-                let open = !t.done && t.assignee == pk
-                let doneToday = t.done && (t.doneAt ?? 0) >= dayStart && (t.assignee == pk || ticked.contains(t.id))
+            for t in tasks(g.id).map({ $0.seen(by: pk) }) {
+                let open = t.openFor(pk)
+                let doneToday = t.done && (t.doneAt ?? 0) >= dayStart && (t.isOn(pk) || ticked.contains(t.id))
                 if open || doneToday { out.append(PersonTodo(group: g.id, task: t)) }
             }
         }

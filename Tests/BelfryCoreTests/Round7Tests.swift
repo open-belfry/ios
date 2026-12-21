@@ -64,6 +64,97 @@ final class TodoAssignTests: XCTestCase {
     }
 }
 
+/// CH-118 (SPEC 19.84, vectors/todo-everybody.json): a to-do given to everybody.
+final class TodoEverybodyTests: XCTestCase {
+    func testVectors() throws {
+        let v = try vector("todo-everybody")
+        let people = v.strs("people").map { key($0)! }
+        for c in v.list("cases") {
+            let label = c.str("name") ?? ""
+            let task = ev(A, 2100, 100, Actions.taskTags("g"), "Bring a mug")
+            var evs = [task]
+            for (i, s) in (c["steps"] as? [[Any]] ?? []).enumerated() {
+                let who = key(s[0] as? String)!, action = s[1] as! String, p = key(s[2] as? String), each = s[3] as? Bool ?? false
+                let tags: [Tag] = [["e", task.id], ["action", action]] + (p.map { [["p", $0]] } ?? []) + (each ? [["each", "1"]] : [])
+                evs.append(ev(who, 2101, 110 + i, tags + Actions.taskTags("g")))
+            }
+            let want = Set(c.strs("done_by").map { key($0)! })
+            for me in people {
+                // any order of arrival reads the same
+                let t = try XCTUnwrap(Derive(events: evs.reversed(), me: me).tasks("g").first, label)
+                XCTAssertEqual(t.everybody, c["everybody"] as? Bool, label)
+                XCTAssertEqual(t.assignee, key(c.str("assignee")), label)
+                XCTAssertEqual(t.assignedBy, key(c.str("assigned_by")), label)
+                XCTAssertEqual(Set(t.doneBy.keys), want, label)
+                XCTAssertEqual(Set(people.filter { t.openFor($0) }), Set(c.strs("open_for").map { key($0)! }), label)
+                XCTAssertEqual(t.doneForPlace(people), c["done_for_place"] as? Bool, label)
+                // everybody's: done is the reader's own; else the vector's done
+                XCTAssertEqual(t.done, t.everybody ? want.contains(me) : c["done"] as? Bool, label)
+            }
+        }
+        for w in v.list("wire") {
+            let label = w.str("name") ?? ""
+            let me = key(w.str("me"))!
+            var evs = [ev(A, 2100, 100, Actions.taskTags("g"), "Bring a mug")]
+            if w.str("state") == "everybody" { evs.append(ev(A, 2101, 101, Actions.assignEverybody("g", taskId: evs[0].id).tags)) }
+            let t = try XCTUnwrap(Derive(events: evs, me: me).tasks("g").first)
+            let choice = w.str("choice") ?? ""
+            let d = choice == "everybody" ? Actions.assignEverybody("g", taskId: t.id)
+                : Actions.assignTask("g", task: t, to: choice == "nobody" ? nil : key(choice), me: me)
+            XCTAssertEqual(d.kind, 2101, label)
+            let want = (w["tags"] as? [[String]] ?? []).map { $0.map { $0 == "<task>" ? t.id : key($0) ?? $0 } }
+            XCTAssertEqual(d.tags, want + Actions.taskTags("g"), label)
+        }
+    }
+
+    /// CH-115: a change of who shows at once and is marked until its 2101 has reached the belfry.
+    func testWhoPending() throws {
+        let task = ev(A, 2100, 100, Actions.taskTags("g"), "Bring a mug")
+        let give = ev(A, 2101, 110, [["e", task.id], ["action", "assign"], ["p", B]] + Actions.taskTags("g"))
+        func t(_ evs: [NostrEvent], pending: Set<String>) throws -> TodoTask {
+            try XCTUnwrap(Derive(events: evs, context: WorldContext(me: A, pending: pending)).tasks("g").first)
+        }
+        XCTAssertEqual(try t([task, give], pending: [give.id]).assignee, B)
+        XCTAssertEqual(try t([task, give], pending: [give.id]).whoPendingFrom, "")
+        XCTAssertNil(try t([task, give], pending: []).whoPendingFrom)
+        // a later done does not clear it; a later change that has arrived does
+        let done = ev(A, 2101, 120, [["e", task.id], ["action", "done"]] + Actions.taskTags("g"))
+        XCTAssertEqual(try t([task, give, done], pending: [give.id]).whoPendingFrom, "")
+        let all = ev(A, 2101, 130, Actions.assignEverybody("g", taskId: task.id).tags)
+        XCTAssertEqual(try t([task, give, all], pending: [all.id]).whoPendingFrom, B)
+        XCTAssertEqual(try t([task, give, all], pending: [all.id]).whoKey, "*")
+        XCTAssertNil(try t([task, give, all], pending: [give.id]).whoPendingFrom)
+    }
+
+    /// CH-117: "<done> of <assigned> done" per person of the place.
+    func testDoneCounts() {
+        func todo(_ n: Int, to: String?, done: Bool) -> [NostrEvent] {
+            let task = ev(A, 2100, 100 + n, Actions.taskTags("g"), "To-do \(n)")
+            var out = [task]
+            if let to { out.append(ev(A, 2101, 200 + n, [["e", task.id], ["action", "assign"], ["p", to]] + Actions.taskTags("g"))) }
+            if done { out.append(ev(to ?? A, 2101, 300 + n, [["e", task.id], ["action", "done"]] + Actions.taskTags("g"))) }
+            return out
+        }
+        let d = Derive(events: todo(1, to: B, done: true) + todo(2, to: B, done: false) + todo(3, to: C, done: false) + todo(4, to: nil, done: true), me: A)
+        let c = d.todoDoneCounts("g")
+        XCTAssertEqual(c[B], TodoDoneCount(done: 1, all: 2))
+        XCTAssertEqual(c[B]?.words, "1 of 2 done")
+        XCTAssertEqual(c[C]?.words, "0 of 1 done")
+        XCTAssertNil(c[A])
+        XCTAssertNil(TodoDoneCount().words)
+    }
+
+    /// The timeline says who did it and when.
+    func testLines() throws {
+        let task = ev(A, 2100, 100, Actions.taskTags("g"), "Bring a mug")
+        let give = ev(A, 2101, 110, Actions.assignEverybody("g", taskId: task.id).tags)
+        let done = ev(B, 2101, 120, [["e", task.id], ["action", "done"]] + Actions.taskTags("g"))
+        let d = Derive(events: [task, give, done], me: A)
+        XCTAssertEqual(d.todoLines("g", task.id).map(\.what), [.made(from: nil), .everybody, .done])
+        XCTAssertEqual(d.todoLines("g", task.id).last?.author, B)
+    }
+}
+
 final class ChannelNamesTests: XCTestCase {
     func testFallbackName() {
         // no name before the metadata, never the id (Xavier 2026-11-18): sentences say the kind

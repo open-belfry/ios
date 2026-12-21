@@ -505,7 +505,7 @@ final class MenuShots: XCTestCase {
         app.buttons.matching(identifier: "channel-end").matching(NSPredicate(format: "label CONTAINS %@", text)).firstMatch
     }
     /// The To-dos column opens on Nobody (CH-110); a row swiped right goes on me (CH-112); the open
-    /// to-do's top bar offers Assign to me / Give to someone… / Put it back to Nobody (CH-113).
+    /// to-do's ⋯ offers Assign to me / Give to someone… / Put it back to Nobody (CH-116).
     func testTodoAssign() {
         let app = launch("todos")
         // the To-dos column opens on Nobody (CH-110); its row is found by its title (a container's
@@ -564,10 +564,11 @@ final class MenuShots: XCTestCase {
         // close the menu: a tap at the top of the screen
         app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.08)).tap()
         sleep(1)
-        // CH-113: no big buttons; the top bar offers who it goes on
-        let header = app.buttons["todo-header"].firstMatch
-        XCTAssertTrue(header.waitForExistence(timeout: 5), "no top bar on the to-do")
+        // CH-116: no big buttons, no menu behind the top bar; ⋯ offers who it goes on
+        XCTAssertTrue(app.descendants(matching: .any)["todo-header"].firstMatch.waitForExistence(timeout: 5), "no top bar on the to-do")
+        XCTAssertFalse(app.buttons["todo-header"].exists, "the top bar is still a button")
         XCTAssertFalse(app.buttons["Reassign…"].exists, "the big buttons are still there")
+        let header = more
         header.tap()
         XCTAssertTrue(app.buttons["Put it back to Nobody"].firstMatch.waitForExistence(timeout: 5), "the top bar does not offer Put it back to Nobody")
         XCTAssertTrue(app.buttons["Start working on it"].firstMatch.exists, "the top bar does not offer Start working on it")

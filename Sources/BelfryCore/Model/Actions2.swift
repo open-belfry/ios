@@ -294,7 +294,16 @@ public extension Actions {
         return Draft(kind: 2101, tags: [["e", taskId], ["action", "assign"], ["p", to]] + taskTags(group))
     }
 
+    /// Given to everybody of the place (CH-118, SPEC 19.84): `assign` with `["each","1"]` and no `p`.
+    static func assignEverybody(_ group: String, taskId: String) -> Draft {
+        Draft(kind: 2101, tags: [["e", taskId], ["action", "assign"], ["each", "1"]] + taskTags(group))
+    }
+
     static func assignTask(_ group: String, task: TodoTask, to: String?, me: String) -> Draft {
+        // everybody's, taken off everybody: `unassign` with `each`, no `p`
+        if to == nil, task.everybody {
+            return Draft(kind: 2101, tags: [["e", task.id], ["action", "unassign"], ["each", "1"]] + taskTags(group))
+        }
         if let to {
             if to == me { return taskAction(group, taskId: task.id, action: "claim") }
             return Draft(kind: 2101, tags: [["e", task.id], ["action", "assign"], ["p", to]] + taskTags(group))

@@ -466,8 +466,36 @@ public struct TodoTask: Hashable, Sendable, Identifiable {
     public var media: [Media] = []
     /// A conversation's to-do: its encrypted files (key and nonce in the sealed rumor's imeta).
     public var files: [DmFile] = []
+    /// Given to everybody of the place (CH-118, SPEC 19.84): a 2101 `assign` with `["each","1"]`
+    /// and no `p`. Nobody is its assignee; each person marks it done for themselves.
+    public var everybody = false
+    /// While it is everybody's: who marked it done for themselves, and when. `done` / `doneAt`
+    /// are then the READER's own (the snapshot's `me`).
+    public var doneBy: [String: Int] = [:]
+    /// It is PK's to do: on them, or everybody's.
+    public func isOn(_ pk: String) -> Bool { everybody || assignee == pk }
+    /// Open in PK's list: theirs and not done (everybody's: not done by them).
+    public func openFor(_ pk: String) -> Bool { everybody ? doneBy[pk] == nil : !done && assignee == pk }
+    /// Everybody's, and every one of PEOPLE (the place's people) has done it.
+    public func doneForPlace(_ people: [String]) -> Bool { everybody && !people.isEmpty && people.allSatisfy { doneBy[$0] != nil } }
+    /// CH-115: who it is on was changed HERE and that 2101 has not reached the belfry yet: who it
+    /// was on before ("" = nobody, "*" = everybody). nil once it has (the app dims the line until then).
+    public var whoPendingFrom: String?
+    /// "" for nobody, "*" for everybody, else the assignee: the key of a column's face.
+    public var whoKey: String { everybody ? "*" : assignee ?? "" }
+    /// As PK reads it: everybody's has PK's own done.
+    public func seen(by pk: String) -> TodoTask {
+        guard everybody else { return self }
+        var t = self
+        t.doneAt = doneBy[pk]; t.done = t.doneAt != nil
+        return t
+    }
     /// It carries a picture or a file.
     public var hasFiles: Bool { !media.isEmpty || !files.isEmpty }
+
+    /// Everybody's no longer (someone took it, it was given to one person, or taken off
+    /// everybody): the marks each person made are gone and it is open.
+    mutating func endEverybody() { everybody = false; doneBy = [:]; done = false; doneAt = nil }
 
     public static let beatFresh = 300
     /// Someone is on it now: not done, a heartbeat in the last 5 minutes (web isWorking).
@@ -1746,6 +1774,8 @@ public final class Derive {
         return out
     }()
 
+    static let whoActions: Set<String> = ["claim", "unclaim", "assign", "unassign"]
+
     lazy var taskEventsByList: [String: [NostrEvent]] = {
         var out = [String: [NostrEvent]]()
         for k in 2100...2103 {
@@ -1785,7 +1815,36 @@ public final class Derive {
                     let c = Derive.parseMedia(e)
                     t.comments.append(TaskComment(author: e.pubkey, text: c.text.sliceUnits(2000), at: e.createdAt, media: c.media))
                 }
-                switch e.tag("action") ?? "" {
+                let action = e.tag("action") ?? ""
+                // CH-118 (SPEC 19.84, vectors/todo-everybody.json): `each` and no `p` at all
+                let each = e.tag("each") == "1" && e.tag("p") == nil
+                let whoWas = t.whoKey
+                defer {
+                    // CH-115: a change of who, still in the outbox
+                    if Derive.whoActions.contains(action), var now = tasks[tid], now.whoKey != whoWas || now.whoPendingFrom != nil {
+                        now.whoPendingFrom = now.whoKey != whoWas ? (isPending(e.id) ? whoWas : nil) : now.whoPendingFrom
+                        tasks[tid] = now
+                    }
+                }
+                if t.everybody {
+                    // everybody's: a done / undone is its sender's own; any taking or giving ends it
+                    switch action {
+                    case "done": t.doneBy[e.pubkey] = e.createdAt
+                    case "undone": t.doneBy[e.pubkey] = nil
+                    case "claim": t.endEverybody()
+                    case "assign": if !each, let p = e.tag("p"), isHex64(p) { t.endEverybody() }
+                    case "unassign": if each { t.endEverybody(); t.assignedBy = nil }
+                    default: break
+                    }
+                    if t.everybody, action != "delete" { tasks[tid] = t; continue }
+                } else if action == "assign", each {
+                    t.everybody = true; t.doneBy = [:]
+                    t.assignee = nil; t.assignedBy = e.pubkey; t.claimed = false; t.idle = false
+                    t.done = false; t.doneAt = nil
+                    tasks[tid] = t
+                    continue
+                }
+                switch action {
                 case "claim": t.assignee = e.pubkey; t.assignedBy = nil; t.claimed = true; t.idle = false
                 case "unclaim": if t.assignee == e.pubkey { t.assignee = nil; t.assignedBy = nil; t.claimed = false; t.idle = false }
                 case "assign":
@@ -1826,7 +1885,11 @@ public final class Derive {
             t.about = TodoDue.description(e.tags)
             tasks[tid] = t
         }
-        let out = order.compactMap { tasks[$0] }
+        // everybody's: done is the reader's own
+        let out: [TodoTask] = order.compactMap { id in
+            guard let t = tasks[id] else { return nil }
+            return t.seen(by: ctx.me)
+        }
         tasksCache[groupId] = out
         return out
     }
@@ -1884,12 +1947,14 @@ public final class Derive {
     /// What a to-do's mark on its message reads.
     public func todoChip(_ t: TodoTask) -> String {
         if t.done { return "Done" }
+        if t.everybody { return "To do · Everybody" }
         if let a = t.assignee { return "To do · " + displayName(a) }
         return "To do"
     }
 
     /// Who is on a to-do, as the pull-down says it.
     public func todoWho(_ t: TodoTask) -> String {
+        if t.everybody { return "Everybody" + (t.doneBy.isEmpty ? "" : " · \(t.doneBy.count) done") }
         guard let a = t.assignee else { return "Nobody on it yet" }
         let who = a == me ? "You are on it" : displayName(a) + " is on it"
         guard let by = t.assignedBy, by != a else { return who }

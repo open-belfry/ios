@@ -1,0 +1,571 @@
+{
+ "about": "CH-118 (open-belfry/server docs/requirements/channels.md, SPEC 19.84): a to-do (kinds 2100-2103, as vectors/todo-assign.json) given to EVERYBODY of its place. Wire: kind 2101 [\"action\",\"assign\"] with [\"each\",\"1\"] and NO p tag (the charter's tag); with a p that is a key it is an ordinary assign and each is ignored. While it is everybody's: it has no assignee (assigned_by = who gave it); a person's own 2101 done marks it done for THAT person only, their own undone takes their mark away (someone else's undone changes nothing); it is in a person's list while they have no mark (open_for, among the place's people); it is done for the place when every person of the place has a mark (done_for_place; the reader supplies the people: here A, B, C). There is no done for everyone. It ends with: a 2101 assign with a p that is a key (on that person), a claim (on the claimer), or a 2101 [\"action\",\"unassign\"] with [\"each\",\"1\"] and no p (on nobody). An unassign naming a person and an unclaim do not end it. When it ends, every person's mark is dropped and the to-do is open (done = false); from then done / undone are for all, as before. Giving it to everybody also reopens a to-do that was done and starts with no marks. Events apply in created_at order (the same second: by id), as every 2101. done: the to-do's ordinary done when it is NOT everybody's, null while it is. wire: what a client sends for a choice by ME (state = what the to-do is before).",
+ "generated_by": "belfry-ios (hand-written, 2026-12-21, for the lead: web and Android read the same file)",
+ "keys": "A, B, C each stand for 64 times that letter in lower case (a hex key); the place's people are A, B, C; <task> is the 2100's id (by A at 100); a step is [who, action, p or null, each]: each = true adds [\"each\",\"1\"]; every 2101 also carries [\"t\", <list id>] and [\"h\", <group>] after these tags; step i is at 110 + i",
+ "people": [
+  "A",
+  "B",
+  "C"
+ ],
+ "cases": [
+  {
+   "name": "given to everybody",
+   "steps": [
+    [
+     "A",
+     "assign",
+     null,
+     true
+    ]
+   ],
+   "everybody": true,
+   "assignee": null,
+   "assigned_by": "A",
+   "done_by": [],
+   "open_for": [
+    "A",
+    "B",
+    "C"
+   ],
+   "done_for_place": false,
+   "done": null
+  },
+  {
+   "name": "one person did it: done for them only",
+   "steps": [
+    [
+     "A",
+     "assign",
+     null,
+     true
+    ],
+    [
+     "B",
+     "done",
+     null,
+     false
+    ]
+   ],
+   "everybody": true,
+   "assignee": null,
+   "assigned_by": "A",
+   "done_by": [
+    "B"
+   ],
+   "open_for": [
+    "A",
+    "C"
+   ],
+   "done_for_place": false,
+   "done": null
+  },
+  {
+   "name": "they open it again for themselves",
+   "steps": [
+    [
+     "A",
+     "assign",
+     null,
+     true
+    ],
+    [
+     "B",
+     "done",
+     null,
+     false
+    ],
+    [
+     "B",
+     "undone",
+     null,
+     false
+    ]
+   ],
+   "everybody": true,
+   "assignee": null,
+   "assigned_by": "A",
+   "done_by": [],
+   "open_for": [
+    "A",
+    "B",
+    "C"
+   ],
+   "done_for_place": false,
+   "done": null
+  },
+  {
+   "name": "someone else's undone does not unmark them",
+   "steps": [
+    [
+     "A",
+     "assign",
+     null,
+     true
+    ],
+    [
+     "B",
+     "done",
+     null,
+     false
+    ],
+    [
+     "C",
+     "undone",
+     null,
+     false
+    ]
+   ],
+   "everybody": true,
+   "assignee": null,
+   "assigned_by": "A",
+   "done_by": [
+    "B"
+   ],
+   "open_for": [
+    "A",
+    "C"
+   ],
+   "done_for_place": false,
+   "done": null
+  },
+  {
+   "name": "everyone of the place did it: done for the place",
+   "steps": [
+    [
+     "A",
+     "assign",
+     null,
+     true
+    ],
+    [
+     "B",
+     "done",
+     null,
+     false
+    ],
+    [
+     "A",
+     "done",
+     null,
+     false
+    ],
+    [
+     "C",
+     "done",
+     null,
+     false
+    ]
+   ],
+   "everybody": true,
+   "assignee": null,
+   "assigned_by": "A",
+   "done_by": [
+    "A",
+    "B",
+    "C"
+   ],
+   "open_for": [],
+   "done_for_place": true,
+   "done": null
+  },
+  {
+   "name": "given to one person ends it: the marks are gone, it is open on them",
+   "steps": [
+    [
+     "A",
+     "assign",
+     null,
+     true
+    ],
+    [
+     "B",
+     "done",
+     null,
+     false
+    ],
+    [
+     "A",
+     "assign",
+     "C",
+     false
+    ]
+   ],
+   "everybody": false,
+   "assignee": "C",
+   "assigned_by": "A",
+   "done_by": [],
+   "open_for": [
+    "C"
+   ],
+   "done_for_place": false,
+   "done": false
+  },
+  {
+   "name": "someone takes it: ends it",
+   "steps": [
+    [
+     "A",
+     "assign",
+     null,
+     true
+    ],
+    [
+     "B",
+     "done",
+     null,
+     false
+    ],
+    [
+     "C",
+     "claim",
+     null,
+     false
+    ]
+   ],
+   "everybody": false,
+   "assignee": "C",
+   "assigned_by": null,
+   "done_by": [],
+   "open_for": [
+    "C"
+   ],
+   "done_for_place": false,
+   "done": false
+  },
+  {
+   "name": "taken off everybody (unassign with each, no p): nobody's, open",
+   "steps": [
+    [
+     "A",
+     "assign",
+     null,
+     true
+    ],
+    [
+     "B",
+     "done",
+     null,
+     false
+    ],
+    [
+     "A",
+     "unassign",
+     null,
+     true
+    ]
+   ],
+   "everybody": false,
+   "assignee": null,
+   "assigned_by": null,
+   "done_by": [],
+   "open_for": [],
+   "done_for_place": false,
+   "done": false
+  },
+  {
+   "name": "an unassign naming a person does not end it",
+   "steps": [
+    [
+     "A",
+     "assign",
+     null,
+     true
+    ],
+    [
+     "B",
+     "unassign",
+     "B",
+     false
+    ]
+   ],
+   "everybody": true,
+   "assignee": null,
+   "assigned_by": "A",
+   "done_by": [],
+   "open_for": [
+    "A",
+    "B",
+    "C"
+   ],
+   "done_for_place": false,
+   "done": null
+  },
+  {
+   "name": "an unclaim does not end it",
+   "steps": [
+    [
+     "A",
+     "assign",
+     null,
+     true
+    ],
+    [
+     "B",
+     "unclaim",
+     null,
+     false
+    ]
+   ],
+   "everybody": true,
+   "assignee": null,
+   "assigned_by": "A",
+   "done_by": [],
+   "open_for": [
+    "A",
+    "B",
+    "C"
+   ],
+   "done_for_place": false,
+   "done": null
+  },
+  {
+   "name": "each with a p is an ordinary assign",
+   "steps": [
+    [
+     "A",
+     "assign",
+     "C",
+     true
+    ]
+   ],
+   "everybody": false,
+   "assignee": "C",
+   "assigned_by": "A",
+   "done_by": [],
+   "open_for": [
+    "C"
+   ],
+   "done_for_place": false,
+   "done": false
+  },
+  {
+   "name": "done for all before, then given to everybody: open for each again",
+   "steps": [
+    [
+     "B",
+     "claim",
+     null,
+     false
+    ],
+    [
+     "B",
+     "done",
+     null,
+     false
+    ],
+    [
+     "A",
+     "assign",
+     null,
+     true
+    ]
+   ],
+   "everybody": true,
+   "assignee": null,
+   "assigned_by": "A",
+   "done_by": [],
+   "open_for": [
+    "A",
+    "B",
+    "C"
+   ],
+   "done_for_place": false,
+   "done": null
+  },
+  {
+   "name": "after it ended, done is for all again",
+   "steps": [
+    [
+     "A",
+     "assign",
+     null,
+     true
+    ],
+    [
+     "B",
+     "done",
+     null,
+     false
+    ],
+    [
+     "A",
+     "assign",
+     "C",
+     false
+    ],
+    [
+     "C",
+     "done",
+     null,
+     false
+    ]
+   ],
+   "everybody": false,
+   "assignee": "C",
+   "assigned_by": "A",
+   "done_by": [],
+   "open_for": [],
+   "done_for_place": false,
+   "done": true
+  },
+  {
+   "name": "given to everybody a second time: no marks kept",
+   "steps": [
+    [
+     "A",
+     "assign",
+     null,
+     true
+    ],
+    [
+     "B",
+     "done",
+     null,
+     false
+    ],
+    [
+     "A",
+     "unassign",
+     null,
+     true
+    ],
+    [
+     "C",
+     "assign",
+     null,
+     true
+    ]
+   ],
+   "everybody": true,
+   "assignee": null,
+   "assigned_by": "C",
+   "done_by": [],
+   "open_for": [
+    "A",
+    "B",
+    "C"
+   ],
+   "done_for_place": false,
+   "done": null
+  },
+  {
+   "name": "a done after it is everybody's again counts",
+   "steps": [
+    [
+     "A",
+     "assign",
+     null,
+     true
+    ],
+    [
+     "A",
+     "unassign",
+     null,
+     true
+    ],
+    [
+     "C",
+     "assign",
+     null,
+     true
+    ],
+    [
+     "B",
+     "done",
+     null,
+     false
+    ]
+   ],
+   "everybody": true,
+   "assignee": null,
+   "assigned_by": "C",
+   "done_by": [
+    "B"
+   ],
+   "open_for": [
+    "A",
+    "C"
+   ],
+   "done_for_place": false,
+   "done": null
+  }
+ ],
+ "wire": [
+  {
+   "name": "I give it to everybody",
+   "me": "A",
+   "state": "nobody",
+   "choice": "everybody",
+   "tags": [
+    [
+     "e",
+     "<task>"
+    ],
+    [
+     "action",
+     "assign"
+    ],
+    [
+     "each",
+     "1"
+    ]
+   ]
+  },
+  {
+   "name": "I take it off everybody",
+   "me": "B",
+   "state": "everybody",
+   "choice": "nobody",
+   "tags": [
+    [
+     "e",
+     "<task>"
+    ],
+    [
+     "action",
+     "unassign"
+    ],
+    [
+     "each",
+     "1"
+    ]
+   ]
+  },
+  {
+   "name": "I give everybody's to one person",
+   "me": "A",
+   "state": "everybody",
+   "choice": "C",
+   "tags": [
+    [
+     "e",
+     "<task>"
+    ],
+    [
+     "action",
+     "assign"
+    ],
+    [
+     "p",
+     "C"
+    ]
+   ]
+  },
+  {
+   "name": "I take everybody's for myself",
+   "me": "B",
+   "state": "everybody",
+   "choice": "B",
+   "tags": [
+    [
+     "e",
+     "<task>"
+    ],
+    [
+     "action",
+     "claim"
+    ]
+   ]
+  }
+ ]
+}

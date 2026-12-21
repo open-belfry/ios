@@ -39,6 +39,8 @@ public struct TodoEntry: Hashable, Sendable, Identifiable {
         case assigned(to: String)
         case unassigned(who: String)
         case letGo
+        case everybody                    // given to everybody (CH-118)
+        case notEverybody                 // taken off everybody
         case done
         case reopened
         case due(Int?)
@@ -101,8 +103,13 @@ public extension Derive {
             switch e.tag("action") ?? "" {
             case "claim": w = .claimed
             case "unclaim": w = .letGo
-            case "assign": w = e.tag("p").flatMap { isHex64($0) ? TodoEntry.What.assigned(to: $0) : nil }
-            case "unassign": w = e.tag("p").map { .unassigned(who: $0) }
+            case "assign":
+                // CH-118: `each` and no `p` = given to everybody
+                if e.tag("p") == nil { w = e.tag("each") == "1" ? .everybody : nil }
+                else { w = e.tag("p").flatMap { isHex64($0) ? TodoEntry.What.assigned(to: $0) : nil } }
+            case "unassign":
+                if e.tag("p") == nil { w = e.tag("each") == "1" ? .notEverybody : nil }
+                else { w = e.tag("p").map { .unassigned(who: $0) } }
             case "done": w = .done
             case "undone": w = .reopened
             default: w = nil
@@ -139,6 +146,28 @@ public extension Derive {
         let src = t.source.flatMap { message(groupId, $0) }.map { plainRefs($0.text, npub: "", links: false) }
         return TodoDue.resolve(tags: t.about.map { [["description", $0]] } ?? [], title: t.title, source: src)
     }
+}
+
+public extension Derive {
+    /// CH-117: per person, the to-dos of this place given to them and how many of those they
+    /// finished ("2 of 5 done"), from what this device holds. Everybody's are not counted.
+    func todoDoneCounts(_ groupId: String) -> [String: TodoDoneCount] {
+        var out = [String: TodoDoneCount]()
+        for t in tasks(groupId) {
+            guard let a = t.assignee else { continue }
+            out[a, default: TodoDoneCount()].all += 1
+            if t.done { out[a, default: TodoDoneCount()].done += 1 }
+        }
+        return out
+    }
+}
+
+public struct TodoDoneCount: Hashable, Sendable {
+    public var done = 0
+    public var all = 0
+    public init(done: Int = 0, all: Int = 0) { self.done = done; self.all = all }
+    /// "2 of 5 done"; nil when nothing was given to them.
+    public var words: String? { all == 0 ? nil : "\(done) of \(all) done" }
 }
 
 public extension Actions {

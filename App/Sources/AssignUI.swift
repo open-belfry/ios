@@ -124,6 +124,12 @@ struct AssignPickerSheet: View {
     /// "On 2 to-dos here" / "Has 1 e-mail here"
     let secondary: (String) -> String?
     let assign: (String) async -> Void
+    /// A to-do's sheet (CH-117): the first rows Unassigned and Everybody. nil: not offered
+    /// (an e-mail thread; Everybody in a conversation).
+    var nobody: (() async -> Void)? = nil
+    var everybody: (() async -> Void)? = nil
+    /// It is everybody's now.
+    var isEverybody = false
     @State private var query = ""
     @State private var busy: String?
 
@@ -135,8 +141,15 @@ struct AssignPickerSheet: View {
             .filter { p in q.isEmpty || p.name.lowercased().split(separator: " ").contains { $0.hasPrefix(q) } }
         NavigationStack {
             List {
+                // CH-117: Unassigned, Everybody, Me, then everyone else
+                if q.isEmpty, let nobody {
+                    special("", title: "Unassigned", sub: "Anyone can take it", icon: "person.slash", on: current == nil && !isEverybody, run: nobody)
+                }
+                if q.isEmpty, let everybody {
+                    special("*", title: "Everybody", sub: "Each person marks it done for themselves", icon: "person.3", on: isEverybody, run: everybody)
+                }
                 if q.isEmpty || "me".hasPrefix(q) || model.name(model.me).lowercased().contains(q) {
-                    row(model.me, title: "Me", sub: model.name(model.me))
+                    row(model.me, title: "Me", sub: secondary(model.me) ?? model.name(model.me))
                 }
                 ForEach(people, id: \.pubkey) { p in
                     row(p.pubkey, title: p.name, sub: d.isAgent(p.pubkey) ? "Agent" : secondary(p.pubkey))
@@ -148,18 +161,48 @@ struct AssignPickerSheet: View {
             .disabled(busy != nil)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() }.disabled(busy != nil) }
+                // CH-117: the top bar is left aligned (Cancel on the right)
                 ToolbarItem(placement: .principal) {
-                    VStack(spacing: 0) {
+                    VStack(alignment: .leading, spacing: 0) {
                         Text("Assign to").font(.headline)
                         Text(subtitle).font(.caption).foregroundStyle(.secondary).lineLimit(1)
                     }
+                    .frame(maxWidth: .infinity, alignment: .leading)
                     .accessibilityElement(children: .combine)
                 }
+                ToolbarItem(placement: .topBarTrailing) { Button("Cancel") { dismiss() }.disabled(busy != nil) }
             }
         }
         .presentationDragIndicator(.visible)
         .accessibilityIdentifier("assign-picker")
+    }
+
+    private func special(_ key: String, title: String, sub: String, icon: String, on: Bool, run: @escaping () async -> Void) -> some View {
+        Button {
+            guard busy == nil else { return }
+            guard !on else { dismiss(); return }
+            busy = key
+            Task {
+                await run()
+                try? await Task.sleep(nanoseconds: 300_000_000)
+                dismiss()
+            }
+        } label: {
+            HStack(spacing: 12) {
+                Image(systemName: icon).font(.system(size: 15)).foregroundStyle(.secondary).frame(width: 36, height: 36)
+                    .background(Color.secondary.opacity(0.15), in: Circle())
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(title).foregroundStyle(.primary).lineLimit(1)
+                    Text(busy == key ? "Assigning…" : sub).font(.footnote).foregroundStyle(.secondary).lineLimit(1)
+                }
+                Spacer()
+                if busy == key { ProgressView() }
+                else if on { Image(systemName: "checkmark").foregroundStyle(Color.brand).accessibilityLabel("As it is now") }
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityIdentifier("assign-special")
     }
 
     private func row(_ pk: String, title: String, sub: String?) -> some View {
@@ -212,5 +255,24 @@ struct AssignSwipe: ViewModifier {
 extension View {
     func assignSwipe(_ enabled: Bool, me: @escaping () -> Void, someoneElse: @escaping () -> Void) -> some View {
         modifier(AssignSwipe(enabled: enabled, me: me, someoneElse: someoneElse))
+    }
+}
+
+/// The assign sheet of a channel's or group's to-do (CH-117, CH-118): Unassigned, Everybody, Me,
+/// then everyone else, each with "<done> of <assigned> done" here.
+struct TodoAssignSheet: View {
+    @EnvironmentObject var model: AppModel
+    let group: String
+    let t: TodoTask
+
+    var body: some View {
+        // once for the sheet, not once per row
+        let counts = model.derive.todoDoneCounts(group)
+        AssignPickerSheet(subtitle: t.title, group: group, current: t.assignee,
+                          secondary: { pk in counts[pk]?.words },
+                          assign: { pk in if t.assignee != pk || t.everybody { model.assignTodo(t, in: group, to: pk) } },
+                          nobody: PersonalTodos.isPlace(group) ? nil : { model.assignTodo(t, in: group, to: nil) },
+                          everybody: PersonalTodos.isPlace(group) ? nil : { model.assignTodoEverybody(t, in: group) },
+                          isEverybody: t.everybody)
     }
 }

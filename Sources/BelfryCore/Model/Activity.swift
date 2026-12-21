@@ -129,7 +129,7 @@ public extension Derive {
         switch a.item {
         case .todo(let tid):
             guard let t = tasks(groupId).first(where: { $0.id == tid }) else { return false }
-            return !t.done && t.assignee == me
+            return t.openFor(me)
         case .event(let coord):
             guard let ev = calendar.first(where: { $0.coord == coord }) else { return false }
             return (ev.end ?? ev.start) > now && ev.rsvps[me] == nil
