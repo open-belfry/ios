@@ -221,11 +221,9 @@ struct RootView: View {
             model.messageAuthor = nil
             let conv = MailThreads.nostrConv(author: pk, pTags: [], me: model.me)
             if phone {
-                // Navigation v2: the conversation on the Messages place
-                var p = NavigationPath()
-                p.append(ConvRoute(conv: conv))
-                messagesPath = p
-                model.tab = .messages
+                // MSG-112 (Xavier, 21 Dec): back goes where you came from. The conversation is pushed
+                // on the place on screen (over the profile, the channel…), not opened on Messages.
+                push(ConvRoute(conv: conv))
                 return
             }
             selection = .messages

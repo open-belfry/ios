@@ -6,6 +6,8 @@ import SwiftUI
 struct Lightbox: Identifiable, Equatable {
     let urls: [String]
     let index: Int
+    /// One tap closes it (a profile's picture, UI-97); two still zoom.
+    var tapCloses = false
     var id: String { urls.joined() + "#\(index)" }
 }
 
@@ -26,6 +28,7 @@ struct LightboxView: View {
             }
             .tabViewStyle(.page(indexDisplayMode: box.urls.count > 1 ? .automatic : .never))
             .offset(y: drag)
+            .onTapGesture { if box.tapCloses, !zoomed { dismiss() } }
             .simultaneousGesture(zoomed ? nil : DragGesture(minimumDistance: 20)
                 .onChanged { v in if abs(v.translation.height) > abs(v.translation.width) { drag = v.translation.height } }
                 .onEnded { v in

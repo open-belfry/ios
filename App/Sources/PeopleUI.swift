@@ -54,13 +54,18 @@ struct ProfileView: View {
     @State private var allTodos = false
     @State private var autoAll = false
     @State private var qr = false
+    /// The picture shown large (UI-97); its own cover: the profile may itself be a sheet.
+    @State private var bigPicture: Lightbox?
     /// An admin changes the person's role from its chip (the Role section is gone, UI-68).
     @State private var picking = false
     /// Inside a sheet's own stack, a profile opens there.
     @Environment(\.showProfile) private var showProfile
 
     var body: some View {
-        if pushed { card } else { NavigationStack { card.toolbar { ToolbarItem(placement: .cancellationAction) { Button("Done") { dismiss() } } } } }
+        SwiftUI.Group {
+            if pushed { card } else { NavigationStack { card.toolbar { ToolbarItem(placement: .cancellationAction) { Button("Done") { dismiss() } } } } }
+        }
+        .fullScreenCover(item: $bigPicture) { LightboxView(box: $0) }
     }
 
     private func shownTags(_ x: Extras?, _ d: Derive) -> [String] {
@@ -186,7 +191,16 @@ struct ProfileView: View {
             // role chips and tags, no labels; Message · E-mail · QR code (mine: QR code only)
             Section {
                 VStack(spacing: 8) {
-                    Avatar(pubkey: pubkey, size: 104)
+                    // UI-97 (Xavier, 21 Dec): the picture tapped shows large; a tap or a swipe down closes it
+                    if let pic = p?.picture, !pic.isEmpty, URL(string: pic) != nil {
+                        Button { hideKeyboard(); bigPicture = Lightbox(urls: [pic], index: 0, tapCloses: true) } label: { Avatar(pubkey: pubkey, size: 104) }
+                            .buttonStyle(.plain)
+                            .accessibilityLabel("Profile picture")
+                            .accessibilityHint("Shows it large")
+                            .accessibilityIdentifier("profile-picture")
+                    } else {
+                        Avatar(pubkey: pubkey, size: 104)
+                    }
                     Text(me ? (model.realName(pubkey).isEmpty ? "You" : model.realName(pubkey)) : model.name(pubkey))
                         .font(.title.bold()).multilineTextAlignment(.center)
                     if let address { Text(address).font(.subheadline).foregroundStyle(.secondary).textSelection(.enabled) }
