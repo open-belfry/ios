@@ -83,7 +83,9 @@ struct ChannelView: View {
                 // the event's header moved (samples of the freeze, 2026-11-16). (The meeting hang
                 // seen with a plain stack came from view state written in layout callbacks, gone.)
                 FeedStack(lazy: !embedded) {
-                    if rows.isEmpty {
+                    // EV-96: an application's group / a hosts' group says why it exists, always, at its top
+                    if AppGroups.isAppGroup(id), topic == nil { AppGroupContext(id: id) }
+                    if rows.isEmpty, !AppGroups.isAppGroup(id) || topic != nil {
                         if (model.guestReading || locked) && topic == nil {
                             Text("No messages here yet.").foregroundStyle(.secondary).padding(32).frame(maxWidth: .infinity)
                         } else if topic == nil, let ev = model.derive.eventOfChat(id), !ev.meeting {
@@ -729,6 +731,45 @@ struct FlowRow: Layout {
             x += s.width + spacing
             line = max(line, s.height)
         }
+    }
+}
+
+/// What an application's group (pod-apply-…) or a hosts' group (pod-hosts-…) is for (EV-96,
+/// Xavier 21 Dec), in place of "… is new · Invite people" and at the top of the group always.
+/// From the application's record on this phone (EV-94); until it is known, the plain sentence.
+/// "View application" (the answers) is not here: this app does not read an application's answers yet.
+struct AppGroupContext: View {
+    @EnvironmentObject var model: AppModel
+    let id: String
+
+    var body: some View {
+        let rec = model.appGroups[id]
+        let hosts = AppGroups.isHosts(id)
+        let event = (rec?.title ?? "").jsTrim()
+        VStack(alignment: .leading, spacing: 8) {
+            Text(AppGroupWords.lines(hosts: hosts, event: event, who: who(rec), mine: rec?.applicant == model.me))
+                .font(.subheadline).foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+            if let link = rec?.link, !link.isEmpty {
+                Button { hideKeyboard(); model.openEvent = link } label: {
+                    Label("View event", systemImage: "calendar").font(.subheadline.weight(.semibold))
+                }
+                .buttonStyle(.borderless)
+                .accessibilityIdentifier("appgroup-event")
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(14)
+        .background(Color(uiColor: .secondarySystemBackground), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .padding(.horizontal, 16).padding(.vertical, 8)
+        .accessibilityIdentifier("appgroup-context")
+    }
+
+    /// The applicant's name: their profile's, else the one the belfry gave.
+    private func who(_ rec: AppGroup?) -> String {
+        guard let rec, rec.kind == .thread else { return "" }
+        if let a = rec.applicant, model.profiles[a] != nil { return model.name(a) }
+        return (rec.person ?? "").jsTrim()
     }
 }
 

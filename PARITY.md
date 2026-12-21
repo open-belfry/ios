@@ -298,3 +298,8 @@ To-dos column", boards todo-column/*). Where iOS differs from the boards, for th
   or files changed later on the web don't show here; the lead, 20 Dec: not for this build); a
   row's picture thumb or file tile (a paperclip marks it); the header summary "8 open · 3 of 11
   done today"; the canvas's proposal for a to-do on me (Start / Mark as done / Put it back to Nobody).
+- 2026-12-21 (CH-115…118, UI-97, MSG-112, EV-96; SPEC 19.84, 19.85): done as the SPEC says. NOT
+  done: "Move to…" in a to-do's ⋯ (CH-109 was never built here); "View application" on an
+  application's group (no reader for the answers, kinds 1069 / 30168); Everybody in a conversation's
+  to-dos (their shared rules have no such step); a column's face counts leave everybody's to-dos out.
+  Never on a device; the stuck-scroll causes were found by reading the code, not reproduced.

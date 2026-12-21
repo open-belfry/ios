@@ -246,6 +246,15 @@ show the sign-in's code screen / the older-belfry state with made-up values (not
   And never put a whole list inside ONE row of a `List` (the To-dos column was a single List
   row: one self-sizing cell holding every to-do, measured again on each change, its row swipes
   inside the List's own gestures): a screen that is one custom column is a `ScrollView`.
+- Never scroll a feed for the person while they move it (2026-12-21, "swiping to scroll sometimes
+  gets stuck", Xavier): every automatic scroll goes through `FeedPosition.toEnd`, which drops it
+  while the scroll view is tracking, dragging or decelerating (`mine: true` only for the person's
+  own act: a send, the composer focused). The timed scrolls after an opening stop once a finger
+  has touched the feed (`userTook`), and new messages do not move a feed away from its end.
+- A SwiftUI gesture that is CANCELLED never calls `onEnded` (the scroll view takes the touch, a
+  system gesture starts): any state it set stays (`axis`, `dragging`: the drawer's page then took
+  no touch at all). Pair every drag that keeps state with a `@GestureState` flag and clean up
+  when it falls back to false.
 - Views inside animated containers stay in the tree (opacity / allowsHitTesting /
   accessibilityHidden), never inserted mid-animation (drawer shade fix 4c549e1, pull-down).
 - An event is one screen, pushed on the stack (`model.openEvent` → `EventRoute`; an `ev-` group
@@ -542,3 +551,10 @@ show the sign-in's code screen / the older-belfry state with made-up values (not
   events; buttons are links `sh.belfry.app://live/<open|directions|join|ticket|record>` handled by
   `AppModel.handleLive` (`eventAsk`, `recordIn`). No server part: nothing takes the card away at the event's
   end until the app is opened (a push-ended activity needs the lead). Screen `eventlive` = the cards drawn in the app.
+- 2026-12-21 (Xavier's round after TestFlight 29963437; SPEC 19.84, 19.85): a to-do's who changes at
+  once and is dimmed until sent (`TodoTask.whoPendingFrom`); the open to-do's bar is "To-do: …" with
+  every action in ⋯ (`TodoWhoRows`, one wording per action; `TodoHeader` is a label, not a menu);
+  `TodoAssignSheet` (Unassigned, Everybody, Me, counts); Everybody (`TodoTask.everybody / doneBy`,
+  `Actions.assignEverybody`, `vectors/todo-everybody.json` ours); a profile's picture opens the
+  `Lightbox(tapCloses:)`; "Message" pushes the conversation where you are; `AppGroupContext` at the
+  top of an application's / hosts' group.

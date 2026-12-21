@@ -59,3 +59,14 @@ public enum AppGroups {
         return "\(who)’s application to \(ev)"
     }
 }
+
+/// EV-96: what an application's group and a hosts' group say about themselves.
+public enum AppGroupWords {
+    public static func lines(hosts: Bool, event: String, who: String, mine: Bool) -> String {
+        let ev = event.isEmpty ? "this event" : event
+        if hosts { return "This group is for the co-hosts of \(ev)." }
+        if mine { return "You applied to \(ev). This group is for the co-hosts of this event to talk privately with you." }
+        let name = who.isEmpty ? "Someone" : who
+        return "\(name) applied to \(ev). This group is for the co-hosts of this event to talk privately with the applicant."
+    }
+}

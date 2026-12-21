@@ -26,7 +26,10 @@ enum ChannelHeaderItems {
                 }
             }
         }
-        let people = max(c.members, g?.admins.count ?? 0)
+        // EV-96 (Xavier, 21 Dec: a header said 11 members, Members said 3): a GROUP's number is its
+        // own people, the number Members shows. The larger of members and admins counted everyone
+        // who may run the group from outside (the belfry's admins hold the role in every group).
+        let people = g?.isPod == true ? c.members : max(c.members, g?.admins.count ?? 0)
         if let p = HeaderItem.count("people", "person.2", people, "person", "people") { out.append(p) }
         if let p = HeaderItem.count("pinned", "pin", c.pins, "pinned", "pinned") { out.append(p) }
         if let p = HeaderItem.count("todos", "checkmark.circle", c.todos - c.todosDone, "open to-do", "open to-dos") { out.append(p) }

@@ -66,4 +66,14 @@ final class AppGroupsTests: XCTestCase {
         XCTAssertEqual(d.group("pod-apply-garden-7f3a")?.name, "Lina’s application to Garden day")
         XCTAssertEqual(d.group("pod-hosts-garden-1c2d")?.name, "Hosts of Garden day")
     }
+
+    /// EV-96: the group says why it exists.
+    func testContextWords() {
+        XCTAssertEqual(AppGroupWords.lines(hosts: false, event: "Garden day", who: "Lina", mine: false),
+                       "Lina applied to Garden day. This group is for the co-hosts of this event to talk privately with the applicant.")
+        XCTAssertEqual(AppGroupWords.lines(hosts: true, event: "Garden day", who: "", mine: false), "This group is for the co-hosts of Garden day.")
+        XCTAssertEqual(AppGroupWords.lines(hosts: false, event: "", who: "", mine: false),
+                       "Someone applied to this event. This group is for the co-hosts of this event to talk privately with the applicant.")
+        XCTAssertTrue(AppGroupWords.lines(hosts: false, event: "Garden day", who: "", mine: true).hasPrefix("You applied to Garden day."))
+    }
 }
