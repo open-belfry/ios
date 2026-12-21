@@ -505,7 +505,7 @@ final class MenuShots: XCTestCase {
         app.buttons.matching(identifier: "channel-end").matching(NSPredicate(format: "label CONTAINS %@", text)).firstMatch
     }
     /// The To-dos column opens on Nobody (CH-110); a row swiped right goes on me (CH-112); the open
-    /// to-do's top bar offers Assign to me / Give to someone… / Take off me (CH-113).
+    /// to-do's top bar offers Assign to me / Give to someone… / Put it back to Nobody (CH-113).
     func testTodoAssign() {
         let app = launch("todos")
         // the To-dos column opens on Nobody (CH-110); its row is found by its title (a container's
@@ -569,7 +569,9 @@ final class MenuShots: XCTestCase {
         XCTAssertTrue(header.waitForExistence(timeout: 5), "no top bar on the to-do")
         XCTAssertFalse(app.buttons["Reassign…"].exists, "the big buttons are still there")
         header.tap()
-        XCTAssertTrue(app.buttons["Take off me"].firstMatch.waitForExistence(timeout: 5), "the top bar does not offer Take off me")
+        XCTAssertTrue(app.buttons["Put it back to Nobody"].firstMatch.waitForExistence(timeout: 5), "the top bar does not offer Put it back to Nobody")
+        XCTAssertTrue(app.buttons["Start working on it"].firstMatch.exists, "the top bar does not offer Start working on it")
+        XCTAssertTrue(app.buttons["Mark as done"].firstMatch.exists, "the top bar does not offer Mark as done")
         let give = app.buttons["Give to someone…"].firstMatch
         XCTAssertTrue(give.exists, "the top bar does not offer Give to someone…")
         sleep(1)
@@ -588,8 +590,8 @@ final class MenuShots: XCTestCase {
         mine.tap()
         sleep(1)
         header.tap()
-        XCTAssertTrue(app.buttons["Take off me"].firstMatch.waitForExistence(timeout: 8), "Assign to me did not put it on me")
-        app.buttons["Take off me"].firstMatch.tap()
+        XCTAssertTrue(app.buttons["Put it back to Nobody"].firstMatch.waitForExistence(timeout: 8), "Assign to me did not put it on me")
+        app.buttons["Put it back to Nobody"].firstMatch.tap()
     }
 
     /// Xavier 2026-12-01: an e-mail thread in the inbox's feed swipes right to Assign to me and
