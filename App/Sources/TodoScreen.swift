@@ -178,7 +178,7 @@ struct TodoScreen: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .principal) {
-                TodoHeader(t: t, group: key.group, open: lv == .pulled, mayAssign: !locked && !t.done,
+                TodoHeader(t: t, group: key.group, open: lv == .pulled, mayAssign: !locked && (!t.done || t.assignee == model.me),
                            assign: { to in model.assignTodo(t, in: key.group, to: to) },
                            pick: { hideKeyboard(); picking = true },
                            working: PersonalTodos.isPlace(key.group) ? nil : t.isWorking(now: Int.now),
@@ -217,9 +217,10 @@ struct TodoScreen: View {
         return Menu {
             // IOS-31: Assign to me / Take it over / Reassign… are on the screen; Unassign and Delete here
             if !t.done {
-                if t.assignee != nil {
+                // mine: "Put it back to Nobody" in the top bar's menu is the one name for it (the lead, 21 Dec)
+                if t.assignee != nil, !mine {
                     Button { model.assignTodo(t, in: key.group, to: nil) } label: {
-                        Label(mine ? "Let it go" : "Unassign", systemImage: "person.crop.circle.badge.minus")
+                        Label("Unassign", systemImage: "person.crop.circle.badge.minus")
                     }
                 }
             }
@@ -422,7 +423,7 @@ struct TodoHeader: View {
     var pick: () -> Void = {}
     /// Am I working on it now; nil where a to-do has no such step (my own to-dos).
     var working: Bool? = nil
-    /// working | idle | done, on a to-do that is on me.
+    /// working | idle | done | undone, on a to-do that is on me.
     var act: (String) -> Void = { _ in }
     let tap: () -> Void
 
@@ -438,12 +439,17 @@ struct TodoHeader: View {
                     if t.assignee != model.me {
                         Button { assign(model.me) } label: { Label("Assign to me", systemImage: "person.crop.circle.badge.checkmark") }
                     } else {
-                        if let working {
-                            Button { act(working ? "idle" : "working") } label: {
-                                Label(working ? "Stop working on it" : "Start working on it", systemImage: working ? "pause.circle" : "play.circle")
+                        if t.done {
+                            // board todo-column/todo-who-mine-done (the lead, 21 Dec): no Start on a done one
+                            Button { act("undone") } label: { Label("Open it again", systemImage: "arrow.uturn.backward.circle") }
+                        } else {
+                            if let working {
+                                Button { act(working ? "idle" : "working") } label: {
+                                    Label(working ? "Stop working on it" : "Start working on it", systemImage: working ? "pause.circle" : "play.circle")
+                                }
                             }
+                            Button { act("done") } label: { Label("Mark as done", systemImage: "checkmark.circle") }
                         }
-                        Button { act("done") } label: { Label("Mark as done", systemImage: "checkmark.circle") }
                     }
                     Button(action: pick) { Label("Give to someone…", systemImage: "person.crop.circle.badge.plus") }
                     if t.assignee == model.me {

@@ -1083,10 +1083,12 @@ struct ConvTodoScreen: View {
             ToolbarItem(placement: .principal) {
                 SwiftUI.Group {
                     Menu {
-                        if !t.done {
-                            // board todo-column/todo-who-mine (Xavier, 21 Dec)
+                        if !t.done || t.assignee == model.me {
+                            // boards todo-column/todo-who-mine (Xavier, 21 Dec) and -todo-who-mine-done (the lead)
                             if t.assignee != model.me {
                                 Button { Task { await model.assignConvTodo(t, conv: conv, to: model.me) } } label: { Label("Assign to me", systemImage: "person.crop.circle.badge.checkmark") }
+                            } else if t.done {
+                                Button { Task { await model.convTodo(t.id, conv: conv, "undone") } } label: { Label("Open it again", systemImage: "arrow.uturn.backward.circle") }
                             } else {
                                 Button { Task { await model.convTodo(t.id, conv: conv, t.claimed ? "idle" : "working") } } label: {
                                     Label(t.claimed ? "Stop working on it" : "Start working on it", systemImage: t.claimed ? "pause.circle" : "play.circle")
@@ -1110,7 +1112,7 @@ struct ConvTodoScreen: View {
                         .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
-                    .disabled(t.done)
+                    .disabled(t.done && t.assignee != model.me)
                     .accessibilityIdentifier("dm-todo-who")
                 }
             }
