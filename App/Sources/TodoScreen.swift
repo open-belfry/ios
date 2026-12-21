@@ -172,7 +172,8 @@ struct TodoScreen: View {
             .onAppear { if let last = lines.last { proxy.scrollTo(last.id, anchor: .bottom) } }
             .onChange(of: lines.count) { _, _ in if let last = lines.last { withAnimation { proxy.scrollTo(last.id, anchor: .bottom) } } }
         }
-        .safeAreaInset(edge: .top, spacing: 0) { TodoTitleBlock(t: t, group: key.group, who: TodoHeader.whoLine(t, model)) }
+        .safeAreaInset(edge: .top, spacing: 0) { TodoTitleBlock(t: t, group: key.group, who: TodoHeader.whoLine(t, model, in: key.group),
+                           info: TodoTitleBlock.info(due: t.due, place: PersonalTodos.isPlace(key.group) ? nil : channelName)) }
         .safeAreaInset(edge: .bottom, spacing: 0) {
             if !locked { commentBar(t) }
         }
@@ -421,9 +422,8 @@ struct TodoHeader: View {
 
     /// Who it is on and how far (board todo-column/phone-todo, 21 Dec; Android's `TodoWho`):
     /// "Ben Okafor · Working on it", "You · Up next", "Nobody yet", "Ben Okafor · Done".
-    var whoLine: String { TodoHeader.whoLine(t, model) }
-    @MainActor static func whoLine(_ t: TodoTask, _ model: AppModel) -> String {
-        if t.everybody { return "Everybody · " + (t.done ? "Done by you" : t.doneBy.isEmpty ? "Open" : "\(t.doneBy.count) done") }
+    @MainActor static func whoLine(_ t: TodoTask, _ model: AppModel, in group: String) -> String {
+        if t.everybody { return model.derive.everybodyWords(t, in: group) }
         guard let a = t.assignee else { return t.done ? "Done" : "Nobody yet" }
         let who = a == model.me ? "You" : model.name(a)
         return who + " · " + (t.done ? "Done" : t.isWorking(now: Int.now) ? "Working on it" : "Up next")
@@ -487,6 +487,12 @@ struct TodoTitleBlock: View {
     let group: String
     /// Who it is on and how far, under the title: "Ben Okafor · Working on it".
     let who: String
+    /// "Due Thu 24 Dec, 9 AM · in Townsquare" (the lead, 21 Dec): one line under who; nil: none.
+    var info: String? = nil
+    static func info(due: Int?, place: String?) -> String? {
+        let parts = [due.map { "Due " + TodoFormat.due($0) }, place.map { "in " + $0 }].compactMap { $0 }
+        return parts.isEmpty ? nil : parts.joined(separator: " · ")
+    }
     var body: some View {
         HStack(alignment: .top, spacing: 4) {
             TodoTick(t: t, group: group)
@@ -500,6 +506,10 @@ struct TodoTitleBlock: View {
                 Text(who).font(.subheadline).foregroundStyle(.secondary).lineLimit(1).truncationMode(.tail)
                     .opacity(t.whoPendingFrom == nil ? 1 : TodoBar.dim)
                     .accessibilityIdentifier("todo-who-line")
+                if let info {
+                    Text(info).font(.subheadline).foregroundStyle(.secondary).lineLimit(1).truncationMode(.tail)
+                        .accessibilityIdentifier("todo-info-line")
+                }
             }
             .padding(.vertical, 9)
             Spacer(minLength: 0)
@@ -538,14 +548,8 @@ struct TodoTop: View {
                     }
                 }
             }
-            if let at = t.due {
-                Button(action: due) {
-                    Label("Due " + TodoFormat.due(at), systemImage: "calendar").font(.subheadline).foregroundStyle(.secondary)
-                }
-                .buttonStyle(.plain)
-                .disabled(!mayEdit)
-                .accessibilityLabel("Due " + TodoFormat.spoken(at))
-                .accessibilityIdentifier("todo-due")
+            // the due date is a line under the title (TodoTitleBlock); ⋯ changes it
+            if t.due != nil {
             } else if pulled && mayEdit {
                 Button(action: due) { Label("Add a due date", systemImage: "calendar.badge.plus").font(.subheadline) }
                     .buttonStyle(.borderless)

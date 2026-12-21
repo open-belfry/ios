@@ -434,7 +434,7 @@ struct ConvTodosPulled: View {
         if t.everybody {
             // CH-118: each person's own done
             if t.done { return "Everybody · you did it " + ConvTodoWords.clock(t.doneAt) }
-            return "Everybody" + (t.doneBy.isEmpty ? "" : " · \(t.doneBy.count) done") + (t.due.map { " · due " + ConvTodoWords.dueWords($0) } ?? "")
+            return model.derive.everybodyWords(t, in: r.group) + (t.due.map { " · due " + ConvTodoWords.dueWords($0) } ?? "")
         }
         guard let a = t.assignee else { return t.done ? "done " + ConvTodoWords.clock(t.doneAt) : "Nobody yet" }
         var s = a == model.me ? "You" : model.firstName(a)
@@ -1099,7 +1099,8 @@ struct ConvTodoScreen: View {
         .listStyle(.plain)
         .environment(\.defaultMinListRowHeight, 10)
         .scrollDismissesKeyboard(.interactively)
-        .safeAreaInset(edge: .top, spacing: 0) { TodoTitleBlock(t: t, group: AppModel.convPlace(conv), who: ConvTodoWords.state(model, t, agent: agent, since: ConvTodoWords.since(steps, t))) }
+        .safeAreaInset(edge: .top, spacing: 0) { TodoTitleBlock(t: t, group: AppModel.convPlace(conv), who: ConvTodoWords.state(model, t, agent: agent, since: ConvTodoWords.since(steps, t)),
+                           info: TodoTitleBlock.info(due: t.due, place: nil)) }
         .safeAreaInset(edge: .bottom, spacing: 0) {
             // the one composer with its ＋ (CH-111; no audio: as a channel's to-do comment)
             Composer(group: "", placeholder: "Comment", threadMode: true, draftKey: "todo:d:\(conv):\(t.id)", typing: false,

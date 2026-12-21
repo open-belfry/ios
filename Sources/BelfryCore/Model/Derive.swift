@@ -1952,9 +1952,19 @@ public final class Derive {
         return "To do"
     }
 
+    /// An everybody's to-do, in words (CH-118; the lead, 21 Dec, the same on Android): a closed or
+    /// private group knows its people (its 39002 members): "Everybody · 2 of 4 done"; an open
+    /// channel has no total: "Everybody · 2 done" ("Everybody" while nobody has).
+    public func everybodyWords(_ t: TodoTask, in groupId: String) -> String {
+        if let g = group(groupId), g.isPod || g.closed || g.isPrivate, !g.members.isEmpty {
+            return "Everybody · \(t.doneBy.keys.filter { g.members.contains($0) }.count) of \(g.members.count) done"
+        }
+        return "Everybody" + (t.doneBy.isEmpty ? "" : " · \(t.doneBy.count) done")
+    }
+
     /// Who is on a to-do, as the pull-down says it.
-    public func todoWho(_ t: TodoTask) -> String {
-        if t.everybody { return "Everybody" + (t.doneBy.isEmpty ? "" : " · \(t.doneBy.count) done") }
+    public func todoWho(_ t: TodoTask, in groupId: String = "") -> String {
+        if t.everybody { return everybodyWords(t, in: groupId) }
         guard let a = t.assignee else { return "Nobody on it yet" }
         let who = a == me ? "You are on it" : displayName(a) + " is on it"
         guard let by = t.assignedBy, by != a else { return who }

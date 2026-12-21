@@ -152,6 +152,8 @@ final class TodoEverybodyTests: XCTestCase {
         let d = Derive(events: [task, give, done], me: A)
         XCTAssertEqual(d.todoLines("g", task.id).map(\.what), [.made(from: nil), .everybody, .done])
         XCTAssertEqual(d.todoLines("g", task.id).last?.author, B)
+        // an open channel has no total
+        XCTAssertEqual(d.everybodyWords(try XCTUnwrap(d.tasks("g").first), in: "g"), "Everybody · 1 done")
     }
 }
 
