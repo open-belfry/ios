@@ -71,6 +71,7 @@ struct ChannelPlaceView: View {
             case .members: ChannelMembersScreen(id: id)
             case .emails: EmailsScreen(id: id) { tid in go(.thread(tid)) }
             case .unverified: UnverifiedScreen(id: id)
+            case .files: FilesScreen(id: id) // CH-122: its own scroll view (an edge-to-edge grid)
             default: list
             }
         }
@@ -150,7 +151,7 @@ struct ChannelPlaceView: View {
             case .proposals: ProposalsSection(id: id)
             case .todos: EmptyView() // `todosColumn`
             case .photos: PhotosSection(id: id)
-            case .files: FilesTab(id: id)
+            case .files: EmptyView() // `FilesScreen`
             case .groups: GroupsSection(id: id)
             case .topics: TopicsSection(id: id, topic: Binding(get: { nil }, set: { if let t = $0 { filter(t) } }), done: {})
             case .notifications: FollowBell(id: id)

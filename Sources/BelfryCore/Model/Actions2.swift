@@ -199,7 +199,7 @@ public extension Actions {
     /// A 9002 that changes only what is given and keeps the rest of G's metadata (the relay
     /// replaces the whole metadata on each 9002: one with only a name dropped closed / prompt /
     /// vouches / picture).
-    static func groupMeta(_ g: Group, name: String? = nil, about: String? = nil, picture: String? = nil, closed: Bool? = nil, prompt: String? = nil, archived: Bool? = nil, vouches: Int? = nil, isPrivate: Bool? = nil) -> Draft {
+    static func groupMeta(_ g: Group, name: String? = nil, about: String? = nil, picture: String? = nil, closed: Bool? = nil, prompt: String? = nil, archived: Bool? = nil, vouches: Int? = nil, isPrivate: Bool? = nil, tags newTags: [String]? = nil) -> Draft {
         // a name not known here is left out, never written as "" or the id (Xavier 2026-11-18)
         let n = name ?? g.name
         var tags: [Tag] = [["h", g.id]] + (n.isEmpty ? [] : [["name", PlaceNames.wire(id: g.id, name: n)]]) + [["about", about ?? g.about]]
@@ -219,6 +219,11 @@ public extension Actions {
         if let isPrivate {
             extra.removeAll { $0 == ["private"] || $0 == ["public"] }
             tags.append([isPrivate ? "private" : "public"])
+        }
+        // CH-123: the group's hashtags; kept (they are in `extra`) unless they are being changed
+        if let newTags {
+            extra.removeAll { $0.first == "t" }
+            tags += GroupTags.clean(newTags).map { ["t", $0] }
         }
         tags += extra // what the relay's copy holds that this app doesn't model (web metaTags)
         return Draft(kind: 9002, tags: tags)
@@ -570,4 +575,16 @@ public enum EventActions {
 
     /// Make someone a co-host: an admin of the event's group.
     public static func addCoHost(_ e: CalEvent, pubkey: String) -> Draft { Draft(kind: 9000, tags: [["h", e.groupId], ["p", pubkey, "admin"]]) }
+}
+
+/// EV-93: a meeting's or an event's video link is any https address (the belfry's Jitsi link is
+/// only the proposal); stored where it always was.
+public enum VideoLink {
+    public static let refusal = "The video link must start with https://"
+    public static func ok(_ s: String) -> Bool {
+        let t = s.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard t.count <= 2000, !t.contains(where: { $0.isWhitespace }), let u = URL(string: t),
+              u.scheme?.lowercased() == "https", let h = u.host, h.contains("."), !h.hasPrefix("."), !h.hasSuffix(".") else { return false }
+        return true
+    }
 }

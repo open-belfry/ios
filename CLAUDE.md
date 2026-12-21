@@ -558,3 +558,12 @@ show the sign-in's code screen / the older-belfry state with made-up values (not
   `Actions.assignEverybody`, `vectors/todo-everybody.json` ours); a profile's picture opens the
   `Lightbox(tapCloses:)`; "Message" pushes the conversation where you are; `AppGroupContext` at the
   top of an application's / hosts' group.
+
+- 2026-12-21 night (Xavier's second round of the day; SPEC 19.86): `faceOpens` (Kit) on every message
+  face; `Links.shown` for bare addresses; a place of the pull-down is pushed with the menu left open
+  and `ChannelView` goes to its end only when it opens (`opened`); `FilesScreen.swift` (chips, the
+  square grid, ⋯ with the drop box links; `FilesTab` is gone); a new meeting's video link is a field
+  (`VideoLink`); a group's hashtags (`GroupTags`, `Group.tags`, `Actions.groupMeta(tags:)`,
+  `editGroupMeta(tags:)`), the Groups chips (`FilterChip` / `FilterChipRow` in Kit, also Files);
+  `Group.parentAssumed / knownParent` and `Derive.appGroupEvent` (EV-97). Screens `filesimages`,
+  `photos`, `groupstag`; `files` now opens Files (it opened Photos).

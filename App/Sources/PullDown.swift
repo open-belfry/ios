@@ -332,7 +332,7 @@ struct PullDownList: View {
                 }
                 Color.clear.frame(height: 8)
                 // EV-96: an application's or a hosts' group has no "Group in Townsquare" row
-                if let g, let p = g.parent, let parent = model.group(p), !AppGroups.isAppGroup(id) {
+                if let g, let p = g.isPod ? g.knownParent : g.parent, let parent = model.group(p), !AppGroups.isAppGroup(id) {
                     PDRow(symbol: "arrow.up.left", title: (g.isProposal ? "Proposal in " : "Group in ") + parent.label) { dismiss(); openChannel(p, nil) }
                     PDDivider()
                 }

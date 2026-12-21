@@ -152,7 +152,7 @@ struct MailEntryRow: View {
         let out = it.dir == .outgoing
         let text = it.m.body.isEmpty ? it.m.text : it.m.body
         HStack(alignment: .top, spacing: 10) {
-            if out, let by = it.by { Avatar(pubkey: by, size: 36) } else { SenderFace(address: it.address, name: it.name.isEmpty ? nil : it.name, unverified: !it.verified, size: 36) }
+            if out, let by = it.by { Avatar(pubkey: by, size: 36).faceOpens(by) } else { SenderFace(address: it.address, name: it.name.isEmpty ? nil : it.name, unverified: !it.verified, size: 36) }
             VStack(alignment: .leading, spacing: 2) {
                 HStack(alignment: .firstTextBaseline, spacing: 6) {
                     Text(who).font(.body.weight(.semibold)).lineLimit(1)
@@ -202,7 +202,7 @@ struct MailTeamRow: View {
     let onHold: () -> Void
     var body: some View {
         HStack(alignment: .top, spacing: 10) {
-            Avatar(pubkey: r.ev.pubkey, size: 36)
+            Avatar(pubkey: r.ev.pubkey, size: 36).faceOpens(r.ev.pubkey)
             VStack(alignment: .leading, spacing: 2) {
                 HStack(alignment: .firstTextBaseline, spacing: 6) {
                     Text(model.name(r.ev.pubkey)).font(.body.weight(.semibold)).lineLimit(1)

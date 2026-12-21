@@ -129,48 +129,6 @@ struct MembersTab: View {
     }
 }
 
-struct FilesTab: View {
-    @EnvironmentObject var model: AppModel
-    let id: String
-    @State private var drop = false
-
-    var body: some View {
-        let d = model.derive
-        let files = d.files(id)
-        let photos = files.filter(\.isImage)
-        let others = files.filter { !$0.isImage }
-        let links = d.dropLinks(id, now: .now)
-        Section("Drop box links") {
-            if !model.locked(id) {
-                Button { drop = true } label: { ActionRow(icon: "tray.and.arrow.down", title: "New drop box link", detail: "Anyone with the link can add photos and files here") }
-            }
-            ForEach(links) { l in
-                HStack {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(d.dropURL(l.token)).font(.caption.monospaced()).lineLimit(1).textSelection(.enabled)
-                        Text("\(l.login ? "Signed-in people" : "Anyone") · until \(Date(timeIntervalSince1970: TimeInterval(l.expires)).formatted(date: .abbreviated, time: .shortened))")
-                            .font(.caption2).foregroundStyle(.secondary)
-                    }
-                    Spacer()
-                    if l.author == model.me && !model.locked(id) { BusyButton("End", role: .destructive) { model.endDropLink(l) }.font(.caption).buttonStyle(.borderless) }
-                }
-            }
-        }
-        // on the drop box section itself: an empty Section is never drawn, nor a sheet hung on it
-        // (a probable fix for "New drop box link" doing nothing, seen only in screenshot runs)
-        .sheet(isPresented: $drop) { DropLinkSheet(id: id) }
-        Section("Photos") {
-            if photos.isEmpty { Text("No photos yet.").foregroundStyle(.secondary) }
-            LazyVGrid(columns: [GridItem(.adaptive(minimum: 96), spacing: 6)], spacing: 6) {
-                ForEach(photos, id: \.url) { MediaView(media: $0).frame(width: 96, height: 96).clipped() }
-            }
-        }
-        if !others.isEmpty {
-            Section("Files") { ForEach(others, id: \.url) { MediaView(media: $0) } }
-        }
-    }
-}
-
 /// A new drop box link: how long (1 day / 1 week / 1 month), who (anyone / signed in), then its QR.
 struct DropLinkSheet: View {
     @EnvironmentObject var model: AppModel
@@ -219,6 +177,8 @@ struct SettingsTab: View {
     @State private var prompt = ""
     @State private var loaded = false
     @State private var saved = false
+    /// CH-123: the group's hashtags as typed ("garden, tools")
+    @State private var tagsText = ""
     /// The printed card this group or topic was started from (its stewards and the belfry's admins).
     @State private var card: CardOfGroup?
     /// Who reads it (channels: members only / public / closed; SPEC 19.38)
@@ -244,6 +204,7 @@ struct SettingsTab: View {
             closed = g.closed
             prompt = g.prompt ?? ""
             vouches = g.vouches
+            tagsText = GroupTags.field(g.tags)
             access = model.derive.channelAccess(g)
             join = g.isPrivate ? .private : g.closed ? .closed : .open
             // a group's page: public or members only (closed or not is "Who can join")
@@ -261,6 +222,18 @@ struct SettingsTab: View {
         Section("Description") { TextField("What is it about? (Markdown)", text: $about, axis: .vertical).lineLimit(3...8).font(.body) }
         // a private group stays private: only invited people, nothing to choose and no question
         // (one-shape.md "Groups: open, closed, private")
+        if g?.isPod == true, !AppGroups.isAppGroup(id) {
+            // CH-123 (Xavier, 21 Dec): a group's hashtags, the Groups screen filters by them
+            Section {
+                TextField("garden, tools", text: $tagsText).font(.body)
+                    .textInputAutocapitalization(.never).autocorrectionDisabled()
+                    .accessibilityLabel("Tags")
+                    .accessibilityIdentifier("group-tags")
+            } header: { Text("Tags") } footer: {
+                let n = GroupTags.typed(tagsText).count
+                Text((n == GroupTags.max ? "Ten at most. " : "Words apart by commas, ten at most. ") + GroupTags.note)
+            }
+        }
         if g?.isPod == true {
             // a group: the same three choices as the New group form (board groups/settings-closed)
             Section("Who can join") {
@@ -347,8 +320,10 @@ struct SettingsTab: View {
                 if g?.isPod == true {
                     // Open = open + public; Closed = closed + public (its question, who accepts);
                     // Private = closed + private
+                    let typed = GroupTags.typed(tagsText)
                     model.editGroupMeta(id, name: n, about: a, closed: join != .open, prompt: join == .closed ? prompt : "",
-                                        vouches: join == .closed ? vouches : 0, isPrivate: join == .private)
+                                        vouches: join == .closed ? vouches : 0, isPrivate: join == .private,
+                                        tags: AppGroups.isAppGroup(id) || typed == (g?.tags ?? []) ? nil : typed)
                 } else if let g, g.type == .channel, (access == .closed) != g.closed {
                     // closed or open again (one 9002 with the name and description)
                     model.editGroupMeta(id, name: n, about: a, closed: access == .closed, prompt: g.prompt ?? "")

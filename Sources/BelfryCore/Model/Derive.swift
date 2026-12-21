@@ -132,6 +132,12 @@ public struct Group: Identifiable, Hashable, Sendable {
     /// Tags of the relay's latest copy of the metadata (39000) this app doesn't model; every
     /// 9002 keeps them (zooid replaces the whole metadata with each 9002; web actions.metaTags).
     public var metaExtra: [Tag] = []
+    /// `parent` is only where the group is listed (nothing said where it belongs): never shown.
+    public var parentAssumed = false
+    /// The parent people are told about (EV-97): nil when it is not known.
+    public var knownParent: String? { parentAssumed ? nil : parent }
+    /// The group's hashtags (CH-123): the `t` tags of its current metadata, cleaned.
+    public var tags: [String] { GroupTags.clean(metaExtra.filter { $0.count >= 2 && $0[0] == "t" }.map { $0[1] }) }
     /// The name its metadata gives, before the on-brand names (SPEC 19.31); empty if none.
     public var rawName = ""
 
@@ -914,7 +920,14 @@ public final class Derive {
             if let i = idxById[sub], groups[i].parent == nil { groups[i].parent = h }
         }
         for i in groups.indices {
-            if (groups[i].isPod || groups[i].isProposal) && groups[i].parent == nil { groups[i].parent = generalId }
+            // EV-97 (Xavier, 21 Dec: "They should be in the event they refer to"): an application's
+            // thread and a hosts' group belong to their event (their record), never to the Townsquare.
+            // The others keep `general` as the place they are LISTED under when nothing announced
+            // them, but that is not known: `parentAssumed`, and no screen says "in Townsquare" for it.
+            if (groups[i].isPod || groups[i].isProposal) && groups[i].parent == nil && !AppGroups.isAppGroup(groups[i].id) {
+                groups[i].parent = generalId
+                groups[i].parentAssumed = true
+            }
             if ctx.placeNames, let n = PlaceNames.display(id: groups[i].id, name: groups[i].name) { groups[i].name = n }
             // EV-94: an application's thread / a hosts' group reads by its record, never by the relay's word
             if AppGroups.isAppGroup(groups[i].id) {

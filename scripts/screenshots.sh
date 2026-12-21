@@ -241,6 +241,7 @@ shot 136-group-new groupnew light
 shot 136b-group-new-dark groupnew dark
 shot 136c-group-new-pick groupnewpick light
 shot 102b-groups-all groupsall light
+shot 102d-groups-tag groupstag light
 shot 102c-groups-dark groups dark
 shot 103-create create light
 shot 103b-create-dark create dark
@@ -502,6 +503,8 @@ shot 25-me me light
 shot 26-members members light
 shot 27-todos todos light
 shot 28-files files light
+shot 28b-files-images filesimages light
+shot 28c-files-dark files dark
 shot 31-all-events events light
 shot 32-event-host eventhost light
 shot 33-event-form eventform light

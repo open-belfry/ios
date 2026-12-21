@@ -70,3 +70,62 @@ public enum AppGroupWords {
         return "\(name) applied to \(ev). This group is for the co-hosts of this event to talk privately with the applicant."
     }
 }
+
+/// A group's hashtags (CH-123, Xavier 21 Dec): `["t", word]` on its metadata (39000 / 9002; the
+/// belfry's `/group-meta` `tags` for a steward by role). Lower case, no `#`, spaces as `-`, at most
+/// 30 characters each and 10 in all. Every member of the belfry can read them, a private group's too.
+public enum GroupTags {
+    public static let max = 10
+    public static let length = 30
+    public static let note = "Every member can see these tags."
+    /// The chip of application threads (EV-94); never on the wire.
+    public static let applications = "applications"
+
+    public static func word(_ raw: String) -> String {
+        var s = raw.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        while s.hasPrefix("#") { s.removeFirst() }
+        s = s.split(whereSeparator: { $0.isWhitespace }).joined(separator: "-")
+        return String(s.prefix(length))
+    }
+    public static func clean(_ raw: [String]) -> [String] {
+        var seen = Set<String>(), out = [String]()
+        for r in raw {
+            let w = word(r)
+            if w.isEmpty || !seen.insert(w).inserted { continue }
+            out.append(w)
+            if out.count == max { break }
+        }
+        return out
+    }
+    /// What a person typed in the settings' field: words apart by commas (or new lines).
+    public static func typed(_ text: String) -> [String] {
+        clean(text.split(whereSeparator: { $0 == "," || $0.isNewline }).map(String.init))
+    }
+    public static func field(_ tags: [String]) -> String { tags.joined(separator: ", ") }
+
+    /// The Groups screen's chips after All: Applications when there is one, then the other tags in
+    /// use, the most used first (then by name). TAGS: each listed group's tags.
+    public static func chips(_ tags: [[String]]) -> [String] {
+        var n = [String: Int]()
+        for t in tags { for w in Set(t) { n[w, default: 0] += 1 } }
+        let rest = n.keys.filter { $0 != applications }.sorted { (n[$0]!, $1) > (n[$1]!, $0) }
+        return (n[applications] != nil ? [applications] : []) + rest
+    }
+    public static func title(_ tag: String) -> String { tag == applications ? "Applications" : "#" + tag }
+}
+
+extension Derive {
+    /// The tags a group is filtered by: its own (CH-123), and for an application's thread
+    /// "applications" and its event's link, for a hosts' group its event's link (EV-94: worked out
+    /// here, never on the wire).
+    public func groupTags(_ g: Group) -> [String] {
+        guard AppGroups.isAppGroup(g.id) else { return g.tags }
+        let ev = ctx.appGroups[g.id].map { GroupTags.word($0.link) } ?? ""
+        return (AppGroups.isThread(g.id) ? [GroupTags.applications] : []) + (ev.isEmpty ? [] : [ev])
+    }
+    /// "in <event>" of an application's thread or a hosts' group (EV-97); nil while the record is not known.
+    public func appGroupEvent(_ id: String) -> AppGroup? {
+        guard AppGroups.isAppGroup(id), let r = ctx.appGroups[id], !r.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return nil }
+        return r
+    }
+}

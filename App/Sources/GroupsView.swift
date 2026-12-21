@@ -1,38 +1,37 @@
 import BelfryCore
 import SwiftUI
 
-// Groups (2026-11-16, board iOS-CalGroups): My groups (default: the ones I joined) · Active (mine
-// with activity in the last 30 days) · All (every group of the belfry; the ones I'm not in show
-// Join, or "by application" for a closed one). Newest activity first; the shape is today's (a
-// side per member). A tap pushes the group's chat (or its page when I'm not in it). Archived
-// stays one row at the end.
-
-enum GroupsList: String, CaseIterable, Hashable {
-    case mine, active, all
-    var title: String { self == .mine ? "My groups" : self == .active ? "Active" : "All" }
-}
+// Groups (2026-11-16, board iOS-CalGroups; chips since 2026-12-21, CH-123 and EV-94): chips as in
+// the Messages list: All, Applications (only when there is one), then the other tags in use. All is
+// every group of the belfry, mine first (the ones I'm not in show Join, or "by application" for a
+// closed one), newest activity first. A tap pushes the group's chat (or its page when I'm not in
+// it). Archived stays one row at the end.
 
 struct GroupsView: View {
     @EnvironmentObject var model: AppModel
-    @State private var list = GroupsList.mine
+    /// "" = All, else a tag.
+    @State private var tag = ""
 
     var body: some View {
         let _ = model.version
         let d = model.derive
-        let groups = rows(list)
+        let all = everything()
+        let chips = GroupTags.chips(all.map(\.tags))
+        let picked = chips.contains(tag) ? tag : ""
+        let groups = picked.isEmpty ? all.map(\.group) : all.filter { $0.tags.contains(picked) }.map(\.group)
         let archived = d.myArchived()
         List {
-            Section {
-                Picker("Which groups", selection: $list) {
-                    ForEach(GroupsList.allCases, id: \.self) { Text($0.title).tag($0) }
+            if !chips.isEmpty {
+                Section {
+                    FilterChipRow(chips: [(key: "", title: "All", id: "groups-chip-all")] + chips.map { (key: $0, title: GroupTags.title($0), id: "groups-chip-" + $0) },
+                                  picked: Binding(get: { picked }, set: { tag = $0 }))
+                        .listRowBackground(Color.clear)
+                        .listRowInsets(EdgeInsets(top: 4, leading: 0, bottom: 4, trailing: 0))
                 }
-                .pickerStyle(.segmented)
-                .listRowBackground(Color.clear)
-                .listRowInsets(EdgeInsets(top: 4, leading: 16, bottom: 4, trailing: 16))
             }
             Section {
                 if groups.isEmpty {
-                    Text(empty).font(.subheadline).foregroundStyle(.secondary).padding(.vertical, 8)
+                    Text("No groups yet. Make the first one with ＋.").font(.subheadline).foregroundStyle(.secondary).padding(.vertical, 8)
                 }
                 ForEach(groups) { g in GroupRow(group: g) }
             }
@@ -58,30 +57,17 @@ struct GroupsView: View {
             }
         }
         .refreshable { await model.refresh() }
-        .onAppear { if model.launch.screen == "groupsall" { list = .all } }
+        .onAppear { if model.launch.screen == "groupstag" { tag = "garden" } }
     }
 
-    private var empty: String {
-        switch list {
-        case .mine: return "You're in no group yet. All shows the belfry's groups."
-        case .active: return "None of your groups had news this month."
-        case .all: return "No groups yet. Make the first one with ＋."
-        }
-    }
-
-    private func rows(_ l: GroupsList) -> [Channel] {
+    /// Every group with its tags: mine first, then newest activity first.
+    private func everything() -> [(group: Channel, tags: [String])] {
         let d = model.derive
         let me = model.me
-        let pods = d.groups().filter { $0.isPod }
-        let mine = pods.filter { $0.members.contains(me) || $0.admins.contains(me) }
-        let since = Int.now - activeDays * 86400
-        let out: [Channel]
-        switch l {
-        case .mine: out = mine
-        case .active: out = mine.filter { $0.lastActivity >= since }
-        case .all: out = pods
-        }
-        return out.sorted { $0.lastActivity > $1.lastActivity }
+        func mine(_ g: Channel) -> Bool { g.members.contains(me) || g.admins.contains(me) }
+        return d.groups().filter { $0.isPod }
+            .sorted { a, b in mine(a) != mine(b) ? mine(a) : a.lastActivity > b.lastActivity }
+            .map { ($0, d.groupTags($0)) }
     }
 }
 
@@ -111,7 +97,10 @@ private struct GroupRow: View {
 
     private func line(joined: Bool) -> String {
         var parts = [String]()
-        if let p = group.parent, let g = model.group(p), g.named { parts.append(g.name) }
+        // EV-97: an application's thread and a hosts' group are in their event; a parent that is
+        // not known is not shown (never an assumed Townsquare)
+        if let ev = model.derive.appGroupEvent(group.id) { parts.append("in " + ev.title) }
+        else if let p = group.knownParent, let g = model.group(p), g.named { parts.append(g.name) }
         let n = group.members.count
         parts.append(n == 1 ? "1 member" : "\(n) members")
         if group.closed && !joined { parts.append("by application") }

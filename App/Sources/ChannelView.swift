@@ -184,9 +184,12 @@ struct ChannelView: View {
                 if let focus {
                     pendingFocus = focus
                     tryJump(rows: rows, proxy)
-                } else {
+                } else if !opened {
+                    // UI-99: only when the channel opens. Back from a screen pushed over it (a place
+                    // of the pull-down, a thread, a profile) the feed is where it was left.
                     toEnd(proxy)
                 }
+                opened = true
                 applyLaunch()
                 if pendingThreadLaunch { openBusiestThread(proxy) }
             }
@@ -322,7 +325,8 @@ struct ChannelView: View {
         .overlay(alignment: .top) {
             if !embedded {
             PullDownPanel(id: id, level: $pull, topic: $topic,
-                          openPlace: { p in closePull(); if p == .notifications { hideKeyboard(); notify = true } else { place = p } },
+                          // UI-99 (Xavier, 21 Dec): the menu stays open under the screen it pushed; back shows it again
+                          openPlace: { p in if p == .notifications { hideKeyboard(); notify = true } else { place = p } },
                           showMessage: { mid in closePull(); scrollTarget = mid })
             }
         }
@@ -409,7 +413,7 @@ struct ChannelView: View {
                 }
         }
         .navigationDestination(item: $place) { p in
-            ChannelPlaceView(id: id, place: p, go: { g in back(to: g) }, filter: { t in place = nil; withAnimation { topic = t } }).overRoot()
+            ChannelPlaceView(id: id, place: p, go: { g in back(to: g) }, filter: { t in place = nil; closePull(); withAnimation { topic = t } }).overRoot()
         }
         .environment(\.messageMenu, MessageMenuHandlers(
             reply: { m in thread = ThreadRoute(group: id, root: Derive.rootOf(m.ev) ?? m.id, reply: true) },
@@ -481,6 +485,7 @@ struct ChannelView: View {
 
     func back(to g: LogGo) {
         place = nil
+        closePull() // going to a message or a thread: the menu is not what they came back for
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) {
             switch g {
             case .message(let mid): scrollTarget = mid
@@ -492,6 +497,8 @@ struct ChannelView: View {
     }
 
     /// The pull-down opens as tall as its menu (up to the screen): a menu cut at half hid its rows.
+    /// The channel has been on screen once (its feed went to its end then, and not again).
+    @State private var opened = false
     func openPull() { hideKeyboard(); withAnimation(.snappy(duration: 0.3)) { pull = .full } }
     func closePull() { withAnimation(.snappy(duration: 0.25)) { pull = .closed } }
     func togglePull() { if pull == .closed { openPull() } else { closePull() } }
@@ -574,7 +581,8 @@ struct ChannelView: View {
         case "details": DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { openPull() }
         case "members", "membersinvitech": DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { place = .members }
         case "todos", "todo", "todoassign": DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { place = .todos }
-        case "files": DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { place = .photos }
+        case "photos": DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { place = .photos }
+        case "files", "filesimages": DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { place = .files }
         case "log": DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { place = .log }
         case "chsettings", "chsettingsend", "chvisibility", "chpublic", "channelpin": DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { place = .settings }
         case "closedrequests": DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { place = .members }

@@ -162,7 +162,7 @@ struct ChannelSearch: View {
                         ForEach(hits, id: \.m.id) { h in
                             Button { open(h.groupId, h.m.id) } label: {
                                 HStack(alignment: .top, spacing: 10) {
-                                    Avatar(pubkey: h.m.pubkey, size: 30)
+                                    Avatar(pubkey: h.m.pubkey, size: 30).faceOpens(h.m.pubkey)
                                     VStack(alignment: .leading, spacing: 2) {
                                         HStack {
                                             Text(model.name(h.m.pubkey)).font(.subheadline.bold())

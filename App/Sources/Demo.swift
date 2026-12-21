@@ -101,8 +101,9 @@ enum Demo {
         evs.append(ev(you, 0, now - 30 * day, [], "{\"name\":\"Sam Rivera\",\"nip05\":\"sam@demo.belfry.sh\"}"))
         for (k, n) in people { evs.append(ev(ps[k]!, 0, now - 30 * day, [], "{\"name\":\"\(n)\",\"nip05\":\"\(k)@demo.belfry.sh\"}")) }
         let all = [me] + people.map { ps[$0.0]!.pubkey }
-        func channel(_ id: String, _ name: String, _ about: String, admins: [String], members: [String], at: Int) {
-            evs.append(ev(relay, 39000, at, [["d", id], ["name", name], ["about", about]]))
+        func channel(_ id: String, _ name: String, _ about: String, admins: [String], members: [String], at: Int, tags: [String] = []) {
+            // CH-123: a group's hashtags ride on its metadata
+            evs.append(ev(relay, 39000, at, [["d", id], ["name", name], ["about", about]] + tags.map { ["t", $0] }))
             evs.append(ev(relay, 39001, at, [["d", id]] + admins.map { ["p", $0, "admin"] }))
             evs.append(ev(relay, 39002, at, [["d", id]] + members.map { ["p", $0] }))
         }
@@ -242,8 +243,8 @@ enum Demo {
                       "Read the roof quote and tell Emma which of the three offers the hall should take before Friday\n" + quote))
         let pod = "pod-seed-swap-5e1d"
         evs.append(ev(ps["ben"]!, 9007, now - 6 * day, [["h", pod]]))
-        evs.append(ev(ps["ben"]!, 9002, now - 6 * day, [["h", pod], ["name", "Seed swap"], ["about", "Saving and swapping seeds"], ["closed"], ["prompt", "Which seeds would you bring?"]]))
-        channel(pod, "Seed swap", "Saving and swapping seeds", admins: [ps["ben"]!.pubkey], members: [ps["ben"]!.pubkey, ps["chloe"]!.pubkey, ps["emma"]!.pubkey, ps["dev"]!.pubkey], at: now - 6 * day)
+        evs.append(ev(ps["ben"]!, 9002, now - 6 * day, [["h", pod], ["name", "Seed swap"], ["about", "Saving and swapping seeds"], ["closed"], ["prompt", "Which seeds would you bring?"], ["t", "garden"], ["t", "seeds"]]))
+        channel(pod, "Seed swap", "Saving and swapping seeds", admins: [ps["ben"]!.pubkey], members: [ps["ben"]!.pubkey, ps["chloe"]!.pubkey, ps["emma"]!.pubkey, ps["dev"]!.pubkey], at: now - 6 * day, tags: ["garden", "seeds"])
         msg(ps["ben"]!, "general", now - 6 * day, "⬡ New group: Seed swap · Saving and swapping seeds")
         evs[evs.count - 1] = ev(ps["ben"]!, 9, now - 6 * day, [["h", "general"], ["pod", pod]], "⬡ New group: Seed swap · Saving and swapping seeds")
         msg(ps["chloe"]!, pod, now - 5 * day, "I have three kinds of beans to share 🫘")
@@ -403,9 +404,9 @@ enum Demo {
         msg(ps["emma"]!, "proposals", now - 2 * day, "Quiet hours are up for a vote in their own proposal.")
         let crew = "pod-garden-crew-8a1c"
         evs.append(ev(ps["ben"]!, 9007, now - 8 * day, [["h", crew]]))
-        evs.append(ev(ps["ben"]!, 9002, now - 8 * day, [["h", crew], ["name", "Garden crew"], ["about", "The people who keep the beds alive"], ["open"]]))
+        evs.append(ev(ps["ben"]!, 9002, now - 8 * day, [["h", crew], ["name", "Garden crew"], ["about", "The people who keep the beds alive"], ["open"], ["t", "garden"]]))
         channel(crew, "Garden crew", "The people who keep the beds alive", admins: [ps["ben"]!.pubkey],
-                members: [me, ps["ben"]!.pubkey, ps["chloe"]!.pubkey, ps["ana"]!.pubkey], at: now - 8 * day)
+                members: [me, ps["ben"]!.pubkey, ps["chloe"]!.pubkey, ps["ana"]!.pubkey], at: now - 8 * day, tags: ["garden"])
         evs.append(ev(ps["ben"]!, 9, now - 8 * day, [["h", "garden-3f2a"], ["pod", crew]], "⬡ New group: Garden crew · The people who keep the beds alive"))
         msg(ps["chloe"]!, crew, now - 3 * 3600, "Who waters on Sunday?")
         msg(ps["ben"]!, crew, now - 2 * 3600, "I'll bring the compost sieve on Saturday")

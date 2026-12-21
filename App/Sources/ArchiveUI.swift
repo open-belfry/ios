@@ -187,7 +187,8 @@ struct ArchivedScreen: View {
 
     private func line(_ g: Channel) -> String {
         var s = g.isPod ? "Group" : "Channel"
-        if let p = g.parent, g.isPod, let parent = model.group(p) { s += " in " + parent.label }
+        if let ev = model.derive.appGroupEvent(g.id) { s += " in " + ev.title } // EV-97
+        else if let p = g.knownParent, g.isPod, let parent = model.group(p) { s += " in " + parent.label }
         if g.lastActivity > 0 { s += " · last message " + Format.short(g.lastActivity) }
         return s
     }

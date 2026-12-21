@@ -68,6 +68,9 @@ struct MarkdownText: View {
                 // this belfry's own link to a channel or an event, written bare: its name (SPEC 19.49)
                 if c == [.text(href)], let t = References.target(href, domain: model.config.domain) {
                     out += refName(t)
+                } else if c == [.text(href)] {
+                    // UI-98: a bare address reads as its site first, on one line
+                    out += MarkdownText.linked(AttributedString(Links.shown(href)), href)
                 } else {
                     out += MarkdownText.linked(attr(c), href)
                 }
@@ -155,7 +158,7 @@ struct MarkdownText: View {
         var at = 0
         for m in Links.urlRx.matches(text) {
             out += AttributedString(ns.substring(with: NSRange(location: at, length: m.range.location - at)))
-            out += linked(AttributedString(m.whole), m.whole)
+            out += linked(AttributedString(Links.shown(m.whole)), m.whole)
             at = m.range.location + m.range.length
         }
         out += AttributedString(ns.substring(from: at))

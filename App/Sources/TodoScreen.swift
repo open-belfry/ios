@@ -652,7 +652,7 @@ struct TodoLineRow: View {
 
     private func commentBody(_ text: String, reactions: [Reaction], m: Message?) -> some View {
             HStack(alignment: .top, spacing: 10) {
-                Avatar(pubkey: line.author, size: 32)
+                Avatar(pubkey: line.author, size: 32).faceOpens(line.author)
                 VStack(alignment: .leading, spacing: 2) {
                     HStack(spacing: 6) {
                         Text(who(line.author)).font(.subheadline.weight(.semibold))

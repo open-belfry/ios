@@ -30,7 +30,7 @@ struct GroupPage: View {
     private func page(_ g: Channel?, archived: Bool) -> some View {
             List {
                 if let g {
-                    let parent = g.parent.flatMap { model.group($0) }
+                    let parent = (g.isPod ? g.knownParent : g.parent).flatMap { model.group($0) } // EV-97: never an assumed Townsquare
                     Section {
                         VStack(alignment: .leading, spacing: 8) {
                             HStack(spacing: 10) {
@@ -103,7 +103,8 @@ struct GroupPage: View {
 
     private func subtitle(_ g: Channel, _ parent: Channel?) -> String {
         var s = "Group"
-        if let p = parent { s += " in " + p.label }
+        if let ev = model.derive.appGroupEvent(g.id) { s += " in " + ev.title } // EV-97
+        else if let p = parent { s += " in " + p.label }
         // an archived group takes nobody: no "open to members" (its banner says it is archived)
         if !g.archived { s += " · " + (g.closed ? "by application" : "open to members") }
         return s

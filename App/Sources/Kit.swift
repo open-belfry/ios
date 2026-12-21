@@ -309,3 +309,58 @@ private struct OverRoot: ViewModifier {
 extension View {
     func overRoot() -> some View { modifier(OverRoot()) }
 }
+
+/// CH-121 (Xavier, 21 Dec): a tap on a message's face opens that person's profile, in a thread, a
+/// to-do's feed and an e-mail thread as in a channel.
+private struct FaceOpens: ViewModifier {
+    @EnvironmentObject var model: AppModel
+    let pubkey: String
+    func body(content: Content) -> some View {
+        content
+            .contentShape(Circle())
+            .onTapGesture { hideKeyboard(); model.openProfile = pubkey }
+            .accessibilityAddTraits(.isButton)
+            .accessibilityHint("Opens the profile")
+    }
+}
+extension View {
+    func faceOpens(_ pubkey: String) -> some View { modifier(FaceOpens(pubkey: pubkey)) }
+}
+
+/// A filter chip as the Messages list has them (boards messages/filter-*): Groups (CH-123) and
+/// Files (CH-122) use the same.
+struct FilterChip: View {
+    let title: String
+    let on: Bool
+    let id: String
+    let pick: () -> Void
+    var body: some View {
+        Button(action: pick) {
+            Text(title).font(.subheadline.weight(on ? .semibold : .regular))
+                .foregroundStyle(on ? Color(.systemBackground) : Color.primary)
+                .lineLimit(1)
+                .padding(.horizontal, 14).frame(height: 32)
+                .background(on ? Color.primary : Color(.tertiarySystemFill), in: Capsule())
+                .contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(on ? .isSelected : [])
+        .accessibilityIdentifier(id)
+    }
+}
+
+/// A row of filter chips; more than fit scroll sideways inside the row (the screen never does).
+struct FilterChipRow<Key: Hashable>: View {
+    let chips: [(key: Key, title: String, id: String)]
+    @Binding var picked: Key
+    var body: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 8) {
+                ForEach(Array(chips.enumerated()), id: \.offset) { _, c in
+                    FilterChip(title: c.title, on: picked == c.key, id: c.id) { picked = c.key }
+                }
+            }
+            .padding(.horizontal, 16)
+        }
+    }
+}

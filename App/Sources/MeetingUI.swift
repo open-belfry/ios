@@ -77,10 +77,15 @@ struct MeetingFormSheet: View {
                         Button { online = Actions.jitsiLink(topic.isEmpty ? "meeting" : topic) } label: { Label("Add a video link", systemImage: "video") }
                             .accessibilityIdentifier("meeting-video-add")
                     } else {
+                        // EV-93 (Xavier, 18 and 21 Dec): the link is a field holding the belfry's
+                        // proposal (Jitsi); any https link replaces it (Zoom, Google Meet…)
                         HStack(spacing: 8) {
                             Image(systemName: "video").foregroundStyle(.secondary)
-                            Text(online).font(.subheadline).lineLimit(1).truncationMode(.middle)
-                            Spacer(minLength: 4)
+                            TextField("https://…", text: $online).font(.body)
+                                .keyboardType(.URL).textInputAutocapitalization(.never).autocorrectionDisabled()
+                                .textContentType(.URL)
+                                .accessibilityLabel("Video link")
+                                .accessibilityIdentifier("meeting-video-field")
                             Button { online = "" } label: {
                                 Image(systemName: "xmark.circle.fill").foregroundStyle(.tertiary).frame(width: 32, height: 32).contentShape(Rectangle())
                             }
@@ -179,11 +184,13 @@ struct MeetingFormSheet: View {
 
     private func create() async {
         error = nil
+        let link = online.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !link.isEmpty, !VideoLink.ok(link) { error = VideoLink.refusal; return }
         var m = MeetingForm(topic: topic, start: Int(start.timeIntervalSince1970))
         m.people = people
         m.minutes = minutes
         m.place = place
-        m.online = online
+        m.online = link
         m.tz = TimeZone.current.identifier
         let (d, x) = await model.createMeeting(m, named: named, channel: channel)
         Drafts.setForm(formKey, [:])

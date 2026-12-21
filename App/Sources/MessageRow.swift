@@ -522,7 +522,7 @@ struct ReplyRow: View {
     var body: some View {
         HStack(alignment: .top, spacing: 8) {
             // a reply reads like any message: the same sizes (Xavier, 2026-11-20)
-            Avatar(pubkey: r.ev.pubkey, size: 30)
+            Avatar(pubkey: r.ev.pubkey, size: 30).faceOpens(r.ev.pubkey)
             VStack(alignment: .leading, spacing: 3) {
                 HStack(alignment: .firstTextBaseline, spacing: 6) {
                     Text(model.name(r.ev.pubkey)).font(.subheadline.weight(.semibold)).lineLimit(1)
@@ -596,7 +596,7 @@ struct ThreadActivity: View {
             .contentShape(Rectangle())
             .onTapIf(hasLinks, perform: toggle)
             HStack(alignment: .top, spacing: 10) {
-                Avatar(pubkey: last.ev.pubkey, size: 36)
+                Avatar(pubkey: last.ev.pubkey, size: 36).faceOpens(last.ev.pubkey)
                 VStack(alignment: .leading, spacing: 4) {
                     HStack(alignment: .firstTextBaseline, spacing: 6) {
                         Text(model.name(last.ev.pubkey)).font(.subheadline.weight(.semibold)).lineLimit(1)

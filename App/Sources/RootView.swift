@@ -574,8 +574,8 @@ struct RootView: View {
         case "groupnewpick":
             model.tab = .groups
             DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { groupsPath.append(GroupPick(id: "pod-seed-swap-5e1d")) }
-        case "groupsall":
-            model.tab = .groups // GroupsView picks All from the launch screen
+        case "groupsall", "groupstag":
+            model.tab = .groups // groupstag: GroupsView picks the #garden chip
         case "create":
             model.tab = .home
             DispatchQueue.main.asyncAfter(deadline: .now() + 2) { model.createFirst = .message; model.showCreate = true }
@@ -669,7 +669,7 @@ struct RootView: View {
         case "editprofile", "me":
             selection = .channel(generalId)
             DispatchQueue.main.asyncAfter(deadline: .now() + 2) { account = true }
-        case "members", "todos", "todo", "todoassign", "files", "log", "chsettings", "pinned", "membersinvitech": selection = .channel(generalId)
+        case "members", "todos", "todo", "todoassign", "files", "filesimages", "photos", "log", "chsettings", "pinned", "membersinvitech": selection = .channel(generalId)
         // the end of a channel's Settings (E-mail, Pin): the garden, which Sam does not administer
         // by role but the demo's steward edits
         case "chsettingsend": selection = .channel("garden-3f2a")
