@@ -487,7 +487,7 @@ enum Demo {
         let button: Tag = ["button", "publish", "Approve and publish", "primary", Buttons.websitePublish]
         let v1 = ev(helper, 9, now - 3 * day, [["h", "website"], ["a", site], button],
                     "**Website updated**: the opening hours are on the front page. Preview: \(preview)")
-        let v2 = ev(helper, 9, now - day, [["h", "website"], ["a", site], button],
+        let v2 = ev(helper, 9, now - day, [["h", "website"], ["a", site], button, ["imeta", "url https://demo.belfry.sh/media/opening-hours.pdf", "m application/pdf", "alt opening-hours.pdf"]],
                     "New version with the summer photos (see the preview: \(preview)). An admin can approve it here or at https://belfry.demo.belfry.sh/website.")
         // four screenshots of the new pages, each its own shape (MSG-108: one row, not a 2 × 2 grid)
         let siteShots: [Tag] = DemoPictures.screenshots.map { ["imeta", "url " + DemoPictures.url($0.name), "m image/jpeg", "dim \(Int($0.size.width))x\(Int($0.size.height))"] }
