@@ -1099,7 +1099,7 @@ struct ConvTodoScreen: View {
         .listStyle(.plain)
         .environment(\.defaultMinListRowHeight, 10)
         .scrollDismissesKeyboard(.interactively)
-        .safeAreaInset(edge: .top, spacing: 0) { TodoTitleBlock(t: t, group: AppModel.convPlace(conv)) }
+        .safeAreaInset(edge: .top, spacing: 0) { TodoTitleBlock(t: t, group: AppModel.convPlace(conv), who: ConvTodoWords.state(model, t, agent: agent, since: ConvTodoWords.since(steps, t))) }
         .safeAreaInset(edge: .bottom, spacing: 0) {
             // the one composer with its ＋ (CH-111; no audio: as a channel's to-do comment)
             Composer(group: "", placeholder: "Comment", threadMode: true, draftKey: "todo:d:\(conv):\(t.id)", typing: false,
@@ -1113,15 +1113,9 @@ struct ConvTodoScreen: View {
             // CH-116: "To-do: <the beginning of the title>", then who it is on; left aligned; no menu
             // behind it. The tick is under the bar.
             ToolbarItem(placement: .principal) {
-                VStack(alignment: .leading, spacing: 1) {
-                    Text(TodoBar.title(AttributedString(t.title))).font(.headline).foregroundStyle(.primary).lineLimit(1).truncationMode(.tail)
-                    Text(ConvTodoWords.state(model, t, agent: agent, since: ConvTodoWords.since(steps, t)))
-                        .font(.caption2).foregroundStyle(.secondary).lineLimit(1)
-                        .opacity(t.whoPendingFrom == nil ? 1 : TodoBar.dim)
-                }
+                Text(TodoBar.title(AttributedString(t.title))).font(.headline).foregroundStyle(.primary).lineLimit(1).truncationMode(.tail)
                 .frame(width: TodoBar.width, alignment: .leading)
                 .clipped()
-                .accessibilityElement(children: .combine)
                 .accessibilityIdentifier("dm-todo-who")
             }
             ToolbarItem(placement: .topBarTrailing) {

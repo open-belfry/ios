@@ -121,14 +121,14 @@ struct TownDrawer: View {
                 }
                 Section {
                     // Xavier, 20 Dec: the list was too long. Groups fold away; at most five show
-                    // (the ones with something new first), "N more" opens the rest.
+                    // (the ones with something new first), "Show more" opens the rest (CH-120).
                     sectionHeader("Groups", add: "New group", id: "drawer-new-group", folded: $groupsFolded,
                                   count: groups.reduce(0) { $0 + model.unread($1.id) }, action: newGroup)
                     if !groupsFolded {
                         let shown = shownGroups(groups)
                         ForEach(shown) { g in townRow(g, glyph: true) }
                         if groups.count > shown.count {
-                            moreRow("\(groups.count - shown.count) more", id: "drawer-groups-more") { withAnimation { groupsAll = true } }
+                            moreRow("Show more", id: "drawer-groups-more") { withAnimation { groupsAll = true } }
                         } else if groupsAll, groups.count > TownDrawer.groupsShown {
                             moreRow("Show fewer", id: "drawer-groups-fewer") { withAnimation { groupsAll = false } }
                         }
@@ -161,7 +161,7 @@ struct TownDrawer: View {
 
     static let groupsShown = 5
 
-    /// At most five groups until "N more": the ones with something new first, and the open one.
+    /// At most five groups until "Show more": the ones with something new first, and the open one.
     private func shownGroups(_ groups: [Channel]) -> [Channel] {
         guard !groupsAll, groups.count > TownDrawer.groupsShown else { return groups }
         let first = groups.filter { model.unread($0.id) > 0 || current == .channel($0.id) }

@@ -172,7 +172,7 @@ struct TodoScreen: View {
             .onAppear { if let last = lines.last { proxy.scrollTo(last.id, anchor: .bottom) } }
             .onChange(of: lines.count) { _, _ in if let last = lines.last { withAnimation { proxy.scrollTo(last.id, anchor: .bottom) } } }
         }
-        .safeAreaInset(edge: .top, spacing: 0) { TodoTitleBlock(t: t, group: key.group) }
+        .safeAreaInset(edge: .top, spacing: 0) { TodoTitleBlock(t: t, group: key.group, who: TodoHeader.whoLine(t, model)) }
         .safeAreaInset(edge: .bottom, spacing: 0) {
             if !locked { commentBar(t) }
         }
@@ -411,23 +411,18 @@ struct TodoHeader: View {
     let t: TodoTask
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 1) {
-            Text(TodoBar.title(MarkdownText.plainLinks(t.title))).font(.headline).foregroundStyle(.primary).lineLimit(1).truncationMode(.tail)
-                .accessibilityIdentifier("todo-title")
-            // CH-115: dimmed until the change of who has reached the belfry
-            Text(whoLine).font(.caption2).foregroundStyle(.secondary).lineLimit(1).truncationMode(.tail)
-                .opacity(t.whoPendingFrom == nil ? 1 : TodoBar.dim)
-                .accessibilityIdentifier("todo-who-line")
-        }
-        .frame(width: TodoBar.width, alignment: .leading)
-        .clipped()
-        .accessibilityElement(children: .combine)
-        .accessibilityIdentifier("todo-header")
+        // the bar holds the title alone (board todo-column/phone-todo; the lead, 21 Dec): who and
+        // state are the line under the whole title (`TodoTitleBlock`)
+        Text(TodoBar.title(MarkdownText.plainLinks(t.title))).font(.headline).foregroundStyle(.primary).lineLimit(1).truncationMode(.tail)
+            .frame(width: TodoBar.width, alignment: .leading)
+            .clipped()
+            .accessibilityIdentifier("todo-header")
     }
 
     /// Who it is on and how far (board todo-column/phone-todo, 21 Dec; Android's `TodoWho`):
     /// "Ben Okafor · Working on it", "You · Up next", "Nobody yet", "Ben Okafor · Done".
-    private var whoLine: String {
+    var whoLine: String { TodoHeader.whoLine(t, model) }
+    @MainActor static func whoLine(_ t: TodoTask, _ model: AppModel) -> String {
         if t.everybody { return "Everybody · " + (t.done ? "Done by you" : t.doneBy.isEmpty ? "Open" : "\(t.doneBy.count) done") }
         guard let a = t.assignee else { return t.done ? "Done" : "Nobody yet" }
         let who = a == model.me ? "You" : model.name(a)
@@ -490,15 +485,23 @@ enum TodoBar {
 struct TodoTitleBlock: View {
     let t: TodoTask
     let group: String
+    /// Who it is on and how far, under the title: "Ben Okafor · Working on it".
+    let who: String
     var body: some View {
         HStack(alignment: .top, spacing: 4) {
             TodoTick(t: t, group: group)
-            Text(MarkdownText.plainLinks(t.title)).font(.body.weight(.semibold)).strikethrough(t.done)
-                .foregroundStyle(t.done ? .secondary : .primary)
-                .fixedSize(horizontal: false, vertical: true)
-                .padding(.vertical, 11)
-                .textSelection(.enabled)
-                .accessibilityIdentifier("todo-full-title")
+            VStack(alignment: .leading, spacing: 2) {
+                Text(MarkdownText.plainLinks(t.title)).font(.body.weight(.semibold)).strikethrough(t.done)
+                    .foregroundStyle(t.done ? .secondary : .primary)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .textSelection(.enabled)
+                    .accessibilityIdentifier("todo-full-title")
+                // CH-115: dimmed until the change of who has reached the belfry
+                Text(who).font(.subheadline).foregroundStyle(.secondary).lineLimit(1).truncationMode(.tail)
+                    .opacity(t.whoPendingFrom == nil ? 1 : TodoBar.dim)
+                    .accessibilityIdentifier("todo-who-line")
+            }
+            .padding(.vertical, 9)
             Spacer(minLength: 0)
         }
         .padding(.leading, 6).padding(.trailing, 16)
