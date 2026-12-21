@@ -306,5 +306,5 @@ To-dos column", boards todo-column/*). Where iOS differs from the boards, for th
 
 - 2026-12-21 night (CH-121…123, EV-93, EV-97, UI-98, UI-99; SPEC 19.86): done as the SPEC says. NOT
   done: an application's thread's "way up" to its event from the pull-down (View event in the
-  context is the way); tags are typed as words apart by commas, not as chips; the Groups screen has
+  context is the way); the Groups screen has
   no "My groups" chip any more (mine come first in All). Never on a device.

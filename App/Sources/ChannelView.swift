@@ -584,6 +584,7 @@ struct ChannelView: View {
         case "photos": DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { place = .photos }
         case "files", "filesimages": DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { place = .files }
         case "log": DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { place = .log }
+        case "grouptags", "grouptagstyping": DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { place = .settings }
         case "chsettings", "chsettingsend", "chvisibility", "chpublic", "channelpin": DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { place = .settings }
         case "closedrequests": DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { place = .members }
         case "settingsfailedalert": DispatchQueue.main.asyncAfter(deadline: .now() + 2) { settingsIssue = true }

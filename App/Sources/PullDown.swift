@@ -400,7 +400,8 @@ struct PullDownList: View {
             out.append(PDPlace(place: .todos, value: "\(c.todos - c.todosDone)", subtitle: parts.isEmpty ? nil : parts))
         }
         if c.photos > 0 { out.append(PDPlace(place: .photos, value: "\(c.photos)")) }
-        if c.files > 0 { out.append(PDPlace(place: .files, value: "\(c.files)")) }
+        // CH-122: Files holds the images too (its Images chip): the row is there for either
+        if c.files + c.photos > 0 { out.append(PDPlace(place: .files, value: "\(c.files + c.photos)")) }
         if c.groups > 0 { out.append(PDPlace(place: .groups, value: "\(c.groups)")) }
         if c.topics > 0 { out.append(PDPlace(place: .topics, value: "\(c.topics)")) }
         out.append(PDPlace(place: .members, value: "\(c.members)"))

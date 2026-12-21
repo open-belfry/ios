@@ -574,6 +574,10 @@ struct RootView: View {
         case "groupnewpick":
             model.tab = .groups
             DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { groupsPath.append(GroupPick(id: "pod-seed-swap-5e1d")) }
+        case "grouptags", "grouptagstyping":
+            // a group's Settings with its tags (boards groups/settings-tags, -tags-typing)
+            model.tab = .groups
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) { groupsPath.append(ChatRoute(id: "pod-garden-crew-8a1c")) }
         case "groupsall", "groupstag":
             model.tab = .groups // groupstag: GroupsView picks the #garden chip
         case "create":

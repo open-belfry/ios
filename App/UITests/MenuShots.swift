@@ -201,6 +201,42 @@ final class MenuShots: XCTestCase {
         XCTAssertTrue(app.descendants(matching: .any)["add-channel-name"].firstMatch.waitForExistence(timeout: 6), "＋ on CHANNELS did not open Add a channel")
     }
 
+    /// UI-99 (Xavier, 21 Dec): a screen opened from a channel's pull-down, then back: the same
+    /// channel with its menu still open.
+    func testPullDownStaysOpen() {
+        let app = launch("website") // #website holds pictures and a PDF
+        let header = app.descendants(matching: .any)["channel-header"].firstMatch
+        XCTAssertTrue(header.waitForExistence(timeout: 10), "the channel has no header")
+        header.tap()
+        let files = app.descendants(matching: .any)["pd-files"].firstMatch
+        XCTAssertTrue(files.waitForExistence(timeout: 6), "the menu has no Files row")
+        files.tap()
+        XCTAssertTrue(app.descendants(matching: .any)["files-chip-all"].firstMatch.waitForExistence(timeout: 6), "Files did not open")
+        shot("62-files-from-menu")
+        app.navigationBars.buttons.element(boundBy: 0).tap()
+        sleep(2)
+        let again = app.descendants(matching: .any)["pd-files"].firstMatch
+        XCTAssertTrue(again.waitForExistence(timeout: 5), "back from Files: the menu is closed")
+        XCTAssertTrue(again.isHittable, "back from Files: the menu's rows cannot be tapped")
+        shot("62b-menu-still-open")
+    }
+
+    /// EV-93: "Add a video link" puts the belfry's proposal in a field that can be edited.
+    func testMeetingLink() {
+        let app = launch("meetingform")
+        let add = app.descendants(matching: .any)["meeting-video-add"].firstMatch
+        for _ in 0..<4 where !(add.exists && add.isHittable) { app.swipeUp(); usleep(600_000) }
+        XCTAssertTrue(add.waitForExistence(timeout: 6), "the form has no Add a video link")
+        add.tap()
+        let field = app.textFields["meeting-video-field"].firstMatch
+        XCTAssertTrue(field.waitForExistence(timeout: 5), "the video link is not a field")
+        XCTAssertTrue(((field.value as? String) ?? "").hasPrefix("https://"), "the field does not hold the proposed link")
+        shot("61b-meeting-link")
+        field.tap()
+        field.typeText("x")
+        XCTAssertTrue(((field.value as? String) ?? "").contains("x"), "the link cannot be edited")
+    }
+
     /// Home's ☰ opens the Town drawer, Today selected.
     func testHomeDrawer() {
         let app = launch("home")

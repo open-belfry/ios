@@ -178,7 +178,8 @@ struct SettingsTab: View {
     @State private var loaded = false
     @State private var saved = false
     /// CH-123: the group's hashtags as typed ("garden, tools")
-    @State private var tagsText = ""
+    @State private var tags = [String]()
+    @State private var tagTyping = ""
     /// The printed card this group or topic was started from (its stewards and the belfry's admins).
     @State private var card: CardOfGroup?
     /// Who reads it (channels: members only / public / closed; SPEC 19.38)
@@ -204,7 +205,8 @@ struct SettingsTab: View {
             closed = g.closed
             prompt = g.prompt ?? ""
             vouches = g.vouches
-            tagsText = GroupTags.field(g.tags)
+            tags = g.tags
+            if model.launch.screen == "grouptagstyping" { tagTyping = "seed swap" }
             access = model.derive.channelAccess(g)
             join = g.isPrivate ? .private : g.closed ? .closed : .open
             // a group's page: public or members only (closed or not is "Who can join")
@@ -224,14 +226,11 @@ struct SettingsTab: View {
         // (one-shape.md "Groups: open, closed, private")
         if g?.isPod == true, !AppGroups.isAppGroup(id) {
             // CH-123 (Xavier, 21 Dec): a group's hashtags, the Groups screen filters by them
+            // board groups/settings-tags(-typing): a chip per tag with ✕, "Add a tag", gone at ten
             Section {
-                TextField("garden, tools", text: $tagsText).font(.body)
-                    .textInputAutocapitalization(.never).autocorrectionDisabled()
-                    .accessibilityLabel("Tags")
-                    .accessibilityIdentifier("group-tags")
+                GroupTagsEditor(tags: $tags, typing: $tagTyping)
             } header: { Text("Tags") } footer: {
-                let n = GroupTags.typed(tagsText).count
-                Text((n == GroupTags.max ? "Ten at most. " : "Words apart by commas, ten at most. ") + GroupTags.note)
+                Text(GroupTags.note + " Up to \(GroupTags.max); they show as chips on Groups.")
             }
         }
         if g?.isPod == true {
@@ -320,7 +319,8 @@ struct SettingsTab: View {
                 if g?.isPod == true {
                     // Open = open + public; Closed = closed + public (its question, who accepts);
                     // Private = closed + private
-                    let typed = GroupTags.typed(tagsText)
+                    // a word still in the field counts (they tapped Save without Return)
+                    let typed = GroupTags.clean(tags + [tagTyping])
                     model.editGroupMeta(id, name: n, about: a, closed: join != .open, prompt: join == .closed ? prompt : "",
                                         vouches: join == .closed ? vouches : 0, isPrivate: join == .private,
                                         tags: AppGroups.isAppGroup(id) || typed == (g?.tags ?? []) ? nil : typed)
@@ -467,5 +467,52 @@ struct CopyRow: View {
         }
         .sensoryFeedback(.success, trigger: copied) { _, new in new }
         .accessibilityLabel(copied ? "Copied" : title)
+    }
+}
+
+/// A group's hashtags in its Settings (CH-123; boards groups/settings-tags, -tags-typing): one
+/// chip per tag with ✕, then "Add a tag" (Return, a comma or a space-less word adds it); no field
+/// once there are ten.
+struct GroupTagsEditor: View {
+    @Binding var tags: [String]
+    @Binding var typing: String
+    @FocusState private var focused: Bool
+
+    var body: some View {
+        FlowRow(spacing: 8) {
+            ForEach(tags, id: \.self) { t in
+                HStack(spacing: 4) {
+                    Text("#" + t).font(.subheadline).lineLimit(1)
+                    Button { tags.removeAll { $0 == t } } label: {
+                        Image(systemName: "xmark").font(.caption2.weight(.bold)).foregroundStyle(.secondary)
+                            .frame(width: 24, height: 32).contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Remove \(t)")
+                    .accessibilityIdentifier("group-tag-remove-" + t)
+                }
+                .padding(.leading, 12).padding(.trailing, 4).frame(height: 32)
+                .background(Color(.tertiarySystemFill), in: Capsule())
+                .accessibilityElement(children: .contain)
+                .accessibilityIdentifier("group-tag-" + t)
+            }
+            if tags.count < GroupTags.max {
+                TextField("Add a tag", text: $typing).font(.body)
+                    .textInputAutocapitalization(.never).autocorrectionDisabled()
+                    .submitLabel(.done)
+                    .focused($focused)
+                    .frame(minWidth: 110, maxWidth: 200).frame(height: 32)
+                    .onSubmit { add(); focused = tags.count < GroupTags.max }
+                    .onChange(of: typing) { _, v in if v.contains(",") || v.contains("\n") { add() } }
+                    .accessibilityIdentifier("group-tag-add")
+            }
+        }
+        .padding(.vertical, 2)
+    }
+
+    private func add() {
+        let merged = GroupTags.clean(tags + GroupTags.typed(typing))
+        typing = ""
+        if merged != tags { tags = merged }
     }
 }
