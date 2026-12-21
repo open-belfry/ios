@@ -53,4 +53,24 @@ final class Round1222Tests: XCTestCase {
         XCTAssertFalse(VideoLink.ok("https://zoom"))
         XCTAssertFalse(VideoLink.ok("https://zoom.us/a b"))
     }
+
+    /// A steward of the belfry decides any proposal, whatever its parent (the lead, 21 Dec; web
+    /// chat b0a9601): their status label counts for every reader, and they are offered the decision.
+    func testBelfryStewardDecidesAnyProposal() {
+        let author = String(repeating: "a", count: 64), steward = String(repeating: "c", count: 64), other = String(repeating: "d", count: 64)
+        func e(_ pk: String, _ kind: Int, _ at: Int, _ tags: [Tag]) -> NostrEvent {
+            NostrEvent(id: Crypto.sha256("\(pk)\(kind)\(at)\(tags)").hex, pubkey: pk, createdAt: at, kind: kind, tags: tags, content: "")
+        }
+        let prop = "prop-sundays-1a2b"
+        let evs = [e(author, 30023, 100, [["d", "sundays"], ["h", prop], ["t", "proposal"], ["title", "Open on Sundays"], ["status", "voting"]]),
+                   e(other, 1985, 110, [["h", prop], ["L", Derive.proposalNS], ["l", "rejected", Derive.proposalNS]]),
+                   e(steward, 1985, 120, [["h", prop], ["L", Derive.proposalNS], ["l", "passed", Derive.proposalNS]])]
+        let reader = Derive(events: evs, me: other, communityAdmins: [steward])
+        XCTAssertEqual(reader.proposals.first?.status, .passed, "the steward's label counts, a stranger's does not")
+        XCTAssertFalse(reader.canDecide(reader.proposals[0]))
+        let asSteward = Derive(events: evs, me: steward, communityAdmins: [steward])
+        XCTAssertTrue(asSteward.canDecide(asSteward.proposals[0]))
+        // before the admin list is known the label does not count yet
+        XCTAssertEqual(Derive(events: evs, me: other).proposals.first?.status, .voting)
+    }
 }

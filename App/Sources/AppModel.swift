@@ -86,7 +86,13 @@ final class AppModel: ObservableObject {
     /// A person to @mention in a channel's composer (CH-86: Reply on an activity line).
     @Published var composerMention = [String: String]()
     @Published var config: BelfryConfig = .defaults(domain: "belfry.sh") {
-        didSet { if config.branding != oldValue.branding { Theme.branding = config.branding }; if config.outsideMessages != oldValue.outsideMessages { syncOutside() } }
+        didSet {
+            if config.branding != oldValue.branding { Theme.branding = config.branding }
+            if config.outsideMessages != oldValue.outsideMessages { syncOutside() }
+            // the belfry's stewards arrived or changed: what they may decide is worked out again
+            // (a proposal's status counted only on the next event; the lead, 21 Dec)
+            if config.admins != oldValue.admins { version += 1 }
+        }
     }
     /// Outside people as the belfry described them (GET /outside-profile, POST /outside-lookup), by key.
     @Published var outsideProfiles = [String: OutsideProfile]()

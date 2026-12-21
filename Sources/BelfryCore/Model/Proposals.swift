@@ -113,7 +113,9 @@ extension Derive {
             let groupId = e.tag("h") ?? ""
             let g = group(groupId)
             let parent = g?.parent.flatMap { group($0) }
-            func may(_ pk: String) -> Bool { pk == e.pubkey || (g?.admins.contains(pk) ?? false) || (parent?.admins.contains(pk) ?? false) }
+            // a steward of the belfry (belfry.json admins) decides ANY proposal, whatever its parent,
+            // known or not (the lead, 21 Dec; web chat b0a9601): their label counts for every reader
+            func may(_ pk: String) -> Bool { pk == e.pubkey || isBelfryAdmin(pk) || (g?.admins.contains(pk) ?? false) || (parent?.admins.contains(pk) ?? false) }
             var status = ProposalStatus(rawValue: e.tag("status") ?? "") ?? .draft
             var statusAt = 0
             var pollEv: NostrEvent?
@@ -151,11 +153,11 @@ extension Derive {
 
     public func proposalsIn(_ parent: String) -> [Proposal] { proposals.filter { group($0.groupId)?.parent == parent } }
 
-    /// Who may change a proposal's status: its author and the admins of its chat or its parent.
+    /// Who may change a proposal's status: its author, the belfry's stewards, and the admins of its chat or its parent.
     public func canDecide(_ p: Proposal) -> Bool {
         let g = group(p.groupId)
         let parent = g?.parent.flatMap { group($0) }
-        return me == p.author || (g?.admins.contains(me) ?? false) || (parent?.admins.contains(me) ?? false)
+        return me == p.author || isBelfryAdmin(me) || (g?.admins.contains(me) ?? false) || (parent?.admins.contains(me) ?? false)
     }
 
     public func myVote(_ p: Proposal) -> String? { p.poll?.votes[me] }
