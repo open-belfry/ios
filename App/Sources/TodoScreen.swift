@@ -456,7 +456,8 @@ struct TodoHeader: View {
                 VStack(spacing: 1) {
                     Text(MarkdownText.plainLinks(t.title)).font(.headline).foregroundStyle(.primary).lineLimit(1).truncationMode(.tail)
                         .accessibilityIdentifier("todo-title")
-                    IconRow(items: items, font: .caption2, budget: TodoBar.width)
+                    Text(whoLine).font(.caption2).foregroundStyle(.secondary).lineLimit(1).truncationMode(.tail)
+                        .accessibilityIdentifier("todo-who-line")
                 }
                 .frame(width: TodoBar.width)
                 .clipped()
@@ -469,24 +470,12 @@ struct TodoHeader: View {
         }
     }
 
-    private var items: [HeaderItem] {
-        var out = [HeaderItem]()
-        let who = t.assignee.map { $0 == model.me ? "You" : model.name($0) }
-        if t.done {
-            let at = t.doneAt ?? Int.now
-            out.append(HeaderItem(key: "lead", icon: "checkmark", text: "Done " + TodoFormat.day(at), label: "Done on " + TodoFormat.spoken(at), tint: .green))
-            if let who { out.append(HeaderItem(key: "owner", icon: "person", text: who, label: "Done by " + who)) }
-        } else if let who {
-            out.append(HeaderItem(key: "lead", icon: "person", text: who, label: "Assigned to " + who, tint: .primary))
-        } else {
-            out.append(HeaderItem(key: "lead", icon: "person", text: "Unassigned", label: "Unassigned"))
-        }
-        if let c = HeaderItem.count("comments", "bubble.left", t.comments.count, "comment", "comments") { out.append(c) }
-        // a picture counts as a photo, not as a file (canvas v180)
-        let media = t.media + t.comments.flatMap(\.media)
-        if let f = HeaderItem.count("files", "doc", media.filter { !$0.isImage }.count, "file", "files") { out.append(f) }
-        if let p = HeaderItem.count("photos", "photo", media.filter(\.isImage).count, "photo", "photos") { out.append(p) }
-        return out
+    /// Who it is on and how far (board todo-column/phone-todo, 21 Dec; Android's `TodoWho`):
+    /// "Ben Okafor · Working on it", "You · Up next", "Nobody yet", "Ben Okafor · Done".
+    private var whoLine: String {
+        guard let a = t.assignee else { return t.done ? "Done" : "Nobody yet" }
+        let who = a == model.me ? "You" : model.name(a)
+        return who + " · " + (t.done ? "Done" : t.isWorking(now: Int.now) ? "Working on it" : "Up next")
     }
 }
 
