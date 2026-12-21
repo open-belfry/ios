@@ -101,7 +101,23 @@ extension View {
     /// never has to find a row; ScrollViewProxy.scrollTo("bottom") before iOS 18.
     var scrollToEnd: (_ animated: Bool) -> Void = { _ in }
 
-    func toEnd(animated: Bool = false) {
+    /// The person put a finger on the feed since it was last opened at its end: the timed scrolls
+    /// that follow an opening stop (they pulled the feed back under the finger for two seconds).
+    var userTook = false
+
+    /// A finger is on the feed, or its fling still carries it (the scroll view's own word as
+    /// well: iOS 17 has no scroll phase, and a phase can lag the touch).
+    var moving: Bool {
+        userScrolling || scrollView.map { $0.isTracking || $0.isDragging || $0.isDecelerating } == true
+    }
+
+    /// To the feed's end. MINE: the person's own act (they sent something, they focused the
+    /// composer): always. Anything else (a new message, rows measured, a timer after opening)
+    /// never moves the feed while the person is moving it: that is the scrolling that "gets
+    /// stuck" (Xavier, 2026-12-21; found by reading, the timed scrolls after an opening and the
+    /// scroll on every batch of new messages checked nothing).
+    func toEnd(animated: Bool = false, mine: Bool = false) {
+        if !mine, moving { LoopWatch.mark("toEnd skipped: the feed is being moved"); return }
         LoopWatch.mark("toEnd begin animated=\(animated)")
         scrollToEnd(animated)
         LoopWatch.mark("toEnd end")
@@ -248,6 +264,7 @@ extension View {
         if #available(iOS 18, *) {
             self.onScrollPhaseChange { _, phase in
                 pos.userScrolling = phase == .interacting || phase == .decelerating
+                if phase == .interacting { pos.userTook = true }
             }
             .onScrollGeometryChange(for: FeedGeometry.self) { g in
                 FeedGeometry(content: g.contentSize.height, offset: g.contentOffset.y,

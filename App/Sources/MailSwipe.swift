@@ -30,6 +30,8 @@ struct SwipeRow<Content: View>: View {
     @State private var dx: CGFloat = 0
     @State private var axis: Axis?
     @State private var stage = 0
+    /// False again by itself when the drag ends or is cancelled (no `onEnded` then).
+    @GestureState private var dragging = false
     static var first: CGFloat { 80 }
     static var second: CGFloat { 190 }
 
@@ -40,6 +42,17 @@ struct SwipeRow<Content: View>: View {
             .background(alignment: dx >= 0 ? .leading : .trailing) { under }
             .clipped()
             .simultaneousGesture(drag, including: leading.isEmpty && trailing.isEmpty ? .none : .all)
+            .onChange(of: dragging) { _, on in
+                // a cancelled drag (the scroll view took the touch) left its axis and its offset
+                // (after `onEnded`, when there is one: it reads the axis)
+                guard !on else { return }
+                DispatchQueue.main.async {
+                    guard !dragging else { return }
+                    axis = nil
+                    stage = 0
+                    if dx != 0 { withAnimation(.snappy) { dx = 0 } }
+                }
+            }
             .accessibilityActions {
                 ForEach(Array((leading + trailing).enumerated()), id: \.offset) { _, a in
                     Button(a.title) { a.run() }
@@ -86,6 +99,7 @@ struct SwipeRow<Content: View>: View {
 
     private var drag: some Gesture {
         DragGesture(minimumDistance: 16, coordinateSpace: .local)
+            .updating($dragging) { _, on, _ in on = true }
             .onChanged { v in
                 if axis == nil {
                     axis = abs(v.translation.width) > abs(v.translation.height) * 1.5 ? .horizontal : .vertical

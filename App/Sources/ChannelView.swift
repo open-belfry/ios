@@ -170,7 +170,7 @@ struct ChannelView: View {
             // focusing the composer shows the latest messages (iMessage)
             .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardDidShowNotification)) { _ in
                 LoopWatch.mark("keyboardDidShow \(embedded ? "embedded" : id)")
-                if focus == nil && scrollTarget == nil && model.visibleChannel == id { feedPos.toEnd(animated: true) }
+                if focus == nil && scrollTarget == nil && model.visibleChannel == id { feedPos.toEnd(animated: true, mine: true) }
             }
             .refreshable { await model.refresh() }
             .onAppear {
@@ -204,12 +204,15 @@ struct ChannelView: View {
                     // where it is (Xavier, 2026-12-08)
                 } else if focus == nil && scrollTarget == nil {
                     // a new message: glide to it; the first load (or many at once): jump and settle
-                    if old > 0 && new - old <= 3 { feedPos.toEnd(animated: true) } else { toEnd(proxy) }
+                    // never under someone reading further up (they scrolled away from the end): the
+                    // feed stays where they put it
+                    if old > 0 && !feedPos.atBottom {
+                    } else if old > 0 && new - old <= 3 { feedPos.toEnd(animated: true) } else { toEnd(proxy) }
                 }
                 if pendingThreadLaunch { openBusiestThread(proxy) }
             }
             .onChange(of: scrollTarget) { _, t in if let t { jump(to: t, proxy); scrollTarget = nil } }
-            .onChange(of: model.feedToEnd) { _, _ in if model.visibleChannel == id, !embedded { feedPos.toEnd(animated: true) } }
+            .onChange(of: model.feedToEnd) { _, _ in if model.visibleChannel == id, !embedded { feedPos.toEnd(animated: true, mine: true) } }
             .onChange(of: model.openThread) { _, _ in takeThread() }
             .onAppear {
                 if let g, g.type == .channel, !embedded, !model.guestReading, !model.derive.amGuest, !model.inMenu(id) { model.previewing.insert(id) }
@@ -232,7 +235,7 @@ struct ChannelView: View {
                 VStack(spacing: 0) {
                 if model.guestReading, model.guestCardTopic == id, !embedded, !locked {
                     // a topic reached through a printed card: share at once, save the account after
-                    GuestTopicComposer(group: id) { feedPos.toEnd(animated: true) }
+                    GuestTopicComposer(group: id) { feedPos.toEnd(animated: true, mine: true) }
                 } else if model.guestReading {
                     // guest mode: reading only; Join opens the sheet (SPEC 19.26)
                     GuestBar(group: id)
@@ -259,14 +262,14 @@ struct ChannelView: View {
                     if takes.contains("message") {
                         Composer(group: id, placeholder: composerPlaceholder(g), canAnnounce: d.runsGroup(g), topic: topic, draftKey: "c:" + id, kinds: takes) { text, attachments, announce in
                             model.post(text, in: id, attachments: attachments, announce: announce, topic: topic)
-                            feedPos.toEnd(animated: true)
+                            feedPos.toEnd(animated: true, mine: true)
                         }
                     } else if takes.contains("thread") {
                         Composer(group: id, placeholder: "Start a thread", topic: topic, draftKey: "c:" + id, kinds: takes) { text, attachments, _ in
                             // the first line is the thread's title, the rest its text
                             let lines = text.split(separator: "\n", maxSplits: 1, omittingEmptySubsequences: false).map(String.init)
                             model.postThread(title: lines.first ?? text, text: lines.count > 1 ? lines[1] : "", in: id, attachments: attachments)
-                            feedPos.toEnd(animated: true)
+                            feedPos.toEnd(animated: true, mine: true)
                         }
                     } else {
                         OnlyBar(id: id, kinds: ["event", "proposal"].filter(takes.contains), isPublic: d.isPublic(g))
@@ -504,10 +507,12 @@ struct ChannelView: View {
 
     /// Opening a channel: its end, once the lazy rows are laid out (twice: they settle).
     func toEnd(_ proxy: ScrollViewProxy) {
+        feedPos.userTook = false
         DispatchQueue.main.async { feedPos.toEnd() }
-        // lazy rows are estimated first: scroll again once they are measured
+        // lazy rows are estimated first: scroll again once they are measured; no more once the
+        // person has put a finger on the feed (they are reading: it is theirs)
         for t in [0.2, 0.5, 1.0, 2.0] {
-            DispatchQueue.main.asyncAfter(deadline: .now() + t) { if scrollTarget == nil && focus == nil { feedPos.toEnd() } }
+            DispatchQueue.main.asyncAfter(deadline: .now() + t) { if scrollTarget == nil && focus == nil && !feedPos.userTook { feedPos.toEnd() } }
         }
     }
 

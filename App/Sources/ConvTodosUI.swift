@@ -570,6 +570,9 @@ struct TodoAssignSwipe<Content: View>: View {
     /// Resting open on the faces.
     @State private var open = false
     @State private var stage = 0
+    /// True while a finger is in the drag; back to false by itself when the drag ends OR is
+    /// cancelled (the scroll view takes the touch: `onEnded` never comes then).
+    @GestureState private var dragging = false
     static var cell: CGFloat { 58 }
 
     private var enabled: Bool { !r.task.done && !model.locked(r.group) && !model.guestReading }
@@ -591,6 +594,18 @@ struct TodoAssignSwipe<Content: View>: View {
             .background(alignment: .leading) { under }
             .clipped()
             .simultaneousGesture(drag, including: enabled ? .all : .subviews)
+            .onChange(of: dragging) { _, on in
+                // a drag that was cancelled left its axis behind (the next touch then moved the
+                // row sideways while scrolling, or never swiped) and the row half open
+                // (after `onEnded`, when there is one: it reads the axis)
+                guard !on else { return }
+                DispatchQueue.main.async {
+                    guard !dragging else { return }
+                    axis = nil
+                    stage = 0
+                    if dx != 0, !(open && dx == openWidth) { close() }
+                }
+            }
             .accessibilityActions {
                 if enabled {
                     if offersMe { Button("Assign to me") { give(model.me) } }
@@ -657,6 +672,7 @@ struct TodoAssignSwipe<Content: View>: View {
 
     private var drag: some Gesture {
         DragGesture(minimumDistance: 16, coordinateSpace: .local)
+            .updating($dragging) { _, on, _ in on = true }
             .onChanged { v in
                 if axis == nil { axis = abs(v.translation.width) > abs(v.translation.height) * 1.5 ? .horizontal : .vertical }
                 guard axis == .horizontal else { return }

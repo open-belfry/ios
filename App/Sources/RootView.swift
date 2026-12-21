@@ -880,8 +880,19 @@ struct DrawerContainer<Drawer: View, Main: View>: View {
     @ViewBuilder var main: () -> Main
     @State private var drag: CGFloat = 0
     @State private var dragging = false
+    /// False again by itself when an edge or shade drag ends or is CANCELLED (no `onEnded` then:
+    /// `dragging` stayed true and the page under it took no touch at all).
+    @GestureState private var fingerDown = false
 
     var body: some View {
+        page.onChange(of: fingerDown) { _, on in
+            guard !on else { return }
+            // after `onEnded`, when there is one; a cancelled drag: back to where the drawer was
+            DispatchQueue.main.async { if !fingerDown, dragging { finish(open) } }
+        }
+    }
+
+    private var page: some View {
         GeometryReader { geo in
             let width = min(geo.size.width * 0.86, 360)
             let x = max(0, min(width, (open ? width : 0) + drag))
@@ -930,6 +941,7 @@ struct DrawerContainer<Drawer: View, Main: View>: View {
 
     private func openDrag(_ width: CGFloat) -> some Gesture {
         DragGesture(minimumDistance: 8, coordinateSpace: .global)
+            .updating($fingerDown) { _, on, _ in on = true }
             .onChanged { v in
                 guard v.translation.width > 0 else { return }
                 if !dragging { dragging = true; hideKeyboard() }
@@ -943,6 +955,7 @@ struct DrawerContainer<Drawer: View, Main: View>: View {
 
     private func closeDrag(_ width: CGFloat) -> some Gesture {
         DragGesture(minimumDistance: 8, coordinateSpace: .global)
+            .updating($fingerDown) { _, on, _ in on = true }
             .onChanged { v in
                 dragging = true
                 drag = min(0, v.translation.width)
