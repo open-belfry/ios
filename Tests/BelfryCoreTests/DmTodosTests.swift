@@ -108,6 +108,25 @@ final class DmTodosTests: XCTestCase {
         XCTAssertEqual(remark.id, steps[2].id)
     }
 
+    /// The top bar's Start / Stop working on it (todo-column/todo-who-mine): only the one it is on
+    /// starts or stops; given to me, it is up next until I start.
+    func testWorkingAndIdle() throws {
+        let o = try vector("dm-todos").dict("one_to_one"), people = o.strs("people")
+        let a = people[0], b = people[1]
+        let made = ConvTodos.create(title: "Water the beds", people: people, me: a, at: 100)
+        func on(_ more: [NostrEvent]) -> TodoTask? { ConvTodos.fold([made] + more, people: people).first }
+        let give = ConvTodos.step(made.id, "assign", to: b, people: people, me: a, at: 110)
+        XCTAssertEqual(on([give])?.claimed, false)
+        let start = ConvTodos.step(made.id, "working", people: people, me: b, at: 120)
+        XCTAssertEqual(on([give, start])?.claimed, true)
+        XCTAssertEqual(on([give, start])?.assignee, b)
+        // someone else's start changes nothing
+        XCTAssertEqual(on([give, ConvTodos.step(made.id, "working", people: people, me: a, at: 120)])?.claimed, false)
+        let stop = ConvTodos.step(made.id, "idle", people: people, me: b, at: 130)
+        XCTAssertEqual(on([give, start, stop])?.claimed, false)
+        XCTAssertEqual(on([give, start, stop])?.assignee, b)
+    }
+
     /// Personal to-dos are the conversation of one: personal-todos.json folds the same through ConvTodos.
     func testPersonalIsAConversationOfOne() throws {
         let v = try vector("personal-todos")

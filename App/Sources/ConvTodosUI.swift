@@ -96,7 +96,7 @@ struct ConvTodoFaces: View {
     }
     /// When its assignee last took it (claim), for "since 10:12".
     static func since(_ steps: [ConvTodos.Step], _ t: TodoTask) -> Int? {
-        steps.last { $0.task == t.id && $0.verb == "claim" && $0.who == t.assignee }?.at
+        steps.last { $0.task == t.id && ($0.verb == "claim" || $0.verb == "working") && $0.who == t.assignee }?.at
     }
     /// The order of the pulled list: on it, up next, nobody, then done today (CH-104: done ones
     /// stay until midnight, under "Done today").
@@ -1084,12 +1084,18 @@ struct ConvTodoScreen: View {
                 SwiftUI.Group {
                     Menu {
                         if !t.done {
+                            // board todo-column/todo-who-mine (Xavier, 21 Dec)
                             if t.assignee != model.me {
                                 Button { Task { await model.assignConvTodo(t, conv: conv, to: model.me) } } label: { Label("Assign to me", systemImage: "person.crop.circle.badge.checkmark") }
+                            } else {
+                                Button { Task { await model.convTodo(t.id, conv: conv, t.claimed ? "idle" : "working") } } label: {
+                                    Label(t.claimed ? "Stop working on it" : "Start working on it", systemImage: t.claimed ? "pause.circle" : "play.circle")
+                                }
+                                Button { Task { await model.convTodo(t.id, conv: conv, "done") } } label: { Label("Mark as done", systemImage: "checkmark.circle") }
                             }
                             Button { hideKeyboard(); assigning = true } label: { Label("Give to someone…", systemImage: "person.crop.circle.badge.plus") }
                             if t.assignee == model.me {
-                                Button { Task { await model.assignConvTodo(t, conv: conv, to: nil) } } label: { Label("Take off me", systemImage: "person.crop.circle.badge.minus") }
+                                Button { Task { await model.assignConvTodo(t, conv: conv, to: nil) } } label: { Label("Put it back to Nobody", systemImage: "person.crop.circle.badge.minus") }
                             }
                         }
                     } label: {

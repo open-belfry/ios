@@ -78,7 +78,11 @@ public enum ConvTodos {
             case "delete":
                 if r.pubkey == t.author { tasks[tid] = nil; order.removeAll { $0 == tid } }
                 continue
-            default: break   // working / idle: known, nothing to show yet
+            // the one it is on starts / stops working on it (todo-who-mine; Android's onItSince):
+            // on it now is `claimed`, as after a claim
+            case "working": if t.assignee == r.pubkey { t.claimed = true }
+            case "idle": if t.assignee == r.pubkey { t.claimed = false }
+            default: break
             }
             tasks[tid] = t
         }

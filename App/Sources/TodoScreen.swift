@@ -180,7 +180,9 @@ struct TodoScreen: View {
             ToolbarItem(placement: .principal) {
                 TodoHeader(t: t, group: key.group, open: lv == .pulled, mayAssign: !locked && !t.done,
                            assign: { to in model.assignTodo(t, in: key.group, to: to) },
-                           pick: { hideKeyboard(); picking = true }) {
+                           pick: { hideKeyboard(); picking = true },
+                           working: PersonalTodos.isPlace(key.group) ? nil : t.isWorking(now: Int.now),
+                           act: { model.todo(t, in: key.group, $0) }) {
                     withAnimation(.snappy) { level = lv == .pulled ? (TodoLevel.start(t, me: model.me) == .mid ? .mid : .folded) : .pulled }
                 }
             }
@@ -418,6 +420,10 @@ struct TodoHeader: View {
     var assign: (String?) -> Void = { _ in }
     /// The list of everyone.
     var pick: () -> Void = {}
+    /// Am I working on it now; nil where a to-do has no such step (my own to-dos).
+    var working: Bool? = nil
+    /// working | idle | done, on a to-do that is on me.
+    var act: (String) -> Void = { _ in }
     let tap: () -> Void
 
     var body: some View {
@@ -428,12 +434,20 @@ struct TodoHeader: View {
             // CH-113: a tap offers Assign to me / Give to someone…
             Menu {
                 if mayAssign {
+                    // board todo-column/todo-who-mine (Xavier, 21 Dec; the words are Android's TodoWho)
                     if t.assignee != model.me {
                         Button { assign(model.me) } label: { Label("Assign to me", systemImage: "person.crop.circle.badge.checkmark") }
+                    } else {
+                        if let working {
+                            Button { act(working ? "idle" : "working") } label: {
+                                Label(working ? "Stop working on it" : "Start working on it", systemImage: working ? "pause.circle" : "play.circle")
+                            }
+                        }
+                        Button { act("done") } label: { Label("Mark as done", systemImage: "checkmark.circle") }
                     }
                     Button(action: pick) { Label("Give to someone…", systemImage: "person.crop.circle.badge.plus") }
                     if t.assignee == model.me {
-                        Button { assign(nil) } label: { Label("Take off me", systemImage: "person.crop.circle.badge.minus") }
+                        Button { assign(nil) } label: { Label("Put it back to Nobody", systemImage: "person.crop.circle.badge.minus") }
                     }
                     Divider()
                 }
