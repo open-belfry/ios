@@ -13,7 +13,7 @@ final class Round1222Tests: XCTestCase {
         XCTAssertEqual(long.count, 34)
         XCTAssertTrue(long.hasPrefix("opensourcevillage.org/"))
         XCTAssertTrue(long.hasSuffix("…"))
-        XCTAssertEqual(Links.shown("https://www."), "https://www.")
+        XCTAssertEqual(Links.shown("https://"), "https://")
     }
 
     /// CH-123: lower case, no #, spaces as -, 30 characters, ten at most, each once.
