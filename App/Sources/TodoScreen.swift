@@ -224,9 +224,10 @@ struct TodoScreen: View {
                     }
                 }
             }
-            if t.done {
-                // CH-87: back to the open screen with its assign rows; the timeline adds "Reopened by"
-                Button { model.todo(t, in: key.group, "undone") } label: { Label("Reopen", systemImage: "arrow.uturn.backward.circle") }
+            if t.done, !mine {
+                // CH-87: back to the open screen; the timeline adds "Reopened by". Mine: it is in the
+                // top bar's menu. "Open it again" is the one wording (the lead, 21 Dec).
+                Button { model.todo(t, in: key.group, "undone") } label: { Label("Open it again", systemImage: "arrow.uturn.backward.circle") }
             }
             if t.author == model.me {
                 if !t.done {

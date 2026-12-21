@@ -1116,16 +1116,19 @@ struct ConvTodoScreen: View {
                     .accessibilityIdentifier("dm-todo-who")
                 }
             }
+            // nothing to offer: no ⋯ (my done to-do opens again from the top bar's menu)
+            if (t.done && t.assignee != model.me) || t.author == model.me {
             ToolbarItem(placement: .topBarTrailing) {
                 Menu {
-                    if t.done {
-                        Button { Task { await model.convTodo(t.id, conv: conv, "undone") } } label: { Label("Reopen", systemImage: "arrow.uturn.backward.circle") }
+                    if t.done, t.assignee != model.me {
+                        Button { Task { await model.convTodo(t.id, conv: conv, "undone") } } label: { Label("Open it again", systemImage: "arrow.uturn.backward.circle") }
                     }
                     if t.author == model.me {
                         Button(role: .destructive) { askDelete = true } label: { Label("Delete", systemImage: "trash") }
                     }
                 } label: { Image(systemName: "ellipsis.circle") }
                 .accessibilityLabel("More")
+            }
             }
         }
         .confirmationDialog("Delete this to-do?", isPresented: $askDelete, titleVisibility: .visible) {
