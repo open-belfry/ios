@@ -159,17 +159,9 @@ struct AssignPickerSheet: View {
             .listStyle(.insetGrouped)
             .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: "Search people in \(model.derive.label(group))")
             .disabled(busy != nil)
-            .navigationBarTitleDisplayMode(.inline)
+            // CH-117: the top bar is left aligned (Cancel on the right)
+            .leftTitle("Assign to", subtitle: subtitle)
             .toolbar {
-                // CH-117: the top bar is left aligned (Cancel on the right)
-                ToolbarItem(placement: .principal) {
-                    VStack(alignment: .leading, spacing: 0) {
-                        Text("Assign to").font(.headline)
-                        Text(subtitle).font(.caption).foregroundStyle(.secondary).lineLimit(1)
-                    }
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .accessibilityElement(children: .combine)
-                }
                 ToolbarItem(placement: .topBarTrailing) { Button("Cancel") { dismiss() }.disabled(busy != nil) }
             }
         }
@@ -274,5 +266,21 @@ struct TodoAssignSheet: View {
                           nobody: PersonalTodos.isPlace(group) ? nil : { model.assignTodo(t, in: group, to: nil) },
                           everybody: PersonalTodos.isPlace(group) ? nil : { model.assignTodoEverybody(t, in: group) },
                           isEverybody: t.everybody)
+    }
+}
+
+extension View {
+    /// A sheet's title at the left of its bar (CH-117): the system's inline-large title, with
+    /// the subtitle under it where the system has one (iOS 26).
+    @ViewBuilder func leftTitle(_ title: String, subtitle: String) -> some View {
+        #if compiler(>=6.2)
+        if #available(iOS 26, *) {
+            self.navigationTitle(title).navigationSubtitle(subtitle).toolbarTitleDisplayMode(.inlineLarge)
+        } else {
+            self.navigationTitle(title).toolbarTitleDisplayMode(.inlineLarge)
+        }
+        #else
+        self.navigationTitle(title).toolbarTitleDisplayMode(.inlineLarge)
+        #endif
     }
 }

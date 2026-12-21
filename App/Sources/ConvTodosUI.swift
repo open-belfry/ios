@@ -964,16 +964,8 @@ struct ConvAssignSheet: View {
             }
             .listStyle(.insetGrouped)
             .disabled(busy != nil)
-            .navigationBarTitleDisplayMode(.inline)
+            .leftTitle("Assign to", subtitle: t.title)
             .toolbar {
-                ToolbarItem(placement: .principal) {
-                    VStack(alignment: .leading, spacing: 0) {
-                        Text("Assign to").font(.headline)
-                        Text(t.title).font(.caption).foregroundStyle(.secondary).lineLimit(1)
-                    }
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .accessibilityElement(children: .combine)
-                }
                 ToolbarItem(placement: .topBarTrailing) { Button("Cancel") { dismiss() }.disabled(busy != nil) }
             }
         }
