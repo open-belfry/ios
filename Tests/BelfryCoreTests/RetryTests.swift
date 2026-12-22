@@ -83,10 +83,12 @@ final class RetryTests: XCTestCase {
         let db = try Database.memory()
         let signer = try LocalSigner(secret: Keys.generateSecret())
         let dir = URL(fileURLWithPath: NSTemporaryDirectory())
-        let first = SyncEngine(config: .defaults(domain: "example.org"), db: db, signer: signer, localOnly: true, attachmentsDir: dir)
-        first.localHold = true
-        let id = first.enqueue(Actions.postMessage("g1", text: "Soup at seven"))
-        let item = try XCTUnwrap(first.pending(id))
+        // the stored outbox as the stopped app left it (no first engine kept alive: its held pass
+        // would write the item back to the shared database while the second one starts)
+        let draft = Actions.postMessage("g1", text: "Soup at seven")
+        let item = OutboxItem(target: draft.target, kind: draft.kind, content: draft.content, tags: draft.tags, createdAt: 1_800_000_000)
+        let id = item.localId
+        db.putOutbox(item)
         // what a send had written when the app stopped: the signed event and which item it was
         var ev = NostrEvent(pubkey: signer.pubkey, createdAt: item.createdAt, kind: item.kind, tags: item.tags, content: item.content)
         ev.id = ev.computedId
