@@ -288,17 +288,21 @@ struct MyTodosView: View {
     @Environment(\.openConversation) private var openConversation
     @State private var open: TodoKey?
     @State private var adding = false
+    /// "Other…" at the end of a row's swipe: the assign sheet for that to-do.
+    @State private var assigning: TodoRef?
     var body: some View {
         let _ = model.version
         let t = model.myTodos
+        // the faces a swipe rests on: once per place for the screen, never by each row
+        let recent = Dictionary(Set((t.onMe + t.open).map(\.group)).map { ($0, model.todoRecentPeople($0)) }, uniquingKeysWith: { a, _ in a })
         List {
             if t.onMe.isEmpty && t.open.isEmpty && t.doneToday.isEmpty {
                 ContentUnavailableView("No to-dos", systemImage: "checkmark.circle",
                                        description: Text("To-dos made in your channels and groups show here."))
                     .listRowBackground(Color.clear)
             }
-            if !t.onMe.isEmpty { Section("On you") { ForEach(t.onMe) { r in TodoLine(ref: r) { go(r) } } } }
-            if !t.open.isEmpty { Section("Open · nobody on it yet") { ForEach(t.open) { r in TodoLine(ref: r) { go(r) } } } }
+            if !t.onMe.isEmpty { Section("On you") { ForEach(t.onMe) { r in line(r, recent) } } }
+            if !t.open.isEmpty { Section("Open · nobody on it yet") { ForEach(t.open) { r in line(r, recent) } } }
             // CH-104: done today stays until midnight
             if !t.doneToday.isEmpty { Section("Done today") { ForEach(t.doneToday) { r in TodoLine(ref: r) { go(r) } } } }
         }
@@ -317,10 +321,32 @@ struct MyTodosView: View {
             }
         }
         .sheet(isPresented: $adding) { CreateSheet(kind: .todo, parent: PersonalTodos.place, choosePlace: true) }
+        .sheet(item: $assigning) { r in
+            if let c = AppModel.convOf(place: r.group) { ConvAssignSheet(conv: c, t: r.task) } else { TodoAssignSheet(group: r.group, t: r.task) }
+        }
         .alert("Not saved", isPresented: Binding(get: { model.personalError != nil }, set: { if !$0 { model.personalError = nil } })) {
             Button("OK", role: .cancel) {}
         } message: { Text(model.personalError ?? "") }
         .onAppear { if model.launch.screen == "mytodosadd" { DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) { adding = true } } }
+    }
+
+    /// An open to-do's row with the column's assign swipe (the lead, 2026-12-22: to the right for Me,
+    /// further for the people it was given to lately, Everybody among them, and Other…). A "Just me"
+    /// one has nobody to go to: a plain row.
+    @ViewBuilder private func line(_ r: TodoRef, _ recent: [String: [String]]) -> some View {
+        if PersonalTodos.isPlace(r.group) {
+            TodoLine(ref: r) { go(r) }
+        } else {
+            TodoAssignSwipe(r: PersonTodo(group: r.group, task: r.task), recent: recent[r.group] ?? [],
+                            fill: Color(uiColor: .secondarySystemGroupedBackground),
+                            other: { hideKeyboard(); assigning = r }) { clock in
+                // the finger lifting at the end of a swipe is no tap on the row
+                TodoLine(ref: r) { if !clock.recent { go(r) } }
+                    .padding(.horizontal, 16).padding(.vertical, 8)
+                    .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+            }
+            .listRowInsets(EdgeInsets())
+        }
     }
 
     /// A personal to-do opens Notes to myself (its thread is there); a channel's, its own screen.

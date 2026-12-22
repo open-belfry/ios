@@ -576,6 +576,28 @@ final class MenuShots: XCTestCase {
     /// Xavier, 22 Dec (CH-115, CH-118, CH-112): a to-do given to everybody shows at once, with the
     /// belfry not answering (`-holdsends`): the row's words, the count under my face, and Everybody
     /// among the swipe's recent choices for the next one.
+    /// My to-dos: an open row swiped to the right rests on the column's choices (Other… and the
+    /// people it was given to lately); Other… opens the assign sheet; the list still scrolls.
+    func testMyTodosSwipe() {
+        let app = XCUIApplication()
+        app.launchArguments = ["-demo", "-screen", "mytodos"]
+        app.launch()
+        let row = app.buttons.matching(NSPredicate(format: "identifier == 'todo-open' AND label CONTAINS %@", "Sweep the hall")).firstMatch
+        XCTAssertTrue(row.waitForExistence(timeout: 40), "no open to-do on My to-dos")
+        shot("63a-mytodos-before-swipe")
+        row.coordinate(withNormalizedOffset: CGVector(dx: 0.1, dy: 0.5))
+            .press(forDuration: 0.1, thenDragTo: row.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.5)), withVelocity: .slow, thenHoldForDuration: 0.3)
+        var other = app.buttons["todo-swipe-other"].firstMatch
+        if !other.waitForExistence(timeout: 6) { other = app.buttons.matching(NSPredicate(format: "label == %@", "Other…")).firstMatch }
+        XCTAssertTrue(other.exists, "the swipe did not rest open on its choices")
+        sleep(1)
+        shot("63b-mytodos-swiped")
+        other.tap()
+        XCTAssertTrue(app.navigationBars.firstMatch.waitForExistence(timeout: 5))
+        sleep(1)
+        shot("63c-mytodos-assign-sheet")
+    }
+
     func testTodoEverybodyAtOnce() {
         let app = XCUIApplication()
         // the belfry answers nothing for 150 s from the first thing sent, then accepts everything

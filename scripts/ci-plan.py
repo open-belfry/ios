@@ -21,7 +21,7 @@ MAP = [
     (r"App/Sources/Theme", "brand.*|feed|home", ""),
     (r"App/Sources/(InviteSheet|AgentUI)", "invite.*|membersinvite.*|addagent|myprofile", ""),
     (r"App/Sources/(AgentPromptUI|AppModel\+AgentPrompt)", "agentprompt.*|myagent|agentrename", ""),
-    (r"App/Sources/(CharterUI|AppModel\+Charter)", "charter|whoagreed|agreement|welcomecharter|guest-apply|home|mytodos.*", ""),
+    (r"App/Sources/(CharterUI|AppModel\+Charter)", "charter|whoagreed|agreement|welcomecharter|guest-apply|home|mytodos.*", "testMyTodosSwipe"),
     (r"App/Sources/WelcomeUI", "welcome.*", ""),
     (r"App/Sources/(Composer|MessageField)", "composer.*|feed|thread|mailreply", "testKeyboardComposer testAddMenu testEventChatTyping"),
     (r"App/Sources/(ChannelView|MessageRow|MarkdownText|MessageButtons|RefBox)", "feed|reactors|thread|threadscreen|website|reqclose|reqcloseconfirm|composer|mailfeed|town|linkboxes|backdropchannel", "testMessageMenu testKeyboardComposer testReactorsLongPress testTownOpensAtEnd testRefInThread"),
