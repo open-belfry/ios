@@ -589,7 +589,8 @@ final class MenuShots: XCTestCase {
         let more = app.buttons["todo-show-more"].firstMatch
         XCTAssertTrue(more.waitForExistence(timeout: 5), "no Show more under the to-do")
         XCTAssertEqual(more.label, "Show more")
-        XCTAssertTrue(app.descendants(matching: .any)["todo-who-line"].firstMatch.exists, "the bar has no who line")
+        // (the bar's own identifier covers its lines: found by their words)
+        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "in Townsquare")).firstMatch.exists, "the bar does not say where the to-do is")
         XCTAssertTrue(app.descendants(matching: .any)["todo-due"].firstMatch.exists, "the due date is not under the title")
         XCTAssertFalse(app.descendants(matching: .any)["todo-edit"].firstMatch.exists, "Edit shows before Show more")
         shot("59a-todo-short")
