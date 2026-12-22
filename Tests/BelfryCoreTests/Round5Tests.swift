@@ -256,7 +256,8 @@ final class SettingsQueueTests: XCTestCase {
         await settle(e) { (e.outboxItems().first?.tries ?? 0) > 0 }
         XCTAssertEqual(e.outboxItems().count, 1)
         XCTAssertEqual(e.outboxItems()[0].status, .queued)
-        XCTAssertEqual(e.outboxItems()[0].tries, 1)
+        // the pass started by the enqueue and this test's own can both have run
+        XCTAssertGreaterThanOrEqual(e.outboxItems()[0].tries, 1)
         status = 200
         await settle(e) { e.outboxItems().isEmpty }
         XCTAssertTrue(e.outboxItems().isEmpty)

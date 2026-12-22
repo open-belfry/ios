@@ -30,6 +30,7 @@ MAP = [
     (r"App/Sources/ThreadView", "thread|threadscreen|threadlong|mentions", "testThreadMention"),
     (r"App/Sources/(OneShapeUI|ChannelHeader|ActivityPreview|ActivityRunsUI)", "activityfolded|activityopen|feed|thread|threadscreen|pulldown|mailfeed|inbox.*|town|todos", ""),
     (r"App/Sources/FilesScreen", "files.*", "testPullDownStaysOpen"),
+    (r"App/Sources/ChannelDetails", "chsettings", "testGroupTags"),
     (r"App/Sources/MeetingUI", "meeting.*", "testMeetingLink"),
     (r"App/Sources/(PullDown|ChannelPlaces|ChannelDetails|NotifySheet)", "inbox.*|pull.*|member-pulldown|pinned|chsettings|chvisibility|chpublic|notify|members|membersinvitech|todos|files|log|closedrequests|steward.*", "testStewardOutside"),
     (r"App/Sources/(TodoScreen|AppModel\+Due|AssignUI)", "todo.*|mytodos", "testTodoAssign"),
