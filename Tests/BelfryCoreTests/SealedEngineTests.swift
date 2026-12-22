@@ -24,7 +24,7 @@ private final class Counter: @unchecked Sendable {
     var value: Int { lock.lock(); defer { lock.unlock() }; return n }
     func add() { lock.lock(); n += 1; lock.unlock() }
 }
-private final class Box<T>: @unchecked Sendable {
+private final class GateBox<T>: @unchecked Sendable {
     private let lock = NSLock()
     private var v: T
     init(_ v: T) { self.v = v }
@@ -251,7 +251,8 @@ final class SealedEngineTests: XCTestCase {
         XCTAssertTrue(phone.engine.outboxItems().isEmpty)
         XCTAssertEqual(phone.sealed.upkeepState.report.formatKnown, false)
         XCTAssertTrue(phone.sealed.upkeepState.report.failed, "tried again soon")
-        XCTAssertFalse(await phone.sealed.startFresh(now: now), "a person's own act is refused too")
+        let fresh = await phone.sealed.startFresh(now: now)
+        XCTAssertFalse(fresh, "a person's own act is refused too")
         XCTAssertEqual(v1Kinds(b).count, 0)
         // failing: asked again on each try, the answer never comes
         let reads = Counter()
@@ -261,7 +262,8 @@ final class SealedEngineTests: XCTestCase {
         await b.sync()
         XCTAssertGreaterThanOrEqual(reads.value, 1, "belfry.json is read again before giving up")
         XCTAssertEqual(v1Kinds(b).count, 0, "the read failed: no version-1 event")
-        XCTAssertNil(phone.engine.enqueueV1Key(try await phone.engine.signer.sign(RosterChain.anchor(root: String(repeating: "a", count: 64), now: now))))
+        let anchor = try await phone.engine.signer.sign(RosterChain.anchor(root: String(repeating: "a", count: 64), now: now))
+        XCTAssertNil(phone.engine.enqueueV1Key(anchor))
         XCTAssertTrue(phone.engine.outboxItems().isEmpty)
         // then 3: never
         phone.engine.v1Writes = { .never }
@@ -300,7 +302,7 @@ final class SealedEngineTests: XCTestCase {
             try await e.signer.sign(RosterChain.anchor(root: String(repeating: "b", count: 64), now: now + n))
         }
         // held while unknown, sent when known to be 1
-        let gate = Box(SyncEngine.V1Writes.allowed)
+        let gate = GateBox(SyncEngine.V1Writes.allowed)
         e.v1Writes = { gate.value }
         let first = try await key(1)
         gate.value = .hold
