@@ -227,16 +227,30 @@ struct ConvTodosPulled: View {
         return t.assignee == f || (t.everybody && (f == model.me || t.doneBy[f] == nil))
     }
 
+    /// Another person's face is picked: everybody's rows follow THEIR mark (the lead, 22 Dec).
+    private var theirFace: String? { filter.flatMap { $0.isEmpty || $0 == model.me ? nil : $0 } }
+
+    /// What is under face F: given by name first, then everybody's (CH-126). Another person's
+    /// everybody's are read as that person has them (their mark, today's only), in a channel.
+    private func listFor(_ f: String, _ shown: [PersonTodo], dayStart: Int) -> [PersonTodo] {
+        let theirs = shown.filter { inList($0.task, f) }
+        if f.isEmpty { return theirs }
+        guard f != model.me, let channel else { return theirs.namedFirst() }
+        let named = theirs.filter { !$0.task.everybody }
+        let each = model.derive.tasks(channel).everybodys(for: f, dayStart: dayStart).map { PersonTodo(group: channel, task: $0) }
+        return named + each
+    }
+
     var body: some View {
         let shown = items
         let now = Int.now
         let steps = stepsByConv(shown)
         let agent = conv.flatMap { model.convAgent($0) }
         // one person's list (CH-126): given to them by name first, then everybody's; no face picked: as it was
-        let list = filter.map { f in
-            let theirs = shown.filter { inList($0.task, f) }
-            return f.isEmpty ? theirs : theirs.namedFirst()
-        } ?? shown
+        let dayStart = Int(Calendar.current.startOfDay(for: Date()).timeIntervalSince1970)
+        let list = filter.map { f in listFor(f, shown, dayStart: dayStart) } ?? shown
+        // a channel's faces count everybody's to-dos by each person's own mark: also one I did before today
+        let forFaces: [TodoTask] = channel.map { id in model.derive.tasks(id).filter { $0.everybody || !$0.done || $0.doneToday } } ?? shown.map(\.task)
         VStack(alignment: .leading, spacing: 0) {
             // no title row on a phone (board todo-column/phone-group): the faces come first,
             // the conversation's header above already shows the count
@@ -245,7 +259,7 @@ struct ConvTodosPulled: View {
             } else if let conv, !shown.isEmpty {
                 if let agent { agentHead(agent, shown.map(\.task)) } else { faces(model.convPeople(conv), shown.map(\.task)) }
             } else if channel != nil, !shown.isEmpty {
-                faces(channelPeople(shown.map(\.task)), shown.map(\.task))
+                faces(channelPeople(shown.map(\.task)), forFaces)
             }
             if let add {
                 Button { add(filter) } label: {
@@ -440,7 +454,7 @@ struct ConvTodosPulled: View {
         let t = r.task
         if t.everybody {
             // CH-118: each person's own done
-            if t.done { return "Everybody · you did it " + ConvTodoWords.clock(t.doneAt) }
+            if t.done { return "Everybody · " + (theirFace.map { model.firstName($0) + " did it " } ?? "you did it ") + ConvTodoWords.clock(t.doneAt) }
             return model.derive.everybodyWords(t, in: r.group) + (t.due.map { " · due " + ConvTodoWords.dueWords($0) } ?? "")
         }
         guard let a = t.assignee else { return t.done ? "done " + ConvTodoWords.clock(t.doneAt) : "Nobody yet" }
@@ -462,7 +476,7 @@ struct ConvTodosPulled: View {
         return TodoAssignSwipe(r: r, recent: recent[r.group] ?? [], fill: channel != nil ? Color(uiColor: .secondarySystemGroupedBackground) : Color(.systemBackground),
                                other: { hideKeyboard(); assigning = r }) { clock in
           HStack(spacing: 4) {
-            TodoTick(t: t, group: r.group)
+            TodoTick(t: t, group: r.group, readOnly: t.everybody && theirFace != nil)
             // the finger lifting at the end of a swipe is no tap on the row
             Button { if !clock.recent { open(r) } } label: {
                 HStack(spacing: 8) {

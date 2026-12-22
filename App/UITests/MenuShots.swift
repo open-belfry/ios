@@ -603,14 +603,20 @@ final class MenuShots: XCTestCase {
         XCTAssertTrue(rowNamed(second).exists, "the second to-do is not under Nobody")
         let before = mine()
         XCTAssertGreaterThanOrEqual(before, 1, "everybody's to-dos are not counted under my face: \(face("You").label)")
-        // the first one: swiped open, Other…, Everybody in the list
-        swipeOpen(rowNamed(first))
-        let other = app.buttons["todo-swipe-other"].firstMatch
-        XCTAssertTrue(other.waitForExistence(timeout: 5), "the swipe did not rest open on its choices")
-        other.tap()
+        // the first one as Xavier most likely did it: opened from the list, given from its ⋯, then back
+        rowNamed(first).tap()
+        let more = app.buttons["todo-more"].firstMatch
+        XCTAssertTrue(more.waitForExistence(timeout: 20), "the to-do's screen did not open")
+        more.tap()
+        let give = app.buttons["Give to someone…"].firstMatch
+        XCTAssertTrue(give.waitForExistence(timeout: 5), "⋯ does not offer Give to someone…")
+        give.tap()
         let each = app.buttons.matching(identifier: "assign-special").matching(NSPredicate(format: "label CONTAINS %@", "Everybody")).firstMatch
         XCTAssertTrue(each.waitForExistence(timeout: 5), "the list has no Everybody")
         each.tap()
+        sleep(1)
+        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "Everybody")).firstMatch.waitForExistence(timeout: 5), "the open to-do's bar does not say Everybody at once")
+        app.navigationBars.buttons.element(boundBy: 0).tap()
         XCTAssertTrue(rowNamed(first, "Everybody").waitForExistence(timeout: 5), "the row does not say Everybody at once")
         XCTAssertEqual(mine(), before + 1, "the count under my face did not go up at once: \(face("You").label)")
         sleep(1)

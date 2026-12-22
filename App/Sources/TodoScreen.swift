@@ -76,8 +76,11 @@ struct TodoTick: View {
     let group: String
     /// The tap target (the header's tick is smaller: the navigation bar is 44 pt high).
     var size: CGFloat = 44
+    /// Someone else's mark on everybody's to-do (their face picked in a column): shown, not mine to change.
+    var readOnly = false
     var body: some View {
         BusyButton {
+            if readOnly { return }
             model.todo(t, in: group, t.done ? "undone" : "done")
         } label: {
             Image(systemName: t.done ? "checkmark.circle.fill" : t.assignee != nil ? "circle.dotted.circle" : "circle")
@@ -87,8 +90,8 @@ struct TodoTick: View {
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .disabled(model.locked(group) || model.guestReading)
-        .accessibilityLabel(t.done ? "Done. Mark as not done" : "Mark as done")
+        .disabled(model.locked(group) || model.guestReading || readOnly)
+        .accessibilityLabel(readOnly ? (t.done ? "Done by them" : "Not done by them") : t.done ? "Done. Mark as not done" : "Mark as done")
         .accessibilityIdentifier("todo-tick")
     }
 }

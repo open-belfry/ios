@@ -140,6 +140,12 @@ final class TodoEverybodyTests: XCTestCase {
         let shown = Derive(events: evs, me: A).tasks("g")
         XCTAssertEqual(TodoDoneCount.face(shown, B, dayStart: 1000), TodoDoneCount(done: 0, all: 0))
         XCTAssertEqual(TodoDoneCount.face(shown, A, dayStart: 1000), TodoDoneCount(done: 0, all: 1))
+        // another person's list follows THEIR mark: B did it, A (the reader) did not
+        XCTAssertEqual(shown.first?.done, false)
+        XCTAssertEqual(shown.everybodys(for: B, dayStart: 0).map(\.done), [true])
+        XCTAssertEqual(shown.everybodys(for: C, dayStart: 0).map(\.done), [false])
+        XCTAssertEqual(shown.everybodys(for: B, dayStart: 1000).count, 0)
+        XCTAssertEqual(shown.everybodys(for: C, dayStart: 1000).count, 1)
     }
 
     /// CH-112 (Xavier 22 Dec): everybody is one of the recent choices, in its place by time, once;

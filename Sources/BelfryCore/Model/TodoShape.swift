@@ -432,6 +432,15 @@ public extension Derive {
 /// to-dos given to them by name come first, then everybody's; inside each half the order stays.
 public extension Array where Element == TodoTask {
     func namedFirst() -> [TodoTask] { filter { !$0.everybody } + filter { $0.everybody } }
+
+    /// Everybody's to-dos as PK's own list has them (CH-118): each as PK reads it (their mark, not the
+    /// reader's), open or marked by them since DAYSTART; one they marked before has left their day.
+    func everybodys(for pk: String, dayStart: Int) -> [TodoTask] {
+        filter { $0.everybody }.compactMap { t in
+            if let at = t.doneBy[pk], at < dayStart { return nil }
+            return t.seen(by: pk)
+        }
+    }
 }
 
 public extension Array where Element == PersonTodo {
