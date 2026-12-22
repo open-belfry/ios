@@ -81,8 +81,65 @@ struct Composer: View {
     @State private var notes = [String: String]()
     /// The field has the keyboard (the field is a UITextView: `MessageField`).
     @State private var focused = false
-    /// The field's one-line height, and so the ＋ circle's: grows with Dynamic Type.
-    @ScaledMetric(relativeTo: .body) private var h: CGFloat = 38
+    /// The field at rest (UI-100: 56 pt), and the ＋ and send circles inside it: grow with Dynamic Type.
+    @ScaledMetric(relativeTo: .body) private var fieldHeight: CGFloat = 56
+    @ScaledMetric(relativeTo: .body) private var b: CGFloat = 36
+    /// PRIV-54: the ⓘ of the "Public on …" line was tapped.
+    @State private var publicInfo = false
+    /// The text's inset beside a circle while they share the row.
+    private var side: CGFloat { b + 18 }
+    /// The text has the full width, the ＋ and send a row under it: with the keyboard, words or attachments.
+    private var tall: Bool { focused || !text.isEmpty || !attachments.isEmpty }
+    /// A ＋ (or the guest's photos button) is drawn.
+    private var showsPlus: Bool {
+        if plusMenu != nil { return true }
+        if !files { return false }
+        return plain || threadMode || !compact
+    }
+    /// PRIV-54: where this place is public on the website (a message's composer in a published
+    /// channel, its threads and replies; not a to-do's or an e-mail's).
+    private var publicAddress: String? {
+        guard tint == nil, !todoTitle, typing, !group.isEmpty else { return nil }
+        return ChannelView.publicAddress(model, model.group(group))
+    }
+
+    /// Pictures and files inside the field, above the text, each with ✕.
+    private var attached: some View {
+        FlowRow(spacing: 8) {
+            ForEach(attachments, id: \.file) { a in
+                SwiftUI.Group {
+                    if let thumb = thumbs[a.file] {
+                        Image(uiImage: thumb).resizable().scaledToFill()
+                            .frame(width: 56, height: 56).clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                    } else {
+                        HStack(spacing: 8) {
+                            Image(systemName: a.mime.hasPrefix("image/") ? "photo" : "doc").foregroundStyle(.secondary)
+                            VStack(alignment: .leading, spacing: 1) {
+                                Text(a.name).font(.footnote.weight(.medium)).lineLimit(1)
+                                Text(ByteCountFormatter.string(fromByteCount: Int64(a.size), countStyle: .file)).font(.caption2).foregroundStyle(.secondary)
+                            }
+                        }
+                        .padding(.horizontal, 10).frame(height: 56).frame(maxWidth: 200)
+                        .background(Color(uiColor: .tertiarySystemFill), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                    }
+                }
+                .overlay(alignment: .topTrailing) {
+                    Button {
+                        attachments.removeAll { $0.file == a.file }
+                        thumbs[a.file] = nil
+                    } label: {
+                        Image(systemName: "xmark").font(.system(size: 9, weight: .bold)).foregroundStyle(Color(uiColor: .systemBackground))
+                            .frame(width: 20, height: 20).background(Color.primary, in: Circle())
+                            .padding(8).contentShape(Circle())
+                    }
+                    .buttonStyle(.plain)
+                    .offset(x: 14, y: -14)
+                    .accessibilityLabel("Remove \(a.name)")
+                }
+            }
+        }
+        .padding(.top, 6).padding(.trailing, 8)
+    }
 
     var body: some View {
         let _ = LoopWatch.tick("Composer")
@@ -153,33 +210,19 @@ struct Composer: View {
                     .frame(maxWidth: .infinity, alignment: over ? .leading : .trailing).padding(.horizontal, 6)
                     .accessibilityIdentifier("todo-limit")
             }
-            if !attachments.isEmpty {
-                FlowRow(spacing: 6) {
-                    ForEach(attachments, id: \.file) { a in
-                        HStack(spacing: 6) {
-                            if let thumb = thumbs[a.file] {
-                                Image(uiImage: thumb).resizable().scaledToFill()
-                                    .frame(width: 24, height: 24).clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
-                            } else {
-                                Image(systemName: a.mime.hasPrefix("image/") ? "photo" : "paperclip")
-                            }
-                            Text(a.name).lineLimit(1).font(.caption)
-                            Button {
-                                attachments.removeAll { $0.file == a.file }
-                                thumbs[a.file] = nil
-                            } label: { Image(systemName: "xmark.circle.fill") }
-                                .accessibilityLabel("Remove \(a.name)")
-                        }
-                        .padding(6).background(.thinMaterial, in: Capsule())
-                    }
-                }
+            // PRIV-54: what is written here is public on the website: said right above the field,
+            // while it has the keyboard (boards channels/public-line*)
+            if focused, let address = publicAddress {
+                PublicLine(address: address) { hideKeyboard(); publicInfo = true }
             }
-            HStack(alignment: .bottom, spacing: 8) {
-                if let plusMenu { plusMenu }
-                else if !files {}
-                else if plain || (threadMode && model.derive.amGuest) { photoButton } else if !compact || threadMode { addMenu }
-                // iMessage's shape: a capsule that grows with the lines, Send inside its trailing edge
-                HStack(alignment: .bottom, spacing: 0) {
+            // UI-100 (boards channels/composer-*): one tall rounded field; + and send inside it,
+            // beside the text while it is empty and at rest, on a row under it once it has the
+            // keyboard, words or attachments. The field, the + and send each keep ONE place in the
+            // tree (only the paddings change): a text view moved to another branch would lose the
+            // keyboard, a ＋ menu its picker.
+            ZStack(alignment: .bottom) {
+                VStack(alignment: .leading, spacing: 8) {
+                    if !attachments.isEmpty { attached }
                     // picked @names and #channels are marked in the text as it is typed
                     MessageField(text: $text, focused: $focused,
                                  marks: picked.map { "@" + $0.name } + refs.map(\.label),
@@ -192,18 +235,28 @@ struct Composer: View {
                                     .lineLimit(1).allowsHitTesting(false).accessibilityHidden(true)
                             }
                         }
-                        .padding(.leading, 14).padding(.trailing, 6)
-                        .padding(.vertical, 8)
-                        .frame(minHeight: h)
-                    sendButton.padding(4)
                 }
-                // asked for its height at the given width only: stacks around it no longer probe
-                // the text view at several sizes (each probe is a TextKit layout)
-                .fixedSize(horizontal: false, vertical: true)
-                .composerField(radius: h / 2)
-                .overlay {
-                    if let tint { RoundedRectangle(cornerRadius: h / 2, style: .continuous).strokeBorder(tint, lineWidth: 1.5).allowsHitTesting(false) }
+                .padding(.leading, tall || !showsPlus ? 16 : side)
+                .padding(.trailing, tall ? 16 : side)
+                .padding(.top, tall ? 14 : 0)
+                .padding(.bottom, tall ? b + 18 : 0)
+                .frame(maxWidth: .infinity, minHeight: fieldHeight, alignment: .leading)
+                HStack(spacing: 0) {
+                    if let plusMenu { plusMenu }
+                    else if !files {}
+                    else if plain || (threadMode && model.derive.amGuest) { photoButton } else if !compact || threadMode { addMenu }
+                    Spacer(minLength: 0)
+                    sendButton
                 }
+                .padding(.horizontal, 10)
+                .padding(.bottom, (fieldHeight - b) / 2)
+            }
+            // asked for its height at the given width only: stacks around it no longer probe
+            // the text view at several sizes (each probe is a TextKit layout)
+            .fixedSize(horizontal: false, vertical: true)
+            .composerField(radius: Composer.radius)
+            .overlay {
+                if let tint { RoundedRectangle(cornerRadius: Composer.radius, style: .continuous).strokeBorder(tint, lineWidth: 1.5).allowsHitTesting(false) }
             }
         }
         .padding(.horizontal, compact ? 0 : 12)
@@ -289,6 +342,10 @@ struct Composer: View {
         .sheet(isPresented: $meeting) { MeetingFormSheet(channel: group, post: true) }
         .sheet(isPresented: $dropLink) { DropLinkSheet(id: group) }
         .fileImporter(isPresented: $filePicker, allowedContentTypes: [.item]) { r in loadFile(r) }
+        // PRIV-54: OK closes it and the keyboard comes back
+        .sheet(isPresented: $publicInfo, onDismiss: { focused = true }) {
+            PublicInfoSheet(place: model.group(group).map { $0.named ? "#" + $0.name : "this channel" } ?? "this channel", address: publicAddress ?? "")
+        }
         .onChange(of: model.launchMeetingForm) { _, on in
             if on, !compact, !threadMode { model.launchMeetingForm = false; meeting = true }
         }
@@ -303,6 +360,8 @@ struct Composer: View {
     }
 
     static let height: CGFloat = 38
+    /// The tall field's corner (UI-100).
+    static let radius: CGFloat = 26
 
     /// The outside link of what is typed that gets a preview (channels, threads, open groups).
     private var previewLink: String? {
@@ -330,11 +389,11 @@ struct Composer: View {
     private var sendButton: some View {
         Button(action: send) {
             Image(systemName: "arrow.up")
-                .font(.system(size: 15, weight: .bold))
+                .font(.system(size: 16, weight: .bold))
                 .foregroundStyle(canSend ? (tint == nil ? Theme.onAccent : onTint) : Color.secondary)
-                .frame(width: h - 8, height: h - 8)
+                .frame(width: b, height: b)
                 .background(canSend ? (tint ?? Theme.accent) : (tint?.opacity(0.35) ?? Color.secondary.opacity(0.18)), in: Circle())
-                .padding(4).contentShape(Circle()).padding(-4) // a 38 pt target around a 30 pt mark
+                .padding(4).contentShape(Circle()).padding(-4) // a 44 pt target around the mark
         }
         .buttonStyle(.plain)
         .disabled(!canSend)
@@ -348,9 +407,9 @@ struct Composer: View {
             Image(systemName: "photo.on.rectangle")
                 .font(.system(size: 16, weight: .medium))
                 .foregroundStyle(.primary)
-                .frame(width: h, height: h)
-                .glass(in: Circle(), interactive: true)
-                .padding(3).contentShape(Circle()).padding(-3)
+                .frame(width: b, height: b)
+                .background(Color.secondary.opacity(0.15), in: Circle())
+                .padding(4).contentShape(Circle()).padding(-4)
         }
         .buttonStyle(.plain)
         .accessibilityLabel("Add photos")
@@ -396,9 +455,9 @@ struct Composer: View {
             Image(systemName: "plus")
                 .font(.system(size: 18, weight: .medium))
                 .foregroundStyle(.primary)
-                .frame(width: h, height: h)
-                .glass(in: Circle(), interactive: true)
-                .padding(3).contentShape(Circle()).padding(-3) // 44 pt target
+                .frame(width: b, height: b)
+                .background(Color.secondary.opacity(0.15), in: Circle())
+                .padding(4).contentShape(Circle()).padding(-4) // 44 pt target
         }
         .menuOrder(.fixed)
         .accessibilityLabel(threadMode ? "Attach a photo, file or recording" : "Attach, or create here")
@@ -795,5 +854,54 @@ struct CreateSheet: View {
             dismiss()
             openChannel(id, nil)
         }
+    }
+}
+
+
+/// PRIV-54 (boards channels/public-line, -long): globe, "Public on <address>" cut at its end when
+/// long, and an ⓘ that always stays.
+struct PublicLine: View {
+    let address: String
+    let info: () -> Void
+    var body: some View {
+        HStack(spacing: 6) {
+            Image(systemName: "globe").font(.footnote).foregroundStyle(.secondary).accessibilityHidden(true)
+            Text("Public on " + address).font(.footnote).foregroundStyle(.secondary).lineLimit(1).truncationMode(.tail)
+            Button(action: info) {
+                Image(systemName: "info.circle").font(.footnote.weight(.medium)).foregroundStyle(.primary)
+                    .padding(8).contentShape(Rectangle()).padding(-8)
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("What public means here")
+            .accessibilityIdentifier("public-line-info")
+            Spacer(minLength: 0)
+        }
+        .padding(.horizontal, 8)
+        .accessibilityIdentifier("public-line")
+    }
+}
+
+/// PRIV-54 (board channels/public-line-sheet): who can read it, what not to post, what the
+/// website hides by itself.
+struct PublicInfoSheet: View {
+    @Environment(\.dismiss) private var dismiss
+    let place: String
+    let address: String
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            Label("Public on the web", systemImage: "globe").font(.title3.weight(.semibold))
+            Text("Anyone on the web can read what you write in \(place), also without an account: \(address).")
+            Text("Don't post private information: an address, a phone number, an e-mail address. Send it in a direct message instead.")
+            Text("On the website, phone numbers and outside e-mail addresses are hidden automatically. Members still see them in the chat.")
+                .font(.subheadline).foregroundStyle(.secondary)
+            Button { dismiss() } label: { Text("OK").frame(maxWidth: .infinity) }
+                .buttonStyle(.brand).controlSize(.large)
+                .accessibilityIdentifier("public-info-ok")
+        }
+        .fixedSize(horizontal: false, vertical: true)
+        .padding(20)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .presentationDetents([.medium])
+        .presentationDragIndicator(.visible)
     }
 }

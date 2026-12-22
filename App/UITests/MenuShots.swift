@@ -127,6 +127,38 @@ final class MenuShots: XCTestCase {
         shot("53-composer-typing")
     }
 
+    /// UI-100 + PRIV-54: the tall field at rest and with the keyboard (＋ and send inside), typing
+    /// several lines keeps the keyboard, and in a published channel "Public on …" sits above the
+    /// focused field; its ⓘ opens the sheet and OK brings the keyboard back.
+    func testComposerTallAndPublicLine() {
+        let app = launch("channelpin")
+        let field = app.descendants(matching: .any).matching(identifier: "composer-field").firstMatch
+        XCTAssertTrue(field.waitForExistence(timeout: 20))
+        XCTAssertFalse(app.descendants(matching: .any)["public-line"].firstMatch.exists, "the Public line shows without the focus")
+        shot("66a-composer-rest")
+        field.tap()
+        answers(app, after: "focusing the tall composer")
+        if !app.keyboards.firstMatch.waitForExistence(timeout: 3) { field.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap() }
+        XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5), "no keyboard")
+        XCTAssertTrue(app.descendants(matching: .any)["public-line"].firstMatch.waitForExistence(timeout: 5), "no Public line above the focused field of a published channel")
+        shot("66b-composer-focus-public")
+        field.typeText("Can I borrow it from 10? I'll bring it back by noon and leave it by the shed door, the code still works for me from last time")
+        answers(app, after: "typing three lines")
+        XCTAssertTrue(app.keyboards.firstMatch.exists, "typing closed the keyboard")
+        sleep(1)
+        shot("66c-composer-lines")
+        let info = app.buttons["public-line-info"].firstMatch
+        XCTAssertTrue(info.exists, "the Public line has no ⓘ")
+        info.tap()
+        let ok = app.buttons["public-info-ok"].firstMatch
+        XCTAssertTrue(ok.waitForExistence(timeout: 5), "ⓘ opened no sheet")
+        sleep(1)
+        shot("66d-public-sheet")
+        ok.tap()
+        XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 6), "the keyboard did not come back after OK")
+        XCTAssertTrue(app.descendants(matching: .any)["public-line"].firstMatch.waitForExistence(timeout: 3))
+    }
+
     /// The event's header: dragged up (the chat takes the screen), then all the way down.
     func testEventHeaderDrag() {
         let app = launch("event")

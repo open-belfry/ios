@@ -17,6 +17,8 @@ struct MessageButtonsView: View {
     @State private var sending: String?
     @State private var unsent = false
     @State private var asking: MessageButton?
+    /// The ⓘ of "Waiting for a decision" was tapped.
+    @State private var whoDecides = false
     /// Bumped when a press's 20 seconds are up, so the view reads the state again.
     @State private var waited = 0
 
@@ -24,6 +26,27 @@ struct MessageButtonsView: View {
         let d = model.derive
         let buttons = d.buttons(m)
         let state = buttons.isEmpty ? ButtonState() : d.buttonState(m)
+        // the belfry's own actions are decided by its stewards (docs/actions.md): everyone reads
+        // that it waits, only a steward gets the buttons
+        let belfrys = !buttons.isEmpty && buttons.allSatisfy(\.isBelfry)
+        let onlyClose = belfrys && buttons.allSatisfy { $0.action == Buttons.requestClose }
+        let mayDecide = !belfrys || d.communityAdmins.contains(model.me)
+        if belfrys, !state.closed {
+            Button { hideKeyboard(); whoDecides = true } label: {
+                HStack(spacing: 4) {
+                    Text(onlyClose ? "Open" : "Waiting for a decision")
+                    Image(systemName: "info.circle")
+                }
+                .font(.footnote).foregroundStyle(.secondary)
+                .padding(.vertical, 4).contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityHint("Says who can decide")
+            .accessibilityIdentifier("buttons-waiting")
+            .sheet(isPresented: $whoDecides) {
+                WhoDecidesSheet(onlyClose: onlyClose, opened: !feed)
+            }
+        }
         if !buttons.isEmpty, feed, !state.closed {
             // my own press that failed: a short line for me, without the reason (it is in the
             // opened message, with another try)
@@ -32,7 +55,7 @@ struct MessageButtonsView: View {
                     .font(.footnote).foregroundStyle(.red)
                     .accessibilityIdentifier("buttons-failed-short")
             }
-        } else if !buttons.isEmpty {
+        } else if !buttons.isEmpty, state.closed || mayDecide {
             let st = state
             let _ = waited
             let now = Int.now
@@ -192,5 +215,55 @@ extension AppModel {
             guard let self, let e = try? who.signNow(EventTemplate(kind: 1985, content: text, tags: tags, createdAt: Int.now)) else { return }
             self.engine?.add([e], verify: false)
         }
+    }
+}
+
+
+/// MSG-113 (board channels/actions-waiting-sheet): who can decide, by role and by name; a tap on
+/// a steward opens their profile; a steward reads "That includes you".
+struct WhoDecidesSheet: View {
+    @EnvironmentObject var model: AppModel
+    @Environment(\.dismiss) private var dismiss
+    let onlyClose: Bool
+    /// The message is open already: nothing to open.
+    let opened: Bool
+    var body: some View {
+        let d = model.derive
+        let stewards = d.communityAdmins.sorted { a, b in
+            if (a == model.me) != (b == model.me) { return b == model.me }
+            return d.displayName(a).localizedCaseInsensitiveCompare(d.displayName(b)) == .orderedAscending
+        }
+        let name = model.config.name.isEmpty ? "this community" : model.config.name
+        NavigationStack {
+            List {
+                Section {
+                    ForEach(stewards, id: \.self) { pk in
+                        Button {
+                            dismiss()
+                            DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { model.openProfile = pk }
+                        } label: {
+                            HStack(spacing: 12) {
+                                Avatar(pubkey: pk, size: 32)
+                                Text(model.name(pk) + (pk == model.me ? " (you)" : "")).foregroundStyle(.primary)
+                                Spacer(minLength: 0)
+                                Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(.tertiary)
+                            }
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                    }
+                } header: {
+                    Text("A steward of \(name) can \(onlyClose ? "close this" : "approve or decline this"):").textCase(nil)
+                } footer: {
+                    if stewards.contains(model.me) {
+                        Text(opened ? "That includes you." : "That includes you. Open the message to decide.")
+                    }
+                }
+            }
+            .navigationTitle(onlyClose ? "Open" : "Waiting for a decision")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
+        }
+        .presentationDetents([.medium, .large])
     }
 }
