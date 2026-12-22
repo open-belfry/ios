@@ -573,6 +573,61 @@ final class MenuShots: XCTestCase {
     private func endRow(_ app: XCUIApplication, _ text: String) -> XCUIElement {
         app.buttons.matching(identifier: "channel-end").matching(NSPredicate(format: "label CONTAINS %@", text)).firstMatch
     }
+    /// CH-125: an open to-do is one list; "Show more" under its text opens in place (the rows Edit
+    /// and the due date) and is no row of ⋯; who and where are the bar's second line.
+    func testTodoOneList() {
+        func open(_ pick: String?) -> XCUIApplication {
+            let app = XCUIApplication()
+            app.launchArguments = ["-demo", "-screen", "todo"] + (pick.map { ["-todo", $0] } ?? [])
+            app.launch()
+            XCTAssertTrue(app.descendants(matching: .any)["todo-full-title"].firstMatch.waitForExistence(timeout: 25), "the to-do (\(pick ?? "short")) did not open")
+            sleep(2)
+            return app
+        }
+        // the short one: folded, then open
+        var app = open(nil)
+        let more = app.buttons["todo-show-more"].firstMatch
+        XCTAssertTrue(more.waitForExistence(timeout: 5), "no Show more under the to-do")
+        XCTAssertEqual(more.label, "Show more")
+        XCTAssertTrue(app.descendants(matching: .any)["todo-who-line"].firstMatch.exists, "the bar has no who line")
+        XCTAssertTrue(app.descendants(matching: .any)["todo-due"].firstMatch.exists, "the due date is not under the title")
+        XCTAssertFalse(app.descendants(matching: .any)["todo-edit"].firstMatch.exists, "Edit shows before Show more")
+        shot("59a-todo-short")
+        more.tap()
+        XCTAssertTrue(app.descendants(matching: .any)["todo-edit"].firstMatch.waitForExistence(timeout: 5), "Show more shows no Edit row")
+        XCTAssertTrue(app.descendants(matching: .any)["todo-due-row"].firstMatch.exists, "Show more shows no due date row")
+        XCTAssertEqual(app.buttons["todo-show-more"].firstMatch.label, "Show less")
+        sleep(1)
+        shot("59b-todo-short-open")
+        // ⋯ has no Show details / Show less
+        app.buttons["todo-more"].firstMatch.tap()
+        XCTAssertTrue(app.buttons["Copy link"].firstMatch.waitForExistence(timeout: 5), "the ⋯ menu did not open")
+        XCTAssertFalse(app.buttons["Show details"].exists, "Show details is still in ⋯")
+        sleep(1)
+        shot("59c-todo-menu")
+        app.terminate()
+        // a long text with a picture and a PDF, on someone: folded, then open
+        app = open("text")
+        XCTAssertTrue(app.descendants(matching: .any)["todo-files"].firstMatch.exists, "the to-do's files do not show while folded")
+        shot("59d-todo-long")
+        app.buttons["todo-show-more"].firstMatch.tap()
+        sleep(1)
+        shot("59e-todo-long-open")
+        app.terminate()
+        // a file, on nobody
+        app = open("files")
+        shot("59f-todo-files-nobody")
+        app.terminate()
+        // everybody's
+        app = open("everybody")
+        shot("59g-todo-everybody")
+        app.terminate()
+        // done
+        app = open("done")
+        XCTAssertTrue(app.descendants(matching: .any)["todo-done-day"].firstMatch.waitForExistence(timeout: 5), "a done to-do has no Done line under its title")
+        shot("59h-todo-done")
+    }
+
     /// CH-106: a to-do that is not mine can be edited (title, description); the change is a line in
     /// its feed, and a tap on the line shows that version.
     func testTodoEditByAnyone() {
