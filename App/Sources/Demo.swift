@@ -255,6 +255,8 @@ enum Demo {
         evs.append(draft)
         evs.append(ev(ps["emma"]!, 2101, now - 6 * 3600 + 60, Actions.assignEverybody("general", taskId: draft.id).tags))
         evs.append(ev(ps["ana"]!, 2101, now - 5 * 3600, Actions.taskAction("general", taskId: draft.id, action: "done").tags))
+        // a third one on nobody (three given in a row, Xavier 22 Dec)
+        evs.append(ev(ps["dev"]!, 2100, now - 8 * 3600, Actions.addTask("general", title: "Sweep the hall after the market").tags, "Sweep the hall after the market"))
         // everybody's, done by nobody yet: "Everybody · Open"
         let mug = ev(ps["dev"]!, 2100, now - 7 * 3600, Actions.addTask("general", title: "Bring your own mug to the kitchen").tags, "Bring your own mug to the kitchen")
         evs.append(mug)

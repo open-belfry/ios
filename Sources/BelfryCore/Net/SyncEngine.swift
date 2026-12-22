@@ -525,7 +525,7 @@ public final class SyncEngine: @unchecked Sendable {
             if updated.status == .failed { self.onFailed?(updated) }
         }, current: { self.pending($0.localId) }) { item in
             if !self.localOnly && !self.online { return .error("timeout: offline") }
-            if self.localOnly && self.localHold { return .error("timeout: offline") }
+            if self.holdsNow() { return .error("timeout: offline") }
             let id = item.dm ?? item.localId
             let label = SendTrace.label(item)
             let outcome: SendOutcome
@@ -541,7 +541,7 @@ public final class SyncEngine: @unchecked Sendable {
         if !result.sent.isEmpty { retryStep = 0 }
         let isStopped = stopped
         lock.unlock()
-        if !result.stalled.isEmpty && !localOnly && !isStopped { retrySoon() }
+        if !result.stalled.isEmpty && (!localOnly || localHold) && !isStopped { retrySoon() }
         lock.lock()
         flushing = false
         // a newly enqueued item in another lane runs at once, never waiting behind a stalled item's backoff
@@ -1006,6 +1006,18 @@ public final class SyncEngine: @unchecked Sendable {
     var localRefuse: ((NostrEvent) -> String?)?
     /// The demo with a belfry that does not answer (UI tests, `-holdsends`): everything stays queued.
     public var localHold = false
+    /// How long the hold lasts from the first item it held (0 = for good): after it the demo accepts
+    /// everything, so a test sees the local item replaced by the accepted one.
+    public var localHoldSeconds: TimeInterval = 0
+    private var localHoldEnd: Date?
+    private let holdLock = NSLock()
+    private func holdsNow() -> Bool {
+        guard localOnly, localHold else { return false }
+        guard localHoldSeconds > 0 else { return true }
+        holdLock.lock(); defer { holdLock.unlock() }
+        if localHoldEnd == nil { localHoldEnd = Date().addingTimeInterval(localHoldSeconds) }
+        return Date() < (localHoldEnd ?? Date())
+    }
     var sealedFilters: [[String: Any]] {
         guard let d = sealedDevice else { return [] }
         return [

@@ -612,7 +612,10 @@ final class AppModel: ObservableObject {
         }
         let e = SyncEngine(config: config, db: db, signer: signer, localOnly: s.demo, attachmentsDir: AppModel.attachmentsDir)
         // UI tests: the demo with a belfry that does not answer (what was done must show anyway)
-        e.localHold = s.demo && ProcessInfo.processInfo.arguments.contains("-holdsends")
+        let launchArgs = ProcessInfo.processInfo.arguments
+        e.localHold = s.demo && launchArgs.contains("-holdsends")
+        // `-holdsends 40`: for 40 seconds from the first thing held, then everything is accepted
+        if let i = launchArgs.firstIndex(of: "-holdsends"), i + 1 < launchArgs.count, let n = TimeInterval(launchArgs[i + 1]) { e.localHoldSeconds = n }
         let d = DirectMessages(engine: e)
         e.onChange = { [weak self] in DispatchQueue.main.async { self?.changed() } }
         e.onCallDone = { [weak self] call, _ in DispatchQueue.main.async { self?.callDone(call) } }
