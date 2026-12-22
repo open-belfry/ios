@@ -628,9 +628,17 @@ final class MenuShots: XCTestCase {
         shot("60a-todo-everybody-given")
         // the second: swiped open, Other…, Everybody in the list
         swipeOpen(rowNamed(second))
-        let other = app.buttons["todo-swipe-other"].firstMatch
-        XCTAssertTrue(other.waitForExistence(timeout: 5), "the swipe did not rest open on its choices")
-        XCTAssertTrue(app.buttons["todo-swipe-everybody"].firstMatch.exists, "Everybody is not among the swipe's recent choices")
+        /// A choice the open swipe offers: by its identifier, else by its words.
+        func swipeChoice(_ id: String, _ words: String) -> XCUIElement {
+            let byId = app.buttons[id].firstMatch
+            if byId.waitForExistence(timeout: 6) { return byId }
+            let byWords = app.buttons.matching(NSPredicate(format: "label == %@", words)).firstMatch
+            if !byWords.exists { print("TODOEVERYBODY-TREE-BEGIN\n" + app.debugDescription + "\nTODOEVERYBODY-TREE-END") }
+            return byWords
+        }
+        let other = swipeChoice("todo-swipe-other", "Other…")
+        XCTAssertTrue(other.exists, "the swipe did not rest open on its choices")
+        XCTAssertTrue(swipeChoice("todo-swipe-everybody", "Give to everybody").exists, "Everybody is not among the swipe's recent choices")
         sleep(1)
         shot("60b-todo-swipe-everybody")
         other.tap()
@@ -639,8 +647,8 @@ final class MenuShots: XCTestCase {
         XCTAssertTrue(rowNamed(second, "Everybody").waitForExistence(timeout: 5), "the second row does not say Everybody at once")
         // the third: the swipe's own Everybody cell
         swipeOpen(rowNamed(third))
-        let choice = app.buttons["todo-swipe-everybody"].firstMatch
-        XCTAssertTrue(choice.waitForExistence(timeout: 5), "Everybody is not among the third row's choices")
+        let choice = swipeChoice("todo-swipe-everybody", "Give to everybody")
+        XCTAssertTrue(choice.exists, "Everybody is not among the third row's choices")
         choice.tap()
         XCTAssertTrue(rowNamed(third, "Everybody").waitForExistence(timeout: 5), "the third row does not say Everybody at once")
         XCTAssertEqual(count("You").all, before + 3, "the count under my face did not go up for all three: \(face("You").label)")

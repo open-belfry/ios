@@ -296,11 +296,21 @@ struct ConvTodosPulled: View {
             // who a swipe offers, once per place (not once per row per redraw)
             let recent = Dictionary(uniqueKeysWithValues: Set(list.map(\.group)).map { ($0, model.todoRecentPeople($0)) })
             // lazy: a long column builds only the rows on screen
+            // ONE ForEach over headings and rows: a to-do that changes section moves inside one list
+            // and keeps its row. Four ForEach blocks, one per section, were here until 22 Dec: a row
+            // that went from "Open" to "Up next" while the column was under the pushed to-do kept its
+            // old words ("Nobody yet" under Up next: Xavier's screenshot; UI test, run 51056758906).
+            let flat = ColumnItem.flat([("Working on now", working, false), ("Up next", next, true), ("Open", nobody, true), ("Done today", done, true)])
             LazyVStack(alignment: .leading, spacing: 0) {
-                section("Working on now", working, steps: steps, agent: agent, recent: recent, count: false)
-                section("Up next", next, steps: steps, agent: agent, recent: recent)
-                section("Open", nobody, steps: steps, agent: agent, recent: recent)
-                section("Done today", done, steps: steps, agent: agent, recent: recent)
+                ForEach(flat) { item in
+                    switch item {
+                    case .heading(_, let words):
+                        Text(words).font(.caption.weight(.semibold)).textCase(.uppercase)
+                            .foregroundStyle(.secondary).padding(.horizontal, 16).padding(.top, 10).padding(.bottom, 2)
+                    case .row(let r):
+                        row(r, steps: steps, agent: agent, recent: recent)
+                    }
+                }
             }
         }
         .padding(.bottom, 8)
@@ -425,14 +435,6 @@ struct ConvTodosPulled: View {
         .accessibilityIdentifier("dm-todo-face")
     }
 
-    @ViewBuilder
-    private func section(_ title: String, _ items: [PersonTodo], steps: [String: [ConvTodos.Step]], agent: String?, recent: [String: [String]], count: Bool = true) -> some View {
-        if !items.isEmpty {
-            Text(count ? "\(title) · \(items.count)" : title).font(.caption.weight(.semibold)).textCase(.uppercase)
-                .foregroundStyle(.secondary).padding(.horizontal, 16).padding(.top, 10).padding(.bottom, 2)
-            ForEach(items) { r in row(r, steps: steps, agent: agent, recent: recent) }
-        }
-    }
 
     /// Under the title: where it stands; one person's rows say where it lives first ("#townsquare ·
     /// on it since 10:12", "Garden crew", "DM with you · done 9:30").
@@ -572,6 +574,30 @@ struct PersonTodosScreen: View {
     }
 }
 
+/// What a To-dos column lists, flat: a section's heading, then its rows.
+enum ColumnItem: Identifiable {
+    /// The section's title (its identity) and the words shown ("Up next · 3").
+    case heading(String, String)
+    case row(PersonTodo)
+
+    var id: String {
+        switch self {
+        case .heading(let title, _): return "heading:" + title
+        case .row(let r): return r.id
+        }
+    }
+
+    /// (title, its to-dos, whether the title carries the count): empty sections give nothing.
+    static func flat(_ sections: [(String, [PersonTodo], Bool)]) -> [ColumnItem] {
+        var out = [ColumnItem]()
+        for (title, items, count) in sections where !items.isEmpty {
+            out.append(.heading(title, count ? "\(title) · \(items.count)" : title))
+            out += items.map { ColumnItem.row($0) }
+        }
+        return out
+    }
+}
+
 /// A to-do row swiped right (CH-112, Xavier 20 Dec; boards todo-column/swipe-me, -swipe-people,
 /// -swipe-other). First level: Me (blue); let go past it and the to-do is on me. Pulled further:
 /// the row stays open on the faces of the people to-dos were given to lately (four at most, newest
@@ -685,6 +711,8 @@ struct TodoAssignSwipe<Content: View>: View {
                 .frame(width: max(dx, openWidth), alignment: .leading)
                 .frame(maxHeight: .infinity)
                 .background(Color(uiColor: .tertiarySystemFill))
+                // its buttons are their own elements (a UI test found none of them, run 51056758906)
+                .accessibilityElement(children: .contain)
             } else {
                 let on = dx >= SwipeRow<EmptyView>.first
                 HStack {
