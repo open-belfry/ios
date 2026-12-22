@@ -89,6 +89,19 @@ final class TodoShapeTests: XCTestCase {
     }
 
     /// CH-125: the top bar says what is attached; a long text folds.
+    func testAFoldedTextKeepsItsParagraphsAndEndsOnAWord() {
+        XCTAssertEqual(TodoDue.folded("Short one."), "Short one.")
+        let text = "We meet at the hall at 9. Bring gloves and a rake if you have one.\n\n- The beds along the canal first, then the path to the gate\n- Ben brings the trailer for the green waste\n- Emma asks the city for twenty bags\n- Lunch is soup"
+        XCTAssertEqual(TodoDue.folded(text), "We meet at the hall at 9. Bring gloves and a rake if you have one.\n\n- The beds along the canal first, then the path to the gate …")
+        // a line that does not fit is cut after a whole word, never inside a link
+        let long = String(repeating: "word ", count: 30) + "https://example.org/a-very-long-address-that-would-be-cut " + String(repeating: "more ", count: 40)
+        let g = TodoDue.folded(long)
+        XCTAssertTrue(g.hasSuffix(" …"))
+        XCTAssertLessThanOrEqual(g.count, 4 * 48 + 2)
+        XCTAssertFalse(g.contains("https://"), "the link does not fit whole, so it is left out")
+        XCTAssertTrue(long.hasPrefix(String(g.dropLast(2))))
+    }
+
     func testAttachedCountsAndTheFold() throws {
         let pic = Media(url: "https://f.example.org/a.jpg", mime: "image/jpeg")
         let pdf = Media(url: "https://f.example.org/x1", mime: "application/pdf", name: "plan.pdf")

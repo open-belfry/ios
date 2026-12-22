@@ -27,7 +27,8 @@ struct MarkdownText: View {
                 ForEach(Array(items.enumerated()), id: \.offset) { i, item in
                     HStack(alignment: .firstTextBaseline, spacing: 6) {
                         Text(ordered ? "\(i + 1)." : "•").foregroundStyle(.secondary)
-                        Text(attr(item))
+                        // a long item wraps: without this a row of a List cut it to one line ("…")
+                        Text(attr(item)).fixedSize(horizontal: false, vertical: true)
                     }
                 }
             }

@@ -137,7 +137,6 @@ struct TodoScreen: View {
         let lines = d.todoLines(key.group, t.id)
         let about = d.todoDescription(key.group, t)
         let place: String? = PersonalTodos.isPlace(key.group) ? nil : channelName
-        let sub = [TodoHeader.barWho(t, model, in: key.group), place.map { "in " + $0 }].compactMap { $0 }.joined(separator: " · ")
         ScrollViewReader { proxy in
             List {
                 // CH-125 (Xavier, 22 Dec, after Android's screen): ONE scrolling list, no levels: the
@@ -156,7 +155,7 @@ struct TodoScreen: View {
                         .frame(maxWidth: .infinity).listRowSeparator(.hidden)
                         .listRowInsets(EdgeInsets(top: 12, leading: 16, bottom: 4, trailing: 16))
                     ForEach(day.lines) { l in
-                        TodoLineRow(line: l, group: key.group, task: t.id, locked: locked, openVersion: { version = TodoVersionRoute(id: $0) }).listRowSeparator(.hidden).id(l.id)
+                        TodoLineRow(line: l, group: key.group, task: t.id, locked: locked, openVersion: { version = TodoVersionRoute(id: $0) }, openSource: sourceOpener(t)).listRowSeparator(.hidden).id(l.id)
                             .listRowInsets(EdgeInsets(top: 6, leading: 16, bottom: 6, trailing: 16))
                     }
                 }
@@ -179,7 +178,8 @@ struct TodoScreen: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .principal) {
-                TodoBarTitle(title: TodoBar.title(MarkdownText.plainLinks(t.title)), sub: sub, dimmed: t.whoPendingFrom != nil,
+                TodoBarTitle(title: TodoBar.title(MarkdownText.plainLinks(t.title)), sub: TodoHeader.barWho(t, model, in: key.group),
+                             place: place.map { "in " + $0 }, dimmed: t.whoPendingFrom != nil,
                              attached: TodoAttached.of(t.media, lines: lines), id: "todo-header")
             }
             if !locked { ToolbarItem(placement: .topBarTrailing) { moreMenu(t) } }
@@ -202,6 +202,16 @@ struct TodoScreen: View {
             // screenshots: -todo pulled (after "Show more"; also <name>-open)
             let args = ProcessInfo.processInfo.arguments
             if let i = args.firstIndex(of: "-todo"), i + 1 < args.count, args[i + 1] == "pulled" || args[i + 1].hasSuffix("-open") { open = true }
+        }
+    }
+
+    /// What a tap on "made this to-do from X's message" does; nil when it came from no message.
+    private func sourceOpener(_ t: TodoTask) -> (() -> Void)? {
+        guard let src = t.source else { return nil }
+        let group = key.group
+        return {
+            hideKeyboard()
+            if let go { go(.thread(src)) } else { fromMessage = ChatRoute(id: group, focus: src) }
         }
     }
 
@@ -429,32 +439,48 @@ struct TodoHeader: View {
 struct TodoBarTitle: View {
     let title: AttributedString
     let sub: String
+    /// "in Townsquare": stays readable; the counts go first, then the name is shortened (the lead, 22 Dec)
+    var place: String? = nil
     var dimmed = false
     var attached: TodoAttached = TodoAttached.of([])
     let id: String
 
+    @ViewBuilder private func line(counts: Bool) -> some View {
+        HStack(spacing: 8) {
+            HStack(spacing: 0) {
+                if !sub.isEmpty {
+                    Text(sub).lineLimit(1).truncationMode(.tail)
+                        .accessibilityIdentifier("todo-who-line")
+                }
+                if let place {
+                    Text((sub.isEmpty ? "" : " · ") + place).lineLimit(1).fixedSize().layoutPriority(1)
+                        .accessibilityIdentifier("todo-place")
+                }
+            }
+            .opacity(dimmed ? TodoBar.dim : 1)
+            if counts, attached.pictures > 0 {
+                HStack(spacing: 3) { Image(systemName: "photo"); Text("\(attached.pictures)") }
+                    .fixedSize()
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel(attached.pictures == 1 ? "1 picture" : "\(attached.pictures) pictures")
+            }
+            if counts, let files = attached.fileText {
+                HStack(spacing: 3) { Image(systemName: "doc"); Text(files) }
+                    .fixedSize()
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel(files + " attached")
+            }
+        }
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 1) {
             Text(title).font(.headline).foregroundStyle(.primary).lineLimit(1).truncationMode(.tail)
-            if !sub.isEmpty || !attached.none {
-                HStack(spacing: 8) {
-                    if !sub.isEmpty {
-                        Text(sub).lineLimit(1).truncationMode(.tail)
-                            .opacity(dimmed ? TodoBar.dim : 1)
-                            .accessibilityIdentifier("todo-who-line")
-                    }
-                    if attached.pictures > 0 {
-                        HStack(spacing: 3) { Image(systemName: "photo"); Text("\(attached.pictures)") }
-                            .fixedSize()
-                            .accessibilityElement(children: .ignore)
-                            .accessibilityLabel(attached.pictures == 1 ? "1 picture" : "\(attached.pictures) pictures")
-                    }
-                    if let files = attached.fileText {
-                        HStack(spacing: 3) { Image(systemName: "doc"); Text(files) }
-                            .fixedSize()
-                            .accessibilityElement(children: .ignore)
-                            .accessibilityLabel(files + " attached")
-                    }
+            if !sub.isEmpty || place != nil || !attached.none {
+                ViewThatFits(in: .horizontal) {
+                    line(counts: true).fixedSize()
+                    line(counts: false).fixedSize()
+                    line(counts: false)
                 }
                 .font(.caption).foregroundStyle(.secondary)
             }
@@ -592,7 +618,7 @@ struct TodoItself: View {
             if let about {
                 SwiftUI.Group {
                     if !open && TodoDue.isLong(about) {
-                        Text(MarkdownText.plainLinks(Markdown.unmarked(about))).font(.body).lineLimit(4)
+                        MarkdownText(text: TodoDue.folded(about))
                     } else {
                         MarkdownText(text: about)
                     }
@@ -693,7 +719,14 @@ struct TodoLineRow: View {
     var locked = false
     /// A line of an edit opens that version (CH-106); nil: it is a plain line.
     var openVersion: ((String) -> Void)? = nil
+    /// "made this to-do from X's message" opens that message (CH-125, as Android); nil: a plain line.
+    var openSource: (() -> Void)? = nil
     @State private var moreEmoji = false
+
+    private var madeFromMessage: Bool {
+        if case .made(let from) = line.what { return from != nil }
+        return false
+    }
 
     var body: some View {
         if case .comment(let text) = line.what {
@@ -723,6 +756,18 @@ struct TodoLineRow: View {
             .buttonStyle(.plain)
             .accessibilityHint("Shows the to-do as it was then")
             .accessibilityIdentifier("todo-version-line")
+        } else if madeFromMessage, let openSource {
+            Button { openSource() } label: {
+                HStack(spacing: 6) {
+                    quietLine
+                    Image(systemName: "chevron.right").font(.caption2.weight(.semibold)).foregroundStyle(.tertiary)
+                    Spacer(minLength: 0)
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityHint("Opens the message")
+            .accessibilityIdentifier("todo-source-line")
         } else {
             quietLine
         }

@@ -49,12 +49,13 @@ shot 142-todo-assign todoassign light
 shot 141c-todo-pulled todo-pulled light
 shot 141d-todo-pulled-dark todo-pulled dark
 shot 141e-todo-done todo-done light
-shot 141f-todo-folded todo-folded light
 shot 141g-todo-long todo-long light
 shot 141h-todo-text todo-text light
 shot 141i-todo-text-open todo-text-open light
 shot 141j-todo-files todo-files light
 shot 141k-todo-everybody todo-everybody light
+shot 141l-todo-text-dark todo-text dark
+shot 141m-todo-allopen todo-allopen light
 shot 143-member-invite join-member light
 shot 210-og-preview ogpreview light
 shot 211-long-feed longfeed light

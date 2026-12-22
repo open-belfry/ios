@@ -614,6 +614,11 @@ final class MenuShots: XCTestCase {
         app.buttons["todo-show-more"].firstMatch.tap()
         sleep(1)
         shot("59e-todo-long-open")
+        // nothing is cut once open: the list's lines wrap; further down the rows and Show less
+        app.swipeUp()
+        sleep(1)
+        XCTAssertTrue(app.buttons["todo-show-more"].firstMatch.exists, "no Show less under an open long to-do")
+        shot("59e2-todo-long-open-end")
         app.terminate()
         // a file, on nobody
         app = open("files")
@@ -622,6 +627,11 @@ final class MenuShots: XCTestCase {
         // everybody's
         app = open("everybody")
         shot("59g-todo-everybody")
+        app.terminate()
+        // everybody's that nobody did yet
+        app = open("allopen")
+        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "Everybody · Open")).firstMatch.exists, "the bar of an everybody's to-do nobody did does not say Open")
+        shot("59g2-todo-everybody-open")
         app.terminate()
         // done
         app = open("done")

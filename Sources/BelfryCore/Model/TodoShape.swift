@@ -21,6 +21,47 @@ public enum TodoDue {
         text.count > 180 || text.jsTrim().components(separatedBy: "\n").count > 4
     }
 
+    /// CH-125: a long text folded, its paragraphs and list marks kept: about ROWS rows of WIDTH
+    /// characters, cut after a whole word (so never inside a link) with " …" (Android TodoShape.folded).
+    /// A text that is not long comes back whole.
+    public static func folded(_ text: String, rows: Int = 4, width: Int = 48) -> String {
+        let all = text.jsTrim()
+        guard isLong(all) else { return all }
+        var out: [String] = []
+        var left = rows
+        let lines = all.components(separatedBy: "\n")
+        var cut = false
+        for line in lines {
+            if line.jsTrim().isEmpty {
+                // an empty line between paragraphs costs no row
+                out.append("")
+                continue
+            }
+            if left <= 0 { cut = true; break }
+            let need = max(1, (line.count + width - 1) / width)
+            if need <= left {
+                out.append(line)
+                left -= need
+                continue
+            }
+            // the part of this line that fits, ending on a whole word
+            var kept = ""
+            for word in line.components(separatedBy: " ") {
+                let next = kept.isEmpty ? word : kept + " " + word
+                if next.count > left * width { break }
+                kept = next
+            }
+            if !kept.isEmpty { out.append(kept) }
+            left = 0
+            cut = true
+            break
+        }
+        while let last = out.last, last.isEmpty { out.removeLast() }
+        if out.isEmpty { return String(all.prefix(rows * width)) + " …" }
+        if cut { out[out.count - 1] += " …" }
+        return out.joined(separator: "\n")
+    }
+
     /// The ["description", Markdown] tag, trimmed, ≤ 2000 units; empty = none.
     public static func description(_ tags: [Tag]) -> String? {
         guard let t = tags.first(where: { $0.count >= 2 && $0[0] == "description" }) else { return nil }
