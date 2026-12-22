@@ -525,6 +525,7 @@ public final class SyncEngine: @unchecked Sendable {
             if updated.status == .failed { self.onFailed?(updated) }
         }, current: { self.pending($0.localId) }) { item in
             if !self.localOnly && !self.online { return .error("timeout: offline") }
+            if self.localOnly && self.localHold { return .error("timeout: offline") }
             let id = item.dm ?? item.localId
             let label = SendTrace.label(item)
             let outcome: SendOutcome
@@ -1003,6 +1004,8 @@ public final class SyncEngine: @unchecked Sendable {
     public var reseal: ((OutboxItem) async throws -> NostrEvent?)?
     /// Tests: a local-only engine's "relay" refuses an event (the reason, as a relay would give it).
     var localRefuse: ((NostrEvent) -> String?)?
+    /// The demo with a belfry that does not answer (UI tests, `-holdsends`): everything stays queued.
+    public var localHold = false
     var sealedFilters: [[String: Any]] {
         guard let d = sealedDevice else { return [] }
         return [

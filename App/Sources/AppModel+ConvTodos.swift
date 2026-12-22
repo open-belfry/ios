@@ -154,6 +154,8 @@ extension AppModel {
         }
         out.onIt.sort { $0.task.madeAt != $1.task.madeAt ? $0.task.madeAt > $1.task.madeAt : $0.task.id < $1.task.id }
         out.done = Array(out.done.sorted { ($0.task.doneAt ?? 0) > ($1.task.doneAt ?? 0) }.prefix(Derive.doneLatelyMax))
+        // CH-126: by name first, then everybody's
+        out.working = out.working.namedFirst(); out.onIt = out.onIt.namedFirst(); out.done = out.done.namedFirst()
         return out
     }
 
@@ -161,7 +163,7 @@ extension AppModel {
     func personColumn(_ pk: String) -> [PersonTodo] {
         let start = Int(Calendar.current.startOfDay(for: Date()).timeIntervalSince1970)
         let convs = personConvTodos(pk).filter { !$0.task.done || ($0.task.doneAt ?? 0) >= start }
-        return derive.personTodosToday(of: pk, dayStart: start) + convs
+        return (derive.personTodosToday(of: pk, dayStart: start) + convs).namedFirst()
     }
 
     /// "1 of 3 done today": done today of all of PK's column.

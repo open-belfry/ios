@@ -107,6 +107,71 @@ final class TodoEverybodyTests: XCTestCase {
         }
     }
 
+    /// The counts under a face (vectors/todo-everybody.json "faces"): by name plus everybody's, each person's own done.
+    func testFaceCounts() throws {
+        let v = try vector("todo-everybody")
+        let people = v.strs("people").map { key($0)! }
+        XCTAssertFalse(v.list("faces").isEmpty)
+        for c in v.list("faces") {
+            let label = c.str("name") ?? ""
+            var evs = [NostrEvent]()
+            for (n, steps) in (c["todos"] as? [[[Any]]] ?? []).enumerated() {
+                let task = ev(A, 2100, 100 + n, Actions.taskTags("g"), "To-do \(n)")
+                evs.append(task)
+                for (i, s) in steps.enumerated() {
+                    let who = key(s[0] as? String)!, action = s[1] as! String, p = key(s[2] as? String), each = s[3] as? Bool ?? false
+                    let tags: [Tag] = [["e", task.id], ["action", action]] + (p.map { [["p", $0]] } ?? []) + (each ? [["each", "1"]] : [])
+                    evs.append(ev(who, 2101, 200 + n * 10 + i, tags + Actions.taskTags("g")))
+                }
+            }
+            let want = c["counts"] as? [String: [Int]] ?? [:]
+            for me in people {
+                let shown = Derive(events: evs, me: me).tasks("g")
+                for (letter, n) in want {
+                    let got = TodoDoneCount.face(shown, key(letter)!, dayStart: 0)
+                    XCTAssertEqual([got.done, got.all], n, "\(label): \(letter) read by \(me.prefix(1))")
+                }
+            }
+        }
+        // a mark from before today has left that person's day
+        let task = ev(A, 2100, 100, Actions.taskTags("g"), "Bring a mug")
+        let evs = [task, ev(A, 2101, 110, Actions.assignEverybody("g", taskId: task.id).tags),
+                   ev(B, 2101, 120, [["e", task.id], ["action", "done"]] + Actions.taskTags("g"))]
+        let shown = Derive(events: evs, me: A).tasks("g")
+        XCTAssertEqual(TodoDoneCount.face(shown, B, dayStart: 1000), TodoDoneCount(done: 0, all: 0))
+        XCTAssertEqual(TodoDoneCount.face(shown, A, dayStart: 1000), TodoDoneCount(done: 0, all: 1))
+    }
+
+    /// CH-112 (Xavier 22 Dec): everybody is one of the recent choices, in its place by time, once;
+    /// it is there while its 2101 is still in the outbox.
+    func testEverybodyIsARecentChoice() {
+        let one = ev(A, 2100, 100, Actions.taskTags("g"), "One")
+        let two = ev(A, 2100, 101, Actions.taskTags("g"), "Two")
+        func give(_ t: NostrEvent, _ to: String?, _ at: Int) -> NostrEvent {
+            ev(A, 2101, at, [["e", t.id], ["action", "assign"]] + (to.map { [["p", $0]] } ?? [["each", "1"]]) + Actions.taskTags("g"))
+        }
+        let each = give(one, nil, 130)
+        let evs = [one, two, give(one, B, 110), give(one, nil, 115), give(two, C, 120), each]
+        let d = Derive(events: evs, context: WorldContext(me: A, pending: [each.id]))
+        XCTAssertEqual(d.recentGiven(), [TodoTask.everybodyKey, C, B])
+        XCTAssertEqual(d.recentAssignees(), [C, B])
+        XCTAssertEqual(Derive(events: [one, give(one, B, 110)], me: A).recentGiven(), [B])
+    }
+
+    /// CH-126: in one person's list the to-dos given by name come before everybody's, also when
+    /// everybody's is newer and due sooner.
+    func testNamedBeforeEverybodys() throws {
+        let mine = ev(A, 2100, 100, Actions.taskTags("g"), "Mine, older, due later")
+        let all = ev(A, 2100, 200, Actions.taskTags("g") + [["due", "300"]], "Everybody's, newer, due sooner")
+        let evs = [mine, all,
+                   ev(A, 2101, 110, [["e", mine.id], ["action", "assign"], ["p", B]] + Actions.taskTags("g")),
+                   ev(A, 2101, 210, Actions.assignEverybody("g", taskId: all.id).tags)]
+        let tasks = Derive(events: evs, me: A).tasks("g")
+        XCTAssertEqual(tasks.namedFirst().map(\.id), [mine.id, all.id])
+        XCTAssertEqual(tasks.reversed().namedFirst().map(\.id), [mine.id, all.id])
+        XCTAssertEqual([PersonTodo(group: "g", task: tasks.first { $0.everybody }!), PersonTodo(group: "g", task: tasks.first { !$0.everybody }!)].namedFirst().map(\.id), [mine.id, all.id])
+    }
+
     /// CH-115: a change of who shows at once and is marked until its 2101 has reached the belfry.
     func testWhoPending() throws {
         let task = ev(A, 2100, 100, Actions.taskTags("g"), "Bring a mug")

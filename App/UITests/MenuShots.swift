@@ -573,6 +573,67 @@ final class MenuShots: XCTestCase {
     private func endRow(_ app: XCUIApplication, _ text: String) -> XCUIElement {
         app.buttons.matching(identifier: "channel-end").matching(NSPredicate(format: "label CONTAINS %@", text)).firstMatch
     }
+    /// Xavier, 22 Dec (CH-115, CH-118, CH-112): a to-do given to everybody shows at once, with the
+    /// belfry not answering (`-holdsends`): the row's words, the count under my face, and Everybody
+    /// among the swipe's recent choices for the next one.
+    func testTodoEverybodyAtOnce() {
+        let app = XCUIApplication()
+        app.launchArguments = ["-demo", "-screen", "todos", "-holdsends"]
+        app.launch()
+        func rowNamed(_ words: String...) -> XCUIElement {
+            var q: XCUIElementQuery = app.buttons
+            for w in words { q = q.matching(NSPredicate(format: "label CONTAINS %@", w)) }
+            return q.firstMatch
+        }
+        func face(_ name: String) -> XCUIElement {
+            app.buttons.matching(identifier: "dm-todo-face").matching(NSPredicate(format: "label BEGINSWITH %@", name)).firstMatch
+        }
+        /// "You: 0 of 2 done today" → 2
+        func mine() -> Int {
+            let parts = face("You").label.components(separatedBy: " ")
+            guard let i = parts.firstIndex(of: "of"), i + 1 < parts.count else { return -1 }
+            return Int(parts[i + 1]) ?? -1
+        }
+        func swipeOpen(_ row: XCUIElement) {
+            row.coordinate(withNormalizedOffset: CGVector(dx: 0.1, dy: 0.5))
+                .press(forDuration: 0.1, thenDragTo: row.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.5)), withVelocity: .slow, thenHoldForDuration: 0.3)
+        }
+        let first = "Comment on the 2027 budget", second = "Read the roof quote"
+        XCTAssertTrue(rowNamed(first).waitForExistence(timeout: 40), "no to-do row under Nobody in the To-dos column")
+        XCTAssertTrue(rowNamed(second).exists, "the second to-do is not under Nobody")
+        let before = mine()
+        XCTAssertGreaterThanOrEqual(before, 1, "everybody's to-dos are not counted under my face: \(face("You").label)")
+        // the first one: swiped open, Other…, Everybody in the list
+        swipeOpen(rowNamed(first))
+        let other = app.buttons["todo-swipe-other"].firstMatch
+        XCTAssertTrue(other.waitForExistence(timeout: 5), "the swipe did not rest open on its choices")
+        other.tap()
+        let each = app.buttons.matching(identifier: "assign-special").matching(NSPredicate(format: "label CONTAINS %@", "Everybody")).firstMatch
+        XCTAssertTrue(each.waitForExistence(timeout: 5), "the list has no Everybody")
+        each.tap()
+        XCTAssertTrue(rowNamed(first, "Everybody").waitForExistence(timeout: 5), "the row does not say Everybody at once")
+        XCTAssertEqual(mine(), before + 1, "the count under my face did not go up at once: \(face("You").label)")
+        sleep(1)
+        shot("60a-todo-everybody-given")
+        // the second one: Everybody is now among the swipe's choices
+        swipeOpen(rowNamed(second))
+        let choice = app.buttons["todo-swipe-everybody"].firstMatch
+        XCTAssertTrue(choice.waitForExistence(timeout: 5), "Everybody is not among the swipe's recent choices")
+        sleep(1)
+        shot("60b-todo-swipe-everybody")
+        choice.tap()
+        XCTAssertTrue(rowNamed(second, "Everybody").waitForExistence(timeout: 5), "the second row does not say Everybody at once")
+        XCTAssertEqual(mine(), before + 2, "the count under my face did not go up for the second: \(face("You").label)")
+        // my face: both are there and say Everybody, none says Nobody yet (the row Xavier saw stale)
+        face("You").tap()
+        XCTAssertTrue(rowNamed(first, "Everybody").waitForExistence(timeout: 5), "under my face the first row does not say Everybody")
+        XCTAssertTrue(rowNamed(second, "Everybody").exists, "under my face the second row does not say Everybody")
+        XCTAssertFalse(rowNamed(first, "Nobody yet").exists, "under my face the first row still says Nobody yet")
+        XCTAssertFalse(rowNamed(second, "Nobody yet").exists, "under my face the second row still says Nobody yet")
+        sleep(1)
+        shot("60c-todo-everybody-mine")
+    }
+
     /// CH-125: an open to-do is one list; "Show more" under its text opens in place (the rows Edit
     /// and the due date) and is no row of ⋯; who and where are the bar's second line.
     func testTodoOneList() {

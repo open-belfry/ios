@@ -611,6 +611,8 @@ final class AppModel: ObservableObject {
             return
         }
         let e = SyncEngine(config: config, db: db, signer: signer, localOnly: s.demo, attachmentsDir: AppModel.attachmentsDir)
+        // UI tests: the demo with a belfry that does not answer (what was done must show anyway)
+        e.localHold = s.demo && ProcessInfo.processInfo.arguments.contains("-holdsends")
         let d = DirectMessages(engine: e)
         e.onChange = { [weak self] in DispatchQueue.main.async { self?.changed() } }
         e.onCallDone = { [weak self] call, _ in DispatchQueue.main.async { self?.callDone(call) } }

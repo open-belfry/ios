@@ -118,6 +118,8 @@ extension Derive {
         out.working.sort { ($0.task.beat ?? 0) > ($1.task.beat ?? 0) }
         out.onIt.sort { $0.task.madeAt != $1.task.madeAt ? $0.task.madeAt > $1.task.madeAt : $0.task.id < $1.task.id }
         out.done = Array(out.done.sorted { ($0.task.doneAt ?? 0) > ($1.task.doneAt ?? 0) }.prefix(Derive.doneLatelyMax))
+        // CH-126: by name first, then everybody's
+        out.working = out.working.namedFirst(); out.onIt = out.onIt.namedFirst(); out.done = out.done.namedFirst()
         return out
     }
 
@@ -134,7 +136,7 @@ extension Derive {
                 if open || doneToday { out.append(PersonTodo(group: g.id, task: t)) }
             }
         }
-        return out.sorted { $0.task.madeAt != $1.task.madeAt ? $0.task.madeAt < $1.task.madeAt : $0.task.id < $1.task.id }
+        return out.sorted { $0.task.madeAt != $1.task.madeAt ? $0.task.madeAt < $1.task.madeAt : $0.task.id < $1.task.id }.namedFirst()
     }
 
     /// The groups a profile's to-dos come from: the listed ones the viewer may read.

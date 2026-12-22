@@ -492,7 +492,9 @@ public struct TodoTask: Hashable, Sendable, Identifiable {
     /// was on before ("" = nobody, "*" = everybody). nil once it has (the app dims the line until then).
     public var whoPendingFrom: String?
     /// "" for nobody, "*" for everybody, else the assignee: the key of a column's face.
-    public var whoKey: String { everybody ? "*" : assignee ?? "" }
+    public var whoKey: String { everybody ? TodoTask.everybodyKey : assignee ?? "" }
+    /// Everybody, where a person's key stands (a face's key, the recent choices of a swipe).
+    public static let everybodyKey = "*"
     /// As PK reads it: everybody's has PK's own done.
     public func seen(by pk: String) -> TodoTask {
         guard everybody else { return self }
@@ -1936,7 +1938,12 @@ public final class Derive {
 
     /// The people to-dos were given to lately (CH-112), newest first, without ME: from the 2101
     /// `assign`s this device holds, in every channel and group.
-    public func recentAssignees() -> [String] { recentAssigneesOnce }
+    public func recentAssignees() -> [String] { recentAssigneesOnce.filter { $0 != TodoTask.everybodyKey } }
+
+    /// The same with everybody ("*", `TodoTask.everybodyKey`) in its place by time, once (CH-112,
+    /// Xavier 22 Dec: "everybody should be in the latest used"): from the 2101 `assign`s with
+    /// ["each","1"] and no p. A to-do just given, still in the outbox, counts already.
+    public func recentGiven() -> [String] { recentAssigneesOnce }
 
     /// Kept per snapshot: every row of a to-dos column asked for it on every redraw, each time
     /// sorting every 2101 this phone holds (the column stopped scrolling, Xavier 2026-12-20).
@@ -1944,6 +1951,10 @@ public final class Derive {
         var seen = Set<String>()
         var out = [String]()
         for e in ofKind(2101).sorted(by: { $0.createdAt > $1.createdAt }) where e.tag("action") == "assign" {
+            if e.tag("p") == nil, e.tag("each") == "1" {
+                if seen.insert(TodoTask.everybodyKey).inserted { out.append(TodoTask.everybodyKey) }
+                continue
+            }
             guard let p = e.tag("p"), isHex64(p), p != ctx.me, seen.insert(p).inserted else { continue }
             out.append(p)
         }

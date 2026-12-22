@@ -323,6 +323,27 @@ public struct TodoDoneCount: Hashable, Sendable {
     public var done = 0
     public var all = 0
     public init(done: Int = 0, all: Int = 0) { self.done = done; self.all = all }
+
+    /// Under PK's face of a To-dos column (CH-115 / CH-118; Android ConvTodos.face): the to-dos of
+    /// SHOWN (the open ones and today's done) on PK, plus every one given to everybody: open while PK
+    /// has not done it, done once PK has (PK's own mark, not the reader's; one marked before DAYSTART
+    /// has left their day and is not counted).
+    public static func face(_ shown: [TodoTask], _ pk: String, dayStart: Int) -> TodoDoneCount {
+        var c = TodoDoneCount()
+        for t in shown {
+            if t.everybody {
+                if let at = t.doneBy[pk] {
+                    if at >= dayStart { c.done += 1; c.all += 1 }
+                } else {
+                    c.all += 1
+                }
+            } else if t.assignee == pk {
+                c.all += 1
+                if t.done { c.done += 1 }
+            }
+        }
+        return c
+    }
     /// "2 of 5 done"; nil when nothing was given to them.
     public var words: String? { all == 0 ? nil : "\(done) of \(all) done" }
 }
@@ -405,4 +426,14 @@ public extension Derive {
         guard t.done else { return nil }
         return todoTimeline(groupId, t.id).first { $0.kind == .done }
     }
+}
+
+/// CH-126 (Xavier, 22 Dec: "the priority is always the strongest signal"): in one person's list the
+/// to-dos given to them by name come first, then everybody's; inside each half the order stays.
+public extension Array where Element == TodoTask {
+    func namedFirst() -> [TodoTask] { filter { !$0.everybody } + filter { $0.everybody } }
+}
+
+public extension Array where Element == PersonTodo {
+    func namedFirst() -> [PersonTodo] { filter { !$0.task.everybody } + filter { $0.task.everybody } }
 }

@@ -46,6 +46,9 @@ extension AppModel {
             }
         }
         done.sort { ($0.task.doneAt ?? 0) > ($1.task.doneAt ?? 0) }
+        // CH-126: given to me by name first, then everybody's
+        onMe = onMe.filter { !$0.task.everybody } + onMe.filter { $0.task.everybody }
+        done = done.filter { !$0.task.everybody } + done.filter { $0.task.everybody }
         let value = (onMe: onMe, open: open, doneToday: done)
         myTodosCache = (version, ev, day, value)
         return value

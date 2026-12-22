@@ -230,7 +230,11 @@ struct ConvTodosPulled: View {
         let now = Int.now
         let steps = stepsByConv(shown)
         let agent = conv.flatMap { model.convAgent($0) }
-        let list = filter.map { f in shown.filter { inList($0.task, f) } } ?? shown
+        // one person's list (CH-126): given to them by name first, then everybody's; no face picked: as it was
+        let list = filter.map { f in
+            let theirs = shown.filter { inList($0.task, f) }
+            return f.isEmpty ? theirs : theirs.namedFirst()
+        } ?? shown
         VStack(alignment: .leading, spacing: 0) {
             // no title row on a phone (board todo-column/phone-group): the faces come first,
             // the conversation's header above already shows the count
@@ -357,6 +361,8 @@ struct ConvTodosPulled: View {
     /// The faces (CH-110): Nobody first, then me, then the others, each with its ring and done/all today.
     private func faces(_ people: [String], _ shown: [TodoTask]) -> some View {
         let nobody = shown.filter { !$0.done && $0.assignee == nil && !$0.everybody }.count
+        // once for the row of faces: everybody's count under every face (CH-118), each person's own done
+        let dayStart = Int(Calendar.current.startOfDay(for: Date()).timeIntervalSince1970)
         return ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 4) {
                 face(key: "", name: "Nobody", count: "\(nobody)", label: "Nobody yet: \(nobody) open") {
@@ -367,12 +373,11 @@ struct ConvTodosPulled: View {
                     }
                 }
                 ForEach(people, id: \.self) { pk in
-                    let theirs = shown.filter { $0.assignee == pk }
-                    let done = theirs.filter(\.done).count
-                    face(key: pk, name: pk == model.me ? "You" : model.firstName(pk), count: "\(done)/\(theirs.count)",
-                         label: "\(pk == model.me ? "You" : model.firstName(pk)): \(done) of \(theirs.count) done today") {
+                    let n = TodoDoneCount.face(shown, pk, dayStart: dayStart)
+                    face(key: pk, name: pk == model.me ? "You" : model.firstName(pk), count: "\(n.done)/\(n.all)",
+                         label: "\(pk == model.me ? "You" : model.firstName(pk)): \(n.done) of \(n.all) done today") {
                         ZStack {
-                            TodoProgressRing(fraction: theirs.isEmpty ? 0 : Double(done) / Double(theirs.count))
+                            TodoProgressRing(fraction: n.all == 0 ? 0 : Double(n.done) / Double(n.all))
                             Avatar(pubkey: pk, size: 36)
                         }
                     }
@@ -577,7 +582,10 @@ struct TodoAssignSwipe<Content: View>: View {
 
     private var enabled: Bool { !r.task.done && !model.locked(r.group) && !model.guestReading }
     private var offersMe: Bool { r.task.assignee != model.me }
-    private var people: [String] { Array(recent.filter { $0 != r.task.assignee }.prefix(4)) }
+    /// Everybody ("*") is one of them, not on a to-do that is everybody's already.
+    private var people: [String] {
+        Array(recent.filter { $0 == TodoTask.everybodyKey ? !r.task.everybody : $0 != r.task.assignee }.prefix(4))
+    }
     /// How far the faces need: one cell each and Other….
     private var openWidth: CGFloat { CGFloat(people.count + 1) * TodoAssignSwipe.cell + 12 }
     /// Past this the faces show: after Me's level when Me is offered, else at once.
@@ -609,7 +617,7 @@ struct TodoAssignSwipe<Content: View>: View {
             .accessibilityActions {
                 if enabled {
                     if offersMe { Button("Assign to me") { give(model.me) } }
-                    ForEach(people, id: \.self) { pk in Button("Give to \(model.firstName(pk))") { give(pk) } }
+                    ForEach(people, id: \.self) { pk in Button(pk == TodoTask.everybodyKey ? "Give to everybody" : "Give to \(model.firstName(pk))") { give(pk) } }
                     Button("Give to someone else") { other() }
                 }
             }
@@ -619,7 +627,7 @@ struct TodoAssignSwipe<Content: View>: View {
 
     private func give(_ pk: String) {
         UIImpactFeedbackGenerator(style: .light).impactOccurred()
-        model.assignTodo(r.task, in: r.group, to: pk)
+        if pk == TodoTask.everybodyKey { model.assignTodoEverybody(r.task, in: r.group) } else { model.assignTodo(r.task, in: r.group, to: pk) }
         close()
     }
 
@@ -630,14 +638,19 @@ struct TodoAssignSwipe<Content: View>: View {
                     ForEach(people, id: \.self) { pk in
                         Button { give(pk) } label: {
                             VStack(spacing: 2) {
-                                Avatar(pubkey: pk, size: 30)
-                                Text(model.firstName(pk)).font(.caption2).foregroundStyle(.primary).lineLimit(1)
+                                if pk == TodoTask.everybodyKey {
+                                    Image(systemName: "person.3.fill").font(.system(size: 12, weight: .semibold)).foregroundStyle(.secondary)
+                                        .frame(width: 30, height: 30).background(Color.secondary.opacity(0.18), in: Circle())
+                                } else {
+                                    Avatar(pubkey: pk, size: 30)
+                                }
+                                Text(pk == TodoTask.everybodyKey ? "Everybody" : model.firstName(pk)).font(.caption2).foregroundStyle(.primary).lineLimit(1).minimumScaleFactor(0.8)
                             }
                             .frame(width: TodoAssignSwipe.cell).frame(maxHeight: .infinity).contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
-                        .accessibilityLabel("Give to \(model.firstName(pk))")
-                        .accessibilityIdentifier("todo-swipe-person")
+                        .accessibilityLabel(pk == TodoTask.everybodyKey ? "Give to everybody" : "Give to \(model.firstName(pk))")
+                        .accessibilityIdentifier(pk == TodoTask.everybodyKey ? "todo-swipe-everybody" : "todo-swipe-person")
                     }
                     Button { close(); other() } label: {
                         VStack(spacing: 2) {
@@ -710,7 +723,9 @@ extension AppModel {
             return out
         }
         let g = group(place)
-        return derive.recentAssignees().filter { derive.inChannel(g, $0) }
+        // everybody is a choice like a person (CH-112; channels and groups only, never "Just me")
+        let each = !PersonalTodos.isPlace(place)
+        return derive.recentGiven().filter { $0 == TodoTask.everybodyKey ? each : derive.inChannel(g, $0) }
     }
 }
 

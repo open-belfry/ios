@@ -34,7 +34,7 @@ MAP = [
     (r"App/Sources/MeetingUI", "meeting.*", "testMeetingLink"),
     (r"App/Sources/(PullDown|ChannelPlaces|ChannelDetails|NotifySheet)", "inbox.*|pull.*|member-pulldown|pinned|chsettings|chvisibility|chpublic|notify|members|membersinvitech|todos|files|log|closedrequests|steward.*", "testStewardOutside"),
     (r"App/Sources/(TodoScreen|AppModel\+Due|AssignUI)", "todo.*|mytodos", "testTodoAssign testTodoEditByAnyone testTodoOneList"),
-    (r"App/Sources/ConvTodosUI", "todos|dmtodos.*|profiletodos.*", "testTodoAssign"),
+    (r"App/Sources/ConvTodosUI", "todos|dmtodos.*|profiletodos.*", "testTodoAssign testTodoEverybodyAtOnce"),
     (r"App/Sources/PersonalTodosUI", "mytodos.*|e3notes", ""),
     (r"App/Sources/(TownDrawer|Tabs)", ".*drawer|home|town|calendar|groups|messagestab", "testDrawerSwipe testMenuRows testHomeDrawer testCalendarAndGroupsDrawer"),
     (r"App/Sources/(Nav2UI|AppModel\+Nav)", "bellsheet|belleverything|addchannel.*|channelpreview|channelpin|member-channelpin|.*drawer|messagestab|feed", "testDrawerSwipe"),
