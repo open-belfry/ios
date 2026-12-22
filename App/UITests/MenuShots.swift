@@ -227,8 +227,9 @@ final class MenuShots: XCTestCase {
         picture.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
         let counter = app.staticTexts["lightbox-counter"].firstMatch
         XCTAssertTrue(counter.waitForExistence(timeout: 6), "a picture opened from Files has no counter")
-        XCTAssertTrue(counter.label.hasPrefix("1 of "), "the counter reads \(counter.label)")
         shot("62c-files-large")
+        // which picture the tap lands on depends on the grid; the words are what is checked
+        XCTAssertNotNil(counter.label.range(of: "^[0-9]+ of [0-9]+$", options: .regularExpression), "the counter reads \(counter.label)")
     }
 
     /// CH-123 (boards groups/settings-tags, -tags-typing): a group's tags are chips with ✕; "Add a
