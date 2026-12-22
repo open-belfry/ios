@@ -220,3 +220,20 @@ public enum DmFiles {
     /// 42 → "0:42"
     public static func clock(_ s: Int) -> String { "\(s / 60):" + String(format: "%02d", s % 60) }
 }
+
+
+/// Recordings an iPhone can't play: the web's one-tap voice messages (UI-102) are Opus in WebM
+/// from Firefox and older Chrome, and iOS has no reader for that container (nor for Ogg). Said at
+/// once, in place of a player that would fail on play.
+public enum AudioKinds {
+    public static let cantPlay = "This recording can’t be played on iPhone yet. Open it on the web."
+
+    /// By its type ("audio/webm;codecs=opus", any case), else by its name's extension.
+    public static func playsOnIPhone(mime: String, name: String? = nil) -> Bool {
+        let m = mime.lowercased().split(separator: ";").first.map { $0.trimmingCharacters(in: .whitespaces) } ?? ""
+        if ["audio/webm", "video/webm", "audio/ogg", "application/ogg", "audio/opus"].contains(m) { return false }
+        let ext = (name ?? "").lowercased().split(separator: ".").last.map(String.init) ?? ""
+        if (m.isEmpty || m == "audio/*" || m == "application/octet-stream"), ["webm", "weba", "ogg", "oga", "opus"].contains(ext) { return false }
+        return true
+    }
+}

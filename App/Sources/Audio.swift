@@ -79,9 +79,21 @@ struct AudioRow: View {
     let media: Media
 
     var body: some View {
+        if AudioKinds.playsOnIPhone(mime: media.mime, name: media.name) { player } else {
+            // Opus in WebM (the web's voice messages from Firefox): no dead player
+            Label(AudioKinds.cantPlay, systemImage: "waveform.slash")
+                .font(.footnote).foregroundStyle(.secondary)
+                .padding(10)
+                .frame(maxWidth: 300, alignment: .leading)
+                .background(Color.secondary.opacity(0.1), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                .accessibilityIdentifier("audio-cant-play")
+        }
+    }
+
+    private var player: some View {
         let on = center.current == media.url
         let failed = center.failed.contains(media.url)
-        HStack(spacing: 10) {
+        return HStack(spacing: 10) {
             Button { center.toggle(media.url) } label: {
                 Image(systemName: on && center.playing ? "pause.fill" : "play.fill")
                     .font(.body.weight(.semibold))

@@ -255,6 +255,17 @@ struct DmAudioRow: View {
     @StateObject private var player = DmAudioPlayer()
 
     var body: some View {
+        if AudioKinds.playsOnIPhone(mime: file.mime, name: file.name) { row } else {
+            Label(AudioKinds.cantPlay, systemImage: "waveform.slash")
+                .font(.footnote).foregroundStyle(.secondary)
+                .padding(.horizontal, 12).padding(.vertical, 8)
+                .frame(maxWidth: 300, alignment: .leading)
+                .background(mine ? Color.brand.opacity(0.12) : Color(.secondarySystemBackground), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+                .accessibilityIdentifier("audio-cant-play")
+        }
+    }
+
+    private var row: some View {
         HStack(spacing: 10) {
             Button { Task { await player.toggle(file, model) } } label: {
                 Image(systemName: player.playing ? "pause.fill" : "play.fill").font(.body.weight(.semibold))

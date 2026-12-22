@@ -349,4 +349,19 @@ final class EventsApiTests: XCTestCase {
         o2["hosted_by"] = [["pubkey": String(repeating: "a", count: 64), "name": "Ana"]]
         XCTAssertEqual(try XCTUnwrap(BelfryAPI.parseEvent(o2)).hosts.map(\.first), [String(repeating: "a", count: 64)])
     }
+
+    /// UI-102: the web's voice messages in WebM (Firefox, older Chrome) say they can't play here;
+    /// AAC in MP4 (Chrome, Safari, this app) plays.
+    func testWebmAndOggRecordingsAreNotPlayedOnIPhone() {
+        for m in ["audio/webm", "audio/webm;codecs=opus", "AUDIO/WEBM; codecs=opus", "video/webm", "audio/ogg", "audio/ogg; codecs=opus", "audio/opus"] {
+            XCTAssertFalse(AudioKinds.playsOnIPhone(mime: m), m)
+        }
+        for m in ["audio/mp4", "audio/mp4;codecs=mp4a.40.2", "audio/mpeg", "audio/x-caf", "audio/wav", "audio/aac", "audio/x-m4a"] {
+            XCTAssertTrue(AudioKinds.playsOnIPhone(mime: m), m)
+        }
+        XCTAssertFalse(AudioKinds.playsOnIPhone(mime: "", name: "voice-message.webm"))
+        XCTAssertFalse(AudioKinds.playsOnIPhone(mime: "application/octet-stream", name: "Note.OGG"))
+        XCTAssertTrue(AudioKinds.playsOnIPhone(mime: "audio/mp4", name: "odd.webm"), "a stated type that plays wins over the name")
+        XCTAssertTrue(AudioKinds.playsOnIPhone(mime: "", name: "voice.m4a"))
+    }
 }
