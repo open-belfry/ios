@@ -238,7 +238,7 @@ struct TodoPreviewCard: View {
                 OpenArea(open: { model.openTodo = TodoKey(group: group, task: t.id) }) {
                     VStack(alignment: .leading, spacing: 2) {
                         Text(t.title).font(.subheadline.weight(.semibold)).strikethrough(t.done).lineLimit(2)
-                        Text(t.assignee.map { model.name($0) } ?? "Unassigned").font(.footnote).foregroundStyle(.secondary)
+                        Text(t.everybody ? "Everybody" : t.assignee.map { model.name($0) } ?? "Unassigned").font(.footnote).foregroundStyle(.secondary)
                     }
                 }
             }

@@ -482,6 +482,9 @@ public struct TodoTask: Hashable, Sendable, Identifiable {
     /// While it is everybody's: who marked it done for themselves, and when. `done` / `doneAt`
     /// are then the READER's own (the snapshot's `me`).
     public var doneBy: [String: Int] = [:]
+    /// Everyone it was ever on by name (a claim, an assign with a p), in that order, once each: a
+    /// column keeps their face when their to-do goes to everybody (CH-126).
+    public var hadByName: [String] = []
     /// It is PK's to do: on them, or everybody's.
     public func isOn(_ pk: String) -> Bool { everybody || assignee == pk }
     /// Open in PK's list: theirs and not done (everybody's: not done by them).
@@ -1870,11 +1873,16 @@ public final class Derive {
                     continue
                 }
                 switch action {
-                case "claim": t.assignee = e.pubkey; t.assignedBy = nil; t.claimed = true; t.idle = false
+                case "claim":
+                    t.assignee = e.pubkey; t.assignedBy = nil; t.claimed = true; t.idle = false
+                    if !t.hadByName.contains(e.pubkey) { t.hadByName.append(e.pubkey) }
                 case "unclaim": if t.assignee == e.pubkey { t.assignee = nil; t.assignedBy = nil; t.claimed = false; t.idle = false }
                 case "assign":
                     // SPEC 19.41 (= Android 19.40): someone gives it to `p`; a `p` that is not a key is ignored
-                    if let p = e.tag("p"), isHex64(p) { t.assignee = p; t.assignedBy = p == e.pubkey ? nil : e.pubkey; t.claimed = p == e.pubkey; t.idle = false }
+                    if let p = e.tag("p"), isHex64(p) {
+                        t.assignee = p; t.assignedBy = p == e.pubkey ? nil : e.pubkey; t.claimed = p == e.pubkey; t.idle = false
+                        if !t.hadByName.contains(p) { t.hadByName.append(p) }
+                    }
                 case "unassign":
                     // takes `p` off it, only while `p` is the one on it
                     if let p = e.tag("p"), p == t.assignee { t.assignee = nil; t.assignedBy = nil; t.claimed = false; t.idle = false }

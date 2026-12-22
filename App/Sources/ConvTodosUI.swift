@@ -208,6 +208,8 @@ struct ConvTodosPulled: View {
         var open = [String: Int]()
         var order = [String]()
         for t in shown {
+            // whoever had one of these by name keeps their face (their only to-do given to everybody)
+            for was in t.hadByName where was != t.assignee && open[was] == nil { order.append(was); open[was] = 0 }
             guard let a = t.assignee else { continue }
             if open[a] == nil { order.append(a) }
             open[a, default: 0] += t.done ? 0 : 1

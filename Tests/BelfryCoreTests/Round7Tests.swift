@@ -168,6 +168,10 @@ final class TodoEverybodyTests: XCTestCase {
                    ev(A, 2101, 210, Actions.assignEverybody("g", taskId: all.id).tags)]
         let tasks = Derive(events: evs, me: A).tasks("g")
         XCTAssertEqual(tasks.namedFirst().map(\.id), [mine.id, all.id])
+        // who had it by name is kept when it goes to everybody: their face stays in the column
+        let given = Derive(events: evs + [ev(A, 2101, 220, Actions.assignEverybody("g", taskId: mine.id).tags)], me: A).tasks("g")
+        XCTAssertEqual(given.first { $0.id == mine.id }?.hadByName, [B])
+        XCTAssertEqual(given.first { $0.id == mine.id }?.everybody, true)
         XCTAssertEqual(tasks.reversed().namedFirst().map(\.id), [mine.id, all.id])
         XCTAssertEqual([PersonTodo(group: "g", task: tasks.first { $0.everybody }!), PersonTodo(group: "g", task: tasks.first { !$0.everybody }!)].namedFirst().map(\.id), [mine.id, all.id])
     }
