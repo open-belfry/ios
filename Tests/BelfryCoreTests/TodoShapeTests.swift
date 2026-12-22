@@ -8,7 +8,7 @@ private func ev(_ pk: String, _ kind: Int, _ at: Int, _ tags: [Tag], _ c: String
     NostrEvent(id: Crypto.sha256("\(pk)\(kind)\(at)\(tags)\(c)").hex, pubkey: pk, createdAt: at, kind: kind, tags: tags, content: c)
 }
 
-/// The to-do in one shape: due date (vectors/one-shape.json "due"), the author's edit, the lines.
+/// The to-do in one shape: due date (vectors/one-shape.json "due"), its edits (by anyone, CH-106), the lines.
 final class TodoShapeTests: XCTestCase {
     func testDueVector() throws {
         for c in try vector("one-shape").dict("due").list("cases") {
@@ -25,16 +25,58 @@ final class TodoShapeTests: XCTestCase {
         let e1 = ev(A, 1010, 110, set.tags, set.content)
         var d = Derive(events: [task, e1], me: B)
         XCTAssertEqual(d.tasks("g").first?.due, 1795100000)
-        // someone else's edit counts for nothing
-        let other = ev(B, 1010, 120, Actions.setTaskDue(task, title: "x", due: 5).tags, "x")
+        // CH-106: someone else's edit counts too
+        let other = ev(B, 1010, 120, Actions.setTaskDue(task, title: "Bring the cable", due: 5).tags, "Bring the cable")
         d = Derive(events: [task, e1, other], me: B)
-        XCTAssertEqual(d.tasks("g").first?.due, 1795100000)
+        XCTAssertEqual(d.tasks("g").first?.due, 5)
         // an edit without a due clears it, with a line each time
         let clear = ev(A, 1010, 130, Actions.setTaskDue(task, title: "Bring the cable", due: nil).tags, "Bring the cable")
         d = Derive(events: [task, e1, other, clear], me: B)
         XCTAssertNil(d.tasks("g").first?.due)
         let dues = d.todoLines("g", task.id).compactMap { l -> Int?? in if case .due(let x) = l.what { return x } else { return nil } }
-        XCTAssertEqual(dues, [1795100000, nil])
+        XCTAssertEqual(dues, [1795100000, 5, nil])
+    }
+
+    /// CH-106: anyone who may do a to-do edits its title, description and due date; each change is
+    /// a line that names what changed, and every version can be read again.
+    func testEditsByAnyoneAreVersionsWithALineEach() throws {
+        let pic = "https://files.example.org/a.jpg"
+        let task = ev(A, 2100, 100, Actions.taskTags("g") + [["imeta", "url " + pic, "m image/jpeg"]], "Bring the cable\n" + pic)
+        var d = Derive(events: [task], me: B)
+        let t0 = try XCTUnwrap(d.tasks("g").first)
+        XCTAssertEqual(t0.title, "Bring the cable")
+        // B, not its author, gives it a new title: the file's address stays in the text, the imeta in the tags
+        let content = Actions.todoContent(title: "  Bring the long cable ", media: t0.media)
+        XCTAssertEqual(content, "Bring the long cable\n" + pic)
+        let retitle = Actions.editTask(task, current: d.todoCurrentTags(task.id), title: content, due: t0.due, description: t0.about)
+        let e1 = ev(B, 1010, 110, retitle.tags, retitle.content)
+        d = Derive(events: [task, e1], me: A)
+        let t1 = try XCTUnwrap(d.tasks("g").first)
+        XCTAssertEqual(t1.title, "Bring the long cable")
+        XCTAssertEqual(t1.media.map(\.url), [pic])
+        XCTAssertEqual(t1.author, A)
+        XCTAssertEqual(d.todoCurrentContent(task.id), content)
+        // then a description and a due date in one version, by A, written from the text as it stands
+        let more = Actions.editTask(task, current: d.todoCurrentTags(task.id), title: try XCTUnwrap(d.todoCurrentContent(task.id)), due: 1795100000, description: "From the store room")
+        let e2 = ev(A, 1010, 120, more.tags, more.content)
+        // an edit without a title counts for nothing; a deleted one neither
+        let empty = ev(B, 1010, 130, [["e", task.id], ["k", "2100"]] + Actions.taskTags("g"), "  ")
+        d = Derive(events: [task, e1, e2, empty], me: A)
+        let t2 = try XCTUnwrap(d.tasks("g").first)
+        XCTAssertEqual(t2.title, "Bring the long cable")
+        XCTAssertEqual(t2.about, "From the store room")
+        XCTAssertEqual(t2.due, 1795100000)
+        XCTAssertEqual(d.todoVersions(task.id).map(\.title), ["Bring the cable", "Bring the long cable", "Bring the long cable"])
+        XCTAssertEqual(d.todoVersions(task.id).map(\.by), [A, B, A])
+        let lines = d.todoLines("g", task.id)
+        XCTAssertEqual(lines.map(\.id), [task.id, e1.id, e2.id])
+        guard case .edited(let c1) = lines[1].what, case .edited(let c2) = lines[2].what else { return XCTFail("no edit lines") }
+        XCTAssertEqual(lines[1].author, B)
+        XCTAssertEqual(c1.words { "\($0)" }, "changed the title")
+        XCTAssertEqual(c2.words { "\($0)" }, "changed the description and set the due date to 1795100000")
+        var gone = TodoChange()
+        gone.description = true; gone.descriptionRemoved = true; gone.title = true; gone.dueChanged = true
+        XCTAssertEqual(gone.words { "\($0)" }, "changed the title, removed the description and removed the due date")
     }
 
     func testLinesWeaveActionsAndComments() throws {
@@ -105,13 +147,19 @@ final class TodoDescriptionTests: XCTestCase {
         d = Derive(events: [task, ev1, ev2], me: A)
         XCTAssertEqual(d.tasks("g").first?.about, "From the store room")
         XCTAssertEqual(d.tasks("g").first?.due, 1795100000)
-        // emptied: none, and an edit by someone else counts for nothing
+        // emptied: none
         let e3 = Actions.editTask(task, current: d.todoCurrentTags(task.id), title: task.content, due: 1795100000, description: "  ")
         XCTAssertFalse(e3.tags.contains { $0.first == "description" })
-        let other = ev(B, 1010, 140, Actions.editTask(task, current: [], title: "x", due: nil, description: "nope").tags, "x")
-        d = Derive(events: [task, ev1, ev2, ev(A, 1010, 130, e3.tags, e3.content), other], me: A)
+        let ev3 = ev(A, 1010, 130, e3.tags, e3.content)
+        d = Derive(events: [task, ev1, ev2, ev3], me: A)
         XCTAssertNil(d.tasks("g").first?.about)
         XCTAssertEqual(d.tasks("g").first?.due, 1795100000)
+        // CH-106: an edit by someone else is the to-do's next version
+        let other = ev(B, 1010, 140, Actions.editTask(task, current: [], title: "x", due: nil, description: "yes").tags, "x")
+        d = Derive(events: [task, ev1, ev2, ev3, other], me: A)
+        XCTAssertEqual(d.tasks("g").first?.about, "yes")
+        XCTAssertEqual(d.tasks("g").first?.title, "x")
+        XCTAssertNil(d.tasks("g").first?.due)
     }
 
     func testLimitAndFallback() throws {

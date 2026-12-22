@@ -188,9 +188,13 @@ final class MenuShots: XCTestCase {
     func testMenuRows() {
         let app = launch("towndrawer")
         sleep(2)
-        for id in ["drawer-today", "drawer-messages", "drawer-mentions", "drawer-calendar", "drawer-new-group", "drawer-add-channel"] {
+        for id in ["drawer-today", "drawer-messages", "drawer-mentions", "drawer-calendar", "drawer-add-channel"] {
             XCTAssertTrue(app.descendants(matching: .any)[id].firstMatch.waitForExistence(timeout: 10), "the menu has no \(id)")
         }
+        // CH-124: no group in the menu (no section, no row)
+        XCTAssertFalse(app.descendants(matching: .any)["drawer-new-group"].firstMatch.exists, "the menu still has a Groups section")
+        XCTAssertFalse(app.descendants(matching: .any)["drawer-channel-pod-garden-crew-8a1c"].firstMatch.exists, "a group is in the menu")
+        shot("26b-menu-no-groups")
         let general = app.descendants(matching: .any)["drawer-channel-general"].firstMatch
         let kitchen = app.descendants(matching: .any)["drawer-channel-kitchen-7d10"].firstMatch
         XCTAssertTrue(general.waitForExistence(timeout: 5), "the main channel is not in the menu")
@@ -569,6 +573,34 @@ final class MenuShots: XCTestCase {
     private func endRow(_ app: XCUIApplication, _ text: String) -> XCUIElement {
         app.buttons.matching(identifier: "channel-end").matching(NSPredicate(format: "label CONTAINS %@", text)).firstMatch
     }
+    /// CH-106: a to-do that is not mine can be edited (title, description); the change is a line in
+    /// its feed, and a tap on the line shows that version.
+    func testTodoEditByAnyone() {
+        let app = launch("todo")
+        let more = app.buttons["todo-more"].firstMatch
+        XCTAssertTrue(more.waitForExistence(timeout: 15), "the to-do's screen did not open")
+        more.tap()
+        let edit = app.buttons["Edit"].firstMatch
+        XCTAssertTrue(edit.waitForExistence(timeout: 5), "the ⋯ menu has no Edit")
+        edit.tap()
+        let title = app.descendants(matching: .any)["todo-edit-title"].firstMatch
+        XCTAssertTrue(title.waitForExistence(timeout: 6), "the edit screen has no Title field")
+        sleep(1)
+        title.tap()
+        title.typeText(" again")
+        sleep(1)
+        shot("58e-todo-edit")
+        app.descendants(matching: .any)["todo-edit-save"].firstMatch.tap()
+        let line = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "changed the title")).firstMatch
+        XCTAssertTrue(line.waitForExistence(timeout: 8), "the edit is no line in the to-do's feed")
+        sleep(1)
+        shot("58f-todo-edited-line")
+        line.tap()
+        XCTAssertTrue(app.descendants(matching: .any)["todo-version-title"].firstMatch.waitForExistence(timeout: 6), "a tap on the edit's line shows no version")
+        sleep(1)
+        shot("58g-todo-version")
+    }
+
     /// The To-dos column opens on Nobody (CH-110); a row swiped right goes on me (CH-112); the open
     /// to-do's ⋯ offers Assign to me / Give to someone… / Put it back to Nobody (CH-116).
     func testTodoAssign() {

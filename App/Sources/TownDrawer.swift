@@ -4,7 +4,7 @@ import SwiftUI
 // The menu (☰ or a swipe from the left; Navigation v2, boards nav2/drawer and drawer-unread,
 // approved 2026-11-22): the belfry's cover (when branding has one), its mark, name and member
 // count, a gear for Belfry settings (stewards); Today, Messages, Mentions, Calendar (each opens
-// its place or screen); GROUPS (the groups I'm in, ＋ = new group, anyone); CHANNELS (＋ = Add a
+// its place or screen); no groups since CH-124 (22 Dec: they are on the Groups screen); CHANNELS (＋ = Add a
 // channel: pinned for everyone, pinned for me, then recent = mentioned / posted / reacted in the
 // last 30 days, newest activity first; no "All channels", no follow); Archived; you at the
 // bottom (tap for Me, ⇅ for the accounts and belfries). Unread like Discord: a row with new
@@ -30,9 +30,6 @@ struct TownDrawer: View {
     /// A screen pushed on the place on screen (Mentions, Add a channel).
     var push: (PlaceRoute) -> Void = { _ in }
     var newGroup: () -> Void = {}
-    /// The Groups section folded away (kept on the phone), and all of its rows rather than five.
-    @AppStorage("drawer-groups-folded") private var groupsFolded = false
-    @State private var groupsAll = false
 
     var body: some View {
         let _ = model.version
@@ -91,7 +88,6 @@ struct TownDrawer: View {
         let d = model.derive
         let m = model.menu
         let everyone = Set(model.pinnedForEveryone)
-        let groups = model.myGroups
         let archived = d.myArchived()
         return List {
             Group {
@@ -119,21 +115,7 @@ struct TownDrawer: View {
                             .accessibilityIdentifier("drawer-charter")
                     }
                 }
-                Section {
-                    // Xavier, 20 Dec: the list was too long. Groups fold away; at most five show
-                    // (the ones with something new first), "Show more" opens the rest (CH-120).
-                    sectionHeader("Groups", add: "New group", id: "drawer-new-group", folded: $groupsFolded,
-                                  count: groups.reduce(0) { $0 + model.unread($1.id) }, action: newGroup)
-                    if !groupsFolded {
-                        let shown = shownGroups(groups)
-                        ForEach(shown) { g in townRow(g, glyph: true) }
-                        if groups.count > shown.count {
-                            moreRow("Show more", id: "drawer-groups-more") { withAnimation { groupsAll = true } }
-                        } else if groupsAll, groups.count > TownDrawer.groupsShown {
-                            moreRow("Show fewer", id: "drawer-groups-fewer") { withAnimation { groupsAll = false } }
-                        }
-                    }
-                }
+                // CH-124 (Xavier, 22 Dec): no group in the menu; they are on the Groups screen
                 Section {
                     sectionHeader("Channels", add: "Add a channel", id: "drawer-add-channel") { push(.addChannel) }
                     ForEach(m.pinned, id: \.self) { id in
@@ -159,15 +141,6 @@ struct TownDrawer: View {
         .task(id: model.myGroups.count) { await model.refreshAppGroups() }
     }
 
-    static let groupsShown = 5
-
-    /// At most five groups until "Show more": the ones with something new first, and the open one.
-    private func shownGroups(_ groups: [Channel]) -> [Channel] {
-        guard !groupsAll, groups.count > TownDrawer.groupsShown else { return groups }
-        let first = groups.filter { model.unread($0.id) > 0 || current == .channel($0.id) }
-        let rest = groups.filter { !(model.unread($0.id) > 0 || current == .channel($0.id)) }
-        return Array((first + rest).prefix(TownDrawer.groupsShown))
-    }
 
     private func moreRow(_ title: String, id: String, action: @escaping () -> Void) -> some View {
         Button(action: action) {

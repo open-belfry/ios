@@ -476,7 +476,7 @@ struct MediaThumb: View {
             .contentShape(Rectangle())
             .onTapGesture {
                 let urls = (all.isEmpty ? [media] : all).map(\.url)
-                model.lightbox = Lightbox(urls: urls, index: urls.firstIndex(of: media.url) ?? 0, counted: !all.isEmpty)
+                model.lightbox = Lightbox(urls: urls, index: urls.firstIndex(of: media.url) ?? 0)
             }
             .accessibilityLabel(media.name ?? "Photo")
             .accessibilityAddTraits(.isButton)

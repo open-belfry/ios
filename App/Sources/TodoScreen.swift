@@ -112,6 +112,8 @@ struct TodoScreen: View {
     @State private var picking = false
     @State private var dueOpen = false
     @State private var editOpen = false
+    /// A line of an edit, tapped: the to-do as that version said it.
+    @State private var version: TodoVersionRoute?
     /// The message it was made from, pushed from ⋯ outside a channel's To-dos.
     @State private var fromMessage: ChatRoute?
     /// nil = the default for this to-do (mid while it needs me, else folded).
@@ -141,7 +143,7 @@ struct TodoScreen: View {
                 // it and offers Assign to me / Give to someone…; under it ONE feed, the steps (made,
                 // taken, given, done) and the discussion by time
                 if t.done ? about != nil || t.source != nil : lv == .pulled || (lv == .mid && (t.due != nil || about != nil)) {
-                    TodoTop(t: t.done ? t.withoutDue : t, group: key.group, about: about, pulled: lv == .pulled, mayEdit: t.author == model.me && !locked, go: go,
+                    TodoTop(t: t.done ? t.withoutDue : t, group: key.group, about: about, pulled: lv == .pulled, mayEdit: !locked, go: go,
                             more: { withAnimation(.snappy) { level = .pulled } }, due: { hideKeyboard(); dueOpen = true },
                             edit: { hideKeyboard(); editOpen = true })
                         .listRowSeparator(.hidden)
@@ -161,7 +163,7 @@ struct TodoScreen: View {
                         .frame(maxWidth: .infinity).listRowSeparator(.hidden)
                         .listRowInsets(EdgeInsets(top: 12, leading: 16, bottom: 4, trailing: 16))
                     ForEach(day.lines) { l in
-                        TodoLineRow(line: l, group: key.group, task: t.id, locked: locked).listRowSeparator(.hidden).id(l.id)
+                        TodoLineRow(line: l, group: key.group, task: t.id, locked: locked, openVersion: { version = TodoVersionRoute(id: $0) }).listRowSeparator(.hidden).id(l.id)
                             .listRowInsets(EdgeInsets(top: 6, leading: 16, bottom: 6, trailing: 16))
                     }
                 }
@@ -195,6 +197,7 @@ struct TodoScreen: View {
         .navigationDestination(item: $fromMessage) { r in ChannelScreen(id: r.id, focus: r.focus, pushed: true) }
         .navigationDestination(isPresented: $dueOpen) { TodoDueScreen(key: key).overRoot() }
         .navigationDestination(isPresented: $editOpen) { TodoEditScreen(key: key).overRoot() }
+        .navigationDestination(item: $version) { v in TodoVersionScreen(key: key, version: v.id).overRoot() }
         .onAppear {
             if model.launch.screen == "todoassign" { DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) { picking = true } }
             // screenshots: -todo pulled | folded
@@ -217,7 +220,9 @@ struct TodoScreen: View {
             Button {
                 withAnimation(.snappy) { level = lv == .pulled ? (TodoLevel.start(t, me: model.me) == .mid ? .mid : .folded) : .pulled }
             } label: { Label(lv == .pulled ? "Show less" : "Show details", systemImage: lv == .pulled ? "chevron.up" : "text.alignleft") }
-            if t.author == model.me, !t.done {
+            // CH-106: who may do it may edit it (⋯ is not there when the place is locked)
+            Button { hideKeyboard(); editOpen = true } label: { Label("Edit", systemImage: "pencil") }
+            if !t.done {
                 Button { hideKeyboard(); dueOpen = true } label: {
                     Label(t.due == nil ? "Add a due date" : "Change the due date", systemImage: "calendar")
                 }
@@ -540,10 +545,10 @@ struct TodoTop: View {
                 HStack {
                     Text("THE TO-DO").font(.caption.weight(.semibold)).foregroundStyle(.secondary).accessibilityAddTraits(.isHeader)
                     Spacer()
-                    // its author edits the description (the lead's ruling, docs/one-shape.md)
+                    // who may do it edits its title and description (CH-106)
                     if mayEdit {
                         Button("Edit", action: edit).font(.subheadline.weight(.semibold)).buttonStyle(.borderless)
-                            .accessibilityLabel("Edit the description")
+                            .accessibilityLabel("Edit the to-do")
                             .accessibilityIdentifier("todo-edit")
                     }
                 }
@@ -600,6 +605,8 @@ struct TodoLineRow: View {
     let group: String
     var task: String = ""
     var locked = false
+    /// A line of an edit opens that version (CH-106); nil: it is a plain line.
+    var openVersion: ((String) -> Void)? = nil
     @State private var moreEmoji = false
 
     var body: some View {
@@ -618,8 +625,27 @@ struct TodoLineRow: View {
                         moreEmoji = false
                     }
                 }
+        } else if isVersion, let openVersion {
+            Button { openVersion(line.id) } label: {
+                HStack(spacing: 6) {
+                    quietLine
+                    Image(systemName: "chevron.right").font(.caption2.weight(.semibold)).foregroundStyle(.tertiary)
+                    Spacer(minLength: 0)
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityHint("Shows the to-do as it was then")
+            .accessibilityIdentifier("todo-version-line")
         } else {
             quietLine
+        }
+    }
+
+    private var isVersion: Bool {
+        switch line.what {
+        case .due, .edited: return true
+        default: return false
         }
     }
 
@@ -700,6 +726,7 @@ struct TodoLineRow: View {
         case .done: return "checkmark.circle.fill"
         case .reopened: return "arrow.uturn.backward.circle"
         case .due: return "calendar"
+        case .edited: return "pencil"
         case .comment: return "bubble.left"
         }
     }
@@ -718,16 +745,18 @@ struct TodoLineRow: View {
         case .done: return "marked it done"
         case .reopened: return "reopened it"
         case .due(let at): return at.map { "set the due date to " + TodoFormat.due($0) } ?? "removed the due date"
+        case .edited(let c): return c.words { TodoFormat.due($0) }
         case .comment: return ""
         }
     }
 }
 
-/// The description (its author): Markdown, up to 2000 characters; empty removes it.
+/// The title and the description (anyone who may do it, CH-106): Markdown, up to 2000 characters; empty removes it.
 struct TodoEditScreen: View {
     @EnvironmentObject var model: AppModel
     @Environment(\.dismiss) private var dismiss
     let key: TodoKey
+    @State private var title = ""
     @State private var text = ""
     @State private var loaded = false
     @FocusState private var focused: Bool
@@ -735,7 +764,15 @@ struct TodoEditScreen: View {
     var body: some View {
         let t = model.derive.tasks(key.group).first { $0.id == key.task }
         let over = text.jsTrim().utf16.count - TodoDue.descriptionLimit
+        let titleOver = title.jsTrim().utf16.count - 300
         Form {
+            Section {
+                TextField("Title", text: $title, axis: .vertical)
+                    .font(.body).lineLimit(1...4)
+                    .accessibilityIdentifier("todo-edit-title")
+            } header: { Text("Title") } footer: {
+                if titleOver > 0 { Text("\(titleOver) character\(titleOver == 1 ? "" : "s") too long.").foregroundStyle(Color.red) }
+            }
             Section {
                 TextField("What needs doing, where, with what", text: $text, axis: .vertical)
                     .font(.body).lineLimit(6...20)
@@ -747,11 +784,11 @@ struct TodoEditScreen: View {
             }
             Section {
                 BusyButton {
-                    if let t { model.setTodoDescription(t, in: key.group, text) }
+                    if let t { model.editTodo(t, in: key.group, title: title, description: text) }
                     dismiss()
                 } label: { Text("Save").frame(maxWidth: .infinity) }
                 .buttonStyle(.brand)
-                .disabled(over > 0 || t == nil)
+                .disabled(over > 0 || titleOver > 0 || title.jsTrim().isEmpty || t == nil)
                 .listRowBackground(Color.clear)
                 .accessibilityIdentifier("todo-edit-save")
             }
@@ -761,9 +798,49 @@ struct TodoEditScreen: View {
         .onAppear {
             guard !loaded else { return }
             loaded = true
+            title = t?.title ?? ""
             text = t?.about ?? ""
             focusSoon(model) { focused = true }
         }
+    }
+}
+
+struct TodoVersionRoute: Hashable { let id: String }
+
+/// The to-do as one of its versions said it (CH-106): a tap on an edit's line in the feed.
+struct TodoVersionScreen: View {
+    @EnvironmentObject var model: AppModel
+    let key: TodoKey
+    let version: String
+
+    var body: some View {
+        let versions = model.derive.todoVersions(key.task)
+        let v = versions.first { $0.id == version }
+        List {
+            if let v {
+                Section {
+                    Text(v.title).font(.headline).accessibilityIdentifier("todo-version-title")
+                    Label(v.due.map { "Due " + TodoFormat.due($0) } ?? "No due date", systemImage: "calendar")
+                        .font(.subheadline).foregroundStyle(v.due == nil ? .secondary : .primary)
+                    if let about = v.about { MarkdownText(text: about) } else { Text("No description").font(.subheadline).foregroundStyle(.secondary) }
+                    if !v.media.isEmpty { MediaBlock(media: v.media) }
+                } header: {
+                    Text(byLine(v, first: versions.first?.id == v.id))
+                } footer: {
+                    Text(versions.last?.id == v.id ? "This is the to-do as it stands." : "It was changed again after this.")
+                }
+            } else {
+                Text("This version is not on this phone.").foregroundStyle(.secondary)
+            }
+        }
+        .listStyle(.insetGrouped)
+        .navigationTitle("Version")
+        .navigationBarTitleDisplayMode(.inline)
+    }
+
+    private func byLine(_ v: TodoVersion, first: Bool) -> String {
+        let who = v.by == model.me ? "you" : model.name(v.by)
+        return (first ? "As made by " : "As changed by ") + who + " · " + TodoFormat.day(v.at) + " " + TodoFormat.time(v.at)
     }
 }
 

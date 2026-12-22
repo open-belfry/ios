@@ -308,3 +308,7 @@ To-dos column", boards todo-column/*). Where iOS differs from the boards, for th
   done: an application's thread's "way up" to its event from the pull-down (View event in the
   context is the way); the Groups screen has
   no "My groups" chip any more (mine come first in All). Never on a device.
+- 2026-12-22 (CH-124, CH-106, UI-84; SPEC 19.87): done as the SPEC says. Home already lists an
+  Everybody to-do under "On you" (`TodoTask.isOn`). NOT done: editing a conversation's to-do,
+  removing or adding files on a to-do's edit screen, deleting by the place's stewards (CH-107).
+  Never on a device.

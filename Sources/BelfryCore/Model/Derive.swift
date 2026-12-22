@@ -136,6 +136,9 @@ public struct Group: Identifiable, Hashable, Sendable {
     public var parentAssumed = false
     /// The parent people are told about (EV-97): nil when it is not known.
     public var knownParent: String? { parentAssumed ? nil : parent }
+    /// CH-124: the channels (or groups) where a card of this group was posted: where it was
+    /// created (the first) and where it was shared.
+    public var sharedIn: Set<String> = []
     /// The group's hashtags (CH-123): the `t` tags of its current metadata, cleaned.
     public var tags: [String] { GroupTags.clean(metaExtra.filter { $0.count >= 2 && $0[0] == "t" }.map { $0[1] }) }
     /// The name its metadata gives, before the on-brand names (SPEC 19.31); empty if none.
@@ -442,7 +445,8 @@ public struct TaskComment: Hashable, Sendable {
 
 public struct TodoTask: Hashable, Sendable, Identifiable {
     public let id: String
-    public let title: String
+    /// The title as it stands: the 2100's, or the newest edit's (CH-106: by anyone who may do it).
+    public var title: String
     public let author: String
     public var assignee: String?
     /// Who put it on the assignee, when it was someone else (a 2101 `assign`, SPEC 19.41).
@@ -462,9 +466,9 @@ public struct TodoTask: Hashable, Sendable, Identifiable {
     public var beat: Int?
     /// When the current working stretch began (the ring fills with its minutes).
     public var workingSince: Int?
-    /// When it is due (one shape: ["due", unix seconds] on the 2100 or its author's newest 1010).
+    /// When it is due (one shape: ["due", unix seconds] on the 2100 or the newest 1010, CH-106).
     public var due: Int?
-    /// Its description (Markdown, ≤ 2000): ["description", …] on the 2100 or its author's newest 1010.
+    /// Its description (Markdown, ≤ 2000): ["description", …] on the 2100 or the newest 1010 (CH-106).
     public var about: String?
     /// The time it was made (its 2100).
     public var madeAt = 0
@@ -917,7 +921,10 @@ public final class Derive {
         }
         // a pod or proposal lives where it was announced: the first post carrying its tag
         for (sub, h) in announces {
-            if let i = idxById[sub], groups[i].parent == nil { groups[i].parent = h }
+            if let i = idxById[sub] {
+                if groups[i].parent == nil { groups[i].parent = h }
+                groups[i].sharedIn.insert(h)
+            }
         }
         for i in groups.indices {
             // EV-97 (Xavier, 21 Dec: "They should be in the event they refer to"): an application's
@@ -988,8 +995,9 @@ public final class Derive {
     public func podOf(_ e: NostrEvent) -> String? { Derive.podOf(e) }
     public func proposalOf(_ e: NostrEvent) -> String? { Derive.proposalOf(e) }
 
-    /// Sub-groups announced in this channel or pod.
-    public func pods(_ parent: String) -> [Group] { groupList.filter { $0.isPod && $0.parent == parent } }
+    /// The groups of this channel or group (CH-124): created from it or shared in it (a card of
+    /// theirs was posted here). A group whose place is only assumed is in no channel's list.
+    public func pods(_ parent: String) -> [Group] { groupList.filter { $0.isPod && ($0.knownParent == parent || $0.sharedIn.contains(parent)) } }
 
     // ---- admin rights ---------------------------------------------------------------------------
 
@@ -1891,9 +1899,13 @@ public final class Derive {
             t.workingSince = stretch[b.task + p]?.start ?? b.at
             tasks[b.task] = t
         }
-        // the author's newest 1010 edit replaces the tags: its due wins, none clears it
+        // the newest 1010 edit, by anyone who may do the to-do (CH-106), is the to-do as it stands:
+        // its title and files, its due (none clears it), its description
         for (tid, e) in todoEdits(Set(order)) {
             guard var t = tasks[tid] else { continue }
+            let (title, media) = Derive.todoTitleAndFiles(e)
+            t.title = title
+            t.media = media
             t.due = TodoDue.parse(e.tags)
             t.about = TodoDue.description(e.tags)
             tasks[tid] = t

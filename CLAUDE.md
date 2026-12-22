@@ -567,3 +567,10 @@ show the sign-in's code screen / the older-belfry state with made-up values (not
   `editGroupMeta(tags:)`), the Groups chips (`FilterChip` / `FilterChipRow` in Kit, also Files);
   `Group.parentAssumed / knownParent` and `Derive.appGroupEvent` (EV-97). Screens `filesimages`,
   `photos`, `groupstag`; `files` now opens Files (it opened Photos).
+
+- 2026-12-22 (Xavier through the lead; SPEC 19.87): no group in the menu (CH-124: `TownDrawer` has no
+  Groups section, `channelSections` nests proposals only, `Derive.pods(id)` = created from or shared in
+  that channel via `Group.sharedIn`; ☰ no longer counts groups, the bar's Groups count does); to-do
+  edits by anyone (CH-106: `todoEdits` takes any author, `TodoTask.title` follows the newest edit,
+  `todoVersions`, `TodoChange`, `TodoEntry.What.edited`, `AppModel.editTodo`, `TodoEditScreen` with a
+  Title field, `TodoVersionScreen` from a tapped line); the Lightbox always shows "2 of 4".

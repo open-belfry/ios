@@ -1,8 +1,9 @@
 import Foundation
 
 // The to-do in one shape (canvas one-shape/todo-*, 2026-11-22; wire: docs/one-shape.md §3).
-// Due date: ["due", "<unix seconds>"] on the kind 2100; the author's newest kind 1010 edit
-// replaces the tags (its due wins; an edit without one clears it). Shown first in the pull-down,
+// Due date: ["due", "<unix seconds>"] on the kind 2100; the newest kind 1010 edit, by anyone who
+// may do the to-do (CH-106, 2026-12-22; its author only before), replaces the title and the tags
+// (its due wins; an edit without one clears it). Shown first in the pull-down,
 // never in the header. The conversation weaves in quiet lines: made, took it, assigned, done,
 // reopened, set the due date.
 
@@ -31,6 +32,47 @@ public enum TodoDue {
     }
 }
 
+/// What a new version of a to-do changed (CH-106): each line of the feed says it, a tap shows the version.
+public struct TodoChange: Hashable, Sendable {
+    public var title = false
+    public var description = false
+    /// The description was taken away (with `description`).
+    public var descriptionRemoved = false
+    public var files = false
+    public var dueChanged = false
+    public var due: Int?
+    public init() {}
+    public var isEmpty: Bool { !title && !description && !files && !dueChanged }
+    public var onlyDue: Bool { dueChanged && !title && !description && !files }
+    /// "changed the title and the description", "removed the description", "set the due date to …" (DUE
+    /// formats a date); never empty for a change that is not.
+    public func words(due format: (Int) -> String) -> String {
+        var parts = [String]()
+        var changed = [String]()
+        if title { changed.append("the title") }
+        if description && !descriptionRemoved { changed.append("the description") }
+        if files { changed.append("the files") }
+        if !changed.isEmpty { parts.append("changed " + TodoChange.list(changed)) }
+        if descriptionRemoved { parts.append("removed the description") }
+        if dueChanged { parts.append(due.map { "set the due date to " + format($0) } ?? "removed the due date") }
+        return TodoChange.list(parts)
+    }
+    static func list(_ a: [String]) -> String {
+        a.count <= 1 ? a.joined() : a.dropLast().joined(separator: ", ") + " and " + (a.last ?? "")
+    }
+}
+
+/// A to-do as one of its versions said it (the 2100, then each 1010 that counts), CH-106.
+public struct TodoVersion: Hashable, Sendable, Identifiable {
+    public let id: String
+    public let by: String
+    public let at: Int
+    public let title: String
+    public let due: Int?
+    public let about: String?
+    public let media: [Media]
+}
+
 /// One quiet line in a to-do's conversation, or a comment.
 public struct TodoEntry: Hashable, Sendable, Identifiable {
     public enum What: Hashable, Sendable {
@@ -44,6 +86,8 @@ public struct TodoEntry: Hashable, Sendable, Identifiable {
         case done
         case reopened
         case due(Int?)
+        /// A new version (a 1010, CH-106) that changed more than the due date.
+        case edited(TodoChange)
         case comment(String)
     }
     public let id: String
@@ -64,14 +108,14 @@ public struct TodoEntry: Hashable, Sendable, Identifiable {
 }
 
 public extension Derive {
-    /// The author's newest kind 1010 edit per to-do id (among IDS).
+    /// The newest kind 1010 edit per to-do id (among IDS), by anyone (CH-106: who may do a to-do
+    /// may edit it; the relay takes a 1010 only from someone who may write in the place). One
+    /// without a title counts for nothing (web model.ts tasklist).
     func todoEdits(_ ids: Set<String>) -> [String: NostrEvent] {
         guard !ids.isEmpty else { return [:] }
-        var authorOf = [String: String]()
-        for e in ofKind(2100) where ids.contains(e.id) { authorOf[e.id] = e.pubkey }
         var out = [String: NostrEvent]()
         for e in ofKind(Derive.editKind) {
-            guard let id = e.tag("e"), ids.contains(id), authorOf[id] == e.pubkey, !isDeleted(e.id) else { continue }
+            guard let id = e.tag("e"), ids.contains(id), !isDeleted(e.id), !Derive.todoTitleAndFiles(e).title.isEmpty else { continue }
             if let had = out[id], !(had.createdAt < e.createdAt || (had.createdAt == e.createdAt && had.id < e.id)) { continue }
             out[id] = e
         }
@@ -116,19 +160,34 @@ public extension Derive {
             }
             if let w { out.append(TodoEntry(id: e.id, author: e.pubkey, at: e.createdAt, what: w)) }
         }
-        // each author edit that changed the due date
-        var last = todoEvent(taskId).flatMap { TodoDue.parse($0.tags) }
-        let edits = ofKind(Derive.editKind).filter { $0.tag("e") == taskId && $0.pubkey == t.author && !isDeleted($0.id) }
-            .sorted(by: Derive.byTime)
-        for e in edits {
-            let due = TodoDue.parse(e.tags)
-            if due != last { out.append(TodoEntry(id: e.id, author: e.pubkey, at: e.createdAt, what: .due(due))) }
-            last = due
+        // each new version (CH-106: by anyone) that changed something: what it changed
+        let versions = todoVersions(taskId)
+        for (i, v) in versions.enumerated().dropFirst() {
+            let c = TodoChange.between(versions[i - 1], v)
+            if c.isEmpty { continue }
+            out.append(TodoEntry(id: v.id, author: v.by, at: v.at, what: c.onlyDue ? .due(c.due) : .edited(c)))
         }
         return out.sorted { $0.at != $1.at ? $0.at < $1.at : $0.id < $1.id }
     }
 
-    /// The to-do's tags as they stand: its author's newest 1010 edit (without its own e / k), else the 2100's.
+    /// The to-do's versions, oldest first: its 2100, then each 1010 that counts (CH-106).
+    func todoVersions(_ taskId: String) -> [TodoVersion] {
+        guard let first = todoEvent(taskId) else { return [] }
+        let edits = ofKind(Derive.editKind).filter { $0.tag("e") == taskId && !isDeleted($0.id) }.sorted(by: Derive.byTime)
+        return ([first] + edits).compactMap { e in
+            let (title, media) = Derive.todoTitleAndFiles(e)
+            guard !title.isEmpty else { return nil }
+            return TodoVersion(id: e.id, by: e.pubkey, at: e.createdAt, title: title, due: TodoDue.parse(e.tags),
+                               about: TodoDue.description(e.tags), media: media)
+        }
+    }
+
+    /// The to-do's text as it stands (the title, then its files' addresses): the newest edit's, else the 2100's.
+    func todoCurrentContent(_ taskId: String) -> String? {
+        todoEdits([taskId])[taskId]?.content ?? todoEvent(taskId)?.content
+    }
+
+    /// The to-do's tags as they stand: the newest 1010 edit (without its own e / k), else the 2100's.
     func todoCurrentTags(_ taskId: String) -> [Tag] {
         if let e = todoEdits([taskId])[taskId] {
             var dropped = Set<String>()
@@ -170,8 +229,29 @@ public struct TodoDoneCount: Hashable, Sendable {
     public var words: String? { all == 0 ? nil : "\(done) of \(all) done" }
 }
 
+public extension TodoChange {
+    /// What version B changed in A.
+    static func between(_ a: TodoVersion, _ b: TodoVersion) -> TodoChange {
+        var c = TodoChange()
+        c.title = a.title != b.title
+        c.description = a.about != b.about
+        c.descriptionRemoved = a.about != nil && b.about == nil
+        c.files = a.media.map(\.url) != b.media.map(\.url)
+        c.dueChanged = a.due != b.due
+        c.due = b.due
+        return c
+    }
+}
+
 public extension Actions {
-    /// The author edits the to-do: a kind 1010 naming the 2100 with its text, CURRENT tags (as
+    /// A to-do's text with a new title: the title (≤ 300), then each file's address on its own
+    /// line, as a new one's (CH-111; web actions.ts editGroupTodo).
+    static func todoContent(title: String, media: [Media]) -> String {
+        ([title.jsTrim().sliceUnits(300)] + media.map(\.url)).joined(separator: "\n")
+    }
+
+    /// Someone who may do the to-do edits it (CH-106): a kind 1010 naming the 2100 with its text
+    /// (TITLE: the whole content as it stands or `todoContent`), CURRENT tags (as
     /// they stand) kept except `due` and `description`, then the new ones (nil = none).
     static func editTask(_ task: NostrEvent, current: [Tag], title: String, due: Int?, description: String?) -> Draft {
         let kept = current.filter { $0.first != "due" && $0.first != "description" }
@@ -216,7 +296,7 @@ public extension Derive {
             default: continue
             }
         }
-        for e in ofKind(Derive.editKind) where e.tag("e") == taskId && e.pubkey == t.author && !isDeleted(e.id) {
+        for e in ofKind(Derive.editKind) where e.tag("e") == taskId && !isDeleted(e.id) && !Derive.todoTitleAndFiles(e).title.isEmpty {
             out.append(TodoStep(kind: .edited, by: e.pubkey, at: e.createdAt))
         }
         return out.enumerated().sorted { a, b in a.element.at != b.element.at ? a.element.at > b.element.at : a.offset > b.offset }.map(\.element)

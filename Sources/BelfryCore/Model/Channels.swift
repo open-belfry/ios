@@ -178,12 +178,13 @@ public extension Derive {
     }
 
     /// The channel list (drawer): public channels, then members-only ones, each in the admins'
-    /// order; groups (pods) and proposals I am in nest under the channel they were posted in,
-    /// and one whose parent is not known is at the top level (`orphans`).
+    /// order; proposals I am in nest under the channel they were posted in, and one whose parent
+    /// is not known is at the top level (`orphans`). No group (CH-124, Xavier, 22 Dec: "groups
+    /// should only be in the groups screen. Not on the left."): groups are on the Groups screen.
     func channelSections() -> (pub: [Group], members: [Group], nested: [String: [Group]], orphans: [Group]) {
         let all = groups()
         let chans = all.filter { $0.type == .channel && !Derive.hiddenPlace($0.id) }
-        let pods = all.filter { ($0.isPod || $0.isProposal) && ($0.members.contains(me) || $0.admins.contains(me)) }
+        let pods = all.filter { $0.isProposal && ($0.members.contains(me) || $0.admins.contains(me)) }
         let ids = Set(all.map(\.id))
         var nested = [String: [Group]]()
         // a parent that is only assumed (EV-97) is not a place to nest under: such a group is at

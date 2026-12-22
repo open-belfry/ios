@@ -40,18 +40,31 @@ final class ChannelListTests: XCTestCase {
         XCTAssertTrue(d.visibilityLine(d.group("events")).hasPrefix("Public · "))
     }
 
-    func testAGroupWithNoKnownParentIsAtTheTopLevel() {
+    /// CH-124: no group in the menu's list; a channel lists the groups created from it or shared in it.
+    func testGroupsAreInNoMenuListAndInTheirChannels() {
         let d = Derive(events: [
-            meta("general", "general"),
+            meta("general", "general"), meta("garden", "garden"),
             meta("pod-known-1a2b", "Garden crew"), ev(RELAY, 39002, 100, [["d", "pod-known-1a2b"], ["p", ME]]),
-            ev(OTHER, 9, 200, [["h", "general"], ["pod", "pod-known-1a2b"]], "⬡ New pod: Garden crew"),
+            ev(OTHER, 9, 200, [["h", "garden"], ["pod", "pod-known-1a2b"]], "⬡ New pod: Garden crew"),
+            // shared later in the Townsquare
+            ev(OTHER, 9, 300, [["h", "general"], ["pod", "pod-known-1a2b"]], "Join the garden crew"),
             // nothing says where this one belongs
             meta("pod-lost-3c4d", "Kitchen"), ev(RELAY, 39002, 100, [["d", "pod-lost-3c4d"], ["p", ME]]),
+            // a proposal stays where it was
+            meta("prop-roof-5e6f", "Roof"), ev(RELAY, 39002, 100, [["d", "prop-roof-5e6f"], ["p", ME]]),
+            ev(OTHER, 9, 200, [["h", "garden"], ["proposal", "prop-roof-5e6f"]], "Proposal: Roof"),
         ], me: ME)
         XCTAssertNil(d.group("pod-lost-3c4d")?.knownParent)
+        XCTAssertEqual(d.group("pod-known-1a2b")?.knownParent, "garden")
         let s = d.channelSections()
-        XCTAssertEqual(s.nested["general"]?.map(\.id), ["pod-known-1a2b"])
-        XCTAssertEqual(s.orphans.map(\.id), ["pod-lost-3c4d"])
+        XCTAssertEqual(s.nested["garden"]?.map(\.id), ["prop-roof-5e6f"])
+        XCTAssertNil(s.nested["general"])
+        XCTAssertTrue(s.orphans.isEmpty)
+        // in its channels: where it was created and where it was shared; the lost one in none
+        XCTAssertEqual(d.pods("garden").map(\.id), ["pod-known-1a2b"])
+        XCTAssertEqual(d.pods("general").map(\.id), ["pod-known-1a2b"])
+        // every group I am in is in the list the Groups screen reads
+        XCTAssertEqual(Set(d.groups().filter(\.isPod).map(\.id)), ["pod-known-1a2b", "pod-lost-3c4d"])
     }
 
     func testInOrderIsStable() {

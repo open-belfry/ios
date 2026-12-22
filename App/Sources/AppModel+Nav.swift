@@ -91,13 +91,13 @@ extension AppModel {
     /// The bar's Groups count: my groups with new messages.
     var groupsUnread: Int { myGroups.filter { unread($0.id) > 0 }.count }
 
-    /// ☰: the new items across the menu's rows (channels, groups, messages); Today and Mentions
+    /// ☰: the new items across the menu's rows (channels, messages); Today and Mentions
     /// are not added (a mention is counted in its row).
     var menuUnread: Int {
         let m = menu
         let chans = (m.pinned + m.recent).reduce(0) { $0 + unread($1) }
-        let groups = myGroups.reduce(0) { $0 + unread($1.id) }
-        return chans + groups + unreadDMs
+        // groups left the menu (CH-124): their news is the bar's Groups count
+        return chans + unreadDMs
     }
 
     /// A channel opened in preview gets into the menu (written, reacted, mentioned, pinned): the
