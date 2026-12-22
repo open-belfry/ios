@@ -62,10 +62,12 @@ final class RetryTests: XCTestCase {
         look()
         XCTAssertNotNil(e.pending(id))
         let stop = Box(false)
-        let watcher = Task.detached { while !stop.value { look(); await Task.yield() } }
+        // (a look every millisecond: a watcher that never rests kept the send from running at all
+        // on a slower runner, macos-26-intel, run 51188315769)
+        let watcher = Task.detached { while !stop.value { look(); try? await Task.sleep(nanoseconds: 1_000_000) } }
         e.localHold = false
         await e.flush()
-        for _ in 0..<1000 where e.pending(id) != nil { try await Task.sleep(nanoseconds: 10_000_000) }
+        for _ in 0..<3000 where e.pending(id) != nil { try await Task.sleep(nanoseconds: 10_000_000) }
         stop.value = true
         await watcher.value
         look()
