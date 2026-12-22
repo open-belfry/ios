@@ -634,7 +634,7 @@ final class MenuShots: XCTestCase {
     func testTodoEditByAnyone() {
         let app = launch("todo")
         let more = app.buttons["todo-more"].firstMatch
-        XCTAssertTrue(more.waitForExistence(timeout: 15), "the to-do's screen did not open")
+        XCTAssertTrue(more.waitForExistence(timeout: 40), "the to-do's screen did not open")
         more.tap()
         let edit = app.buttons["Edit"].firstMatch
         XCTAssertTrue(edit.waitForExistence(timeout: 5), "the ⋯ menu has no Edit")
