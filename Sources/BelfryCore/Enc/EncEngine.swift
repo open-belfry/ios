@@ -183,11 +183,19 @@ public final class EncEngine: @unchecked Sendable {
     }
     /// Version-1 key events (§12, §17.13): never once format 3 was seen; allowed only while a 1
     /// (or a belfry.json with no "encrypted" object, as `freshFormat` reads it) was read on this
-    /// run less than five minutes ago; otherwise held.
+    /// run less than five minutes ago; otherwise held. No object on a device that saw one: held.
     public func v1Writes(now: Date = Date()) -> SyncEngine.V1Writes {
         if writes3 { return .never }
-        guard let r = lock.withLock({ readFormat }), r.format != 3, now.timeIntervalSince(r.at) < EncEngine.formatFresh else { return .hold }
-        return .allowed
+        guard let r = lock.withLock({ readFormat }), now.timeIntervalSince(r.at) < EncEngine.formatFresh else { return .hold }
+        return readAnswer(r.format) == 1 ? .allowed : .hold
+    }
+    /// What a belfry.json read on this run says: its format; with no "encrypted" object, 1 on a
+    /// device that never saw one, and NOTHING on a device that did (P1-5, as the web and Android:
+    /// a belfry.json that lost the object must not turn a device back to version 1; it holds).
+    public func readAnswer(_ format: Int?) -> Int? {
+        if writes3 { return 3 }
+        if let format { return format }
+        return seenEncrypted ? nil : 1
     }
     /// The format to write now (the web's freshFormat): 3 for good, or a 1 read in the last 5 minutes
     /// (read again first when older); nil: unknown or a stale 1 (the caller holds).

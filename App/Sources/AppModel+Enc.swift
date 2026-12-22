@@ -76,14 +76,15 @@ extension AppModel {
     /// read again first (at most 3 s); nil when unknown or stale.
     func freshEncFormat() async -> Int? {
         if encEngine?.writes3 == true { return 3 }
-        if Date().timeIntervalSince(configReadAt) < 300 { return config.encryptedFormat ?? 1 }
+        // no "encrypted" object: 1 only on a device that never saw one (EncEngine.readAnswer, P1-5)
+        if Date().timeIntervalSince(configReadAt) < 300 { return encEngine?.readAnswer(config.encryptedFormat) }
         await withTaskGroup(of: Void.self) { g in
             g.addTask { await self.revalidateConfig(force: true) }
             g.addTask { try? await Task.sleep(nanoseconds: 3_000_000_000) }
             await g.next(); g.cancelAll()
         }
         if encEngine?.writes3 == true { return 3 }
-        return Date().timeIntervalSince(configReadAt) < 300 ? (config.encryptedFormat ?? 1) : nil
+        return Date().timeIntervalSince(configReadAt) < 300 ? encEngine?.readAnswer(config.encryptedFormat) : nil
     }
 
     /// The private groups, their members, the groups known and the guests, as the engine needs them:

@@ -225,7 +225,7 @@ final class EncEngineTests: XCTestCase {
         XCTAssertEqual(enc.v1Writes(now: t.addingTimeInterval(10)), .allowed)
         XCTAssertEqual(enc.v1Writes(now: t.addingTimeInterval(301)), .hold, "stale: read again first")
         enc.formatRead(nil, at: t)
-        XCTAssertEqual(enc.v1Writes(now: t.addingTimeInterval(10)), .allowed, "no \"encrypted\" object reads as 1, as for a send")
+        XCTAssertEqual(enc.v1Writes(now: t.addingTimeInterval(10)), .hold, "the object is gone on a device that saw it: it decides nothing")
         enc.formatRead(3, at: t)
         XCTAssertEqual(enc.v1Writes(now: t.addingTimeInterval(10)), .never)
         enc.formatRead(1, at: t.addingTimeInterval(20))
@@ -249,6 +249,41 @@ final class EncEngineTests: XCTestCase {
 
     /// Format-3 DM arrival clears sender typing via onMessage, and concurrent process() calls re-run
     /// rather than dropping newly arrived messages or receipts.
+    /// P1-5: a belfry.json read on this run with no "encrypted" object decides nothing on a device
+    /// that saw one before: no version-1 key event, and a message is held (never 1).
+    func testALostEncryptedObjectNeverTurnsADeviceBackToVersion1() async throws {
+        var cfg = BelfryConfig.defaults(domain: "example.org")
+        cfg.belfryKey = v.str("belfry")
+        func engine(_ db: Database) throws -> EncEngine {
+            EncEngine(engine: SyncEngine(config: cfg, db: db, signer: try LocalSigner(secret: sk("sam")), localOnly: true,
+                                         attachmentsDir: URL(fileURLWithPath: NSTemporaryDirectory())), deviceSecret: sk("d2"))
+        }
+        // a device that never saw the object: no object reads as 1
+        let never = try engine(try Database.memory())
+        let t = Date()
+        never.formatRead(nil, at: t)
+        XCTAssertEqual(never.readAnswer(nil), 1)
+        XCTAssertEqual(never.v1Writes(now: t.addingTimeInterval(5)), .allowed)
+        // a device that saw "encrypted" with format 1 once, then reads a belfry.json without it
+        let db = try Database.memory()
+        let seen = try engine(db)
+        seen.formatRead(1, at: t)
+        XCTAssertEqual(seen.v1Writes(now: t.addingTimeInterval(5)), .allowed)
+        seen.formatRead(nil, at: t.addingTimeInterval(10))
+        XCTAssertNil(seen.readAnswer(nil), "the message is held, not sent as version 1")
+        XCTAssertEqual(seen.v1Writes(now: t.addingTimeInterval(15)), .hold, "no version-1 key event either")
+        seen.freshFormat = { [weak seen] in seen?.readAnswer(nil) }
+        let f = await seen.sendFormat()
+        XCTAssertNil(f)
+        // on the next run too (enc-seen is kept)
+        let again = try engine(db)
+        again.formatRead(nil, at: t)
+        XCTAssertEqual(again.v1Writes(now: t.addingTimeInterval(5)), .hold)
+        // an explicit 1 read again lets it go on
+        again.formatRead(1, at: t.addingTimeInterval(20))
+        XCTAssertEqual(again.v1Writes(now: t.addingTimeInterval(25)), .allowed)
+    }
+
     func testFormat3MessageFiresOnMessageAndFilterSinceIsScoped() async throws {
         let (samEngine, samEnc) = try samOn()
         // Lina on device c1
