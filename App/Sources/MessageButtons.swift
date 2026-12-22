@@ -30,18 +30,25 @@ struct MessageButtonsView: View {
         // that it waits, only a steward gets the buttons
         let belfrys = !buttons.isEmpty && buttons.allSatisfy(\.isBelfry)
         let onlyClose = belfrys && buttons.allSatisfy { $0.action == Buttons.requestClose }
-        let mayDecide = !belfrys || d.communityAdmins.contains(model.me)
+        // the belfry's stewards (belfry.json `admins`, without agents) decide all three known
+        // actions. The buttons are hidden only when that is certain: the list is here and I am not
+        // in it; not loaded: shown as before.
+        let stewards = d.communityAdmins.filter { !d.isAgent($0) }
+        let mayDecide = !belfrys || stewards.isEmpty || stewards.contains(model.me)
+        // an action this app doesn't know: the line, no ⓘ (who decides it is not known here)
+        let known = buttons.allSatisfy(\.known)
         if belfrys, !state.closed {
             Button { hideKeyboard(); whoDecides = true } label: {
                 HStack(spacing: 4) {
                     Text(onlyClose ? "Open" : "Waiting for a decision")
-                    Image(systemName: "info.circle")
+                    if known { Image(systemName: "info.circle") }
                 }
                 .font(.footnote).foregroundStyle(.secondary)
                 .padding(.vertical, 4).contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .accessibilityHint("Says who can decide")
+            .disabled(!known)
+            .accessibilityHint(known ? "Says who can decide" : "")
             .accessibilityIdentifier("buttons-waiting")
             .sheet(isPresented: $whoDecides) {
                 WhoDecidesSheet(onlyClose: onlyClose, opened: !feed)
@@ -229,7 +236,7 @@ struct WhoDecidesSheet: View {
     let opened: Bool
     var body: some View {
         let d = model.derive
-        let stewards = d.communityAdmins.sorted { a, b in
+        let stewards = d.communityAdmins.filter { !d.isAgent($0) }.sorted { a, b in
             if (a == model.me) != (b == model.me) { return b == model.me }
             return d.displayName(a).localizedCaseInsensitiveCompare(d.displayName(b)) == .orderedAscending
         }
