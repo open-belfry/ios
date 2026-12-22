@@ -412,6 +412,13 @@ public final class SyncEngine: @unchecked Sendable {
     func putIfPresent(_ item: OutboxItem) -> Bool {
         lock.lock()
         guard let cur = outbox[item.localId] else { lock.unlock(); return false }
+        // a pass's copy is older than the key its send made: the key stays
+        var item = item
+        for i in item.attachments.indices where item.attachments[i].key == nil {
+            if let had = cur.attachments.first(where: { $0.file == item.attachments[i].file && $0.key != nil }) {
+                item.attachments[i].key = had.key; item.attachments[i].nonce = had.nonce
+            }
+        }
         if cur == item { lock.unlock(); return true }
         outbox[item.localId] = item
         outboxVersion += 1
@@ -420,6 +427,22 @@ public final class SyncEngine: @unchecked Sendable {
         lock.unlock()
         changed()
         return true
+    }
+
+    /// The key and nonce a private group's file is encrypted under: made once, stored on the outbox
+    /// item BEFORE the first upload, the same on every later try ("a retry never makes a new event id").
+    func fileKey(_ localId: String, _ file: String) -> (key: Data, nonce: Data) {
+        lock.lock(); defer { lock.unlock() }
+        guard var cur = outbox[localId], let i = cur.attachments.firstIndex(where: { $0.file == file }) else {
+            return (Crypto.random(32), Crypto.random(12))
+        }
+        if let k = cur.attachments[i].key.flatMap({ Data(hex: $0) }), let n = cur.attachments[i].nonce.flatMap({ Data(hex: $0) }),
+           k.count == 32, n.count == 12 { return (k, n) }
+        let k = Crypto.random(32), n = Crypto.random(12)
+        cur.attachments[i].key = k.hex; cur.attachments[i].nonce = n.hex
+        outbox[localId] = cur
+        db.putOutbox(cur)
+        return (k, n)
     }
 
     func drop(_ localId: String) {
@@ -667,7 +690,9 @@ public final class SyncEngine: @unchecked Sendable {
                 guard let data = try? Data(contentsOf: file) else { continue }
                 // §23: a private group's file is encrypted on the device before upload
                 if mode == .enc {
-                    let (cipher, f) = try DmFiles.prepare(data, mime: a.mime, name: a.name)
+                    // the same key on every try: same bytes, same address, same message id
+                    let (k, n) = fileKey(item.localId, a.file)
+                    let (cipher, f) = try DmFiles.prepare(data, mime: a.mime, name: a.name, key: k, nonce: n)
                     let cx = Crypto.sha256(cipher).hex
                     step(SendState.uploading(0, Int64(cipher.count)))
                     let u = try await upload(cipher, name: "file", mime: "application/octet-stream", sha: cx) { sent, total in step(SendState.uploading(sent, total)) }

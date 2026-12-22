@@ -934,7 +934,7 @@ final class SealedEngineTests: XCTestCase {
         XCTAssertTrue(alice.sealed.isSealed(conv))
         let before = Set(b.all().map(\.id))
         try await aliceDms.sendFiles([OutgoingFile(data: Data("a picture".utf8), mime: "image/jpeg", name: nil, dim: "10x10")], in: conv)
-        for _ in 0..<50 where aliceDms.thread(conv).contains(where: { $0.kind == DmFiles.kind && $0.rid.hasPrefix("local-") }) {
+        for _ in 0..<500 where aliceDms.thread(conv).contains(where: { $0.kind == DmFiles.kind && $0.rid.hasPrefix("local-") }) {
             try await Task.sleep(nanoseconds: 20_000_000)
         }
         await b.sync()

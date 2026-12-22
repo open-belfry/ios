@@ -11,6 +11,11 @@ public struct Attachment: Codable, Hashable, Sendable {
     public var size: Int
     public var width: Int?
     public var height: Int?
+    /// A private group's file: the key and nonce it is encrypted under (hex), made once before the
+    /// first upload and kept, so a retry sends the same bytes to the same address and the message
+    /// keeps its id (a lost OK never shows it twice). No more secret than the file beside it.
+    public var key: String?
+    public var nonce: String?
 
     public init(file: String, name: String, mime: String, size: Int, width: Int? = nil, height: Int? = nil) {
         self.file = file
