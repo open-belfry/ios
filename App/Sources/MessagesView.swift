@@ -590,46 +590,7 @@ struct ConversationView: View {
                 let dayStarts = DayStarts.of(rowList.map { ($0.id, $0.at) })
                 ForEach(rowList) { r in
                     if dayStarts.contains(r.id) { DaySeparator(at: r.at) }
-                    switch r {
-                    case .dm(let d):
-                        if d.rid == firstEnc {
-                            Label("Messages after this are encrypted. Earlier ones are not.", systemImage: "lock.fill")
-                                .font(.footnote).foregroundStyle(.secondary)
-                                .frame(maxWidth: .infinity, alignment: .center).padding(.vertical, 6)
-                                .accessibilityIdentifier("enc3-not-before")
-                        }
-                        if let by = d.sharedBy {
-                            // shared history: one line per block, the block marked by a rule on its left
-                            if firstShared.contains(d.rid) { SharedByLine(by: by) }
-                            Bubble(dm: d)
-                                .padding(.leading, 10)
-                                .overlay(alignment: .leading) { Rectangle().fill(Color.secondary.opacity(0.35)).frame(width: 2) }
-                        } else {
-                            Bubble(dm: d, reply: canThread ? ({ openThread(d) } as () -> Void) : nil)
-                            if let replies = split.replies[d.rid], !replies.isEmpty {
-                                RepliesLine(dm: d, replies: replies) { openThread(d) }
-                            }
-                        }
-                    case .files(let f):
-                        DmFilesBlock(files: f)
-                    case .todo(let t):
-                        PersonalTodoCard(t: t)
-                    case .made(let s, let t):
-                        ConvTodoStepLine(conv: conv, steps: [s]) { todoOpen = ConvTodoRoute(id: t.id) }
-                        ConvTodoCard(conv: conv, t: t) { hideKeyboard(); todoOpen = ConvTodoRoute(id: t.id) }
-                    case .steps(let st, let now):
-                        ConvTodoStepLine(conv: conv, steps: st, now: now) {
-                            hideKeyboard()
-                            if st.count > 1 { togglePull() } else { todoOpen = ConvTodoRoute(id: st[0].task) }
-                        }
-                    case .notice(let n):
-                        // the amber line opens the sheet; every other line the Encryption screen
-                        // one to one: nothing about the other person's devices (Xavier, 2026-12-07:
-                        // "That's the problem of the other person. Not yours."); a group keeps its lines
-                        if n.who == model.me || MailThreads.peers(conv).filter({ $0 != model.me }).count > 1 {
-                            DeviceNoticeLine(notice: n) { hideKeyboard(); if n.what == .locked { sharing = n } else { encryption = true } }
-                        }
-                    }
+                    row(r, firstEnc: firstEnc, firstShared: firstShared, canThread: canThread, replies: split.replies)
                 }
                 if locked { LockedThreadBlock(since: since, showHow: { how = true }, devices: model.sealed.unlockers) }
                 // iOS Messages-style incoming bubble where the next message will appear (canvas msgf_writing-dm)
@@ -653,95 +614,7 @@ struct ConversationView: View {
         .navigationTitle(mail && !MailThreads.isNewMail(conv) ? (model.dms?.threadName(conv) ?? "") : convName(model, conv))
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
-            // someone outside: face, name, the through-the-belfry lock next to it (MSG-103)
-            if outside {
-                ToolbarItem(placement: .principal) { OutsideHeader(conv: conv) }
-            } else if !mail, !notes, MailThreads.peers(conv).count == 1, let peer = MailThreads.peers(conv).first, isHex64(peer) {
-                ToolbarItem(placement: .principal) {
-                    // the face and the name push the profile; the small lock by the name of a sealed
-                    // conversation pushes the Encryption screen (board messages/encryption-thread)
-                    VStack(spacing: 1) {
-                        // avatar stays visible; "writing…" in blue sits under the name (canvas msgf_writing-dm)
-                        WritingGate(center: model.typing, place: Typing.place(conv: conv)) { writing in
-                            HStack(spacing: 6) {
-                                Button { model.openProfile = peer } label: { Avatar(pubkey: peer, size: 28) }
-                                    .buttonStyle(.plain)
-                                    .accessibilityHidden(true)
-                                VStack(alignment: .leading, spacing: 0) {
-                                    HStack(spacing: 0) {
-                                        Button { model.openProfile = peer } label: {
-                                            Text(convName(model, conv)).font(.subheadline.weight(.semibold)).foregroundStyle(.primary).lineLimit(1)
-                                        }
-                                        .buttonStyle(.plain)
-                                        .accessibilityLabel("Open \(convName(model, conv))’s profile")
-                                        .accessibilityIdentifier("dm-header")
-                                        if sealed != nil || model.sealed.notAllowed { SealedLock { hideKeyboard(); e2eLock = true }.frame(width: 18, height: 16) }
-                                        if model.convTodosOffered(conv), !model.convTodos(conv).isEmpty {
-                                            // CH-103: the to-dos after the lock, on the name's line (Xavier, 17 Dec:
-                                            // "keep everything on two lines instead of 3"); a tap pulls them down
-                                            Button { togglePull() } label: { ConvTodoHeaderLine(conv: conv) }.buttonStyle(.plain)
-                                                .padding(.leading, 4)
-                                        } else {
-                                            Button { model.openProfile = peer } label: {
-                                                Image(systemName: "chevron.right").font(.system(size: 8, weight: .bold)).foregroundStyle(.tertiary)
-                                                    .padding(.leading, 3).frame(height: 16).contentShape(Rectangle())
-                                            }
-                                            .buttonStyle(.plain)
-                                            .accessibilityHidden(true)
-                                        }
-                                    }
-                                    if writing {
-                                        Text("writing…").font(.caption2.weight(.medium)).foregroundStyle(.blue).accessibilityIdentifier("writing-header")
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-            } else if !mail, !notes, !outside, model.convTodosOffered(conv), !model.convTodos(conv).isEmpty {
-                // CH-103: a group's names, the lock, then the to-dos on the same line (board dm-todos-group)
-                ToolbarItem(placement: .principal) {
-                    HStack(spacing: 6) {
-                        // the others' faces, each with its open to-dos (Xavier, 16 Dec; board dm-todos-group)
-                        ConvTodoFaces(conv: conv)
-                        // the names, the lock, then the to-dos on one line (Xavier, 17 Dec)
-                        HStack(spacing: 0) {
-                            Text(convName(model, conv)).font(.subheadline.weight(.semibold)).lineLimit(1)
-                            if sealed != nil || model.sealed.notAllowed { SealedLock { hideKeyboard(); e2eLock = true }.frame(width: 18, height: 16) }
-                            Button { togglePull() } label: { ConvTodoHeaderLine(conv: conv) }.buttonStyle(.plain)
-                                .padding(.leading, 4).fixedSize()
-                        }
-                    }
-                }
-            } else if notes, model.sealed.format3 {
-                // format 3: "Encrypted for your N devices" under the name; a tap: Who can read this
-                ToolbarItem(placement: .principal) { Enc3NotesHeader { hideKeyboard(); e2eLock = true } }
-            } else if sealed != nil || model.sealed.notAllowed || (notes && model.notesLocked) || (mail && !MailThreads.isNewMail(conv)) {
-                // a group, an e-mail thread: its title with the lock (always while this device is not allowed);
-                // an e-mail thread names the address its replies go to under the subject (Xavier,
-                // 2026-12-01: replies went to the thread's Gmail address and nothing said so)
-                ToolbarItem(placement: .principal) {
-                    VStack(spacing: 0) {
-                        HStack(spacing: 0) {
-                            Text(mail && !MailThreads.isNewMail(conv) ? (model.dms?.threadName(conv) ?? "") : convName(model, conv))
-                                .font(.headline).lineLimit(1)
-                            if mail, !MailThreads.isNewMail(conv), !model.sealed.notAllowed {
-                                // MSG-103: an e-mail thread carries the through-the-belfry lock, never the end-to-end one
-                                BelfryLockButton(kind: .mail(name: convName(model, conv), address: MailThreads.address(conv), team: false), size: 12,
-                                                 openAtStart: model.launch.screen == "maillock")
-                            } else if sealed != nil || model.sealed.notAllowed || (notes && model.notesLocked) {
-                                SealedLock { hideKeyboard(); e2eLock = true }.frame(width: 24, height: mail ? 22 : 30)
-                            }
-                        }
-                        if mail, !MailThreads.isNewMail(conv), !MailThreads.address(conv).isEmpty {
-                            Text(MailThreads.address(conv)).font(.caption).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
-                                .accessibilityIdentifier("mail-thread-address")
-                        } else if !mail, !notes {
-                            WritingSwitch(center: model.typing, place: Typing.place(conv: conv)) { EmptyView() }
-                        }
-                    }
-                }
-            }
+            bar(mail: mail, notes: notes, outside: outside, sealed: sealed)
         }
         .navigationDestination(item: $threadOf) { r in DmThreadView(conv: r.conv, root: r.root) }
         .navigationDestination(item: $todoOpen) { r in ConvTodoScreen(conv: conv, task: r.id) }
@@ -802,52 +675,195 @@ struct ConversationView: View {
         .onDisappear { if model.visibleConversation == conv { model.visibleConversation = nil } }
         .onChange(of: list.count) { _, _ in model.markConversationRead(conv) }
         .bottomBar {
-            if outside && !model.outsideHere {
-                Text("Messages to people outside are off on this belfry.")
-                    .font(.footnote).foregroundStyle(.secondary).multilineTextAlignment(.center)
-                    .frame(maxWidth: .infinity).padding(.horizontal, 16).padding(.vertical, 14)
-                    .composerBackground(compact: false)
-            } else if outside, model.dms?.isRequest(conv) == true {
-                OutsideRequestBar(conv: conv).composerBackground(compact: false)
-            } else if locked || (sealed != nil && model.sealed.waitingForKey) {
-                // not allowed yet: a plain grey line. Allowed, the key not here yet: the same line
-                // with a small spinner (board messages/encryption-waiting); it clears by itself
-                VStack(spacing: 4) {
-                    HStack(spacing: 8) {
-                        if !locked { ProgressView().controlSize(.small) }
-                        Text(locked ? "You can write here once this device is added." : LockedHereBanner.addedLine(model.sealed.addedAt))
-                            .font(.footnote).foregroundStyle(.secondary).multilineTextAlignment(.center)
-                    }
-                    // after a day without an answer (the way out, starting fresh, is not built yet)
-                    if !locked, model.sealed.waitingLong {
-                        Text("None of your other devices has answered.").font(.footnote).foregroundStyle(.secondary)
-                    }
-                }
-                    .frame(maxWidth: .infinity)
-                    .padding(.horizontal, 16).padding(.vertical, 14)
-                    .composerBackground(compact: false)
+            foot(locked: locked, sealed: sealed, mail: mail, notes: notes, outside: outside)
+        }
+    }
+
+    /// One row of the conversation (out of `body`: one long body was more than Xcode 26 could
+    /// type-check in time, 2026-12-22; nothing here changes what is shown).
+    @ViewBuilder private func row(_ r: Row, firstEnc: String?, firstShared: Set<String>, canThread: Bool, replies allReplies: [String: [Dm]]) -> some View {
+        switch r {
+        case .dm(let d):
+            if d.rid == firstEnc {
+                Label("Messages after this are encrypted. Earlier ones are not.", systemImage: "lock.fill")
+                    .font(.footnote).foregroundStyle(.secondary)
+                    .frame(maxWidth: .infinity, alignment: .center).padding(.vertical, 6)
+                    .accessibilityIdentifier("enc3-not-before")
+            }
+            if let by = d.sharedBy {
+                // shared history: one line per block, the block marked by a rule on its left
+                if firstShared.contains(d.rid) { SharedByLine(by: by) }
+                Bubble(dm: d)
+                    .padding(.leading, 10)
+                    .overlay(alignment: .leading) { Rectangle().fill(Color.secondary.opacity(0.35)).frame(width: 2) }
             } else {
-                // the one composer (UI-84): what this conversation's wire can carry (the lead, 2026-12-14)
-                let rich = !mail && !outside
-                if pull != .closed, model.convTodosOffered(conv) {
-                    // the to-dos are pulled down: THE composer at the foot adds a to-do (boards
-                    // todo-column/add, add-person; Xavier, 17 and 20 Dec); a face picked: for them
-                    Composer(group: "", placeholder: todoPlaceholder, threadMode: true, draftKey: "newtodo:d:" + conv, typing: false,
-                             audio: false, mentions: false, channels: false, preview: .off, fieldId: "todo-new", todoTitle: true) { text, files, _ in
-                        let to = (todoFor ?? "").isEmpty ? nil : todoFor
-                        Task { await model.addConvTodo(text, conv: conv, to: to, files: files) }
-                    }
-                } else {
-                Composer(group: "", placeholder: mail ? (MailThreads.isNewMail(conv) ? "Write an e-mail" : "Reply by e-mail") : notes ? "Note to myself" : "Message",
-                         draftKey: "d:" + conv, typing: rich, files: rich, mentions: rich, channels: rich,
-                         mentionable: MailThreads.peers(conv),
-                         plusMenu: rich ? AnyView(DmAddMenu(conv: conv, error: $error,
-                                                            onTodo: model.convTodosOffered(conv) ? { addingFor = ""; addingTodo = true } : nil)) : nil,
-                         preview: rich ? .encrypted(conv: conv) : .off,
-                         typingPlace: rich ? Typing.place(conv: conv) : nil,
-                         fieldId: "dm-field",
-                         above: AnyView(composerAbove)) { t, files, _ in send(t, files) }
+                Bubble(dm: d, reply: canThread ? ({ openThread(d) } as () -> Void) : nil)
+                if let replies = allReplies[d.rid], !replies.isEmpty {
+                    RepliesLine(dm: d, replies: replies) { openThread(d) }
                 }
+            }
+        case .files(let f):
+            DmFilesBlock(files: f)
+        case .todo(let t):
+            PersonalTodoCard(t: t)
+        case .made(let s, let t):
+            ConvTodoStepLine(conv: conv, steps: [s]) { todoOpen = ConvTodoRoute(id: t.id) }
+            ConvTodoCard(conv: conv, t: t) { hideKeyboard(); todoOpen = ConvTodoRoute(id: t.id) }
+        case .steps(let st, let now):
+            ConvTodoStepLine(conv: conv, steps: st, now: now) {
+                hideKeyboard()
+                if st.count > 1 { togglePull() } else { todoOpen = ConvTodoRoute(id: st[0].task) }
+            }
+        case .notice(let n):
+            // the amber line opens the sheet; every other line the Encryption screen
+            // one to one: nothing about the other person's devices (Xavier, 2026-12-07:
+            // "That's the problem of the other person. Not yours."); a group keeps its lines
+            if n.who == model.me || MailThreads.peers(conv).filter({ $0 != model.me }).count > 1 {
+                DeviceNoticeLine(notice: n) { hideKeyboard(); if n.what == .locked { sharing = n } else { encryption = true } }
+            }
+        }
+    }
+
+    /// The navigation bar's middle: who this is, the lock, the to-dos (out of `body`, as `row`).
+    @ToolbarContentBuilder private func bar(mail: Bool, notes: Bool, outside: Bool, sealed: SealedConv?) -> some ToolbarContent {
+        // someone outside: face, name, the through-the-belfry lock next to it (MSG-103)
+        if outside {
+            ToolbarItem(placement: .principal) { OutsideHeader(conv: conv) }
+        } else if !mail, !notes, MailThreads.peers(conv).count == 1, let peer = MailThreads.peers(conv).first, isHex64(peer) {
+            ToolbarItem(placement: .principal) {
+                // the face and the name push the profile; the small lock by the name of a sealed
+                // conversation pushes the Encryption screen (board messages/encryption-thread)
+                VStack(spacing: 1) {
+                    // avatar stays visible; "writing…" in blue sits under the name (canvas msgf_writing-dm)
+                    WritingGate(center: model.typing, place: Typing.place(conv: conv)) { writing in
+                        HStack(spacing: 6) {
+                            Button { model.openProfile = peer } label: { Avatar(pubkey: peer, size: 28) }
+                                .buttonStyle(.plain)
+                                .accessibilityHidden(true)
+                            VStack(alignment: .leading, spacing: 0) {
+                                HStack(spacing: 0) {
+                                    Button { model.openProfile = peer } label: {
+                                        Text(convName(model, conv)).font(.subheadline.weight(.semibold)).foregroundStyle(.primary).lineLimit(1)
+                                    }
+                                    .buttonStyle(.plain)
+                                    .accessibilityLabel("Open \(convName(model, conv))’s profile")
+                                    .accessibilityIdentifier("dm-header")
+                                    if sealed != nil || model.sealed.notAllowed { SealedLock { hideKeyboard(); e2eLock = true }.frame(width: 18, height: 16) }
+                                    if model.convTodosOffered(conv), !model.convTodos(conv).isEmpty {
+                                        // CH-103: the to-dos after the lock, on the name's line (Xavier, 17 Dec:
+                                        // "keep everything on two lines instead of 3"); a tap pulls them down
+                                        Button { togglePull() } label: { ConvTodoHeaderLine(conv: conv) }.buttonStyle(.plain)
+                                            .padding(.leading, 4)
+                                    } else {
+                                        Button { model.openProfile = peer } label: {
+                                            Image(systemName: "chevron.right").font(.system(size: 8, weight: .bold)).foregroundStyle(.tertiary)
+                                                .padding(.leading, 3).frame(height: 16).contentShape(Rectangle())
+                                        }
+                                        .buttonStyle(.plain)
+                                        .accessibilityHidden(true)
+                                    }
+                                }
+                                if writing {
+                                    Text("writing…").font(.caption2.weight(.medium)).foregroundStyle(.blue).accessibilityIdentifier("writing-header")
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        } else if !mail, !notes, !outside, model.convTodosOffered(conv), !model.convTodos(conv).isEmpty {
+            // CH-103: a group's names, the lock, then the to-dos on the same line (board dm-todos-group)
+            ToolbarItem(placement: .principal) {
+                HStack(spacing: 6) {
+                    // the others' faces, each with its open to-dos (Xavier, 16 Dec; board dm-todos-group)
+                    ConvTodoFaces(conv: conv)
+                    // the names, the lock, then the to-dos on one line (Xavier, 17 Dec)
+                    HStack(spacing: 0) {
+                        Text(convName(model, conv)).font(.subheadline.weight(.semibold)).lineLimit(1)
+                        if sealed != nil || model.sealed.notAllowed { SealedLock { hideKeyboard(); e2eLock = true }.frame(width: 18, height: 16) }
+                        Button { togglePull() } label: { ConvTodoHeaderLine(conv: conv) }.buttonStyle(.plain)
+                            .padding(.leading, 4).fixedSize()
+                    }
+                }
+            }
+        } else if notes, model.sealed.format3 {
+            // format 3: "Encrypted for your N devices" under the name; a tap: Who can read this
+            ToolbarItem(placement: .principal) { Enc3NotesHeader { hideKeyboard(); e2eLock = true } }
+        } else if sealed != nil || model.sealed.notAllowed || (notes && model.notesLocked) || (mail && !MailThreads.isNewMail(conv)) {
+            // a group, an e-mail thread: its title with the lock (always while this device is not allowed);
+            // an e-mail thread names the address its replies go to under the subject (Xavier,
+            // 2026-12-01: replies went to the thread's Gmail address and nothing said so)
+            ToolbarItem(placement: .principal) {
+                VStack(spacing: 0) {
+                    HStack(spacing: 0) {
+                        Text(mail && !MailThreads.isNewMail(conv) ? (model.dms?.threadName(conv) ?? "") : convName(model, conv))
+                            .font(.headline).lineLimit(1)
+                        if mail, !MailThreads.isNewMail(conv), !model.sealed.notAllowed {
+                            // MSG-103: an e-mail thread carries the through-the-belfry lock, never the end-to-end one
+                            BelfryLockButton(kind: .mail(name: convName(model, conv), address: MailThreads.address(conv), team: false), size: 12,
+                                             openAtStart: model.launch.screen == "maillock")
+                        } else if sealed != nil || model.sealed.notAllowed || (notes && model.notesLocked) {
+                            SealedLock { hideKeyboard(); e2eLock = true }.frame(width: 24, height: mail ? 22 : 30)
+                        }
+                    }
+                    if mail, !MailThreads.isNewMail(conv), !MailThreads.address(conv).isEmpty {
+                        Text(MailThreads.address(conv)).font(.caption).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
+                            .accessibilityIdentifier("mail-thread-address")
+                    } else if !mail, !notes {
+                        WritingSwitch(center: model.typing, place: Typing.place(conv: conv)) { EmptyView() }
+                    }
+                }
+            }
+        }
+    }
+
+    /// The foot: a line when nothing can be written here, else the one composer (out of `body`, as `row`).
+    @ViewBuilder private func foot(locked: Bool, sealed: SealedConv?, mail: Bool, notes: Bool, outside: Bool) -> some View {
+        if outside && !model.outsideHere {
+            Text("Messages to people outside are off on this belfry.")
+                .font(.footnote).foregroundStyle(.secondary).multilineTextAlignment(.center)
+                .frame(maxWidth: .infinity).padding(.horizontal, 16).padding(.vertical, 14)
+                .composerBackground(compact: false)
+        } else if outside, model.dms?.isRequest(conv) == true {
+            OutsideRequestBar(conv: conv).composerBackground(compact: false)
+        } else if locked || (sealed != nil && model.sealed.waitingForKey) {
+            // not allowed yet: a plain grey line. Allowed, the key not here yet: the same line
+            // with a small spinner (board messages/encryption-waiting); it clears by itself
+            VStack(spacing: 4) {
+                HStack(spacing: 8) {
+                    if !locked { ProgressView().controlSize(.small) }
+                    Text(locked ? "You can write here once this device is added." : LockedHereBanner.addedLine(model.sealed.addedAt))
+                        .font(.footnote).foregroundStyle(.secondary).multilineTextAlignment(.center)
+                }
+                // after a day without an answer (the way out, starting fresh, is not built yet)
+                if !locked, model.sealed.waitingLong {
+                    Text("None of your other devices has answered.").font(.footnote).foregroundStyle(.secondary)
+                }
+            }
+                .frame(maxWidth: .infinity)
+                .padding(.horizontal, 16).padding(.vertical, 14)
+                .composerBackground(compact: false)
+        } else {
+            // the one composer (UI-84): what this conversation's wire can carry (the lead, 2026-12-14)
+            let rich = !mail && !outside
+            if pull != .closed, model.convTodosOffered(conv) {
+                // the to-dos are pulled down: THE composer at the foot adds a to-do (boards
+                // todo-column/add, add-person; Xavier, 17 and 20 Dec); a face picked: for them
+                Composer(group: "", placeholder: todoPlaceholder, threadMode: true, draftKey: "newtodo:d:" + conv, typing: false,
+                         audio: false, mentions: false, channels: false, preview: .off, fieldId: "todo-new", todoTitle: true) { text, files, _ in
+                    let to = (todoFor ?? "").isEmpty ? nil : todoFor
+                    Task { await model.addConvTodo(text, conv: conv, to: to, files: files) }
+                }
+            } else {
+            Composer(group: "", placeholder: mail ? (MailThreads.isNewMail(conv) ? "Write an e-mail" : "Reply by e-mail") : notes ? "Note to myself" : "Message",
+                     draftKey: "d:" + conv, typing: rich, files: rich, mentions: rich, channels: rich,
+                     mentionable: MailThreads.peers(conv),
+                     plusMenu: rich ? AnyView(DmAddMenu(conv: conv, error: $error,
+                                                        onTodo: model.convTodosOffered(conv) ? { addingFor = ""; addingTodo = true } : nil)) : nil,
+                     preview: rich ? .encrypted(conv: conv) : .off,
+                     typingPlace: rich ? Typing.place(conv: conv) : nil,
+                     fieldId: "dm-field",
+                     above: AnyView(composerAbove)) { t, files, _ in send(t, files) }
             }
         }
     }
