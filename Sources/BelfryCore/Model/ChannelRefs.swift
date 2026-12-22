@@ -101,6 +101,14 @@ extension Derive {
         return References.plain(text, domain: ctx.domain, npub: npub) { self.plainName($0) }
     }
 
+    /// A message's words for a title or a one-line preview: references and mentions by name
+    /// (`plainRefs`), no Markdown marks (**, _, ~~, `, #, >, bullets; a link as its label), on one
+    /// line. Xavier, 2026-12-22: "**Yas Place in Etterbeek…" in a thread's bar; a title is plain text.
+    public func plainLine(_ text: String, npub: String = "@…") -> String {
+        Derive.lineSpacesRx.replace(Markdown.unmarked(plainRefs(text, npub: npub)), with: " ").jsTrim()
+    }
+    private static let lineSpacesRx = Rx("\\s+")
+
     private static let channelWordsRx = Rx("[\\s_-]+")
 
     /// The # picker: channels (not events' chats) whose id starts with the query or whose name has

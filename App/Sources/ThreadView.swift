@@ -170,7 +170,7 @@ struct ChannelSearch: View {
                                             Spacer()
                                             Text(Format.short(h.m.at)).font(.caption2).foregroundStyle(.secondary)
                                         }
-                                        Text(marked(model.derive.plainRefs(h.m.text), words)).font(.subheadline).lineLimit(3)
+                                        Text(marked(model.derive.plainLine(h.m.text), words)).font(.subheadline).lineLimit(3)
                                     }
                                 }
                             }

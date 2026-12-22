@@ -1204,7 +1204,7 @@ public final class Derive {
     /// What the delete confirmation shows of the message (240 units, mentions hidden; SPEC 19.2).
     public func deletePreview(_ m: Message) -> String {
         let t = !m.text.isEmpty ? m.text : m.media.isEmpty ? "" : m.media.count == 1 ? "A photo or file" : "\(m.media.count) photos or files"
-        return plainRefs(t).sliceUnits(240)
+        return plainLine(t).sliceUnits(240)
     }
 
     /// Every photo and file posted in the channel, newest first.
@@ -1548,10 +1548,11 @@ public final class Derive {
     /// A resurfaced thread's first line: the root's text (80 units), mentions hidden.
     public func activitySnippet(_ root: Message) -> String {
         let base = !root.text.isEmpty ? root.text : root.media.isEmpty ? "" : "a photo"
-        return plainRefs(base).sliceUnits(80) + (root.text.utf16.count > 80 ? "…" : "")
+        let line = plainLine(base)
+        return line.sliceUnits(80) + (line.utf16.count > 80 ? "…" : "")
     }
 
-    public func activityReply(_ last: Message) -> String { plainRefs(last.text.isEmpty ? "a photo" : last.text).sliceUnits(140) }
+    public func activityReply(_ last: Message) -> String { plainLine(last.text.isEmpty ? "a photo" : last.text).sliceUnits(140) }
 
     /// Topics a message carries that its text doesn't show, except the open one and `announcement`.
     public func extraTopics(_ m: Message, openTopic: String? = nil) -> [String] {

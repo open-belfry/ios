@@ -77,8 +77,7 @@ struct MentionsView: View {
         for m in Rx("nostr:(npub1[02-9ac-hj-np-z]+)").matches(text) {
             if let npub = m[1], let hex = Bech32.pubkey(npub: npub) { t = t.replacingOccurrences(of: m.whole, with: "@" + mentionName(hex)) }
         }
-        let plain = Rx("\\*\\*|__|~~|`").replace(model.derive.plainRefs(t), with: "")
-        return plain.split(whereSeparator: \.isNewline).joined(separator: " ")
+        return model.derive.plainLine(t)
     }
 
     /// A mention reads as the person's name, mine too ("@Sam", never "@You").

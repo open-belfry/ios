@@ -248,8 +248,7 @@ struct PlaceLine: View {
     }
 
     private func preview(_ t: String) -> String {
-        let plain = Rx("\\*\\*|__|~~|`").replace(Markdown.beforeFold(t), with: "")
-        let s = model.derive.plainRefs(plain).replacingOccurrences(of: "\n", with: " ")
+        let s = model.derive.plainLine(Markdown.beforeFold(t))
         return s.isEmpty ? "a photo" : s
     }
 }

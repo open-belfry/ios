@@ -1285,8 +1285,7 @@ struct ChannelRow: View {
     }
 
     func preview(_ t: String) -> String {
-        let plain = Rx("\\*\\*|__|~~|`").replace(Markdown.beforeFold(t), with: "")
-        return model.derive.plainRefs(plain).replacingOccurrences(of: "\n", with: " ")
+        return model.derive.plainLine(Markdown.beforeFold(t))
     }
 }
 
@@ -1309,7 +1308,7 @@ struct SearchResults: View {
                                 Text(model.name(m.ev.pubkey)).font(.subheadline.bold())
                                 Text(model.group(gid).map { $0.named ? $0.icon + $0.name : model.derive.label(gid) } ?? model.derive.label(gid)).font(.caption).foregroundStyle(.secondary)
                             }
-                            Text(model.derive.plainRefs(m.text)).font(.subheadline).lineLimit(3).foregroundStyle(.primary)
+                            Text(model.derive.plainLine(m.text)).font(.subheadline).lineLimit(3).foregroundStyle(.primary)
                         }
                     }
                 }

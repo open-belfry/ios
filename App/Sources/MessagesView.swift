@@ -402,10 +402,10 @@ struct ThreadRow: View {
         if mail { return last.text }
         if let g = last.group, last.kind == DmFiles.kind || last.kind == 14 {
             let files = (model.dms?.thread(thread.conv) ?? []).filter { $0.group == g && $0.from == last.from }.compactMap(\.file)
-            if last.kind == 14 { return model.derive.plainRefs(last.text) }
+            if last.kind == 14 { return model.derive.plainLine(last.text) }
             return DmFiles.lastLine(files)
         }
-        return last.kind == DmFiles.kind ? last.text : model.derive.plainRefs(last.text)
+        return last.kind == DmFiles.kind ? last.text : model.derive.plainLine(last.text)
     }
 }
 

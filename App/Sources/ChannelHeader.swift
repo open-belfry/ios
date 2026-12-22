@@ -54,7 +54,9 @@ enum ChannelHeaderItems {
         // a mention reads as its name, never "@…" (Xavier's recording, 2026-12-07)
         let d = model.derive
         let base = !r.text.isEmpty ? mentionNames(d, Markdown.beforeFold(r.text)) : r.media.isEmpty ? "" : "a photo"
-        let line = d.plainRefs(base).split(whereSeparator: \.isNewline).first.map(String.init) ?? ""
+        // its first line, as plain words: no Markdown marks in a bar (Xavier, 2026-12-22)
+        let first = base.split(whereSeparator: \.isNewline).first { !$0.trimmingCharacters(in: .whitespaces).isEmpty }.map(String.init) ?? ""
+        let line = d.plainLine(first)
         let cut = line.count > 80 ? String(line.prefix(80)).trimmingCharacters(in: .whitespaces) + "…" : line
         return cut.isEmpty ? "Thread" : cut
     }
