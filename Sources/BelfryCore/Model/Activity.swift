@@ -49,21 +49,25 @@ public struct Activity: Hashable, Sendable, Identifiable {
 
 /// Which to-do events get a line in a channel's feed (SPEC 19.71, vectors/activity.json; the
 /// lead's one rule for the three apps, 2026-11-30): made (2100), took (2101 claim), gave … to X
-/// (2101 assign with a p), marked done (2101 done). Never unassign, working, undone / reopened,
-/// edit, comments (2103), delete.
+/// (2101 assign with a p), gave … to everybody (2101 assign with `["each","1"]` and no p; the lead,
+/// 2026-12-22), marked done (2101 done). Never unassign (with each or not), working, undone /
+/// reopened, edit, comments (2103), delete.
 public enum ActivityRules {
-    public static func todoVerb(kind: Int, action: String?, p: String?) -> String? {
+    public static func todoVerb(kind: Int, action: String?, p: String?, each: Bool = false) -> String? {
         if kind == 2100 { return Activity.madeTodo }
         guard kind == 2101 else { return nil }
         switch action {
         case "claim": return Activity.took
-        case "assign": return (p ?? "").isEmpty ? nil : Activity.gave
+        case "assign": return (p ?? "").isEmpty && !each ? nil : Activity.gave
         case "done": return Activity.finished
         default: return nil
         }
     }
 
     /// A line's words around the item's title (after the author's first name).
+    /// The receiver's place in a "gave" line when it went to everybody.
+    public static let everybody = "everybody"
+
     public static func words(verb: String, title: String, to: String?) -> (before: String, after: String) {
         switch verb {
         case Activity.finished: return (" marked ", " done")
@@ -84,11 +88,13 @@ public extension Derive {
         let titles = Dictionary(tasks(groupId).map { ($0.id, $0.title) }, uniquingKeysWith: { a, _ in a })
         for e in (taskEventsByList[listId] ?? []) where (e.kind == 2100 || e.kind == 2101) && e.tag("h") == groupId {
             let p = e.tag("p")
-            guard let verb = ActivityRules.todoVerb(kind: e.kind, action: e.tag("action"), p: p) else { continue }
+            let each = e.tag("each") == "1"
+            guard let verb = ActivityRules.todoVerb(kind: e.kind, action: e.tag("action"), p: p, each: each) else { continue }
             let tid = e.kind == 2100 ? e.id : (e.tag("e") ?? "")
             guard let t = titles[tid] else { continue }
             var a = Activity(id: e.id, at: e.createdAt, who: e.pubkey, verb: verb, title: t, item: .todo(tid))
-            if verb == Activity.gave { a.to = p }
+            // to a person by name, else to everybody (`TodoTask.everybodyKey`)
+            if verb == Activity.gave { a.to = (p ?? "").isEmpty ? TodoTask.everybodyKey : p }
             out.append(a)
         }
         for ev in calendar where ev.channels.contains(groupId) {

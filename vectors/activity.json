@@ -1,5 +1,5 @@
 {
- "about": "Activity lines in a channel's feed (SPEC 19.71, the lead's one rule for iOS, Android and the web, 2026-11-30; requirements CH-85, CH-86). Verbs are ids: made (2100), took (2101 claim), gave (2101 assign with a p), done (2101 done), going / maybe (an RSVP to an event whose card was sent to the channel), voted (a vote on the channel's proposal). Folding: four or more consecutive lines with the same author and verb, or four or more consecutive joins by anyone; a message or a new day ends a run; no time window, no merging of steps.",
+ "about": "Activity lines in a channel's feed (SPEC 19.71, the lead's one rule for iOS, Android and the web, 2026-11-30; requirements CH-85, CH-86). Verbs are ids: made (2100), took (2101 claim), gave (2101 assign with a p, or with [\"each\",\"1\"] and no p: given to everybody, the lead 2026-12-22; `each` in a case is that tag, absent = false), done (2101 done), going / maybe (an RSVP to an event whose card was sent to the channel), voted (a vote on the channel's proposal). Folding: four or more consecutive lines with the same author and verb, or four or more consecutive joins by anyone; a message or a new day ends a run; no time window, no merging of steps.",
  "todo_lines": [
   {
    "kind": 2100,
@@ -27,8 +27,35 @@
   },
   {
    "kind": 2101,
+   "action": "assign",
+   "p": null,
+   "each": true,
+   "expect": "gave"
+  },
+  {
+   "kind": 2101,
+   "action": "assign",
+   "p": "abababababababababababababababababababababababababababababababab",
+   "each": true,
+   "expect": "gave"
+  },
+  {
+   "kind": 2101,
    "action": "unassign",
    "p": "abababababababababababababababababababababababababababababababab",
+   "expect": null
+  },
+  {
+   "kind": 2101,
+   "action": "unassign",
+   "p": null,
+   "each": true,
+   "expect": null
+  },
+  {
+   "kind": 2101,
+   "action": "unassign",
+   "p": null,
    "expect": null
   },
   {
@@ -101,6 +128,13 @@
    "title": "Fix the gate latch",
    "to": "Ben",
    "line": "Lina gave Fix the gate latch to Ben"
+  },
+  {
+   "verb": "gave",
+   "who": "Lina",
+   "title": "Read the new house rules",
+   "to": "everybody",
+   "line": "Lina gave Read the new house rules to everybody"
   },
   {
    "verb": "done",

@@ -12,7 +12,7 @@ final class ActivityVectorTests: XCTestCase {
         let v = try vector("activity")
         let ids = Dictionary(uniqueKeysWithValues: ActivityVectorTests.verbs.map { ($0.value, $0.key) })
         for c in v["todo_lines"] as? [[String: Any]] ?? [] {
-            let got = ActivityRules.todoVerb(kind: c["kind"] as? Int ?? 0, action: c["action"] as? String, p: c["p"] as? String)
+            let got = ActivityRules.todoVerb(kind: c["kind"] as? Int ?? 0, action: c["action"] as? String, p: c["p"] as? String, each: c["each"] as? Bool ?? false)
             XCTAssertEqual(got.flatMap { ids[$0] }, c["expect"] as? String, "\(c)")
         }
         for c in v["words"] as? [[String: Any]] ?? [] {

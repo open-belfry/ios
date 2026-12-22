@@ -110,13 +110,13 @@ struct ActivityPreviewRow: View {
     private var line: Text {
         // SPEC 19.71 (vectors/activity.json "words"): "Emma marked Plant the garlic done",
         // "Ana took Water the seedlings", "Lina gave Fix the gate to Ben", "Dev made a to-do: …"
-        let w = ActivityRules.words(verb: a.verb, title: a.title, to: a.to.map { model.firstName($0) })
+        let w = ActivityRules.words(verb: a.verb, title: a.title, to: a.to.map { $0 == TodoTask.everybodyKey ? ActivityRules.everybody : model.firstName($0) })
         return Text(who).fontWeight(.semibold).foregroundColor(.primary)
             + Text(w.before).foregroundColor(.secondary) + Text(a.title).foregroundColor(.primary) + Text(w.after).foregroundColor(.secondary)
     }
 
     private var spoken: String {
-        let w = ActivityRules.words(verb: a.verb, title: a.title, to: a.to.map { model.firstName($0) })
+        let w = ActivityRules.words(verb: a.verb, title: a.title, to: a.to.map { $0 == TodoTask.everybodyKey ? ActivityRules.everybody : model.firstName($0) })
         return model.name(a.who) + w.before + a.title + w.after + ", " + Format.time(a.at)
     }
 
