@@ -23,14 +23,25 @@ struct MessageButtonsView: View {
     var body: some View {
         let d = model.derive
         let buttons = d.buttons(m)
-        if !buttons.isEmpty, !feed || d.buttonState(m).closed {
-            let st = d.buttonState(m)
+        let state = buttons.isEmpty ? ButtonState() : d.buttonState(m)
+        if !buttons.isEmpty, feed, !state.closed {
+            // my own press that failed: a short line for me, without the reason (it is in the
+            // opened message, with another try)
+            if state.mine?.status == .error, let b = buttons.first(where: { $0.id == state.mine?.button }) {
+                Label("Couldn't " + b.label.prefix(1).lowercased() + String(b.label.dropFirst()), systemImage: "exclamationmark.circle")
+                    .font(.footnote).foregroundStyle(.red)
+                    .accessibilityIdentifier("buttons-failed-short")
+            }
+        } else if !buttons.isEmpty {
+            let st = state
             let _ = waited
             let now = Int.now
             VStack(alignment: .leading, spacing: 6) {
                 if st.closed {
-                    Label(st.closedText.isEmpty ? "Done." : st.closedText, systemImage: "checkmark.circle")
-                        .font(.footnote).foregroundStyle(.secondary)
+                    // "✓ Approved by …" in green, "× Closed by …" in grey; opened: its time after it
+                    let good = st.closedGood(buttons)
+                    Label(st.closedLine + (feed ? "" : (st.closedAt.map { " · " + Format.time($0) } ?? "")), systemImage: good ? "checkmark" : "xmark")
+                        .font(.footnote).foregroundStyle(good ? Color.green : Color.secondary)
                         .accessibilityIdentifier("buttons-closed")
                 } else {
                     let locked = sending != nil || st.locked(now: now) || model.locked(group)

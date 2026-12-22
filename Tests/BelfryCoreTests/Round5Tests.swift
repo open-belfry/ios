@@ -129,6 +129,21 @@ final class ButtonsTests: XCTestCase {
         let st = d.buttonState(m)
         XCTAssertTrue(st.closed)
         XCTAssertEqual(st.closedText, "Published by Ana.")
+        // MSG-113: the line's words, its time, and green only for the primary button that is no Close
+        XCTAssertEqual(st.closedLine, "Published by Ana")
+        XCTAssertEqual(st.closedAt, 60)
+        XCTAssertNil(st.closedButton, "the press was never seen here")
+        XCTAssertTrue(st.closedGood(d.buttons(m)), "one primary button: it was the one pressed")
+        let close = MessageButton(id: "close", label: "Close", style: .primary, action: Buttons.requestClose)
+        XCTAssertFalse(st.closedGood([close]), "a request closed reads grey")
+        var two = st
+        two.closedButton = "decline"
+        let pair = [MessageButton(id: "approve", label: "Approve", style: .primary), MessageButton(id: "decline", label: "Decline")]
+        XCTAssertFalse(two.closedGood(pair))
+        two.closedButton = "approve"
+        XCTAssertTrue(two.closedGood(pair))
+        two.closedButton = nil
+        XCTAssertFalse(two.closedGood(pair), "two buttons and an unseen press: not known, grey")
     }
 
     func testBelfryJsonKeys() {

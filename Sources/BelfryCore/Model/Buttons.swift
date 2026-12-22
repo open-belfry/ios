@@ -40,6 +40,26 @@ public struct ButtonState: Hashable, Sendable {
     /// Finished for everyone: the latest closing answer's text replaces the buttons.
     public var closed = false
     public var closedText = ""
+    /// When the closing answer was given, and the button whose press it answers (nil when this
+    /// device never saw that press).
+    public var closedAt: Int?
+    public var closedButton: String?
+
+    /// MSG-113: the finished state's words for a line ("Approved by Ana", no final period).
+    public var closedLine: String {
+        var s = closedText.isEmpty ? "Done" : closedText
+        while s.hasSuffix(".") { s.removeLast() }
+        return s
+    }
+
+    /// MSG-113: a finished action reads green with a tick when the button pressed was the
+    /// message's primary one and not a plain Close; a close, a decline, or a press this device
+    /// never saw reads grey.
+    public func closedGood(_ buttons: [MessageButton]) -> Bool {
+        // a press this device never saw on a message with one button: that button
+        guard let b = buttons.first(where: { $0.id == closedButton }) ?? (closedButton == nil && buttons.count == 1 ? buttons.first : nil) else { return false }
+        return b.style == .primary && b.action != Buttons.requestClose
+    }
     /// My latest press and its latest answer (nil: I never pressed).
     public var mine: Mine?
 
@@ -181,6 +201,8 @@ public enum Buttons {
         if let c = answers.last(where: { label($0, resultNS) == "ok" && $0.tag("closed") == "1" }) {
             st.closed = true
             st.closedText = c.content.trimmingCharacters(in: .whitespacesAndNewlines)
+            st.closedAt = c.createdAt
+            st.closedButton = c.tag("press").flatMap { byId[$0] }.flatMap { label($0, actionNS) }
         }
         let mine = presses.filter { $0.pubkey == me && button(label($0, actionNS)) != nil }
             .max { $0.createdAt != $1.createdAt ? $0.createdAt < $1.createdAt : $0.id < $1.id }
