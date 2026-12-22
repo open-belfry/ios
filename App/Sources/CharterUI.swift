@@ -335,7 +335,11 @@ struct MyTodosView: View {
     /// one has nobody to go to: a plain row.
     @ViewBuilder private func line(_ r: TodoRef, _ recent: [String: [String]]) -> some View {
         if PersonalTodos.isPlace(r.group) {
+            // the same insets as the rows that swipe
             TodoLine(ref: r) { go(r) }
+                .padding(.horizontal, 16).padding(.vertical, 8)
+                .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                .listRowInsets(EdgeInsets())
         } else {
             TodoAssignSwipe(r: PersonTodo(group: r.group, task: r.task), recent: recent[r.group] ?? [],
                             fill: Color(uiColor: .secondarySystemGroupedBackground),
