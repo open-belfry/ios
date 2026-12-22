@@ -217,8 +217,28 @@ final class MenuShots: XCTestCase {
         sleep(2)
         let again = app.descendants(matching: .any)["pd-files"].firstMatch
         XCTAssertTrue(again.waitForExistence(timeout: 5), "back from Files: the menu is closed")
-        XCTAssertTrue(again.isHittable, "back from Files: the menu's rows cannot be tapped")
         shot("62b-menu-still-open")
+        // and it still works: the same row opens Files again
+        again.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.5)).tap()
+        XCTAssertTrue(app.descendants(matching: .any)["files-chip-all"].firstMatch.waitForExistence(timeout: 6), "back from Files: the menu's rows do not answer")
+    }
+
+    /// CH-123 (boards groups/settings-tags, -tags-typing): a group's tags are chips with ✕; "Add a
+    /// tag" adds one on Return.
+    func testGroupTags() {
+        let app = launch("grouptags")
+        let add = app.textFields["group-tag-add"].firstMatch
+        XCTAssertTrue(add.waitForExistence(timeout: 15), "the group's Settings have no Add a tag")
+        XCTAssertTrue(app.descendants(matching: .any)["group-tag-remove-garden"].firstMatch.waitForExistence(timeout: 5), "the group's tag is not a chip with ✕")
+        shot("137b-group-tags")
+        add.tap()
+        add.typeText("Seed Swap")
+        shot("137c-group-tags-typing")
+        add.typeText("\n")
+        XCTAssertTrue(app.descendants(matching: .any)["group-tag-remove-seed-swap"].firstMatch.waitForExistence(timeout: 5), "Return did not add the tag (lower case, - for the space)")
+        app.descendants(matching: .any)["group-tag-remove-garden"].firstMatch.tap()
+        usleep(800_000)
+        XCTAssertFalse(app.descendants(matching: .any)["group-tag-remove-garden"].firstMatch.exists, "✕ did not remove the tag")
     }
 
     /// EV-93: "Add a video link" puts the belfry's proposal in a field that can be edited.

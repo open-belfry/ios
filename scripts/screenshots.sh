@@ -242,8 +242,6 @@ shot 136b-group-new-dark groupnew dark
 shot 136c-group-new-pick groupnewpick light
 shot 102b-groups-all groupsall light
 shot 102d-groups-tag groupstag light
-shot 137b-group-tags grouptags light
-shot 137c-group-tags-typing grouptagstyping light
 shot 102c-groups-dark groups dark
 shot 103-create create light
 shot 103b-create-dark create dark

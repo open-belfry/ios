@@ -91,8 +91,9 @@ struct MeetingFormSheet: View {
                             }
                             .buttonStyle(.plain)
                             .accessibilityLabel("Remove the video link")
+                            .accessibilityIdentifier("meeting-video-remove")
                         }
-                        .accessibilityIdentifier("meeting-video-link")
+                        // no identifier on the row itself: it would replace the field's own
                     }
                 } header: { Text("Where") }
                 if let error { Section { Label(error, systemImage: "exclamationmark.circle").foregroundStyle(.red) } }
