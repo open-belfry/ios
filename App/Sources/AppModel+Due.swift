@@ -21,6 +21,14 @@ extension AppModel {
         _ = engine.enqueueCall(HttpCall(url: config.apiBase + "/message-delete", json: ["channel": group, "id": t.id]), display: display)
     }
 
+    /// "Add a picture or a file" on a to-do (boards todo-column/todo-no-files, todo-add-file): a new
+    /// version (1010) of the to-do as it stands; the files go on it as `imeta` when it is sent,
+    /// encrypted in a private group, exactly as on a new to-do (the web's wire, chat 6bb87df).
+    func addTodoFiles(_ t: TodoTask, in group: String, files: [Attachment]) {
+        guard !files.isEmpty, mayEditTodo(in: group), let e = derive.todoEvent(t.id), let text = derive.todoCurrentContent(t.id) else { return }
+        engine?.enqueue(Actions.editTask(e, current: derive.todoCurrentTags(t.id), title: text, due: t.due, description: t.about), attachments: files)
+    }
+
     func setTodoDue(_ t: TodoTask, in group: String, due: Int?) {
         guard mayEditTodo(in: group), let e = derive.todoEvent(t.id), let text = derive.todoCurrentContent(t.id) else { return }
         engine?.enqueue(Actions.setTaskDue(e, title: text, due: due, current: derive.todoCurrentTags(t.id)))

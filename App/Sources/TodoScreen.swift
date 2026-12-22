@@ -1,5 +1,7 @@
 import BelfryCore
+import PhotosUI
 import SwiftUI
+import UniformTypeIdentifiers
 
 // A to-do's own screen (2026-11-18, the owner: "a way to claim, assign and unassign a todo. Put a >
 // on the right to open a todo to discuss it"). Every list of to-dos shows rows whose tick box is
@@ -684,6 +686,11 @@ struct TodoItself: View {
                     Button(action: due) { row(t.due == nil ? "Set a due date" : "Change the due date", "calendar") }.buttonStyle(.plain)
                         .accessibilityIdentifier("todo-due-row")
                 }
+                // a channel's to-do (a conversation's has its own screen and files)
+                if AppModel.convOf(place: group) == nil, !PersonalTodos.isPlace(group) {
+                    Divider().padding(.leading, 48)
+                    TodoAddFiles(t: t, group: group) { row("Add a picture or a file", "plus") }
+                }
             }
             .background(Color(uiColor: .secondarySystemBackground), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
             .padding(.horizontal, 16).padding(.top, 12)
@@ -1024,5 +1031,105 @@ struct TodoDueScreen: View {
                 date = cal.date(bySettingHour: 9, minute: 0, second: 0, of: tomorrow) ?? tomorrow
             }
         }
+    }
+}
+
+
+/// "Add a picture or a file" on the open to-do (boards todo-column/todo-no-files, todo-add-file):
+/// the system's menu with Take a picture first (where there is a camera), Photos, File. What is
+/// picked goes on the to-do as a new version through the outbox (`addTodoFiles`).
+struct TodoAddFiles<Row: View>: View {
+    @EnvironmentObject var model: AppModel
+    let t: TodoTask
+    let group: String
+    @ViewBuilder var label: () -> Row
+    @State private var camera = false
+    @State private var photoPicker = false
+    @State private var filePicker = false
+    @State private var photos: [PhotosPickerItem] = []
+
+    var body: some View {
+        Menu {
+            if UIImagePickerController.isSourceTypeAvailable(.camera) {
+                Button { hideKeyboard(); camera = true } label: { Label("Take a picture", systemImage: "camera") }
+            }
+            Button { hideKeyboard(); photoPicker = true } label: { Label("Photos", systemImage: "photo.on.rectangle") }
+            Button { hideKeyboard(); filePicker = true } label: { Label("File", systemImage: "doc") }
+        } label: { label() }
+        .menuOrder(.fixed)
+        .buttonStyle(.plain)
+        .accessibilityIdentifier("todo-add-file")
+        .photosPicker(isPresented: $photoPicker, selection: $photos, maxSelectionCount: 6, matching: .images)
+        .onChange(of: photos) { _, items in load(items) }
+        .fileImporter(isPresented: $filePicker, allowedContentTypes: [.item]) { r in loadFile(r) }
+        .fullScreenCover(isPresented: $camera) {
+            CameraPicker { img in
+                camera = false
+                if let img { add([img]) }
+            }
+            .ignoresSafeArea()
+        }
+    }
+
+    private func load(_ items: [PhotosPickerItem]) {
+        guard !items.isEmpty else { return }
+        photos = []
+        Task {
+            var images = [UIImage]()
+            for item in items {
+                if let data = try? await item.loadTransferable(type: Data.self), let img = UIImage(data: data) { images.append(img) }
+            }
+            add(images)
+        }
+    }
+
+    /// Pictures as JPEG (as a message's are), encoded off the main thread, then one new version.
+    private func add(_ images: [UIImage]) {
+        guard !images.isEmpty else { return }
+        Task {
+            var files = [Attachment]()
+            for (i, img) in images.enumerated() {
+                let encoded: (Data, Int, Int)? = await Task.detached(priority: .userInitiated) {
+                    guard let jpeg = img.jpegData(compressionQuality: 0.85) else { return nil }
+                    return (jpeg, Int(img.size.width * img.scale), Int(img.size.height * img.scale))
+                }.value
+                guard let (jpeg, w, h) = encoded else { continue }
+                if let a = model.saveAttachment(jpeg, name: "photo-\(Int.now)-\(i).jpg", mime: "image/jpeg", width: w, height: h) { files.append(a) }
+            }
+            UIImpactFeedbackGenerator(style: .light).impactOccurred()
+            model.addTodoFiles(t, in: group, files: files)
+        }
+    }
+
+    private func loadFile(_ r: Result<URL, Error>) {
+        guard case .success(let url) = r else { return }
+        let scoped = url.startAccessingSecurityScopedResource()
+        defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+        guard let data = try? Data(contentsOf: url) else { return }
+        let mime = UTType(filenameExtension: url.pathExtension)?.preferredMIMEType ?? "application/octet-stream"
+        if let a = model.saveAttachment(data, name: url.lastPathComponent, mime: mime, width: nil, height: nil) {
+            model.addTodoFiles(t, in: group, files: [a])
+        }
+    }
+}
+
+/// The system camera, for one picture.
+struct CameraPicker: UIViewControllerRepresentable {
+    let done: (UIImage?) -> Void
+    func makeCoordinator() -> Coordinator { Coordinator(done) }
+    func makeUIViewController(context: Context) -> UIImagePickerController {
+        let p = UIImagePickerController()
+        p.sourceType = .camera
+        p.delegate = context.coordinator
+        return p
+    }
+    func updateUIViewController(_ controller: UIImagePickerController, context: Context) {}
+    final class Coordinator: NSObject, UIImagePickerControllerDelegate, UINavigationControllerDelegate {
+        let done: (UIImage?) -> Void
+        init(_ done: @escaping (UIImage?) -> Void) { self.done = done }
+        func imagePickerController(_ picker: UIImagePickerController, didFinishPickingMediaWithInfo info: [UIImagePickerController.InfoKey: Any]) {
+            done(info[.originalImage] as? UIImage)
+        }
+        func imagePickerControllerDidCancel(_ picker: UIImagePickerController) { done(nil) }
     }
 }

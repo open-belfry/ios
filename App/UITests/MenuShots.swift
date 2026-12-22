@@ -720,6 +720,25 @@ final class MenuShots: XCTestCase {
 
     /// CH-125: an open to-do is one list; "Show more" under its text opens in place (the rows Edit
     /// and the due date) and is no row of ⋯; who and where are the bar's second line.
+    /// "Add a picture or a file" behind Show more on a channel's to-do: its menu offers Photos and
+    /// File (and Take a picture where there is a camera: never in the simulator).
+    func testTodoAddFile() {
+        let app = XCUIApplication()
+        app.launchArguments = ["-demo", "-screen", "todo"]
+        app.launch()
+        let more = app.buttons["todo-show-more"].firstMatch
+        XCTAssertTrue(more.waitForExistence(timeout: 40), "no Show more under the to-do")
+        more.tap()
+        let add = app.descendants(matching: .any)["todo-add-file"].firstMatch
+        XCTAssertTrue(add.waitForExistence(timeout: 5), "no Add a picture or a file behind Show more")
+        shot("64a-todo-add-file-row")
+        add.tap()
+        XCTAssertTrue(app.buttons["Photos"].firstMatch.waitForExistence(timeout: 5), "the menu has no Photos")
+        XCTAssertTrue(app.buttons["File"].firstMatch.exists, "the menu has no File")
+        sleep(1)
+        shot("64b-todo-add-file-menu")
+    }
+
     func testTodoOneList() {
         func open(_ pick: String?) -> XCUIApplication {
             let app = XCUIApplication()
