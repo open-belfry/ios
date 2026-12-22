@@ -437,6 +437,8 @@ public final class SyncEngine: @unchecked Sendable {
 
     /// The key and nonce a private group's file is encrypted under: made once, stored on the outbox
     /// item BEFORE the first upload, the same on every later try ("a retry never makes a new event id").
+    /// Safe only while the bytes under them never change: the queued file is read as it is on every
+    /// try. Anything that re-encodes or replaces that file must make a new key (clear `key` / `nonce`).
     func fileKey(_ localId: String, _ file: String) -> (key: Data, nonce: Data) {
         lock.lock(); defer { lock.unlock() }
         guard var cur = outbox[localId], let i = cur.attachments.firstIndex(where: { $0.file == file }) else {
