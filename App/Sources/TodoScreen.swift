@@ -137,7 +137,7 @@ struct TodoScreen: View {
         let lines = d.todoLines(key.group, t.id)
         let about = d.todoDescription(key.group, t)
         let place: String? = PersonalTodos.isPlace(key.group) ? nil : channelName
-        let sub = [TodoHeader.whoLine(t, model, in: key.group), place.map { "in " + $0 }].compactMap { $0 }.joined(separator: " · ")
+        let sub = [TodoHeader.barWho(t, model, in: key.group), place.map { "in " + $0 }].compactMap { $0 }.joined(separator: " · ")
         ScrollViewReader { proxy in
             List {
                 // CH-125 (Xavier, 22 Dec, after Android's screen): ONE scrolling list, no levels: the
@@ -205,7 +205,7 @@ struct TodoScreen: View {
         }
     }
 
-    /// ⋯ (CH-116): who it is on and how far, then Edit, the message it came from, the link, delete
+    /// ⋯ (CH-116): who it is on and how far, then Edit, the link, delete
     /// (its author and the place's stewards). No "Show details" (CH-125: it is under the text), and
     /// the due date is the line under the title and a row behind "Show more".
     private func moreMenu(_ t: TodoTask) -> some View {
@@ -217,12 +217,6 @@ struct TodoScreen: View {
             Divider()
             // CH-106: who may do it may edit it (⋯ is not there when the place is locked)
             Button { hideKeyboard(); editOpen = true } label: { Label("Edit", systemImage: "pencil") }
-            if let src = t.source {
-                Button {
-                    hideKeyboard()
-                    if let go { go(.thread(src)) } else { fromMessage = ChatRoute(id: key.group, focus: src) }
-                } label: { Label("The message it came from", systemImage: "bubble.left.and.bubble.right") }
-            }
             // Xavier: "the ... menu top right should also allow me to get the link to the todo"
             Button {
                 UIPasteboard.general.string = model.derive.todoURL(key.group, t.id)
@@ -405,6 +399,15 @@ struct TodoHeader: View {
 
     /// Who it is on and how far (board todo-column/phone-todo, 21 Dec; Android's `TodoWho`):
     /// "Ben Okafor · Working on it", "You · Up next", "Nobody yet", "Ben Okafor · Done".
+    /// The top bar's words (CH-125, the same as Android's `TodoWho.whoLine`): lower case in the
+    /// middle of the line: "You · up next", "Ben Okafor · working on it", "Lena · done", "Nobody yet".
+    @MainActor static func barWho(_ t: TodoTask, _ model: AppModel, in group: String) -> String {
+        if t.everybody { return model.derive.everybodyWords(t, in: group) }
+        guard let a = t.assignee else { return t.done ? "Done" : "Nobody yet" }
+        let who = a == model.me ? "You" : model.name(a)
+        return who + " · " + (t.done ? "done" : t.isWorking(now: Int.now) ? "working on it" : "up next")
+    }
+
     @MainActor static func whoLine(_ t: TodoTask, _ model: AppModel, in group: String) -> String {
         if t.everybody { return model.derive.everybodyWords(t, in: group) }
         guard let a = t.assignee else { return t.done ? "Done" : "Nobody yet" }

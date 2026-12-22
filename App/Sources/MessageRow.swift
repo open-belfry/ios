@@ -460,7 +460,7 @@ struct MediaView: View {
     @ViewBuilder private func fileRow(_ url: URL) -> some View {
         if url.scheme == "https" {
             Link(destination: url) {
-                Label(media.isImage ? (media.name.map { $0 + " · " } ?? "") + "Picture · couldn't be opened" : media.name ?? "File", systemImage: "paperclip")
+                Label(media.isImage ? (media.name.map { $0 + " · " } ?? "") + "Picture · couldn't be opened" : media.name ?? "File", systemImage: media.isImage ? "photo" : "doc")
             }
             .font(.callout)
         } else {
