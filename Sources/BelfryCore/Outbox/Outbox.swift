@@ -131,12 +131,16 @@ public struct OutboxItem: Codable, Hashable, Sendable, Identifiable {
     /// An unsigned DM rumor JSON in `content` to NIP-59 gift-wrap to this recipient pubkey at send
     /// time (only after encryption gates allowed old-style NIP-17): survives offline and retries.
     public var wrapTo: String?
+    /// A version-1 KEY event (roster 8560, the anchor, a device's name, a request 8562, or a wrap
+    /// of 8561 / 8563 / 8564): it leaves only while the format is known to be 1 (`SyncEngine.v1Writes`).
+    public var v1key: Bool?
 
     public var id: String { localId }
 
     public init(localId: String = "local-" + Crypto.random(8).hex, target: Target, kind: Int, content: String, tags: [Tag], createdAt: Int,
                 attachments: [Attachment] = [], status: Status = .queued, tries: Int = 0, error: String? = nil, signed: NostrEvent? = nil, dm: String? = nil,
-                http: HttpCall? = nil, encryptToMe: Bool? = nil, wrapTo: String? = nil) {
+                http: HttpCall? = nil, encryptToMe: Bool? = nil, wrapTo: String? = nil, v1key: Bool? = nil) {
+        self.v1key = v1key
         self.localId = localId
         self.target = target
         self.kind = kind
@@ -339,6 +343,15 @@ public enum OutboxPass {
 public extension OutboxItem {
     /// A receipt on its way: my 38576, a private group's 8576 before it is wrapped, or a signed
     /// copy tagged ["receipt", "1"] (a 1059 wrap, an 8572).
+    /// A version-1 key event: marked when queued, or (queued by an earlier build) known by its kind.
+    /// A wrap queued by an earlier build cannot be told from a message's: it is left alone.
+    var isV1Key: Bool {
+        if v1key == true { return true }
+        guard signed != nil else { return false }
+        if kind == SealedKind.roster || kind == SealedKind.request { return true }
+        let d = tags.first { $0.first == "d" }.flatMap { $0.count > 1 ? $0[1] : nil } ?? ""
+        return kind == 30078 && d == SealedKind.anchorD
+    }
     var isReceipt: Bool {
         kind == Receipts.groupKind || kind == Receipts.privateKind || (signed?.tags ?? tags).contains(Receipts.outerTag)
     }

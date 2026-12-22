@@ -207,6 +207,46 @@ final class EncEngineTests: XCTestCase {
         XCTAssertNil(EncEngine.relaySelf(["pubkey": groupsKey.pubkey]), "no self: nothing (writes wait)")
     }
 
+    /// §17.13: version-1 key events only while a 1 was read on this run, less than five minutes ago;
+    /// a format once known as 3 stays 3 on the device.
+    func testVersion1WritesNeedAFormatReadOnThisRun() async throws {
+        var cfg = BelfryConfig.defaults(domain: "example.org")
+        cfg.belfryKey = v.str("belfry")
+        cfg.encryptedFormat = 1 // the stored copy says 1: not enough
+        let db = try Database.memory()
+        let e = SyncEngine(config: cfg, db: db, signer: try LocalSigner(secret: sk("sam")), localOnly: true, attachmentsDir: URL(fileURLWithPath: NSTemporaryDirectory()))
+        let enc = EncEngine(engine: e, deviceSecret: sk("d2"))
+        enc.setConfigFormat(1)
+        XCTAssertEqual(enc.v1Writes(), .hold, "the stored copy alone is unknown")
+        enc.formatRead(1, at: .distantPast)
+        XCTAssertEqual(enc.v1Writes(), .hold, "never read on this run")
+        let t = Date()
+        enc.formatRead(1, at: t)
+        XCTAssertEqual(enc.v1Writes(now: t.addingTimeInterval(10)), .allowed)
+        XCTAssertEqual(enc.v1Writes(now: t.addingTimeInterval(301)), .hold, "stale: read again first")
+        enc.formatRead(nil, at: t)
+        XCTAssertEqual(enc.v1Writes(now: t.addingTimeInterval(10)), .allowed, "no \"encrypted\" object reads as 1, as for a send")
+        enc.formatRead(3, at: t)
+        XCTAssertEqual(enc.v1Writes(now: t.addingTimeInterval(10)), .never)
+        enc.formatRead(1, at: t.addingTimeInterval(20))
+        XCTAssertEqual(enc.v1Writes(now: t.addingTimeInterval(30)), .never, "once 3, always 3 on this device")
+        // a message's format: never a kept 1 (the read is the app's `freshFormat`)
+        let plain = EncEngine(engine: SyncEngine(config: cfg, db: try Database.memory(), signer: try LocalSigner(secret: sk("sam")), localOnly: true,
+                                                 attachmentsDir: URL(fileURLWithPath: NSTemporaryDirectory())), deviceSecret: sk("d2"))
+        let noRead = await plain.sendFormat()
+        XCTAssertNil(noRead, "a kept 1 with no read on this run: the message waits")
+        let stamp = plain.changeStamp()
+        plain.freshFormat = { 1 }
+        plain.formatRead(1)
+        XCTAssertNotEqual(plain.changeStamp(), stamp, "the read lets a held message go at once")
+        let read = await plain.sendFormat()
+        XCTAssertEqual(read, 1)
+        // and on the next run, from the store alone
+        let again = EncEngine(engine: SyncEngine(config: cfg, db: db, signer: try LocalSigner(secret: sk("sam")), localOnly: true,
+                                                 attachmentsDir: URL(fileURLWithPath: NSTemporaryDirectory())), deviceSecret: sk("d2"))
+        XCTAssertEqual(again.v1Writes(), .never)
+    }
+
     /// Format-3 DM arrival clears sender typing via onMessage, and concurrent process() calls re-run
     /// rather than dropping newly arrived messages or receipts.
     func testFormat3MessageFiresOnMessageAndFilterSinceIsScoped() async throws {

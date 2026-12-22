@@ -799,7 +799,11 @@ final class AppModel: ObservableObject {
                 describeAccount()
                 encEngine?.setConfigFormat(fresh.encryptedFormat)
             }
-            if self.engine === engine { configReadAt = Date() }
+            if self.engine === engine {
+                configReadAt = Date()
+                encEngine?.formatRead(config.encryptedFormat, at: configReadAt)
+                dms?.retryHeld() // messages that waited for this read
+            }
         } catch {}
     }
 

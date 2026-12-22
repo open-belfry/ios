@@ -170,6 +170,25 @@ public final class EncEngine: @unchecked Sendable {
         if f == 3 { engine.db.set("enc-format3", true) }
     }
     func configFormat() -> Int? { lock.withLock { cfgFormat } }
+    /// belfry.json as the belfry answered it ON THIS RUN (never the stored copy): its format, and when.
+    private var readFormat: (format: Int?, at: Date)?
+    private var formatReads = 0
+    /// How long a read 1 counts (the web's freshFormat: 5 minutes).
+    public static let formatFresh: TimeInterval = 300
+    public func formatRead(_ f: Int?, at: Date = Date()) {
+        guard at > .distantPast else { return }
+        lock.withLock { readFormat = (f, at); formatReads += 1 }
+        setConfigFormat(f)
+        if f == 3 { engine.dropV1Keys() }
+    }
+    /// Version-1 key events (§12, §17.13): never once format 3 was seen; allowed only while a 1
+    /// (or a belfry.json with no "encrypted" object, as `freshFormat` reads it) was read on this
+    /// run less than five minutes ago; otherwise held.
+    public func v1Writes(now: Date = Date()) -> SyncEngine.V1Writes {
+        if writes3 { return .never }
+        guard let r = lock.withLock({ readFormat }), r.format != 3, now.timeIntervalSince(r.at) < EncEngine.formatFresh else { return .hold }
+        return .allowed
+    }
     /// The format to write now (the web's freshFormat): 3 for good, or a 1 read in the last 5 minutes
     /// (read again first when older); nil: unknown or a stale 1 (the caller holds).
     public var freshFormat: (() async -> Int?)?
@@ -182,10 +201,11 @@ public final class EncEngine: @unchecked Sendable {
         if config.encryptedFormat != nil { db.set("enc-seen", true) }
         return config.encryptedFormat == 3 || db.get("enc-format3", as: Bool.self) == true || db.get("enc-seen", as: Bool.self) == true
     }
-    /// The format a send uses now, awaited when this device ever saw format 3 or "encrypted".
+    /// The format a send uses now: 3 for good, or what belfry.json says, READ ON THIS RUN (§17.13;
+    /// the lead, 2026-12-22: a kept 1, or a belfry never seen with "encrypted", is not enough: the
+    /// message waits for the read). Nil: unknown, the caller holds.
     public func sendFormat() async -> Int? {
         if writes3 { return 3 }
-        if !seenEncrypted { return 1 }
         return await freshFormat?() ?? nil
     }
 
@@ -238,7 +258,8 @@ public final class EncEngine: @unchecked Sendable {
 
     /// Changes when keys or lists may have changed (MSG-105: held messages are tried again at once).
     public func changeStamp() -> String {
-        "\(lock.withLock { keys.count })|\(engine.latest([Enc.list, Enc.key, Enc.pack]))"
+        // a read of belfry.json counts as a change: a message held for the format goes right after it
+        "\(lock.withLock { "\(keys.count)|\(formatReads)" })|\(engine.latest([Enc.list, Enc.key, Enc.pack]))"
     }
 
     /// The people I talk to: their lists are kept on the live subscription.

@@ -150,6 +150,9 @@ public final class SealedEngine: @unchecked Sendable {
     /// One upkeep pass, step by step: nil = not reached.
     public struct UpkeepReport: Hashable, Sendable {
         public var at = 0
+        /// The belfry's format is known to be 1, read on this run (false: nothing of version 1 is
+        /// written; read again and tried again).
+        public var formatKnown: Bool?
         /// The community relay answered after AUTH on this connection.
         public var relayAnswered: Bool?
         /// My anchor and rosters were read completely (an authenticated question, 3 s).
@@ -181,7 +184,7 @@ public final class SealedEngine: @unchecked Sendable {
         /// A request was made earlier and is no longer in the outbox: the relay took it.
         public var requestLeft: Bool?
         public var failed: Bool {
-            relayAnswered == false || chainRead == false || sessions == false || listsMe == false || asked == false || requestWaiting == true
+            formatKnown == false || relayAnswered == false || chainRead == false || sessions == false || listsMe == false || asked == false || requestWaiting == true
         }
     }
 
@@ -787,8 +790,9 @@ public final class SealedEngine: @unchecked Sendable {
         lock.lock(); let gone = closed; lock.unlock()
         if gone { throw BelfryError.notSignedIn }
         let e = try t.event(pubkey: "").signed(with: device)
+        guard engine.v1Gate() == .allowed else { throw BelfryError.invalid("It can't be done just now. Try again.") }
         engine.add([e], verify: false)
-        engine.enqueueSigned(e, target: .main, dm: nil)
+        guard engine.enqueueV1Key(e) != nil else { throw BelfryError.invalid("It can't be done just now. Try again.") }
         return e
     }
 
@@ -799,6 +803,7 @@ public final class SealedEngine: @unchecked Sendable {
     /// is sent (nil: the change is tried again later).
     @discardableResult
     private func publishRoster(_ t: EventTemplate, root: String?, now: Int) async -> NostrEvent? {
+        guard await mayWriteV1() else { return nil }
         guard let r = try? t.event(pubkey: "").signed(with: device) else { return nil }
         let (anchors, _) = index()
         let at = max(now, (anchors[me]?.createdAt ?? 0) + 1)
@@ -809,24 +814,34 @@ public final class SealedEngine: @unchecked Sendable {
         // back from it (`settled`), never what it meant to publish.
         // The roster first; its anchor only once the relay took it (an anchor that names a roster
         // the relay refused would un-anchor the head that stands)
-        let id = engine.enqueueSigned(r, target: .main, dm: nil)
+        guard let id = engine.enqueueV1Key(r) else { return nil }
         for _ in 0..<settleTries {
             await engine.flush()
             guard let item = engine.outboxItems().first(where: { $0.localId == id }), item.status != .failed else { break }
             try? await Task.sleep(nanoseconds: settlePause)
         }
         if engine.outboxItems().contains(where: { $0.localId == id }) { engine.cancel(id); return nil }
-        engine.enqueueSigned(a, target: .main, dm: nil)
+        guard engine.enqueueV1Key(a) != nil else { return nil }
         return r
     }
 
     /// LOCAL: also kept here at once (never for an anchor: my chain is what the relay holds).
     private func publishAsAccount(_ t: EventTemplate, local: Bool = true) async throws {
+        guard await mayWriteV1() else { return }
         let e = try await engine.signer.sign(t)
         lock.lock(); let gone = closed; lock.unlock()
         if gone { return }
+        guard let id = engine.enqueueV1Key(e) else { return }
+        _ = id
         if local { engine.add([e], verify: false) }
-        engine.enqueueSigned(e, target: .main, dm: nil)
+    }
+
+    /// Whether a version-1 key event may be written now (docs/encrypted.md §12, §17.13): only when
+    /// the format is known to be 1, read on this run. Unknown or stale: belfry.json is read again
+    /// first. `SyncEngine.enqueueV1Key` is the writer itself and asks once more.
+    private func mayWriteV1() async -> Bool {
+        if engine.v1Gate() == .hold { await engine.v1Refresh?() }
+        return engine.v1Gate() == .allowed
     }
 
     /// Whether a roster with DEVICES may carry `ready`: every counted session is one of them.
@@ -1029,8 +1044,23 @@ public final class SealedEngine: @unchecked Sendable {
     public var writesStopped: (() -> Bool)?
 
     public func maintain(now: Int = .now) async {
-        if writesStopped?() == true { return }
+        if writesStopped?() == true { engine.dropV1Keys(); return }
         if (engine.localOnly && !runsLocally) || engine.guestMode.reading { return }
+        // the format must be known to be 1, read on this run: unknown or stale is read again,
+        // and tried again soon; 3 writes nothing and drops what waited
+        if engine.v1Gate() == .hold { await engine.v1Refresh?() }
+        switch engine.v1Gate() {
+        case .allowed: engine.flushSoon() // what waited while the format was not known
+        case .never: engine.dropV1Keys(); return
+        case .hold:
+            lock.lock()
+            let busy = working || closed
+            if !busy { report = UpkeepReport(at: now, formatKnown: false) }
+            let r = report
+            lock.unlock()
+            if !busy { settle(r); onChange?() }
+            return
+        }
         // the head must be known from this connection: nothing is decided mid catch-up
         guard runsLocally || engine.answeredAfterAuth(.main) else {
             // not answered yet (AUTH still asked, or mid catch-up): said, and tried again soon
@@ -1268,7 +1298,7 @@ public final class SealedEngine: @unchecked Sendable {
             let rumor = GiftWrap.rumor(kind: AddedConfirm.kind, pubkey: devicePub, tags: AddedConfirm.tags(account: me, device: device, roster: r.id), content: "")
             lock.lock(); let gone = closed; lock.unlock()
             if !gone, let w = try? Sealed.wrap(rumor, device: self.device, to: me, lb: c.lb, silent: true) {
-                _ = engine.enqueueSigned(w, target: .main, dm: nil)
+                engine.enqueueV1Key(w)
             }
         }
         onChange?()
@@ -1383,7 +1413,8 @@ public final class SealedEngine: @unchecked Sendable {
     @discardableResult
     private func hand(_ d: String, _ k: KeyChain, now: Int) -> Bool {
         guard let ws = try? Sealed.keysWraps(k, account: me, device: device, to: d), !ws.isEmpty else { return false }
-        for w in ws { engine.enqueueSigned(w, target: .main, dm: nil) }
+        guard engine.v1Gate() == .allowed else { return false }
+        for w in ws { engine.enqueueV1Key(w) }
         remember { $0.handed[d] = now }
         return true
     }
@@ -1487,11 +1518,11 @@ public final class SealedEngine: @unchecked Sendable {
 
     /// Share history (sealed.md 8): RUMORS of the conversation, oldest first, to PERSON's new head.
     public func share(_ rumors: [NostrEvent], with person: String, notice: String) throws {
-        guard mine == .inside, let lb = letterbox(person) else { throw BelfryError.invalid("It can't be shared just now. Try again.") }
+        guard mine == .inside, let lb = letterbox(person), engine.v1Gate() == .allowed else { throw BelfryError.invalid("It can't be shared just now. Try again.") }
         for part in Sealed.history(rumors, sharer: me, person: person) {
             // kept while queued: its head is checked again before it leaves, like any sealed wrap
             holdRumor?(part)
-            engine.enqueueSigned(try Sealed.wrap(part, device: device, to: person, lb: lb), target: .main, dm: part.id)
+            engine.enqueueV1Key(try Sealed.wrap(part, device: device, to: person, lb: lb), dm: part.id)
         }
         remember { m in
             m.resets[person] = (m.resets[person] ?? []).map { r in

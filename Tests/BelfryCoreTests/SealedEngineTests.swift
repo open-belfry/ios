@@ -18,6 +18,22 @@ private func drain(_ engine: SyncEngine) async {
     }
 }
 
+private final class Counter: @unchecked Sendable {
+    private let lock = NSLock()
+    private var n = 0
+    var value: Int { lock.lock(); defer { lock.unlock() }; return n }
+    func add() { lock.lock(); n += 1; lock.unlock() }
+}
+private final class Box<T>: @unchecked Sendable {
+    private let lock = NSLock()
+    private var v: T
+    init(_ v: T) { self.v = v }
+    var value: T {
+        get { lock.lock(); defer { lock.unlock() }; return v }
+        set { lock.lock(); v = newValue; lock.unlock() }
+    }
+}
+
 private final class FakeBelfry: @unchecked Sendable {
     let lock = NSLock()
     var events = [NostrEvent]()
@@ -76,6 +92,7 @@ private final class FakeBelfry: @unchecked Sendable {
                                 attachmentsDir: FileManager.default.temporaryDirectory)
         let sealed = try XCTUnwrap(SealedEngine(engine: engine, deviceSecret: key, store: MemoryKeyStore()))
         sealed.runsLocally = true
+        engine.v1Writes = { .allowed } // a belfry known to write format 1
         // these tests exercise the Allow card; SealedAutoAddTests turns the add without a prompt on
         sealed.autoAdd = false
         sealed.followUps = []
@@ -118,6 +135,7 @@ private final class FakeBelfry: @unchecked Sendable {
                                 attachmentsDir: FileManager.default.temporaryDirectory)
         let sealed = try XCTUnwrap(SealedEngine(engine: engine, deviceSecret: key, store: MemoryKeyStore()))
         sealed.runsLocally = true
+        engine.v1Writes = { .allowed } // a belfry known to write format 1
         // these tests exercise the Allow card; SealedAutoAddTests turns the add without a prompt on
         sealed.autoAdd = false
         sealed.followUps = []
@@ -212,6 +230,103 @@ final class SealedEngineTests: XCTestCase {
         await b.sync()
         XCTAssertEqual(phone.sealed.deviceNames()[mac.pub]?.name, "Safari on Mac")
         XCTAssertEqual(mac.sealed.deviceNames()[phone.pub]?.name, "Alice's iPhone")
+    }
+
+    // ---- the version-1 gate (docs/encrypted.md §12, §17.13; the lead, 2026-12-22) ----
+
+    private func v1Kinds(_ b: FakeBelfry) -> [NostrEvent] {
+        b.all().filter { $0.kind == 8560 || $0.kind == 8562 || $0.kind == 1059 || ($0.kind == 30078 && ($0.tag("d") ?? "").hasPrefix("belfry:")) }
+    }
+
+    /// belfry.json missing (no encryption engine), failing (read again, still unknown), then 3:
+    /// no version-1 event at all. Then 1: as before.
+    func testNoVersion1KeyEventUnlessTheFormatIsKnownToBe1() async throws {
+        let b = FakeBelfry()
+        let phone = try b.signIn("alice", "phone", name: "Alice's iPhone")
+        // missing: nothing was ever told to the engine
+        phone.engine.v1Writes = nil
+        await phone.sealed.maintain(now: now)
+        await b.sync()
+        XCTAssertEqual(v1Kinds(b).count, 0, "format unknown: no version-1 event")
+        XCTAssertTrue(phone.engine.outboxItems().isEmpty)
+        XCTAssertEqual(phone.sealed.upkeepState.report.formatKnown, false)
+        XCTAssertTrue(phone.sealed.upkeepState.report.failed, "tried again soon")
+        XCTAssertFalse(await phone.sealed.startFresh(now: now), "a person's own act is refused too")
+        XCTAssertEqual(v1Kinds(b).count, 0)
+        // failing: asked again on each try, the answer never comes
+        let reads = Counter()
+        phone.engine.v1Writes = { .hold }
+        phone.engine.v1Refresh = { reads.add() }
+        await phone.sealed.maintain(now: now + 1)
+        await b.sync()
+        XCTAssertGreaterThanOrEqual(reads.value, 1, "belfry.json is read again before giving up")
+        XCTAssertEqual(v1Kinds(b).count, 0, "the read failed: no version-1 event")
+        XCTAssertNil(phone.engine.enqueueV1Key(try await phone.engine.signer.sign(RosterChain.anchor(root: String(repeating: "a", count: 64), now: now))))
+        XCTAssertTrue(phone.engine.outboxItems().isEmpty)
+        // then 3: never
+        phone.engine.v1Writes = { .never }
+        await phone.sealed.maintain(now: now + 2)
+        await b.sync()
+        XCTAssertEqual(v1Kinds(b).count, 0, "format 3: no version-1 event")
+        XCTAssertNil(phone.sealed.chain(phone.account))
+        // then 1, read on this run: as before
+        phone.engine.v1Writes = { .allowed }
+        await phone.sealed.maintain(now: now + 3)
+        await b.sync()
+        XCTAssertEqual(b.all().filter { $0.kind == 8560 }.count, 1)
+        XCTAssertEqual(b.all().filter { $0.kind == 30078 && $0.tag("d") == "belfry:sealed" }.count, 1)
+        XCTAssertEqual(phone.sealed.mine, .inside)
+    }
+
+    /// The read that answers 1 lets the waiting pass go on (unknown → read → 1).
+    func testTheGateIsAskedAgainAfterTheRead() async throws {
+        let b = FakeBelfry()
+        let phone = try b.signIn("alice", "phone")
+        let known = Counter()
+        phone.engine.v1Writes = { known.value > 0 ? .allowed : .hold }
+        phone.engine.v1Refresh = { known.add() }
+        await phone.sealed.maintain(now: now)
+        await b.sync()
+        XCTAssertEqual(b.all().filter { $0.kind == 8560 }.count, 1)
+    }
+
+    /// A key event queued while the format was 1 does not leave once it is unknown, leaves when it
+    /// is 1 again, and is dropped when it turns out 3. A person's message is never dropped.
+    func testFormat3DropsWaitingKeyEventsNeverAMessage() async throws {
+        let b = FakeBelfry()
+        let phone = try b.signIn("alice", "phone")
+        let e = phone.engine
+        func key(_ n: Int) async throws -> NostrEvent {
+            try await e.signer.sign(RosterChain.anchor(root: String(repeating: "b", count: 64), now: now + n))
+        }
+        // held while unknown, sent when known to be 1
+        let gate = Box(SyncEngine.V1Writes.allowed)
+        e.v1Writes = { gate.value }
+        let first = try await key(1)
+        gate.value = .hold
+        e.demoPut(OutboxItem(target: .main, kind: first.kind, content: first.content, tags: first.tags, createdAt: first.createdAt, signed: first, v1key: true))
+        await e.flush()
+        XCTAssertEqual(e.outboxItems().count, 1, "unknown: it waits")
+        XCTAssertFalse(b.all().contains { $0.id == first.id })
+        gate.value = .allowed
+        await drain(e)
+        XCTAssertTrue(b.all().contains { $0.id == first.id }, "known to be 1: it leaves")
+        // format 3: key events dropped (marked, or an earlier build's by their kind), messages kept
+        gate.value = .hold
+        let second = try await key(2)
+        let wrap = try await e.signer.sign(EventTemplate(kind: 1059, content: "sealed", tags: [["p", phone.account], ["lb", "x"]], createdAt: now))
+        let message = try await e.signer.sign(EventTemplate(kind: 1059, content: "a message", tags: [["p", phone.account]], createdAt: now))
+        e.demoPut(OutboxItem(target: .main, kind: second.kind, content: second.content, tags: second.tags, createdAt: second.createdAt, signed: second)) // an earlier build's anchor
+        e.demoPut(OutboxItem(target: .main, kind: 1059, content: wrap.content, tags: wrap.tags, createdAt: now, signed: wrap, v1key: true)) // a hand-over
+        e.demoPut(OutboxItem(target: .main, kind: 1059, content: message.content, tags: message.tags, createdAt: now, signed: message, dm: "rumor-1")) // a person's message
+        gate.value = .never
+        await e.flush()
+        let left = e.outboxItems()
+        XCTAssertFalse(left.contains { $0.signed?.id == second.id }, "the waiting anchor is dropped")
+        XCTAssertFalse(left.contains { $0.signed?.id == wrap.id }, "the waiting key wrap is dropped")
+        XCTAssertFalse(b.all().contains { $0.id == second.id || $0.id == wrap.id }, "and never sent")
+        await drain(e)
+        XCTAssertTrue(b.all().contains { $0.id == message.id }, "the message queued the old way is sent as queued, not dropped")
     }
 
     func testAGuestSessionNeverStartsAChain() async throws {

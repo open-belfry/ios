@@ -354,6 +354,42 @@ public final class SyncEngine: @unchecked Sendable {
         return item.localId
     }
 
+    /// Version-1 key events (docs/encrypted.md §12, §17.13): written only while the belfry's format
+    /// is KNOWN to be 1, read on this run. `hold`: unknown or stale (nothing leaves, tried again
+    /// after the read). `never`: format 3 (nothing leaves, what waited is dropped). No closure
+    /// (no encryption engine) counts as unknown.
+    public enum V1Writes: Sendable { case allowed, hold, never }
+    public var v1Writes: (() -> V1Writes)?
+    /// Reads belfry.json again (the app's); the gate is asked again after it.
+    public var v1Refresh: (() async -> Void)?
+    public func v1Gate() -> V1Writes { v1Writes?() ?? .hold }
+
+    /// THE writer of every version-1 key event. Nil: not queued (the format is not known to be 1).
+    @discardableResult
+    public func enqueueV1Key(_ ev: NostrEvent, dm: String? = nil) -> String? {
+        switch v1Gate() {
+        case .never: dropV1Keys(); return nil
+        case .hold: return nil
+        case .allowed: break
+        }
+        if guestMode.refuse() { return nil }
+        let item = OutboxItem(target: .main, kind: ev.kind, content: ev.content, tags: ev.tags, createdAt: ev.createdAt, signed: ev, dm: dm, v1key: true)
+        put(item, fresh: true)
+        flushSoon()
+        return item.localId
+    }
+
+    /// Format 3: the version-1 KEY events still waiting are dropped. Never a person's message.
+    @discardableResult
+    public func dropV1Keys() -> Int {
+        let gone = outboxItems().filter(\.isV1Key)
+        for o in gone {
+            log.dropped(o, reason: "format 3: no version-1 key event is sent")
+            drop(o.localId)
+        }
+        return gone.count
+    }
+
     /// The demo's screenshots: an outbox item in a given state (a refused settings change).
     public func demoPut(_ item: OutboxItem) { put(item) }
 
@@ -468,7 +504,11 @@ public final class SyncEngine: @unchecked Sendable {
             log.dropped(o, reason: "older than a day: not sent")
             drop(o.localId)
         }
-        let items = outboxItems()
+        // version-1 key events leave only while the format is known to be 1 (asked again per pass:
+        // one queued a minute ago does not leave after the belfry switched)
+        let gate = v1Gate()
+        if gate == .never { dropV1Keys() }
+        let items = outboxItems().filter { gate == .allowed || !$0.isV1Key }
         let result = await OutboxPass.run(items, onSent: { item, ev in
             // persist and drop each sent item incrementally so a crash/kill mid-pass never replays it
             if let ev, item.signed == nil, item.wrapTo == nil {

@@ -28,6 +28,11 @@ extension AppModel {
         e.onPublished = { [weak enc] ev in enc?.confirmed(ev.id) }
         // after the switch no version-1 roster, anchor, request or hand-over is written (§12)
         sealedEngine?.writesStopped = { [weak enc] in enc?.writes3 ?? false }
+        // version-1 key events only while the format is KNOWN to be 1, read on this run (§17.13):
+        // no engine = unknown = nothing written
+        enc.formatRead(config.encryptedFormat, at: configReadAt)
+        e.v1Writes = { [weak enc] in enc?.v1Writes() ?? .hold }
+        e.v1Refresh = { [weak self] in await self?.revalidateConfig(force: true) }
         // version-1 secrets go in the key packs this device shares, and are taken from those it gets
         enc.v1Provider = { [weak self] in self?.sealedEngine?.v1Secrets() ?? [] }
         enc.onV1Secrets = { [weak self] list in Task { @MainActor in self?.sealedEngine?.takeV1Secrets(list) } }

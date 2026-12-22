@@ -750,7 +750,8 @@ public final class DirectMessages: @unchecked Sendable {
             let isMail = mail || conv.map(MailThreads.isMail) == true
             let people = Array(Set(to + [me]))
             let encConv = !isMail && enc?.isEncrypted(people) == true
-            if EncEngine.expected(db: engine.db, config: engine.config) || encConv {
+            // with an engine the format is always asked (read on this run, or the message waits)
+            if enc != nil || EncEngine.expected(db: engine.db, config: engine.config) || encConv {
                 let f: Int? = enc == nil ? nil : await enc!.sendFormat()
                 if isMail {
                     // §10: e-mail out on format 3 = a people message to {me, the belfry key}: the
@@ -1073,7 +1074,7 @@ public final class DirectMessages: @unchecked Sendable {
         // format 3 first, as `deliver`: unknown format, no engine, or anything held = no receipt
         if !engine.isGuestSession {
             let encConv = enc?.isEncrypted(Array(Set(to + [me]))) == true
-            if EncEngine.expected(db: engine.db, config: engine.config) || encConv {
+            if enc != nil || EncEngine.expected(db: engine.db, config: engine.config) || encConv {
                 guard let enc else { return false }
                 let f = await enc.sendFormat()
                 if f == 3 || encConv {
