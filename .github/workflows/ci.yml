@@ -185,7 +185,10 @@ jobs:
       cancel-in-progress: false
     # App Store Connect: from April 2027 only builds made with the iOS 27 SDK (Xcode 27) or later
     # (Apple's notice to Xavier, 2026-12-08). GitHub's label for that image is xcode-27.
-    runs-on: xcode-27
+    # 2026-12-22 (the lead): the xcode-27 pool gave no runner five times in a day (each try
+    # cancelled after 15 minutes in the queue), so the upload runs on macos-26 and takes the
+    # newest Xcode there (27 if the image has one, else 26). Back to xcode-27 before April 2027.
+    runs-on: macos-26
     timeout-minutes: 60
     env:
       APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
@@ -208,8 +211,8 @@ jobs:
         if: steps.check.outputs.ok == 'true'
         run: |
           set -euo pipefail
-          XCODE=$(ls -d /Applications/Xcode_27*.app 2>/dev/null | grep -v -i beta | grep -E 'Xcode_27(\.[0-9]+)?\.app$' | sort -V | tail -1)
-          [ -n "$XCODE" ] || { echo "no Xcode 27 on this runner"; ls /Applications | grep -i xcode; exit 1; }
+          XCODE=$(ls -d /Applications/Xcode_2[67]*.app 2>/dev/null | grep -v -i beta | grep -E 'Xcode_2[67](\.[0-9]+)*\.app$' | sort -V | tail -1)
+          [ -n "$XCODE" ] || { echo "no Xcode 26 or 27 on this runner"; ls /Applications | grep -i xcode; exit 1; }
           sudo xcode-select -s "$XCODE" && xcodebuild -version
           brew install xcodegen && xcodegen generate
           mkdir -p private_keys
