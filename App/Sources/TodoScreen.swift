@@ -402,7 +402,12 @@ struct TodoHeader: View {
     /// The top bar's words (CH-125, the same as Android's `TodoWho.whoLine`): lower case in the
     /// middle of the line: "You · up next", "Ben Okafor · working on it", "Lena · done", "Nobody yet".
     @MainActor static func barWho(_ t: TodoTask, _ model: AppModel, in group: String) -> String {
-        if t.everybody { return model.derive.everybodyWords(t, in: group) }
+        // everybody's: the count stays once I did mine (the tick says that), "Open" while nobody did
+        // (the lead, 22 Dec; Android's words): "Everybody · 2 of 4 done", "Everybody · 2 done", "Everybody · Open"
+        if t.everybody {
+            let words = model.derive.everybodyWords(t, in: group)
+            return words == "Everybody" ? "Everybody · Open" : words
+        }
         guard let a = t.assignee else { return t.done ? "Done" : "Nobody yet" }
         let who = a == model.me ? "You" : model.name(a)
         return who + " · " + (t.done ? "done" : t.isWorking(now: Int.now) ? "working on it" : "up next")
