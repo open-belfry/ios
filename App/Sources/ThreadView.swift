@@ -40,7 +40,7 @@ struct ThreadView: View {
                     if let root {
                         if dayStarts.contains(root.ev.id) { DaySeparator(at: root.ev.createdAt) }
                         MessageRow(m: root, group: group, first: true, reactions: d.reactions(group)[root.id] ?? [], thread: nil, threadOpen: false,
-                                   announce: d.isAnnouncement(root, d.group(group)), todo: d.todosBySource(group)[root.id],
+                                   announce: d.isAnnouncement(root, d.group(group)), todo: d.todosBySource(group)[root.id], opened: true,
                                    onThread: {}, onOpenThread: {}, onReply: {}, onHold: { hold(root) })
                         HStack {
                             Text(replies.isEmpty ? "No replies yet" : "\(replies.count) \(replies.count == 1 ? "reply" : "replies")")

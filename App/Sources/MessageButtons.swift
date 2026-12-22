@@ -11,6 +11,9 @@ struct MessageButtonsView: View {
     @EnvironmentObject var model: AppModel
     let m: Message
     let group: String
+    /// In a channel's feed (MSG-113, Xavier 2026-12-22: "to avoid overwhelming the interface"): no
+    /// buttons, only a finished action's words; the buttons show when the message is opened.
+    var feed = false
     @State private var sending: String?
     @State private var unsent = false
     @State private var asking: MessageButton?
@@ -20,7 +23,7 @@ struct MessageButtonsView: View {
     var body: some View {
         let d = model.derive
         let buttons = d.buttons(m)
-        if !buttons.isEmpty {
+        if !buttons.isEmpty, !feed || d.buttonState(m).closed {
             let st = d.buttonState(m)
             let _ = waited
             let now = Int.now
@@ -62,7 +65,7 @@ struct MessageButtonsView: View {
             }
             .onAppear {
                 // the screenshot job: the question of the one open request card
-                if model.launch.screen == "reqcloseconfirm", !st.closed, let b = buttons.first(where: { $0.action == Buttons.requestClose }) {
+                if model.launch.screen == "reqcloseconfirm", !feed, !st.closed, let b = buttons.first(where: { $0.action == Buttons.requestClose }) {
                     DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { asking = b }
                 }
             }

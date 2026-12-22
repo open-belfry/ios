@@ -720,6 +720,38 @@ final class MenuShots: XCTestCase {
 
     /// CH-125: an open to-do is one list; "Show more" under its text opens in place (the rows Edit
     /// and the due date) and is no row of ⋯; who and where are the bar's second line.
+    /// MSG-113: a channel's feed shows no action buttons; a tap on a message opens it, and the
+    /// buttons are there under the message.
+    func testMessageOpensOnTap() {
+        let app = XCUIApplication()
+        app.launchArguments = ["-demo", "-screen", "reqclose"]
+        app.launch()
+        let row = app.descendants(matching: .any).matching(identifier: "message-row").firstMatch
+        XCTAssertTrue(row.waitForExistence(timeout: 40), "no message in #requests")
+        sleep(2)
+        let actions = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'button-'"))
+        XCTAssertEqual(actions.count, 0, "an action button shows in the feed")
+        shot("65a-feed-no-buttons")
+        // each message opens on a tap; the one whose request is still open has its button there
+        let rows = app.descendants(matching: .any).matching(identifier: "message-row")
+        let n = min(rows.count, 4)
+        var opened = 0, withButton = false
+        for i in 0..<n {
+            rows.element(boundBy: i).coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.3)).tap()
+            let replies = app.staticTexts.matching(NSPredicate(format: "label == 'No replies yet' OR label ENDSWITH 'reply' OR label ENDSWITH 'replies'")).firstMatch
+            guard replies.waitForExistence(timeout: 8) else { continue }
+            opened += 1
+            sleep(1)
+            if actions.count > 0 { withButton = true; shot("65b-message-opened"); break }
+            if i == 0 { shot("65c-message-opened-no-button") }
+            app.navigationBars.buttons.firstMatch.exists ? app.navigationBars.buttons.firstMatch.tap() : app.buttons["Back"].firstMatch.tap()
+            sleep(1)
+        }
+        XCTAssertGreaterThan(opened, 0, "a tap on a message did not open it")
+        if !withButton { print("MSG113-TREE-BEGIN\n" + app.debugDescription + "\nMSG113-TREE-END") }
+        XCTAssertTrue(withButton, "no opened message had its action button")
+    }
+
     /// "Add a picture or a file" behind Show more on a channel's to-do: its menu offers Photos and
     /// File (and Take a picture where there is a camera: never in the simulator).
     func testTodoAddFile() {

@@ -19,6 +19,9 @@ struct MessageRow: View {
     var pinned = false
     var openTopic: String?
     var flash = false
+    /// The message opened on its own screen (its thread): its action buttons show there, and a tap
+    /// on it opens nothing (MSG-113).
+    var opened = false
     let onThread: () -> Void
     let onOpenThread: () -> Void
     let onReply: () -> Void
@@ -90,7 +93,7 @@ struct MessageRow: View {
                     Text(created).font(.caption).foregroundStyle(.secondary)
                 }
                 SpecialBody(m: m, group: group)
-                MessageButtonsView(m: m, group: group)
+                MessageButtonsView(m: m, group: group, feed: !opened)
                 if !m.eventRefs.isEmpty {
                     ForEach(m.eventRefs, id: \.self) { r in EventCardView(ref: r) }
                 }
@@ -154,7 +157,12 @@ struct MessageRow: View {
         .background(flash ? Color.flash : announce ? Color.brand.opacity(0.06) : .clear)
         .contentShape(Rectangle())
         .sensoryFeedback(.selection, trigger: tapped)
+        // MSG-113: a tap anywhere on a message opens it, to answer or to act. Links, mentions,
+        // pictures, cards, reactions and Show more are controls of their own and keep their tap;
+        // the system tells a tap from the end of a scroll and from the long press (the menu).
+        .onTapGesture { if !opened, pending == nil { onOpenThread() } }
         .accessibilityElement(children: .combine)
+        .accessibilityAction(named: "Open") { if !opened, pending == nil { onOpenThread() } }
         .messageMenu(m, group: group, handlers: menu, guest: model.guestReading || model.locked(group), hold: onHold)
         .accessibilityIdentifier("message-row")
         .accessibilityHint("Touch and hold for actions")
@@ -486,7 +494,7 @@ struct InlineThread: View {
                 Button("Show \(hidden) earlier \(hidden == 1 ? "reply" : "replies")") { withAnimation { all = true } }
                     .font(.caption.weight(.semibold))
             }
-            ForEach(shown) { r in ReplyRow(group: group, r: r, onHold: { onHold(r) }) }
+            ForEach(shown) { r in ReplyRow(group: group, r: r, feed: true, onHold: { onHold(r) }) }
             if !model.guestReading && !model.locked(group) {
                 // a 1111 like a thread reply (the lead, 2026-12-14): files, and the thread's own draft
                 Composer(group: group, placeholder: shown.isEmpty ? "Reply (starts a thread)" : "Reply in the thread", compact: true,
@@ -516,6 +524,8 @@ struct ReplyRow: View {
     @Environment(\.messageMenu) private var menu
     var group = ""
     let r: Message
+    /// Under its message in a channel's feed: no action buttons there (MSG-113).
+    var feed = false
     /// A message link led here.
     var flash = false
     let onHold: () -> Void
@@ -541,7 +551,7 @@ struct ReplyRow: View {
                     LongMessage(id: r.id, text: r.text, part: { AnyView(MessageText(text: $0, shownEvents: r.eventRefs)) }) { MessageText(text: r.text, shownEvents: r.eventRefs) }
                     if let p = model.preview(of: r) { LinkPreviewCard(p: p) }
                 }
-                MessageButtonsView(m: r, group: group.isEmpty ? (r.ev.tag("h") ?? "") : group)
+                MessageButtonsView(m: r, group: group.isEmpty ? (r.ev.tag("h") ?? "") : group, feed: feed)
                 MediaBlock(media: r.media)
                 AuthorFoldButton(id: r.id, text: r.text)
                 // reactions on a reply (Xavier 2026-11-18), as on a message
