@@ -221,6 +221,14 @@ final class MenuShots: XCTestCase {
         // and it still works: the same row opens Files again
         again.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.5)).tap()
         XCTAssertTrue(app.descendants(matching: .any)["files-chip-all"].firstMatch.waitForExistence(timeout: 6), "back from Files: the menu's rows do not answer")
+        // channels/files-large: a picture opens large with "3 of 24", not the page dots
+        let picture = app.descendants(matching: .any)["files-grid"].firstMatch
+        XCTAssertTrue(picture.waitForExistence(timeout: 5), "Files has no grid of pictures")
+        picture.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+        let counter = app.staticTexts["lightbox-counter"].firstMatch
+        XCTAssertTrue(counter.waitForExistence(timeout: 6), "a picture opened from Files has no counter")
+        XCTAssertTrue(counter.label.hasPrefix("1 of "), "the counter reads \(counter.label)")
+        shot("62c-files-large")
     }
 
     /// CH-123 (boards groups/settings-tags, -tags-typing): a group's tags are chips with ✕; "Add a

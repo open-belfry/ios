@@ -8,6 +8,8 @@ struct Lightbox: Identifiable, Equatable {
     let index: Int
     /// One tap closes it (a profile's picture, UI-97); two still zoom.
     var tapCloses = false
+    /// "3 of 24" at the top instead of the page dots (a channel's Files, board channels/files-large).
+    var counted = false
     var id: String { urls.joined() + "#\(index)" }
 }
 
@@ -26,7 +28,7 @@ struct LightboxView: View {
                     ZoomablePhoto(url: URL(string: u), zoomed: $zoomed).tag(i)
                 }
             }
-            .tabViewStyle(.page(indexDisplayMode: box.urls.count > 1 ? .automatic : .never))
+            .tabViewStyle(.page(indexDisplayMode: box.urls.count > 1 && !box.counted ? .automatic : .never))
             .offset(y: drag)
             .onTapGesture { if box.tapCloses, !zoomed { dismiss() } }
             .simultaneousGesture(zoomed ? nil : DragGesture(minimumDistance: 20)
@@ -34,6 +36,13 @@ struct LightboxView: View {
                 .onEnded { v in
                     if abs(v.translation.height) > 140 || abs(v.predictedEndTranslation.height) > 400 { dismiss() } else { withAnimation(.snappy) { drag = 0 } }
                 })
+            if box.counted, box.urls.count > 1 {
+                Text("\(page + 1) of \(box.urls.count)").font(.subheadline.weight(.semibold)).monospacedDigit().foregroundStyle(.white)
+                    .frame(maxWidth: .infinity).frame(height: 44).padding(.top, 8)
+                    .offset(y: drag)
+                    .accessibilityIdentifier("lightbox-counter")
+                    .allowsHitTesting(false)
+            }
             Button { dismiss() } label: {
                 Image(systemName: "xmark").font(.body.weight(.semibold)).foregroundStyle(.white)
                     .frame(width: 44, height: 44).glass(in: Circle(), interactive: true)

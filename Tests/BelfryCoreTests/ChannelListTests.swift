@@ -40,6 +40,20 @@ final class ChannelListTests: XCTestCase {
         XCTAssertTrue(d.visibilityLine(d.group("events")).hasPrefix("Public · "))
     }
 
+    func testAGroupWithNoKnownParentIsAtTheTopLevel() {
+        let d = Derive(events: [
+            meta("general", "general"),
+            meta("pod-known-1a2b", "Garden crew"), ev(RELAY, 39002, 100, [["d", "pod-known-1a2b"], ["p", ME]]),
+            ev(OTHER, 9, 200, [["h", "general"], ["pod", "pod-known-1a2b"]], "⬡ New pod: Garden crew"),
+            // nothing says where this one belongs
+            meta("pod-lost-3c4d", "Kitchen"), ev(RELAY, 39002, 100, [["d", "pod-lost-3c4d"], ["p", ME]]),
+        ], me: ME)
+        XCTAssertNil(d.group("pod-lost-3c4d")?.knownParent)
+        let s = d.channelSections()
+        XCTAssertEqual(s.nested["general"]?.map(\.id), ["pod-known-1a2b"])
+        XCTAssertEqual(s.orphans.map(\.id), ["pod-lost-3c4d"])
+    }
+
     func testInOrderIsStable() {
         let d = Derive(events: [meta("x", "x"), meta("y", "y"), meta("z", "z")], me: ME)
         let list = ["x", "y", "z"].compactMap { d.group($0) }

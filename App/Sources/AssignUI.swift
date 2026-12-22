@@ -146,7 +146,7 @@ struct AssignPickerSheet: View {
                     special("", title: "Unassigned", sub: "Anyone can take it", icon: "person.slash", on: current == nil && !isEverybody, run: nobody)
                 }
                 if q.isEmpty, let everybody {
-                    special("*", title: "Everybody", sub: "Each person marks it done for themselves", icon: "person.3", on: isEverybody, run: everybody)
+                    special("*", title: "Everybody", sub: "Each person does it for themselves", icon: "person.3", on: isEverybody, run: everybody)
                 }
                 if q.isEmpty || "me".hasPrefix(q) || model.name(model.me).lowercased().contains(q) {
                     row(model.me, title: "Me", sub: secondary(model.me) ?? model.name(model.me))

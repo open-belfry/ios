@@ -178,15 +178,18 @@ public extension Derive {
     }
 
     /// The channel list (drawer): public channels, then members-only ones, each in the admins'
-    /// order; groups (pods) and proposals I am in nest under the channel they were posted in.
+    /// order; groups (pods) and proposals I am in nest under the channel they were posted in,
+    /// and one whose parent is not known is at the top level (`orphans`).
     func channelSections() -> (pub: [Group], members: [Group], nested: [String: [Group]], orphans: [Group]) {
         let all = groups()
         let chans = all.filter { $0.type == .channel && !Derive.hiddenPlace($0.id) }
         let pods = all.filter { ($0.isPod || $0.isProposal) && ($0.members.contains(me) || $0.admins.contains(me)) }
         let ids = Set(all.map(\.id))
         var nested = [String: [Group]]()
-        for p in pods { if let parent = p.parent, ids.contains(parent) { nested[parent, default: []].append(p) } }
-        let orphans = pods.filter { $0.parent == nil || !ids.contains($0.parent!) }
+        // a parent that is only assumed (EV-97) is not a place to nest under: such a group is at
+        // the top level, never under Townsquare
+        for p in pods { if let parent = p.knownParent, ids.contains(parent) { nested[parent, default: []].append(p) } }
+        let orphans = pods.filter { $0.knownParent == nil || !ids.contains($0.knownParent!) }
         let order = channelOrder()
         return (inOrder(chans.filter { isPublic($0) }, order: order), inOrder(chans.filter { !isPublic($0) }, order: order), nested, orphans)
     }
