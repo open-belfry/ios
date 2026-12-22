@@ -191,9 +191,12 @@ jobs:
     # 2026-12-22 (the lead): the xcode-27 pool gave no runner five times in a day (each try
     # cancelled after 15 minutes in the queue), so the upload runs on macos-26 and takes the
     # newest Xcode there (27 if the image has one, else 26). Back to xcode-27 before April 2027.
-    # Intel (2026-12-22): GitHub is short of macOS arm64 runners on every label today
-    runs-on: macos-26-intel
-    timeout-minutes: 120
+    # 2026-12-22 night: tried on macos-26-intel (run 51169617401): Xcode 26.6 there cannot
+    # type-check ConversationView's body "in reasonable time" (MessagesView.swift), so the app is
+    # only known to compile with Xcode 27. Core stays on Intel (it got a runner at once); the
+    # upload waits for an xcode-27 (arm64) runner and is re-run when the queue cancels it.
+    runs-on: xcode-27
+    timeout-minutes: 60
     env:
       APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
       ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
@@ -215,8 +218,8 @@ jobs:
         if: steps.check.outputs.ok == 'true'
         run: |
           set -euo pipefail
-          XCODE=$(ls -d /Applications/Xcode_2[67]*.app 2>/dev/null | grep -v -i beta | grep -E 'Xcode_2[67](\.[0-9]+)*\.app$' | sort -V | tail -1)
-          [ -n "$XCODE" ] || { echo "no Xcode 26 or 27 on this runner"; ls /Applications | grep -i xcode; exit 1; }
+          XCODE=$(ls -d /Applications/Xcode_27*.app 2>/dev/null | grep -v -i beta | grep -E 'Xcode_27(\.[0-9]+)?\.app$' | sort -V | tail -1)
+          [ -n "$XCODE" ] || { echo "no Xcode 27 on this runner"; ls /Applications | grep -i xcode; exit 1; }
           sudo xcode-select -s "$XCODE" && xcodebuild -version
           brew install xcodegen && xcodegen generate
           mkdir -p private_keys
