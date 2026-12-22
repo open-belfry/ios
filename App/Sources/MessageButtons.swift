@@ -39,10 +39,14 @@ struct MessageButtonsView: View {
             VStack(alignment: .leading, spacing: 6) {
                 if st.closed {
                     // "✓ Approved by …" in green, "× Closed by …" in grey; opened: its time after it
-                    let good = st.closedGood(buttons)
-                    Label(st.closedLine + (feed ? "" : (st.closedAt.map { " · " + Format.time($0) } ?? "")), systemImage: good ? "checkmark" : "xmark")
-                        .font(.footnote).foregroundStyle(good ? Color.green : Color.secondary)
-                        .accessibilityIdentifier("buttons-closed")
+                    let tone = st.closedTone(buttons)
+                    let words = st.closedLine + (feed ? "" : (st.closedAt.map { " · " + Format.time($0) } ?? ""))
+                    SwiftUI.Group {
+                        // a press this phone doesn't know: the words alone, no mark
+                        if tone == .unknown { Text(words) } else { Label(words, systemImage: tone == .good ? "checkmark" : "xmark") }
+                    }
+                    .font(.footnote).foregroundStyle(tone == .good ? Color.green : Color.secondary)
+                    .accessibilityIdentifier("buttons-closed")
                 } else {
                     let locked = sending != nil || st.locked(now: now) || model.locked(group)
                     FlowRow(spacing: 8) {

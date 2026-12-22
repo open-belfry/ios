@@ -52,13 +52,16 @@ public struct ButtonState: Hashable, Sendable {
         return s
     }
 
-    /// MSG-113: a finished action reads green with a tick when the button pressed was the
-    /// message's primary one and not a plain Close; a close, a decline, or a press this device
-    /// never saw reads grey.
-    public func closedGood(_ buttons: [MessageButton]) -> Bool {
-        // a press this device never saw on a message with one button: that button
-        guard let b = buttons.first(where: { $0.id == closedButton }) ?? (closedButton == nil && buttons.count == 1 ? buttons.first : nil) else { return false }
-        return b.style == .primary && b.action != Buttons.requestClose
+    public enum Tone: Sendable { case good, bad, unknown }
+
+    /// MSG-113 (the rule for the three apps, server docs/actions.md): grey × when the pressed
+    /// button's style is `danger`, its action is belfry:request-close, or it is belfry:offer-decide
+    /// with id offer-no; green ✓ for any other button, whatever its style; a press this device
+    /// doesn't know: the words in grey without a mark (no guess).
+    public func closedTone(_ buttons: [MessageButton]) -> Tone {
+        guard let b = buttons.first(where: { $0.id == closedButton }) else { return .unknown }
+        if b.style == .danger || b.action == Buttons.requestClose || (b.action == Buttons.offerDecide && b.id == "offer-no") { return .bad }
+        return .good
     }
     /// My latest press and its latest answer (nil: I never pressed).
     public var mine: Mine?

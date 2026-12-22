@@ -133,17 +133,20 @@ final class ButtonsTests: XCTestCase {
         XCTAssertEqual(st.closedLine, "Published by Ana")
         XCTAssertEqual(st.closedAt, 60)
         XCTAssertNil(st.closedButton, "the press was never seen here")
-        XCTAssertTrue(st.closedGood(d.buttons(m)), "one primary button: it was the one pressed")
-        let close = MessageButton(id: "close", label: "Close", style: .primary, action: Buttons.requestClose)
-        XCTAssertFalse(st.closedGood([close]), "a request closed reads grey")
-        var two = st
-        two.closedButton = "decline"
-        let pair = [MessageButton(id: "approve", label: "Approve", style: .primary), MessageButton(id: "decline", label: "Decline")]
-        XCTAssertFalse(two.closedGood(pair))
-        two.closedButton = "approve"
-        XCTAssertTrue(two.closedGood(pair))
-        two.closedButton = nil
-        XCTAssertFalse(two.closedGood(pair), "two buttons and an unseen press: not known, grey")
+        XCTAssertEqual(st.closedTone(d.buttons(m)), .unknown, "no guess for a press this device doesn't know")
+        var seen = st
+        seen.closedButton = "publish"
+        XCTAssertEqual(seen.closedTone(d.buttons(m)), .good)
+        seen.closedButton = "close"
+        XCTAssertEqual(seen.closedTone([MessageButton(id: "close", label: "Close", style: .primary, action: Buttons.requestClose)]), .bad)
+        let offer = [MessageButton(id: "offer-50", label: "50%", action: Buttons.offerDecide), MessageButton(id: "offer-no", label: "No", action: Buttons.offerDecide),
+                     MessageButton(id: "remove", label: "Remove", style: .danger)]
+        seen.closedButton = "offer-50"
+        XCTAssertEqual(seen.closedTone(offer), .good, "a plain button is an approval too")
+        seen.closedButton = "offer-no"
+        XCTAssertEqual(seen.closedTone(offer), .bad)
+        seen.closedButton = "remove"
+        XCTAssertEqual(seen.closedTone(offer), .bad)
     }
 
     func testBelfryJsonKeys() {
