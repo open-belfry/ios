@@ -241,6 +241,20 @@ enum Demo {
         evs.append(ev(ps["emma"]!, 2100, now - 5000,
                       Actions.addTask("general", title: "Read the roof quote and tell Emma which of the three offers the hall should take before Friday").tags + [["imeta", "url " + quote, "m application/pdf", "alt roof-quote.pdf"]],
                       "Read the roof quote and tell Emma which of the three offers the hall should take before Friday\n" + quote))
+        // CH-125: a to-do with a long text (it folds), a picture and a file, on Ben; one given to everybody
+        let cleanText = "We meet at the hall at 9. Bring gloves and a rake if you have one.\n\n- The beds along the canal first, then the path to the gate\n- Ben brings the trailer for the green waste\n- Emma asks the city for twenty bags\n- Lunch is soup at the hall, around 1\n\nIf it rains we move it to the Sunday after. Tell Ana if you can bring a wheelbarrow: we have two and need five."
+        let cleanPic = DemoPictures.url("p2")
+        let cleanPlan = "https://files.example.org/clean-up-plan.pdf"
+        let clean = ev(ps["ana"]!, 2100, now - 4 * 3600,
+                       Actions.addTask("general", title: "Plan the spring clean-up day").tags
+                           + [["imeta", "url " + cleanPic, "m image/jpeg", "dim 900x900"], ["imeta", "url " + cleanPlan, "m application/pdf", "alt clean-up-plan.pdf"], ["description", cleanText]],
+                       "Plan the spring clean-up day\n" + cleanPic + "\n" + cleanPlan)
+        evs.append(clean)
+        evs.append(ev(ps["ana"]!, 2101, now - 4 * 3600 + 60, Actions.assignTask("general", taskId: clean.id, to: ps["ben"]!.pubkey, me: ps["ana"]!.pubkey).tags))
+        let draft = ev(ps["emma"]!, 2100, now - 6 * 3600, Actions.addTask("general", title: "Read the new house rules").tags + [["description", "Two pages. Say in the thread if something is missing."]], "Read the new house rules")
+        evs.append(draft)
+        evs.append(ev(ps["emma"]!, 2101, now - 6 * 3600 + 60, Actions.assignEverybody("general", taskId: draft.id).tags))
+        evs.append(ev(ps["ana"]!, 2101, now - 5 * 3600, Actions.taskAction("general", taskId: draft.id, action: "done").tags))
         let pod = "pod-seed-swap-5e1d"
         evs.append(ev(ps["ben"]!, 9007, now - 6 * day, [["h", pod]]))
         evs.append(ev(ps["ben"]!, 9002, now - 6 * day, [["h", pod], ["name", "Seed swap"], ["about", "Saving and swapping seeds"], ["closed"], ["prompt", "Which seeds would you bring?"], ["t", "garden"], ["t", "seeds"]]))

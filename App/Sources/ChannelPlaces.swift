@@ -106,6 +106,21 @@ struct ChannelPlaceView: View {
                     todo = TodoKey(group: id, task: t.id)
                     return
                 }
+                // CH-125: -todo text | files | everybody (with -open: after "Show more")
+                let want = args.firstIndex(of: "-todo").flatMap { $0 + 1 < args.count ? args[$0 + 1] : nil }.map { $0.replacingOccurrences(of: "-open", with: "") }
+                if let want, ["text", "files", "everybody"].contains(want) {
+                    var special: TodoTask?
+                    if want == "text" { special = list.filter { $0.about != nil }.max(by: { ($0.about ?? "").count < ($1.about ?? "").count }) }
+                    if want == "files" { special = list.first(where: { $0.media.count == 1 }) }
+                    if want == "everybody" { special = list.first(where: { $0.everybody }) }
+                    if let t = special {
+                        try? await Task.sleep(for: .milliseconds(600))
+                        todo = TodoKey(group: id, task: t.id)
+                        return
+                    }
+                    try? await Task.sleep(for: .milliseconds(250))
+                    continue
+                }
                 // an open one with a due date shows the mid level (canvas one-shape/todo-mid)
                 if let t = (wantDone ? nil : list.first(where: { !$0.done && $0.due != nil })) ?? list.first(where: { $0.done == wantDone }) {
                     try? await Task.sleep(for: .milliseconds(600))

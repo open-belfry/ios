@@ -574,3 +574,8 @@ show the sign-in's code screen / the older-belfry state with made-up values (not
   edits by anyone (CH-106: `todoEdits` takes any author, `TodoTask.title` follows the newest edit,
   `todoVersions`, `TodoChange`, `TodoEntry.What.edited`, `AppModel.editTodo`, `TodoEditScreen` with a
   Title field, `TodoVersionScreen` from a tapped line); the Lightbox always shows "2 of 4".
+- 2026-12-22 the open to-do after Android's (CH-125, SPEC 19.87): `TodoScreen` is one `List` (`TodoItself`
+  first, then the feed); `TodoBarTitle` = the bar's two lines (who · how far · where, `TodoAttached`);
+  `TodoLevel`, `TodoTop` and the title block under the bar are gone for a channel's to-do (`TodoTitleBlock`
+  stays for a conversation's, without its who line). Screens `todo-text`, `todo-text-open`, `todo-files`,
+  `todo-everybody` (`-todo <pick>[-open]`); `todo-pulled` = the short one after "Show more".

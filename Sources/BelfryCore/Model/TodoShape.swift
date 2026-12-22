@@ -16,6 +16,11 @@ public enum TodoDue {
 
     public static let descriptionLimit = 2000
 
+    /// CH-125: is a to-do's text long enough to fold (about four lines on a phone; Android TodoShape.isLong)?
+    public static func isLong(_ text: String) -> Bool {
+        text.count > 180 || text.jsTrim().components(separatedBy: "\n").count > 4
+    }
+
     /// The ["description", Markdown] tag, trimmed, ≤ 2000 units; empty = none.
     public static func description(_ tags: [Tag]) -> String? {
         guard let t = tags.first(where: { $0.count >= 2 && $0[0] == "description" }) else { return nil }
@@ -29,6 +34,58 @@ public enum TodoDue {
         if let d = description(tags) { return d }
         guard let src = source?.jsTrim(), !src.isEmpty, src != title.jsTrim() else { return nil }
         return src
+    }
+}
+
+/// What is attached to a to-do, for its top bar (CH-125; Android TodoFiles.counts): how many
+/// pictures, and the other files by kind.
+public struct TodoAttached: Hashable, Sendable {
+    public let pictures: Int
+    /// The other files by kind, in the order met: ("PDF", 2).
+    public let files: [(kind: String, count: Int)]
+    public static func == (a: TodoAttached, b: TodoAttached) -> Bool { a.pictures == b.pictures && a.fileText == b.fileText }
+    public func hash(into h: inout Hasher) { h.combine(pictures); h.combine(fileText) }
+    public var none: Bool { pictures == 0 && files.isEmpty }
+    /// "1 PDF", "2 MP3 · 1 PDF"; "4 files" when there are more than two kinds; nil without files.
+    public var fileText: String? {
+        if files.isEmpty { return nil }
+        if files.count > 2 { return "\(files.reduce(0) { $0 + $1.count }) files" }
+        return files.map { "\($0.count) \($0.kind)" }.joined(separator: " · ")
+    }
+    /// Spoken: "2 pictures, 1 PDF".
+    public var words: String {
+        [pictures == 0 ? nil : pictures == 1 ? "1 picture" : "\(pictures) pictures", fileText].compactMap { $0 }.joined(separator: ", ")
+    }
+
+    /// A file's kind in capitals ("PDF"): from its name, else its address, else its type; "FILE" when none says.
+    public static func kind(_ m: Media) -> String {
+        func ext(_ s: String?) -> String? {
+            guard let s, let dot = s.lastIndex(of: ".") else { return nil }
+            let e = String(s[s.index(after: dot)...])
+            return !e.isEmpty && e.count <= 4 && e.allSatisfy { $0.isLetter || $0.isNumber } ? e : nil
+        }
+        let path = m.url.split(separator: "?", maxSplits: 1, omittingEmptySubsequences: false).first.map(String.init) ?? ""
+        let last = path.split(separator: "/").last.map(String.init)
+        let sub = m.mime.split(separator: "/").count == 2 ? m.mime.split(separator: "/").last.map(String.init) : nil
+        let fromType = sub.flatMap { $0.split(whereSeparator: { $0 == "." || $0 == "-" }).last.map(String.init) }
+            .flatMap { !$0.isEmpty && $0.count <= 4 && $0.allSatisfy { $0.isLetter || $0.isNumber } ? $0 : nil }
+        return (ext(m.name) ?? ext(last) ?? fromType)?.uppercased() ?? "FILE"
+    }
+
+    /// The to-do's own files, then its comments' (each address once).
+    public static func of(_ own: [Media], lines: [TodoEntry] = []) -> TodoAttached {
+        var seen = Set<String>()
+        var pictures = 0
+        var kinds = [String]()
+        var counts = [String: Int]()
+        let comments = lines.filter { if case .comment = $0.what { return true }; return false }.flatMap(\.media)
+        for m in own + comments where seen.insert(m.url).inserted {
+            if m.isImage { pictures += 1; continue }
+            let k = kind(m)
+            if counts[k] == nil { kinds.append(k) }
+            counts[k, default: 0] += 1
+        }
+        return TodoAttached(pictures: pictures, files: kinds.map { ($0, counts[$0] ?? 0) })
     }
 }
 

@@ -88,6 +88,28 @@ final class TodoShapeTests: XCTestCase {
         XCTAssertEqual(Derive(events: [task, keep, gone], me: A).tasks("g").map(\.title), ["Paint the gate"])
     }
 
+    /// CH-125: the top bar says what is attached; a long text folds.
+    func testAttachedCountsAndTheFold() throws {
+        let pic = Media(url: "https://f.example.org/a.jpg", mime: "image/jpeg")
+        let pdf = Media(url: "https://f.example.org/x1", mime: "application/pdf", name: "plan.pdf")
+        let pdf2 = Media(url: "https://f.example.org/notes.pdf?x=1", mime: "application/octet-stream")
+        let mp3 = Media(url: "https://f.example.org/x2", mime: "audio/mp3")
+        let doc = Media(url: "https://f.example.org/x3", mime: "application/octet-stream")
+        XCTAssertTrue(TodoAttached.of([]).none)
+        XCTAssertEqual(TodoAttached.of([pic, pdf]).words, "1 picture, 1 PDF")
+        XCTAssertEqual(TodoAttached.of([pic, pic, pdf, pdf2]).fileText, "2 PDF") // the same address counts once
+        XCTAssertEqual(TodoAttached.of([pic, pic, pdf, pdf2]).pictures, 1)
+        XCTAssertEqual(TodoAttached.of([pdf, mp3]).fileText, "1 PDF · 1 MP3")
+        XCTAssertEqual(TodoAttached.of([pdf, mp3, doc]).fileText, "3 files")
+        XCTAssertEqual(TodoAttached.kind(doc), "FILE")
+        // a comment's files count too
+        let comment = TodoEntry(id: "c", author: A, at: 1, what: .comment("see"), media: [Media(url: "https://f.example.org/b.png", mime: "image/png")])
+        XCTAssertEqual(TodoAttached.of([pic], lines: [comment]).words, "2 pictures")
+        XCTAssertFalse(TodoDue.isLong("The left hinge is loose."))
+        XCTAssertTrue(TodoDue.isLong(String(repeating: "a", count: 181)))
+        XCTAssertTrue(TodoDue.isLong("a\nb\nc\nd\ne"))
+    }
+
     func testLinesWeaveActionsAndComments() throws {
         let task = ev(A, 2100, 100, Actions.taskTags("g"), "Fix the gate")
         let claim = ev(B, 2101, 110, [["e", task.id], ["action", "claim"]] + Actions.taskTags("g"))

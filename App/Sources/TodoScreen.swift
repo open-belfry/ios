@@ -116,8 +116,8 @@ struct TodoScreen: View {
     @State private var version: TodoVersionRoute?
     /// The message it was made from, pushed from ⋯ outside a channel's To-dos.
     @State private var fromMessage: ChatRoute?
-    /// nil = the default for this to-do (mid while it needs me, else folded).
-    @State private var level: TodoLevel?
+    /// "Show more" was tapped: the whole text, where it came from, Edit and the due date (CH-125).
+    @State private var open = false
 
     var body: some View {
         let _ = model.version
@@ -134,29 +134,22 @@ struct TodoScreen: View {
 
     @ViewBuilder private func content(_ t: TodoTask, _ d: Derive) -> some View {
         let locked = model.locked(key.group) || model.guestReading
-        let lv = level ?? TodoLevel.start(t, me: model.me)
         let lines = d.todoLines(key.group, t.id)
         let about = d.todoDescription(key.group, t)
+        let place: String? = PersonalTodos.isPlace(key.group) ? nil : channelName
+        let sub = [TodoHeader.whoLine(t, model, in: key.group), place.map { "in " + $0 }].compactMap { $0 }.joined(separator: " · ")
         ScrollViewReader { proxy in
             List {
-                // CH-113 (Xavier, 20 Dec): no big header, no big buttons: the top bar says who is on
-                // it and offers Assign to me / Give to someone…; under it ONE feed, the steps (made,
-                // taken, given, done) and the discussion by time
-                if t.done ? about != nil || t.source != nil : lv == .pulled || (lv == .mid && (t.due != nil || about != nil)) {
-                    TodoTop(t: t.done ? t.withoutDue : t, group: key.group, about: about, pulled: lv == .pulled, mayEdit: !locked, go: go,
-                            more: { withAnimation(.snappy) { level = .pulled } }, due: { hideKeyboard(); dueOpen = true },
-                            edit: { hideKeyboard(); editOpen = true })
-                        .listRowSeparator(.hidden)
-                        .listRowBackground(Color(uiColor: .secondarySystemBackground))
-                }
+                // CH-125 (Xavier, 22 Dec, after Android's screen): ONE scrolling list, no levels: the
+                // to-do itself (the tick, the title, its date, its text and files, "Show more"), then
+                // what happened and what was said, by time
+                TodoItself(t: t, group: key.group, about: about, open: open, mayEdit: !locked, go: go,
+                           toggle: { withAnimation(.snappy) { open.toggle() } },
+                           due: { hideKeyboard(); dueOpen = true }, edit: { hideKeyboard(); editOpen = true })
+                    .listRowSeparator(.hidden)
+                    .listRowInsets(EdgeInsets())
                 if t.pending {
                     Label("Not sent yet", systemImage: "clock").font(.footnote).foregroundStyle(.secondary).listRowSeparator(.hidden)
-                }
-                if !t.media.isEmpty {
-                    // CH-111: the to-do's own pictures and files
-                    MediaBlock(media: t.media).listRowSeparator(.hidden)
-                        .listRowInsets(EdgeInsets(top: 6, leading: 16, bottom: 6, trailing: 16))
-                        .accessibilityIdentifier("todo-files")
                 }
                 ForEach(Array(TodoDay.group(lines).enumerated()), id: \.offset) { _, day in
                     Text(day.title).font(.footnote.weight(.semibold)).foregroundStyle(.secondary)
@@ -167,23 +160,29 @@ struct TodoScreen: View {
                             .listRowInsets(EdgeInsets(top: 6, leading: 16, bottom: 6, trailing: 16))
                     }
                 }
+                if !locked, !lines.contains(where: { if case .comment = $0.what { return true }; return false }) {
+                    Text("No comments yet. Say something about it below.").font(.subheadline).foregroundStyle(.secondary)
+                        .listRowSeparator(.hidden)
+                        .listRowInsets(EdgeInsets(top: 10, leading: 16, bottom: 10, trailing: 16))
+                }
             }
             .listStyle(.plain)
             .environment(\.defaultMinListRowHeight, 10)
             .scrollDismissesKeyboard(.interactively)
-            .onAppear { if let last = lines.last { proxy.scrollTo(last.id, anchor: .bottom) } }
+            // it opens at its top (the to-do itself); a new line shows itself
             .onChange(of: lines.count) { _, _ in if let last = lines.last { withAnimation { proxy.scrollTo(last.id, anchor: .bottom) } } }
         }
-        .safeAreaInset(edge: .top, spacing: 0) { TodoTitleBlock(t: t, group: key.group, who: TodoHeader.whoLine(t, model, in: key.group),
-                           info: TodoTitleBlock.info(due: t.due, place: PersonalTodos.isPlace(key.group) ? nil : channelName)) }
         .safeAreaInset(edge: .bottom, spacing: 0) {
             if !locked { commentBar(t) }
         }
         .navigationTitle(t.title)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
-            ToolbarItem(placement: .principal) { TodoHeader(t: t) }
-            if !locked { ToolbarItem(placement: .topBarTrailing) { moreMenu(t, lv) } }
+            ToolbarItem(placement: .principal) {
+                TodoBarTitle(title: TodoBar.title(MarkdownText.plainLinks(t.title)), sub: sub, dimmed: t.whoPendingFrom != nil,
+                             attached: TodoAttached.of(t.media, lines: lines), id: "todo-header")
+            }
+            if !locked { ToolbarItem(placement: .topBarTrailing) { moreMenu(t) } }
         }
         .confirmationDialog("Delete this to-do?", isPresented: $askDelete, titleVisibility: .visible) {
             Button("Delete", role: .destructive) {
@@ -200,33 +199,24 @@ struct TodoScreen: View {
         .navigationDestination(item: $version) { v in TodoVersionScreen(key: key, version: v.id).overRoot() }
         .onAppear {
             if model.launch.screen == "todoassign" { DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) { picking = true } }
-            // screenshots: -todo pulled | folded
+            // screenshots: -todo pulled (after "Show more"; also <name>-open)
             let args = ProcessInfo.processInfo.arguments
-            if let i = args.firstIndex(of: "-todo"), i + 1 < args.count, level == nil {
-                level = args[i + 1] == "pulled" ? .pulled : args[i + 1] == "folded" ? .folded : nil
-            }
+            if let i = args.firstIndex(of: "-todo"), i + 1 < args.count, args[i + 1] == "pulled" || args[i + 1].hasSuffix("-open") { open = true }
         }
     }
 
-    /// ⋯ (CH-116): who it is on and how far, then the details, the due date (its author), the
-    /// message it came from, the link, delete (its author).
-    private func moreMenu(_ t: TodoTask, _ lv: TodoLevel) -> some View {
+    /// ⋯ (CH-116): who it is on and how far, then Edit, the message it came from, the link, delete
+    /// (its author and the place's stewards). No "Show details" (CH-125: it is under the text), and
+    /// the due date is the line under the title and a row behind "Show more".
+    private func moreMenu(_ t: TodoTask) -> some View {
         Menu {
             TodoWhoRows(t: t, me: model.me, working: PersonalTodos.isPlace(key.group) ? nil : t.isWorking(now: Int.now),
                         assign: { to in model.assignTodo(t, in: key.group, to: to) },
                         pick: { hideKeyboard(); picking = true },
                         act: { model.todo(t, in: key.group, $0) })
             Divider()
-            Button {
-                withAnimation(.snappy) { level = lv == .pulled ? (TodoLevel.start(t, me: model.me) == .mid ? .mid : .folded) : .pulled }
-            } label: { Label(lv == .pulled ? "Show less" : "Show details", systemImage: lv == .pulled ? "chevron.up" : "text.alignleft") }
             // CH-106: who may do it may edit it (⋯ is not there when the place is locked)
             Button { hideKeyboard(); editOpen = true } label: { Label("Edit", systemImage: "pencil") }
-            if !t.done {
-                Button { hideKeyboard(); dueOpen = true } label: {
-                    Label(t.due == nil ? "Add a due date" : "Change the due date", systemImage: "calendar")
-                }
-            }
             if let src = t.source {
                 Button {
                     hideKeyboard()
@@ -356,14 +346,6 @@ enum TodoAssign {
     }
 }
 
-enum TodoLevel {
-    case folded, mid, pulled
-    /// Mid while it needs me (open, on me or on nobody), else folded.
-    static func start(_ t: TodoTask, me: String) -> TodoLevel {
-        !t.done && (t.assignee == nil || t.assignee == me) ? .mid : .folded
-    }
-}
-
 /// "Due Sat 28 Nov, 9 AM", "Done Sat 28 Nov", the feed's day titles.
 enum TodoFormat {
     private static let dayFmt: DateFormatter = {
@@ -418,12 +400,7 @@ struct TodoHeader: View {
     let t: TodoTask
 
     var body: some View {
-        // the bar holds the title alone (board todo-column/phone-todo; the lead, 21 Dec): who and
-        // state are the line under the whole title (`TodoTitleBlock`)
-        Text(TodoBar.title(MarkdownText.plainLinks(t.title))).font(.headline).foregroundStyle(.primary).lineLimit(1).truncationMode(.tail)
-            .frame(width: TodoBar.width, alignment: .leading)
-            .clipped()
-            .accessibilityIdentifier("todo-header")
+        TodoBarTitle(title: TodoBar.title(MarkdownText.plainLinks(t.title)), sub: "", dimmed: false, attached: TodoAttached.of(t.media), id: "todo-header")
     }
 
     /// Who it is on and how far (board todo-column/phone-todo, 21 Dec; Android's `TodoWho`):
@@ -433,6 +410,50 @@ struct TodoHeader: View {
         guard let a = t.assignee else { return t.done ? "Done" : "Nobody yet" }
         let who = a == model.me ? "You" : model.name(a)
         return who + " · " + (t.done ? "Done" : t.isWorking(now: Int.now) ? "Working on it" : "Up next")
+    }
+}
+
+/// An open to-do's top bar (CH-125, Xavier 22 Dec: "Like for Android the assigned to and place
+/// should be in subtext of the top bar"): "To-do: <the beginning of the title>" over who · how far ·
+/// where and what is attached (a picture icon and a count, a document icon and "1 PDF"). No face
+/// and no tick: the tick under the bar is the only disc. SUB is dimmed while a change of who is on
+/// its way (CH-115).
+struct TodoBarTitle: View {
+    let title: AttributedString
+    let sub: String
+    var dimmed = false
+    var attached: TodoAttached = TodoAttached.of([])
+    let id: String
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 1) {
+            Text(title).font(.headline).foregroundStyle(.primary).lineLimit(1).truncationMode(.tail)
+            if !sub.isEmpty || !attached.none {
+                HStack(spacing: 8) {
+                    if !sub.isEmpty {
+                        Text(sub).lineLimit(1).truncationMode(.tail)
+                            .opacity(dimmed ? TodoBar.dim : 1)
+                            .accessibilityIdentifier("todo-who-line")
+                    }
+                    if attached.pictures > 0 {
+                        HStack(spacing: 3) { Image(systemName: "photo"); Text("\(attached.pictures)") }
+                            .fixedSize()
+                            .accessibilityElement(children: .ignore)
+                            .accessibilityLabel(attached.pictures == 1 ? "1 picture" : "\(attached.pictures) pictures")
+                    }
+                    if let files = attached.fileText {
+                        HStack(spacing: 3) { Image(systemName: "doc"); Text(files) }
+                            .fixedSize()
+                            .accessibilityElement(children: .ignore)
+                            .accessibilityLabel(files + " attached")
+                    }
+                }
+                .font(.caption).foregroundStyle(.secondary)
+            }
+        }
+        .frame(width: TodoBar.width, alignment: .leading)
+        .clipped()
+        .accessibilityIdentifier(id)
     }
 }
 
@@ -491,8 +512,8 @@ enum TodoBar {
 struct TodoTitleBlock: View {
     let t: TodoTask
     let group: String
-    /// Who it is on and how far, under the title: "Ben Okafor · Working on it".
-    let who: String
+    /// A line under the title (a conversation's to-do has none since CH-125: who is in the bar).
+    var who: String? = nil
     /// "Due Thu 24 Dec, 9 AM · in Townsquare" (the lead, 21 Dec): one line under who; nil: none.
     var info: String? = nil
     static func info(due: Int?, place: String?) -> String? {
@@ -509,9 +530,10 @@ struct TodoTitleBlock: View {
                     .textSelection(.enabled)
                     .accessibilityIdentifier("todo-full-title")
                 // CH-115: dimmed until the change of who has reached the belfry
-                Text(who).font(.subheadline).foregroundStyle(.secondary).lineLimit(1).truncationMode(.tail)
-                    .opacity(t.whoPendingFrom == nil ? 1 : TodoBar.dim)
-                    .accessibilityIdentifier("todo-who-line")
+                if let who {
+                    Text(who).font(.subheadline).foregroundStyle(.secondary).lineLimit(1).truncationMode(.tail)
+                        .opacity(t.whoPendingFrom == nil ? 1 : TodoBar.dim)
+                }
                 if let info {
                     Text(info).font(.subheadline).foregroundStyle(.secondary).lineLimit(1).truncationMode(.tail)
                         .accessibilityIdentifier("todo-info-line")
@@ -526,74 +548,129 @@ struct TodoTitleBlock: View {
     }
 }
 
-/// Mid: the due line, two lines of the description and More. Pulled: the due line (or "Add a due
-/// date" for its author), the whole description, the message it came from.
-struct TodoTop: View {
+/// The to-do at the top of its one list (CH-125; Android TodoItself): the tick, level with the
+/// title's first line, and the whole title; under the title its date ("Due …", a tap changes it;
+/// "Done <day>" once done); its text (a long one folded to about four lines) and its pictures and
+/// files; then "Show more", always there, which opens in place: the rest of the text, the message
+/// it came from, "Edit the to-do" and the due date as two rows, and "Show less".
+struct TodoItself: View {
     @EnvironmentObject var model: AppModel
     let t: TodoTask
     let group: String
     let about: String?
-    let pulled: Bool
+    let open: Bool
     let mayEdit: Bool
     var go: ((LogGo) -> Void)?
-    let more: () -> Void
+    let toggle: () -> Void
     let due: () -> Void
-    var edit: () -> Void = {}
+    let edit: () -> Void
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            if pulled {
-                HStack {
-                    Text("THE TO-DO").font(.caption.weight(.semibold)).foregroundStyle(.secondary).accessibilityAddTraits(.isHeader)
-                    Spacer()
-                    // who may do it edits its title and description (CH-106)
-                    if mayEdit {
-                        Button("Edit", action: edit).font(.subheadline.weight(.semibold)).buttonStyle(.borderless)
-                            .accessibilityLabel("Edit the to-do")
-                            .accessibilityIdentifier("todo-edit")
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(alignment: .top, spacing: 4) {
+                TodoTick(t: t, group: group)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(MarkdownText.plainLinks(t.title)).font(.body.weight(.semibold)).strikethrough(t.done)
+                        .foregroundStyle(t.done ? .secondary : .primary)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .textSelection(.enabled)
+                        .accessibilityIdentifier("todo-full-title")
+                    dateLine
+                }
+                .padding(.vertical, 9)
+                Spacer(minLength: 0)
+            }
+            .padding(.leading, 6).padding(.trailing, 16)
+            if let about {
+                SwiftUI.Group {
+                    if !open && TodoDue.isLong(about) {
+                        Text(MarkdownText.plainLinks(Markdown.unmarked(about))).font(.body).lineLimit(4)
+                    } else {
+                        MarkdownText(text: about)
                     }
                 }
+                .padding(.horizontal, 16).padding(.top, 2)
+                .accessibilityIdentifier("todo-description")
             }
-            // the due date is a line under the title (TodoTitleBlock); ⋯ changes it
-            if t.due != nil {
-            } else if pulled && mayEdit {
-                Button(action: due) { Label("Add a due date", systemImage: "calendar.badge.plus").font(.subheadline) }
-                    .buttonStyle(.borderless)
-                    .accessibilityIdentifier("todo-due-add")
+            if !t.media.isEmpty {
+                // CH-111: the to-do's own pictures and files, shown folded or not
+                MediaBlock(media: t.media).padding(.horizontal, 16).padding(.top, 8)
+                    .accessibilityIdentifier("todo-files")
             }
-            if let about {
-                if pulled { MarkdownText(text: about) } else { Text(MarkdownText.plainLinks(Markdown.unmarked(about))).font(.body).lineLimit(2) }
-                if !pulled {
-                    Button("More", action: more).font(.subheadline.weight(.semibold)).buttonStyle(.borderless)
-                        .accessibilityIdentifier("todo-more-text")
-                }
+            if open { more }
+            if mayEdit || t.source != nil || about.map(TodoDue.isLong) == true {
+                Button(open ? "Show less" : "Show more", action: toggle)
+                    .font(.subheadline.weight(.semibold)).buttonStyle(.borderless)
+                    .padding(.horizontal, 16).padding(.vertical, 10)
+                    .accessibilityIdentifier("todo-show-more")
+            } else {
+                Spacer().frame(height: 10)
             }
-            if pulled && t.due == nil && about == nil && t.source == nil && !mayEdit {
-                Text("No due date and no description.").font(.subheadline).foregroundStyle(.secondary)
-            }
-            if pulled, let src = t.source {
-                let who = model.derive.message(group, src).map { model.name($0.ev.pubkey) }
-                let title = who.map { "From \($0)'s message" } ?? "From a message"
+            Divider()
+        }
+    }
+
+    @ViewBuilder private var dateLine: some View {
+        if t.done {
+            Text(t.doneAt.map { "Done " + TodoFormat.day($0) } ?? "Done").font(.subheadline).foregroundStyle(.secondary)
+                .accessibilityIdentifier("todo-done-day")
+        } else if let at = t.due {
+            Button(action: due) { Text("Due " + TodoFormat.due(at)).font(.subheadline).foregroundStyle(.secondary) }
+                .buttonStyle(.borderless)
+                .disabled(!mayEdit)
+                .accessibilityHint("Changes the due date")
+                .accessibilityIdentifier("todo-due")
+        }
+    }
+
+    /// Behind "Show more": where it came from, then Edit and the due date as two rows.
+    @ViewBuilder private var more: some View {
+        if let src = t.source {
+            let who = model.derive.message(group, src).map { $0.ev.pubkey == model.me ? "your" : model.name($0.ev.pubkey) + "'s" }
+            let title = who.map { "From \($0) message" } ?? "From a message"
+            SwiftUI.Group {
                 if let go {
-                    Button { go(.thread(src)) } label: { sourceLabel(title) }
-                        .buttonStyle(.plain)
-                        .accessibilityIdentifier("todo-thread")
+                    Button { go(.thread(src)) } label: { sourceLabel(title) }.buttonStyle(.plain)
                 } else {
                     NavigationLink(value: ChatRoute(id: group, focus: src)) { sourceLabel(title) }
-                        .accessibilityIdentifier("todo-thread")
                 }
             }
+            .padding(.horizontal, 16).padding(.top, 10)
+            .accessibilityIdentifier("todo-thread")
         }
-        .padding(.vertical, 6)
+        if mayEdit {
+            VStack(spacing: 0) {
+                Button(action: edit) { row("Edit the to-do", "pencil") }.buttonStyle(.plain)
+                    .accessibilityIdentifier("todo-edit")
+                if !t.done {
+                    Divider().padding(.leading, 48)
+                    Button(action: due) { row(t.due == nil ? "Set a due date" : "Change the due date", "calendar") }.buttonStyle(.plain)
+                        .accessibilityIdentifier("todo-due-row")
+                }
+            }
+            .background(Color(uiColor: .secondarySystemBackground), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+            .padding(.horizontal, 16).padding(.top, 12)
+        }
+    }
+
+    private func row(_ title: String, _ icon: String) -> some View {
+        HStack(spacing: 12) {
+            Image(systemName: icon).foregroundStyle(.secondary).frame(width: 24)
+            Text(title).foregroundStyle(.primary)
+            Spacer(minLength: 0)
+            Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(.tertiary)
+        }
+        .padding(.horizontal, 12).frame(minHeight: 44)
+        .contentShape(Rectangle())
     }
 
     private func sourceLabel(_ title: String) -> some View {
         HStack(spacing: 6) {
-            Image(systemName: "bubble.left.and.bubble.right")
             Text(title)
             Image(systemName: "chevron.right").font(.caption2.weight(.semibold))
         }
-        .font(.footnote).foregroundStyle(Color.brand)
+        .font(.subheadline).foregroundStyle(.secondary)
+        .contentShape(Rectangle())
     }
 }
 
