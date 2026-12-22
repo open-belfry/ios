@@ -568,7 +568,7 @@
    ]
   }
  ],
- "faces_about": "Counts under each person's face of a place's to-dos (CH-115, CH-118): [done, all] per person = the to-dos given to them by name plus every one given to everybody: open while THEY have no mark, done once they have (their own mark, not the reader's). Each case has several to-dos: a to-do is [steps] as above, made by A; the result is the same for every reader.",
+ "faces_about": "Counts under each person's face of a place's to-dos (CH-115, CH-118): [done, all] per person = the to-dos given to them by name plus every one given to everybody: open while THEY have no mark, done once they have (their own mark, not the reader's). A mark from before day_start (the start of the reader's day; 0 when the case has none) has left that person's day: the to-do is no longer under THEIR face, and stays, open, under the face of everyone without a mark, whoever reads. Each case has several to-dos: to-do n (from 0) is [steps] as above, made by A at 100 + n, its step i at 200 + 10 n + i; the result is the same for every reader.",
  "faces": [
   {
    "name": "given to everybody: one more under every face",
@@ -710,6 +710,40 @@
     "C": [
      0,
      0
+    ]
+   }
+  },
+  {
+   "name": "done by one before today: gone from their face, still open under the others'",
+   "day_start": 1000,
+   "todos": [
+    [
+     [
+      "A",
+      "assign",
+      null,
+      true
+     ],
+     [
+      "A",
+      "done",
+      null,
+      false
+     ]
+    ]
+   ],
+   "counts": {
+    "A": [
+     0,
+     0
+    ],
+    "B": [
+     0,
+     1
+    ],
+    "C": [
+     0,
+     1
     ]
    }
   }

@@ -128,7 +128,7 @@ final class TodoEverybodyTests: XCTestCase {
             for me in people {
                 let shown = Derive(events: evs, me: me).tasks("g")
                 for (letter, n) in want {
-                    let got = TodoDoneCount.face(shown, key(letter)!, dayStart: 0)
+                    let got = TodoDoneCount.face(shown, key(letter)!, dayStart: c["day_start"] as? Int ?? 0)
                     XCTAssertEqual([got.done, got.all], n, "\(label): \(letter) read by \(me.prefix(1))")
                 }
             }

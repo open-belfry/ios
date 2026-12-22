@@ -258,7 +258,8 @@ struct ConvTodosPulled: View {
                 personHead(person, shown.map(\.task))
             } else if let conv, !shown.isEmpty {
                 if let agent { agentHead(agent, shown.map(\.task)) } else { faces(model.convPeople(conv), shown.map(\.task)) }
-            } else if channel != nil, !shown.isEmpty {
+            } else if channel != nil, !forFaces.isEmpty {
+                // (also when all that is left is everybody's one I did before today: others still have it)
                 faces(channelPeople(shown.map(\.task)), forFaces)
             }
             if let add {
@@ -281,7 +282,7 @@ struct ConvTodosPulled: View {
                         .font(.footnote).foregroundStyle(.secondary).padding(.horizontal, 20).padding(.bottom, 6)
                 }
             }
-            if shown.isEmpty {
+            if shown.isEmpty && (channel == nil || forFaces.isEmpty) {
                 Text("No to-dos yet. Write one below.")
                     .font(.subheadline).foregroundStyle(.secondary).padding(.horizontal, 16).padding(.vertical, 8)
             } else if list.isEmpty, let f = filter {
