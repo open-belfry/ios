@@ -209,11 +209,13 @@ public extension Derive {
     /// The newest kind 1010 edit per to-do id (among IDS), by anyone (CH-106: who may do a to-do
     /// may edit it; the relay takes a 1010 only from someone who may write in the place). One
     /// without a title counts for nothing (web model.ts tasklist).
-    func todoEdits(_ ids: Set<String>) -> [String: NostrEvent] {
+    /// UP TO (CH-109): per to-do moved away, the time of its move; an edit dated after it counts for nothing.
+    func todoEdits(_ ids: Set<String>, upTo: [String: Int] = [:]) -> [String: NostrEvent] {
         guard !ids.isEmpty else { return [:] }
         var out = [String: NostrEvent]()
         for e in ofKind(Derive.editKind) {
             guard let id = e.tag("e"), ids.contains(id), !deleted().contains(e.id), !Derive.todoTitleAndFiles(e).title.isEmpty else { continue }
+            if let limit = upTo[id], e.createdAt > limit { continue }
             if let had = out[id], !(had.createdAt < e.createdAt || (had.createdAt == e.createdAt && had.id < e.id)) { continue }
             out[id] = e
         }

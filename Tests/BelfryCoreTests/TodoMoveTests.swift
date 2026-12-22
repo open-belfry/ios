@@ -83,4 +83,36 @@ final class TodoMoveTests: XCTestCase {
             XCTAssertEqual(p.old(newId), c["old_2101"] as? [[String]], name)
         }
     }
+
+    /// The same rule in a channel (h + t tags): the earliest valid moved wins, what is dated after
+    /// it (a done, a comment, an edit, the author's delete) is ignored, the same second still counts.
+    func testAChannelsToDoMoved() throws {
+        let a = String(repeating: "a", count: 64), b = String(repeating: "b", count: 64), new = String(repeating: "c", count: 64)
+        func ev(_ pk: String, _ kind: Int, _ at: Int, _ tags: [Tag], _ c: String = "") -> NostrEvent {
+            NostrEvent(id: Crypto.sha256("\(pk)\(kind)\(at)\(tags)\(c)").hex, pubkey: pk, createdAt: at, kind: kind, tags: tags, content: c)
+        }
+        let task = ev(a, 2100, 100, Actions.taskTags("g"), "Fix the shed door")
+        let base = Actions.taskTags("g") + [["e", task.id]]
+        let assign = ev(a, 2101, 110, base + [["action", "assign"], ["p", b]])
+        let bad = ev(b, 2101, 120, base + [["action", "moved"], ["moved-to", "h:garden", ""]])
+        let moved = ev(b, 2101, 130, base + [["action", "moved"], ["moved-to", "h:garden", new]])
+        let sameSecond = ev(a, 2103, 130, base, "Still here")
+        let late = [ev(a, 2103, 131, base, "Too late"), ev(b, 2101, 140, base + [["action", "done"]]),
+                    ev(a, 1010, 150, base + [["k", "2100"]], "Another title"), ev(a, 2101, 160, base + [["action", "delete"]]),
+                    ev(a, 2101, 170, base + [["action", "moved"], ["moved-to", "", ""]])]
+        var d = Derive(events: [task, assign, bad], me: a)
+        XCTAssertNil(try XCTUnwrap(d.tasks("g").first).moved, "a moved without a valid moved-to changes nothing")
+        d = Derive(events: [task, assign, bad, moved, sameSecond] + late, me: a)
+        let t = try XCTUnwrap(d.tasks("g").first, "the to-do stays, read-only")
+        XCTAssertEqual(t.moved, TodoMoved(by: b, at: 130, place: "h:garden", id: new))
+        XCTAssertEqual(t.title, "Fix the shed door")
+        XCTAssertFalse(t.done)
+        XCTAssertEqual(t.assignee, b)
+        XCTAssertEqual(t.comments.map(\.text), ["Still here"])
+        // the new place's 2100 names where it came from; an invalid moved-from is an ordinary to-do
+        let arrived = ev(b, 2100, 131, Actions.taskTags("h2") + [["moved-from", "h:g", task.id]], "Fix the shed door")
+        let odd = ev(b, 2100, 132, Actions.taskTags("h2") + [["moved-from", "g", task.id]], "Odd")
+        d = Derive(events: [arrived, odd], me: a)
+        XCTAssertEqual(d.tasks("h2").map(\.movedFrom), [TodoMovedFrom(place: "h:g", first: task.id), nil])
+    }
 }

@@ -1841,9 +1841,20 @@ public final class Derive {
                 t.due = TodoDue.parse(e.tags)
                 t.about = TodoDue.description(e.tags)
                 t.madeAt = e.createdAt
+                t.movedFrom = TodoMove.movedFrom(e.tags)
                 tasks[e.id] = t
             } else if e.kind != 2102 {
                 guard let tid = e.tag("e"), var t = tasks[tid] else { continue }
+                // CH-109 (vectors/todo-move.json): once moved, nothing dated after the move counts
+                // here (the same second does); the earliest valid moved wins (events come in date order)
+                if let m = t.moved, e.createdAt > m.at { continue }
+                if e.kind == 2101, e.tag("action") == "moved" {
+                    if t.moved == nil, let to = TodoMove.movedTo(e.tags) {
+                        t.moved = TodoMoved(by: e.pubkey, at: e.createdAt, place: to.place, id: to.id)
+                        tasks[tid] = t
+                    }
+                    continue
+                }
                 if e.kind == 2103 {
                     let c = Derive.parseMedia(e)
                     t.comments.append(TaskComment(author: e.pubkey, text: c.text.sliceUnits(2000), at: e.createdAt, media: c.media))
@@ -1918,7 +1929,8 @@ public final class Derive {
         }
         // the newest 1010 edit, by anyone who may do the to-do (CH-106), is the to-do as it stands:
         // its title and files, its due (none clears it), its description
-        for (tid, e) in todoEdits(Set(order)) {
+        let movedAt = Dictionary(tasks.values.compactMap { t in t.moved.map { (t.id, $0.at) } }, uniquingKeysWith: { a, _ in a })
+        for (tid, e) in todoEdits(Set(order), upTo: movedAt) {
             guard var t = tasks[tid] else { continue }
             let (title, media) = Derive.todoTitleAndFiles(e)
             t.title = title
