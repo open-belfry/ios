@@ -37,6 +37,8 @@ public struct ButtonState: Hashable, Sendable {
         public var button: String
         public var pressedAt: Int
     }
+    /// Nothing pressed, nothing closed (a message without buttons).
+    public init() {}
     /// Finished for everyone: the latest closing answer's text replaces the buttons.
     public var closed = false
     public var closedText = ""
