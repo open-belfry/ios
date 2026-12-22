@@ -111,7 +111,13 @@ public final class SyncEngine: @unchecked Sendable {
             if (e.kind == Enc.key || e.kind == Enc.msg || e.kind == Enc.pack), e.createdAt > maxEncForMeAt, e.hasTag("p", me), e.tag("h") == nil { maxEncForMeAt = e.createdAt }
             if (e.kind == Enc.key || e.kind == Enc.msg), e.createdAt > maxEncGroupAt, e.tag("h") != nil { maxEncGroupAt = e.createdAt }
         }
-        for o in db.outbox() { outbox[o.localId] = o }
+        // stopped between "the event is stored" and "the item is dropped": what the log already
+        // holds as sent is not queued again (it would show twice until it was sent once more)
+        let sentBefore = db.get("outbox-sent", as: [String: String].self) ?? [:]
+        for o in db.outbox() {
+            if let id = sentBefore[o.localId], events[id] != nil { db.dropOutbox(o.localId); continue }
+            outbox[o.localId] = o
+        }
         if let b = signer as? BunkerSigner {
             b.onRequest = { [weak self] m, secs in if secs >= 1 { self?.trace.note("signer \(m) \(SendTrace.secs(secs))") } }
         }
@@ -445,6 +451,24 @@ public final class SyncEngine: @unchecked Sendable {
         return (k, n)
     }
 
+    /// A sent item: its event enters the log and the item leaves the outbox in ONE step (one lock,
+    /// one version), so no snapshot ever holds both (shown twice) or neither (gone for a moment).
+    /// The database follows; a restart between its two writes is undone when the outbox is loaded
+    /// (`init`: an item the log already holds as sent is not queued again).
+    private func settle(_ item: OutboxItem, as ev: NostrEvent?) {
+        lock.lock()
+        if let ev { events[ev.id] = ev }
+        let gone = outbox.removeValue(forKey: item.localId)
+        outboxVersion += 1
+        version += 1
+        let others = gone?.dm.map { dm in outbox.values.contains { $0.dm == dm } } ?? false
+        lock.unlock()
+        if let ev { db.add([ev]) }
+        if let gone, !others { trace.forget(gone.dm ?? gone.localId) }
+        db.dropOutbox(item.localId)
+        onChange?()
+    }
+
     func drop(_ localId: String) {
         lock.lock()
         let gone = outbox.removeValue(forKey: localId)
@@ -534,12 +558,8 @@ public final class SyncEngine: @unchecked Sendable {
         let items = outboxItems().filter { gate == .allowed || !$0.isV1Key }
         let result = await OutboxPass.run(items, onSent: { item, ev in
             // persist and drop each sent item incrementally so a crash/kill mid-pass never replays it
-            if let ev, item.signed == nil, item.wrapTo == nil {
-                self.lock.lock(); self.events[ev.id] = ev; self.lock.unlock()
-                self.db.add([ev])
-            }
             if let ev, item.http == nil { self.rememberSent(item.localId, as: ev.id) }
-            self.drop(item.localId)
+            self.settle(item, as: item.signed == nil && item.wrapTo == nil ? ev : nil)
             self.onSent?(item, ev)
         }, onUpdate: { updated in
             if self.receiptUpdate(updated) { return }
@@ -737,7 +757,7 @@ public final class SyncEngine: @unchecked Sendable {
             try await publish(.groups, try await signer.sign(w.event), step: step)
             var shown = NostrEvent(pubkey: me, createdAt: template.createdAt, kind: template.kind, tags: template.tags, content: template.content)
             shown.id = shown.computedId
-            add([shown], verify: false)
+            // into the log when the item leaves the outbox (`settle`), never beside it
             return shown
         }
         let ev = try await signer.sign(template)

@@ -45,4 +45,64 @@ final class RetryTests: XCTestCase {
         XCTAssertNotEqual(e.fileKey(other, "plan.pdf").key, first.key)
         XCTAssertNotEqual(e.fileKey("local-gone", "plan.pdf").key, e.fileKey("local-gone", "plan.pdf").key)
     }
+
+    /// A send, looked at after every change and all along from another thread: the message is in
+    /// the snapshot exactly once at every step (queued, sent), never twice and never missing.
+    func testASentItemIsShownOnceAtEveryStep() async throws {
+        let db = try Database.memory()
+        let e = SyncEngine(config: .defaults(domain: "example.org"), db: db, signer: try LocalSigner(secret: Keys.generateSecret()),
+                           localOnly: true, attachmentsDir: URL(fileURLWithPath: NSTemporaryDirectory()))
+        e.localHold = true
+        let counts = Box([Int]())
+        let lock = NSLock()
+        let look = { lock.lock(); counts.value.append(e.snapshot().filter { $0.kind == 9 && $0.content == "Soup at seven" }.count); lock.unlock() }
+        e.onChange = look
+        e.onSent = { _, _ in look() }
+        let id = e.enqueue(Actions.postMessage("g1", text: "Soup at seven"))
+        look()
+        XCTAssertNotNil(e.pending(id))
+        let stop = Box(false)
+        let watcher = Task.detached { while !stop.value { look(); await Task.yield() } }
+        e.localHold = false
+        await e.flush()
+        for _ in 0..<1000 where e.pending(id) != nil { try await Task.sleep(nanoseconds: 10_000_000) }
+        stop.value = true
+        await watcher.value
+        look()
+        XCTAssertNil(e.pending(id), "sent")
+        XCTAssertFalse(counts.value.isEmpty)
+        XCTAssertEqual(Set(counts.value), [1], "once at every look: \(counts.value.filter { $0 != 1 }.count) of \(counts.value.count) were not")
+        let sent = try XCTUnwrap(e.snapshot().first { $0.kind == 9 && $0.content == "Soup at seven" })
+        XCTAssertFalse(sent.sig.isEmpty, "the signed event, not the outbox's copy")
+        XCTAssertEqual(db.outbox().count, 0)
+    }
+
+    /// Stopped between the two database writes of a send (the event stored, the item not yet
+    /// dropped): at the next start the item is not queued again and the message shows once.
+    func testARestartBetweenStoredAndDroppedShowsItOnce() async throws {
+        let db = try Database.memory()
+        let signer = try LocalSigner(secret: Keys.generateSecret())
+        let dir = URL(fileURLWithPath: NSTemporaryDirectory())
+        let first = SyncEngine(config: .defaults(domain: "example.org"), db: db, signer: signer, localOnly: true, attachmentsDir: dir)
+        first.localHold = true
+        let id = first.enqueue(Actions.postMessage("g1", text: "Soup at seven"))
+        let item = try XCTUnwrap(first.pending(id))
+        // what a send had written when the app stopped: the signed event and which item it was
+        var ev = NostrEvent(pubkey: signer.pubkey, createdAt: item.createdAt, kind: item.kind, tags: item.tags, content: item.content)
+        ev.id = ev.computedId
+        _ = db.add([ev])
+        db.set("outbox-sent", [id: ev.id])
+        XCTAssertEqual(db.outbox().count, 1, "the item was still stored")
+
+        let second = SyncEngine(config: .defaults(domain: "example.org"), db: db, signer: signer, localOnly: true, attachmentsDir: dir)
+        XCTAssertNil(second.pending(id), "not queued again")
+        XCTAssertEqual(db.outbox().count, 0)
+        XCTAssertEqual(second.snapshot().filter { $0.kind == 9 && $0.content == "Soup at seven" }.count, 1)
+
+        // an item whose event is NOT in the log stays queued, whatever the memory says
+        let third = SyncEngine(config: .defaults(domain: "example.org"), db: try Database.memory(), signer: signer, localOnly: true, attachmentsDir: dir)
+        third.localHold = true
+        let other = third.enqueue(Actions.postMessage("g1", text: "Bread too"))
+        XCTAssertNotNil(third.pending(other))
+    }
 }
