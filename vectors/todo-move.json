@@ -1,0 +1,1659 @@
+{
+ "about": "A to-do moved to another place (open-belfry/server CH-109, docs/requirements/channels.md). Written by belfry-webapp 2026-12-18 from src/core/convtodos.ts for web, iPhone and Android; wire agreed with belfry 17 Dec. No new kind. NEW PLACE: a kind 2100 with the latest version (content = title; due, description, imeta tags) plus [\"moved-from\", <place>, <first id>]: place = \"h:<group id>\" when the old place is a channel or group every member may know (not private), \"private\" for a private conversation or private group, \"\" for a personal to-do; first id = the old 2100's own moved-from id when it has one, else its id. Right after it the mover sends the state as ordinary 2101s in the new place, each with [\"moved\",\"1\"]: assign ([\"to\",x] in a conversation, [\"p\",x] in a channel) when that person can read the new place, then done when it was done; apps that know [\"moved\",\"1\"] show no activity line for them. OLD PLACE: a kind 2101 [\"e\", <the old 2100>], [\"action\",\"moved\"], [\"moved-to\", <place>, <new 2100 id>] with the place's usual tags; place and id are both \"\" unless the new place is a channel or group every member may know (the line then reads \"Moved\", with no Open). Valid from anyone who may do the to-do. The earliest valid moved wins (created_at, then lowest id); every 2101 / 2103 / 1010 naming that to-do with created_at GREATER than the move's is ignored there (the same second counts as before); the to-do stays, read-only. A moved with no single valid moved-to is dropped. ORDER: the new 2100 (and its state 2101s) first, then the old place's 2101, each through the outbox. old_place / new_place: steps in a conversation (the rule is the same in a channel: h + t tags in place of p, and assign names its person in p); each step gives the rumor, whether it is dropped, and the to-do after it. sends: what moveParts builds for each pair of places (new_id stands for the new 2100's id).",
+ "keys": {
+  "me": "1b84c5567b126440995d3ed5aaba0565d71e1834604819ff9c17f5e9d5dd078f",
+  "b": "4d4b6cd1361032ca9bd2aeb9d900aa4d45d9ead80ac9423374c451a7254d0766",
+  "c": "531fe6068134503d2723133227c867ac8fa6c83c537e9a44c3c5bdbdcb1fe337"
+ },
+ "old_place": {
+  "people": [
+   "1b84c5567b126440995d3ed5aaba0565d71e1834604819ff9c17f5e9d5dd078f",
+   "4d4b6cd1361032ca9bd2aeb9d900aa4d45d9ead80ac9423374c451a7254d0766",
+   "531fe6068134503d2723133227c867ac8fa6c83c537e9a44c3c5bdbdcb1fe337"
+  ],
+  "todo": "e0a0e6a329108ce2443b048b4f8149c57b66bb455b37c7ef5a4ca96aa3a72c9c",
+  "steps": [
+   {
+    "name": "me adds a to-do",
+    "rumor": {
+     "pubkey": "1b84c5567b126440995d3ed5aaba0565d71e1834604819ff9c17f5e9d5dd078f",
+     "created_at": 1797500000,
+     "kind": 2100,
+     "tags": [
+      [
+       "p",
+       "1b84c5567b126440995d3ed5aaba0565d71e1834604819ff9c17f5e9d5dd078f"
+      ],
+      [
+       "p",
+       "4d4b6cd1361032ca9bd2aeb9d900aa4d45d9ead80ac9423374c451a7254d0766"
+      ],
+      [
+       "p",
+       "531fe6068134503d2723133227c867ac8fa6c83c537e9a44c3c5bdbdcb1fe337"
+      ],
+      [
+       "due",
+       "1797586400"
+      ],
+      [
+       "description",
+       "The top hinge is loose."
+      ]
+     ],
+     "content": "Fix the shed door",
+     "id": "e0a0e6a329108ce2443b048b4f8149c57b66bb455b37c7ef5a4ca96aa3a72c9c"
+    },
+    "drop": null,
+    "after": {
+     "title": "Fix the shed door",
+     "done": false,
+     "assignee": null,
+     "comments": 0,
+     "due": 1797586400,
+     "description": "The top hinge is loose."
+    }
+   },
+   {
+    "name": "b is given it",
+    "rumor": {
+     "pubkey": "1b84c5567b126440995d3ed5aaba0565d71e1834604819ff9c17f5e9d5dd078f",
+     "created_at": 1797500060,
+     "kind": 2101,
+     "tags": [
+      [
+       "p",
+       "1b84c5567b126440995d3ed5aaba0565d71e1834604819ff9c17f5e9d5dd078f"
+      ],
+      [
+       "p",
+       "4d4b6cd1361032ca9bd2aeb9d900aa4d45d9ead80ac9423374c451a7254d0766"
+      ],
+      [
+       "p",
+       "531fe6068134503d2723133227c867ac8fa6c83c537e9a44c3c5bdbdcb1fe337"
+      ],
+      [
+       "e",
+       "e0a0e6a329108ce2443b048b4f8149c57b66bb455b37c7ef5a4ca96aa3a72c9c"
+      ],
+      [
+       "action",
+       "assign"
+      ],
+      [
+       "to",
+       "4d4b6cd1361032ca9bd2aeb9d900aa4d45d9ead80ac9423374c451a7254d0766"
+      ]
+     ],
+     "content": "",
+     "id": "151e2f7f4ddd992a274620b3274391c01227bc9af0db91bbe15ab9508de00bc0"
+    },
+    "drop": null,
+    "after": {
+     "title": "Fix the shed door",
+     "done": false,
+     "assignee": "4d4b6cd1361032ca9bd2aeb9d900aa4d45d9ead80ac9423374c451a7254d0766",
+     "comments": 0,
+     "due": 1797586400,
+     "description": "The top hinge is loose."
+    }
+   },
+   {
+    "name": "c comments",
+    "rumor": {
+     "pubkey": "531fe6068134503d2723133227c867ac8fa6c83c537e9a44c3c5bdbdcb1fe337",
+     "created_at": 1797500120,
+     "kind": 2103,
+     "tags": [
+      [
+       "p",
+       "1b84c5567b126440995d3ed5aaba0565d71e1834604819ff9c17f5e9d5dd078f"
+      ],
+      [
+       "p",
+       "4d4b6cd1361032ca9bd2aeb9d900aa4d45d9ead80ac9423374c451a7254d0766"
+      ],
+      [
+       "p",
+       "531fe6068134503d2723133227c867ac8fa6c83c537e9a44c3c5bdbdcb1fe337"
+      ],
+      [
+       "e",
+       "e0a0e6a329108ce2443b048b4f8149c57b66bb455b37c7ef5a4ca96aa3a72c9c"
+      ]
+     ],
+     "content": "Screws are in the blue box",
+     "id": "09c74ec47abeb82adda4793db2896b60a52502fb6ce2ece29ae06e85b08f65a1"
+    },
+    "drop": null,
+    "after": {
+     "title": "Fix the shed door",
+     "done": false,
+     "assignee": "4d4b6cd1361032ca9bd2aeb9d900aa4d45d9ead80ac9423374c451a7254d0766",
+     "comments": 1,
+     "due": 1797586400,
+     "description": "The top hinge is loose."
+    }
+   },
+   {
+    "name": "a moved with no moved-to: dropped",
+    "rumor": {
+     "pubkey": "4d4b6cd1361032ca9bd2aeb9d900aa4d45d9ead80ac9423374c451a7254d0766",
+     "created_at": 1797500200,
+     "kind": 2101,
+     "tags": [
+      [
+       "p",
+       "1b84c5567b126440995d3ed5aaba0565d71e1834604819ff9c17f5e9d5dd078f"
+      ],
+      [
+       "p",
+       "4d4b6cd1361032ca9bd2aeb9d900aa4d45d9ead80ac9423374c451a7254d0766"
+      ],
+      [
+       "p",
+       "531fe6068134503d2723133227c867ac8fa6c83c537e9a44c3c5bdbdcb1fe337"
+      ],
+      [
+       "e",
+       "e0a0e6a329108ce2443b048b4f8149c57b66bb455b37c7ef5a4ca96aa3a72c9c"
+      ],
+      [
+       "action",
+       "moved"
+      ]
+     ],
+     "content": "",
+     "id": "7c7e0aee82e144193c5fb3b0d67b9b0b3a42d4d6bc34be415459e24e51cc4a9a"
+    },
+    "drop": "moved without one valid moved-to",
+    "after": {
+     "title": "Fix the shed door",
+     "done": false,
+     "assignee": "4d4b6cd1361032ca9bd2aeb9d900aa4d45d9ead80ac9423374c451a7254d0766",
+     "comments": 1,
+     "due": 1797586400,
+     "description": "The top hinge is loose."
+    }
+   },
+   {
+    "name": "a moved naming a place but no id: dropped",
+    "rumor": {
+     "pubkey": "4d4b6cd1361032ca9bd2aeb9d900aa4d45d9ead80ac9423374c451a7254d0766",
+     "created_at": 1797500210,
+     "kind": 2101,
+     "tags": [
+      [
+       "p",
+       "1b84c5567b126440995d3ed5aaba0565d71e1834604819ff9c17f5e9d5dd078f"
+      ],
+      [
+       "p",
+       "4d4b6cd1361032ca9bd2aeb9d900aa4d45d9ead80ac9423374c451a7254d0766"
+      ],
+      [
+       "p",
+       "531fe6068134503d2723133227c867ac8fa6c83c537e9a44c3c5bdbdcb1fe337"
+      ],
+      [
+       "e",
+       "e0a0e6a329108ce2443b048b4f8149c57b66bb455b37c7ef5a4ca96aa3a72c9c"
+      ],
+      [
+       "action",
+       "moved"
+      ],
+      [
+       "moved-to",
+       "h:garden",
+       ""
+      ]
+     ],
+     "content": "",
+     "id": "267b8f0c51f705b3e6aff41c63fdfb7ca5792120872eaf4463ca3c351269be3b"
+    },
+    "drop": "moved without one valid moved-to",
+    "after": {
+     "title": "Fix the shed door",
+     "done": false,
+     "assignee": "4d4b6cd1361032ca9bd2aeb9d900aa4d45d9ead80ac9423374c451a7254d0766",
+     "comments": 1,
+     "due": 1797586400,
+     "description": "The top hinge is loose."
+    }
+   },
+   {
+    "name": "a moved whose place is not \"h:<id>\" or \"\": dropped",
+    "rumor": {
+     "pubkey": "4d4b6cd1361032ca9bd2aeb9d900aa4d45d9ead80ac9423374c451a7254d0766",
+     "created_at": 1797500220,
+     "kind": 2101,
+     "tags": [
+      [
+       "p",
+       "1b84c5567b126440995d3ed5aaba0565d71e1834604819ff9c17f5e9d5dd078f"
+      ],
+      [
+       "p",
+       "4d4b6cd1361032ca9bd2aeb9d900aa4d45d9ead80ac9423374c451a7254d0766"
+      ],
+      [
+       "p",
+       "531fe6068134503d2723133227c867ac8fa6c83c537e9a44c3c5bdbdcb1fe337"
+      ],
+      [
+       "e",
+       "e0a0e6a329108ce2443b048b4f8149c57b66bb455b37c7ef5a4ca96aa3a72c9c"
+      ],
+      [
+       "action",
+       "moved"
+      ],
+      [
+       "moved-to",
+       "garden",
+       "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      ]
+     ],
+     "content": "",
+     "id": "203114dc01fddb6b4fb99e8aa026d3d09734715f527eda9476903f4ffdde0854"
+    },
+    "drop": "moved without one valid moved-to",
+    "after": {
+     "title": "Fix the shed door",
+     "done": false,
+     "assignee": "4d4b6cd1361032ca9bd2aeb9d900aa4d45d9ead80ac9423374c451a7254d0766",
+     "comments": 1,
+     "due": 1797586400,
+     "description": "The top hinge is loose."
+    }
+   },
+   {
+    "name": "b (anyone who may do it) moves it to #garden: moved, read-only from now",
+    "rumor": {
+     "pubkey": "4d4b6cd1361032ca9bd2aeb9d900aa4d45d9ead80ac9423374c451a7254d0766",
+     "created_at": 1797500300,
+     "kind": 2101,
+     "tags": [
+      [
+       "p",
+       "1b84c5567b126440995d3ed5aaba0565d71e1834604819ff9c17f5e9d5dd078f"
+      ],
+      [
+       "p",
+       "4d4b6cd1361032ca9bd2aeb9d900aa4d45d9ead80ac9423374c451a7254d0766"
+      ],
+      [
+       "p",
+       "531fe6068134503d2723133227c867ac8fa6c83c537e9a44c3c5bdbdcb1fe337"
+      ],
+      [
+       "e",
+       "e0a0e6a329108ce2443b048b4f8149c57b66bb455b37c7ef5a4ca96aa3a72c9c"
+      ],
+      [
+       "action",
+       "moved"
+      ],
+      [
+       "moved-to",
+       "h:garden",
+       "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      ]
+     ],
+     "content": "",
+     "id": "a1384c96cafb93e3e3f6312b055405460113ab2d7fea732d42f1bbdffba157e9"
+    },
+    "drop": null,
+    "after": {
+     "title": "Fix the shed door",
+     "done": false,
+     "assignee": "4d4b6cd1361032ca9bd2aeb9d900aa4d45d9ead80ac9423374c451a7254d0766",
+     "comments": 1,
+     "due": 1797586400,
+     "description": "The top hinge is loose.",
+     "moved": {
+      "by": "4d4b6cd1361032ca9bd2aeb9d900aa4d45d9ead80ac9423374c451a7254d0766",
+      "at": 1797500300,
+      "place": "h:garden",
+      "id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+     }
+    }
+   },
+   {
+    "name": "a comment in the same second as the move still counts",
+    "rumor": {
+     "pubkey": "531fe6068134503d2723133227c867ac8fa6c83c537e9a44c3c5bdbdcb1fe337",
+     "created_at": 1797500300,
+     "kind": 2103,
+     "tags": [
+      [
+       "p",
+       "1b84c5567b126440995d3ed5aaba0565d71e1834604819ff9c17f5e9d5dd078f"
+      ],
+      [
+       "p",
+       "4d4b6cd1361032ca9bd2aeb9d900aa4d45d9ead80ac9423374c451a7254d0766"
+      ],
+      [
+       "p",
+       "531fe6068134503d2723133227c867ac8fa6c83c537e9a44c3c5bdbdcb1fe337"
+      ],
+      [
+       "e",
+       "e0a0e6a329108ce2443b048b4f8149c57b66bb455b37c7ef5a4ca96aa3a72c9c"
+      ]
+     ],
+     "content": "Same second",
+     "id": "bed96d566e638b3d66c30f1b452c0a8d28db1b6ba56a0c6b3868e0a0e46617c2"
+    },
+    "drop": null,
+    "after": {
+     "title": "Fix the shed door",
+     "done": false,
+     "assignee": "4d4b6cd1361032ca9bd2aeb9d900aa4d45d9ead80ac9423374c451a7254d0766",
+     "comments": 2,
+     "due": 1797586400,
+     "description": "The top hinge is loose.",
+     "moved": {
+      "by": "4d4b6cd1361032ca9bd2aeb9d900aa4d45d9ead80ac9423374c451a7254d0766",
+      "at": 1797500300,
+      "place": "h:garden",
+      "id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+     }
+    }
+   },
+   {
+    "name": "a comment dated after the move is ignored",
+    "rumor": {
+     "pubkey": "531fe6068134503d2723133227c867ac8fa6c83c537e9a44c3c5bdbdcb1fe337",
+     "created_at": 1797500301,
+     "kind": 2103,
+     "tags": [
+      [
+       "p",
+       "1b84c5567b126440995d3ed5aaba0565d71e1834604819ff9c17f5e9d5dd078f"
+      ],
+      [
+       "p",
+       "4d4b6cd1361032ca9bd2aeb9d900aa4d45d9ead80ac9423374c451a7254d0766"
+      ],
+      [
+       "p",
+       "531fe6068134503d2723133227c867ac8fa6c83c537e9a44c3c5bdbdcb1fe337"
+      ],
+      [
+       "e",
+       "e0a0e6a329108ce2443b048b4f8149c57b66bb455b37c7ef5a4ca96aa3a72c9c"
+      ]
+     ],
+     "content": "Too late",
+     "id": "7a818bde49c377af333c43a9ca1b8fae2a6e8073729fc08ef0a33eb8af1ae2e1"
+    },
+    "drop": null,
+    "after": {
+     "title": "Fix the shed door",
+     "done": false,
+     "assignee": "4d4b6cd1361032ca9bd2aeb9d900aa4d45d9ead80ac9423374c451a7254d0766",
+     "comments": 2,
+     "due": 1797586400,
+     "description": "The top hinge is loose.",
+     "moved": {
+      "by": "4d4b6cd1361032ca9bd2aeb9d900aa4d45d9ead80ac9423374c451a7254d0766",
+      "at": 1797500300,
+      "place": "h:garden",
+      "id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+     }
+    }
+   },
+   {
+    "name": "done after the move is ignored",
+    "rumor": {
+     "pubkey": "4d4b6cd1361032ca9bd2aeb9d900aa4d45d9ead80ac9423374c451a7254d0766",
+     "created_at": 1797500360,
+     "kind": 2101,
+     "tags": [
+      [
+       "p",
+       "1b84c5567b126440995d3ed5aaba0565d71e1834604819ff9c17f5e9d5dd078f"
+      ],
+      [
+       "p",
+       "4d4b6cd1361032ca9bd2aeb9d900aa4d45d9ead80ac9423374c451a7254d0766"
+      ],
+      [
+       "p",
+       "531fe6068134503d2723133227c867ac8fa6c83c537e9a44c3c5bdbdcb1fe337"
+      ],
+      [
+       "e",
+       "e0a0e6a329108ce2443b048b4f8149c57b66bb455b37c7ef5a4ca96aa3a72c9c"
+      ],
+      [
+       "action",
+       "done"
+      ]
+     ],
+     "content": "",
+     "id": "ffe48d55d3071a66d9ae2123fadb8e1bfc4248654725d81a383edfb24eea0da1"
+    },
+    "drop": null,
+    "after": {
+     "title": "Fix the shed door",
+     "done": false,
+     "assignee": "4d4b6cd1361032ca9bd2aeb9d900aa4d45d9ead80ac9423374c451a7254d0766",
+     "comments": 2,
+     "due": 1797586400,
+     "description": "The top hinge is loose.",
+     "moved": {
+      "by": "4d4b6cd1361032ca9bd2aeb9d900aa4d45d9ead80ac9423374c451a7254d0766",
+      "at": 1797500300,
+      "place": "h:garden",
+      "id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+     }
+    }
+   },
+   {
+    "name": "an edit (1010) after the move is ignored",
+    "rumor": {
+     "pubkey": "1b84c5567b126440995d3ed5aaba0565d71e1834604819ff9c17f5e9d5dd078f",
+     "created_at": 1797500420,
+     "kind": 1010,
+     "tags": [
+      [
+       "p",
+       "1b84c5567b126440995d3ed5aaba0565d71e1834604819ff9c17f5e9d5dd078f"
+      ],
+      [
+       "p",
+       "4d4b6cd1361032ca9bd2aeb9d900aa4d45d9ead80ac9423374c451a7254d0766"
+      ],
+      [
+       "p",
+       "531fe6068134503d2723133227c867ac8fa6c83c537e9a44c3c5bdbdcb1fe337"
+      ],
+      [
+       "e",
+       "e0a0e6a329108ce2443b048b4f8149c57b66bb455b37c7ef5a4ca96aa3a72c9c"
+      ],
+      [
+       "k",
+       "2100"
+      ]
+     ],
+     "content": "Fix the barn door",
+     "id": "8b0e306fb9d4e88bf52dc111e0581e3a1826b6e6095a8f93d4fe332bf9e4fb83"
+    },
+    "drop": null,
+    "after": {
+     "title": "Fix the shed door",
+     "done": false,
+     "assignee": "4d4b6cd1361032ca9bd2aeb9d900aa4d45d9ead80ac9423374c451a7254d0766",
+     "comments": 2,
+     "due": 1797586400,
+     "description": "The top hinge is loose.",
+     "moved": {
+      "by": "4d4b6cd1361032ca9bd2aeb9d900aa4d45d9ead80ac9423374c451a7254d0766",
+      "at": 1797500300,
+      "place": "h:garden",
+      "id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+     }
+    }
+   },
+   {
+    "name": "its author deleting it after the move is ignored",
+    "rumor": {
+     "pubkey": "1b84c5567b126440995d3ed5aaba0565d71e1834604819ff9c17f5e9d5dd078f",
+     "created_at": 1797500480,
+     "kind": 2101,
+     "tags": [
+      [
+       "p",
+       "1b84c5567b126440995d3ed5aaba0565d71e1834604819ff9c17f5e9d5dd078f"
+      ],
+      [
+       "p",
+       "4d4b6cd1361032ca9bd2aeb9d900aa4d45d9ead80ac9423374c451a7254d0766"
+      ],
+      [
+       "p",
+       "531fe6068134503d2723133227c867ac8fa6c83c537e9a44c3c5bdbdcb1fe337"
+      ],
+      [
+       "e",
+       "e0a0e6a329108ce2443b048b4f8149c57b66bb455b37c7ef5a4ca96aa3a72c9c"
+      ],
+      [
+       "action",
+       "delete"
+      ]
+     ],
+     "content": "",
+     "id": "200f729597fe877415115c13c575e4a215d9f961848a869c862bb250060cdcd7"
+    },
+    "drop": null,
+    "after": {
+     "title": "Fix the shed door",
+     "done": false,
+     "assignee": "4d4b6cd1361032ca9bd2aeb9d900aa4d45d9ead80ac9423374c451a7254d0766",
+     "comments": 2,
+     "due": 1797586400,
+     "description": "The top hinge is loose.",
+     "moved": {
+      "by": "4d4b6cd1361032ca9bd2aeb9d900aa4d45d9ead80ac9423374c451a7254d0766",
+      "at": 1797500300,
+      "place": "h:garden",
+      "id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+     }
+    }
+   },
+   {
+    "name": "a second, later moved changes nothing (the earliest valid one wins)",
+    "rumor": {
+     "pubkey": "531fe6068134503d2723133227c867ac8fa6c83c537e9a44c3c5bdbdcb1fe337",
+     "created_at": 1797500540,
+     "kind": 2101,
+     "tags": [
+      [
+       "p",
+       "1b84c5567b126440995d3ed5aaba0565d71e1834604819ff9c17f5e9d5dd078f"
+      ],
+      [
+       "p",
+       "4d4b6cd1361032ca9bd2aeb9d900aa4d45d9ead80ac9423374c451a7254d0766"
+      ],
+      [
+       "p",
+       "531fe6068134503d2723133227c867ac8fa6c83c537e9a44c3c5bdbdcb1fe337"
+      ],
+      [
+       "e",
+       "e0a0e6a329108ce2443b048b4f8149c57b66bb455b37c7ef5a4ca96aa3a72c9c"
+      ],
+      [
+       "action",
+       "moved"
+      ],
+      [
+       "moved-to",
+       "",
+       ""
+      ]
+     ],
+     "content": "",
+     "id": "54f7748dbf1a00ffdbf9ce51a2a79b92746e35265921deb2fd764a05c4fc0d86"
+    },
+    "drop": null,
+    "after": {
+     "title": "Fix the shed door",
+     "done": false,
+     "assignee": "4d4b6cd1361032ca9bd2aeb9d900aa4d45d9ead80ac9423374c451a7254d0766",
+     "comments": 2,
+     "due": 1797586400,
+     "description": "The top hinge is loose.",
+     "moved": {
+      "by": "4d4b6cd1361032ca9bd2aeb9d900aa4d45d9ead80ac9423374c451a7254d0766",
+      "at": 1797500300,
+      "place": "h:garden",
+      "id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+     }
+    }
+   },
+   {
+    "name": "an earlier-dated moved arriving late wins (and the same-second comment is now after it)",
+    "rumor": {
+     "pubkey": "531fe6068134503d2723133227c867ac8fa6c83c537e9a44c3c5bdbdcb1fe337",
+     "created_at": 1797500250,
+     "kind": 2101,
+     "tags": [
+      [
+       "p",
+       "1b84c5567b126440995d3ed5aaba0565d71e1834604819ff9c17f5e9d5dd078f"
+      ],
+      [
+       "p",
+       "4d4b6cd1361032ca9bd2aeb9d900aa4d45d9ead80ac9423374c451a7254d0766"
+      ],
+      [
+       "p",
+       "531fe6068134503d2723133227c867ac8fa6c83c537e9a44c3c5bdbdcb1fe337"
+      ],
+      [
+       "e",
+       "e0a0e6a329108ce2443b048b4f8149c57b66bb455b37c7ef5a4ca96aa3a72c9c"
+      ],
+      [
+       "action",
+       "moved"
+      ],
+      [
+       "moved-to",
+       "",
+       ""
+      ]
+     ],
+     "content": "",
+     "id": "14910d9aeb851a2ada0270e63adc7abff94d598d92770999379f21f25739ba3c"
+    },
+    "drop": null,
+    "after": {
+     "title": "Fix the shed door",
+     "done": false,
+     "assignee": "4d4b6cd1361032ca9bd2aeb9d900aa4d45d9ead80ac9423374c451a7254d0766",
+     "comments": 1,
+     "due": 1797586400,
+     "description": "The top hinge is loose.",
+     "moved": {
+      "by": "531fe6068134503d2723133227c867ac8fa6c83c537e9a44c3c5bdbdcb1fe337",
+      "at": 1797500250,
+      "place": "",
+      "id": ""
+     }
+    }
+   }
+  ]
+ },
+ "new_place": {
+  "people": [
+   "1b84c5567b126440995d3ed5aaba0565d71e1834604819ff9c17f5e9d5dd078f",
+   "4d4b6cd1361032ca9bd2aeb9d900aa4d45d9ead80ac9423374c451a7254d0766"
+  ],
+  "steps": [
+   {
+    "name": "the moved to-do arrives: the same title, due and description, moved-from #garden with its first id",
+    "rumor": {
+     "pubkey": "1b84c5567b126440995d3ed5aaba0565d71e1834604819ff9c17f5e9d5dd078f",
+     "created_at": 1797501000,
+     "kind": 2100,
+     "tags": [
+      [
+       "p",
+       "1b84c5567b126440995d3ed5aaba0565d71e1834604819ff9c17f5e9d5dd078f"
+      ],
+      [
+       "p",
+       "4d4b6cd1361032ca9bd2aeb9d900aa4d45d9ead80ac9423374c451a7254d0766"
+      ],
+      [
+       "due",
+       "1797586400"
+      ],
+      [
+       "description",
+       "The top hinge is loose."
+      ],
+      [
+       "moved-from",
+       "h:garden",
+       "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+      ]
+     ],
+     "content": "Fix the shed door",
+     "id": "19f520e0f98996452ed7956f75a976cb714e4086d37ee74277e0550f8649fcd3"
+    },
+    "drop": null,
+    "after": {
+     "title": "Fix the shed door",
+     "done": false,
+     "assignee": null,
+     "comments": 0,
+     "due": 1797586400,
+     "description": "The top hinge is loose.",
+     "movedFrom": {
+      "place": "h:garden",
+      "first": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+     }
+    }
+   },
+   {
+    "name": "the mover carries who is on it: assign with [\"moved\",\"1\"] (counts as any assign; apps show no line for it)",
+    "rumor": {
+     "pubkey": "1b84c5567b126440995d3ed5aaba0565d71e1834604819ff9c17f5e9d5dd078f",
+     "created_at": 1797501001,
+     "kind": 2101,
+     "tags": [
+      [
+       "p",
+       "1b84c5567b126440995d3ed5aaba0565d71e1834604819ff9c17f5e9d5dd078f"
+      ],
+      [
+       "p",
+       "4d4b6cd1361032ca9bd2aeb9d900aa4d45d9ead80ac9423374c451a7254d0766"
+      ],
+      [
+       "e",
+       "19f520e0f98996452ed7956f75a976cb714e4086d37ee74277e0550f8649fcd3"
+      ],
+      [
+       "action",
+       "assign"
+      ],
+      [
+       "to",
+       "4d4b6cd1361032ca9bd2aeb9d900aa4d45d9ead80ac9423374c451a7254d0766"
+      ],
+      [
+       "moved",
+       "1"
+      ]
+     ],
+     "content": "",
+     "id": "d9f022349ffc03b8b5ad064bf40070821707b9670ce7056989e8232aacc40b42"
+    },
+    "drop": null,
+    "after": {
+     "title": "Fix the shed door",
+     "done": false,
+     "assignee": "4d4b6cd1361032ca9bd2aeb9d900aa4d45d9ead80ac9423374c451a7254d0766",
+     "comments": 0,
+     "due": 1797586400,
+     "description": "The top hinge is loose.",
+     "movedFrom": {
+      "place": "h:garden",
+      "first": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+     }
+    }
+   },
+   {
+    "name": "…and that it was done",
+    "rumor": {
+     "pubkey": "1b84c5567b126440995d3ed5aaba0565d71e1834604819ff9c17f5e9d5dd078f",
+     "created_at": 1797501002,
+     "kind": 2101,
+     "tags": [
+      [
+       "p",
+       "1b84c5567b126440995d3ed5aaba0565d71e1834604819ff9c17f5e9d5dd078f"
+      ],
+      [
+       "p",
+       "4d4b6cd1361032ca9bd2aeb9d900aa4d45d9ead80ac9423374c451a7254d0766"
+      ],
+      [
+       "e",
+       "19f520e0f98996452ed7956f75a976cb714e4086d37ee74277e0550f8649fcd3"
+      ],
+      [
+       "action",
+       "done"
+      ],
+      [
+       "moved",
+       "1"
+      ]
+     ],
+     "content": "",
+     "id": "47e87242ff666a330fbc142e888ca0598160d325a9356a4f0d32f2e1943fc026"
+    },
+    "drop": null,
+    "after": {
+     "title": "Fix the shed door",
+     "done": true,
+     "assignee": "4d4b6cd1361032ca9bd2aeb9d900aa4d45d9ead80ac9423374c451a7254d0766",
+     "comments": 0,
+     "due": 1797586400,
+     "description": "The top hinge is loose.",
+     "movedFrom": {
+      "place": "h:garden",
+      "first": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+     }
+    }
+   },
+   {
+    "name": "life goes on in the new place: b opens it again",
+    "rumor": {
+     "pubkey": "4d4b6cd1361032ca9bd2aeb9d900aa4d45d9ead80ac9423374c451a7254d0766",
+     "created_at": 1797501100,
+     "kind": 2101,
+     "tags": [
+      [
+       "p",
+       "1b84c5567b126440995d3ed5aaba0565d71e1834604819ff9c17f5e9d5dd078f"
+      ],
+      [
+       "p",
+       "4d4b6cd1361032ca9bd2aeb9d900aa4d45d9ead80ac9423374c451a7254d0766"
+      ],
+      [
+       "e",
+       "19f520e0f98996452ed7956f75a976cb714e4086d37ee74277e0550f8649fcd3"
+      ],
+      [
+       "action",
+       "undone"
+      ]
+     ],
+     "content": "",
+     "id": "277737d733318a1ef57cccc0f276c8f5b63b5911c8e96cc3b8aac41d63d5094e"
+    },
+    "drop": null,
+    "after": {
+     "title": "Fix the shed door",
+     "done": false,
+     "assignee": "4d4b6cd1361032ca9bd2aeb9d900aa4d45d9ead80ac9423374c451a7254d0766",
+     "comments": 0,
+     "due": 1797586400,
+     "description": "The top hinge is loose.",
+     "movedFrom": {
+      "place": "h:garden",
+      "first": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+     }
+    }
+   },
+   {
+    "name": "from a private conversation or private group: \"private\"",
+    "rumor": {
+     "pubkey": "1b84c5567b126440995d3ed5aaba0565d71e1834604819ff9c17f5e9d5dd078f",
+     "created_at": 1797502000,
+     "kind": 2100,
+     "tags": [
+      [
+       "p",
+       "1b84c5567b126440995d3ed5aaba0565d71e1834604819ff9c17f5e9d5dd078f"
+      ],
+      [
+       "p",
+       "4d4b6cd1361032ca9bd2aeb9d900aa4d45d9ead80ac9423374c451a7254d0766"
+      ],
+      [
+       "moved-from",
+       "private",
+       "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+      ]
+     ],
+     "content": "From a private conversation",
+     "id": "df061e3cab901f20318c0613babaaf8dcee8a8587aa8eed09fcaa63359392ab9"
+    },
+    "drop": null,
+    "after": {
+     "title": "From a private conversation",
+     "done": false,
+     "assignee": null,
+     "comments": 0,
+     "movedFrom": {
+      "place": "private",
+      "first": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+     }
+    }
+   },
+   {
+    "name": "from a personal to-do: \"\"",
+    "rumor": {
+     "pubkey": "1b84c5567b126440995d3ed5aaba0565d71e1834604819ff9c17f5e9d5dd078f",
+     "created_at": 1797502100,
+     "kind": 2100,
+     "tags": [
+      [
+       "p",
+       "1b84c5567b126440995d3ed5aaba0565d71e1834604819ff9c17f5e9d5dd078f"
+      ],
+      [
+       "p",
+       "4d4b6cd1361032ca9bd2aeb9d900aa4d45d9ead80ac9423374c451a7254d0766"
+      ],
+      [
+       "moved-from",
+       "",
+       "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+      ]
+     ],
+     "content": "It was a personal to-do",
+     "id": "2a4a9f4698b2cf30d2f4f3227fe256347db7bc2a59d853bdbcd24ff2d748e306"
+    },
+    "drop": null,
+    "after": {
+     "title": "It was a personal to-do",
+     "done": false,
+     "assignee": null,
+     "comments": 0,
+     "movedFrom": {
+      "place": "",
+      "first": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+     }
+    }
+   },
+   {
+    "name": "an invalid place: kept as an ordinary to-do",
+    "rumor": {
+     "pubkey": "1b84c5567b126440995d3ed5aaba0565d71e1834604819ff9c17f5e9d5dd078f",
+     "created_at": 1797502200,
+     "kind": 2100,
+     "tags": [
+      [
+       "p",
+       "1b84c5567b126440995d3ed5aaba0565d71e1834604819ff9c17f5e9d5dd078f"
+      ],
+      [
+       "p",
+       "4d4b6cd1361032ca9bd2aeb9d900aa4d45d9ead80ac9423374c451a7254d0766"
+      ],
+      [
+       "moved-from",
+       "garden",
+       "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+      ]
+     ],
+     "content": "A place that is not a place: an ordinary to-do",
+     "id": "b30dbb0fefdac3ac04ef88f6f59853abe0835eae7861d253bf397d18943d8847"
+    },
+    "drop": null,
+    "after": {
+     "title": "A place that is not a place: an ordinary to-do",
+     "done": false,
+     "assignee": null,
+     "comments": 0
+    }
+   },
+   {
+    "name": "an invalid first id: kept as an ordinary to-do",
+    "rumor": {
+     "pubkey": "1b84c5567b126440995d3ed5aaba0565d71e1834604819ff9c17f5e9d5dd078f",
+     "created_at": 1797502300,
+     "kind": 2100,
+     "tags": [
+      [
+       "p",
+       "1b84c5567b126440995d3ed5aaba0565d71e1834604819ff9c17f5e9d5dd078f"
+      ],
+      [
+       "p",
+       "4d4b6cd1361032ca9bd2aeb9d900aa4d45d9ead80ac9423374c451a7254d0766"
+      ],
+      [
+       "moved-from",
+       "h:garden",
+       "nope"
+      ]
+     ],
+     "content": "A first id that is not an id: an ordinary to-do",
+     "id": "8a959169a6e3128a5d072f66b6e9e0d32df31fcdb0ad9296579766c0d05313c4"
+    },
+    "drop": null,
+    "after": {
+     "title": "A first id that is not an id: an ordinary to-do",
+     "done": false,
+     "assignee": null,
+     "comments": 0
+    }
+   }
+  ]
+ },
+ "sends": {
+  "new_id": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+  "cases": [
+   {
+    "name": "a conversation → an open channel: the channel is named in moved-to; the conversation is \"private\" in moved-from",
+    "todo": {
+     "id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+     "title": "Fix the shed door",
+     "due": 1797586400,
+     "description": "The top hinge is loose.",
+     "files": [
+      [
+       "imeta",
+       "url https://blossom.example/a1.jpg",
+       "m image/jpeg"
+      ]
+     ],
+     "assignee": "4d4b6cd1361032ca9bd2aeb9d900aa4d45d9ead80ac9423374c451a7254d0766",
+     "done": true
+    },
+    "from": {
+     "kind": "conv"
+    },
+    "to": {
+     "kind": "group",
+     "id": "garden",
+     "open": true
+    },
+    "new_place_readers": [
+     "1b84c5567b126440995d3ed5aaba0565d71e1834604819ff9c17f5e9d5dd078f",
+     "4d4b6cd1361032ca9bd2aeb9d900aa4d45d9ead80ac9423374c451a7254d0766",
+     "531fe6068134503d2723133227c867ac8fa6c83c537e9a44c3c5bdbdcb1fe337"
+    ],
+    "first": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "new_2100": {
+     "content": "Fix the shed door",
+     "tags": [
+      [
+       "due",
+       "1797586400"
+      ],
+      [
+       "description",
+       "The top hinge is loose."
+      ],
+      [
+       "imeta",
+       "url https://blossom.example/a1.jpg",
+       "m image/jpeg"
+      ],
+      [
+       "moved-from",
+       "private",
+       "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      ]
+     ]
+    },
+    "state": [
+     {
+      "action": "assign",
+      "who": "4d4b6cd1361032ca9bd2aeb9d900aa4d45d9ead80ac9423374c451a7254d0766"
+     },
+     {
+      "action": "done"
+     }
+    ],
+    "old_2101": [
+     [
+      "e",
+      "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+     ],
+     [
+      "action",
+      "moved"
+     ],
+     [
+      "moved-to",
+      "h:garden",
+      "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+     ]
+    ]
+   },
+   {
+    "name": "an open channel → a conversation: moved-to is [\"\", \"\"] (the line reads \"Moved\"); moved-from names the channel",
+    "todo": {
+     "id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+     "title": "Fix the shed door",
+     "due": 1797586400,
+     "description": "The top hinge is loose.",
+     "files": [
+      [
+       "imeta",
+       "url https://blossom.example/a1.jpg",
+       "m image/jpeg"
+      ]
+     ],
+     "assignee": "4d4b6cd1361032ca9bd2aeb9d900aa4d45d9ead80ac9423374c451a7254d0766",
+     "done": true
+    },
+    "from": {
+     "kind": "group",
+     "id": "garden",
+     "open": true
+    },
+    "to": {
+     "kind": "conv"
+    },
+    "new_place_readers": [
+     "1b84c5567b126440995d3ed5aaba0565d71e1834604819ff9c17f5e9d5dd078f",
+     "4d4b6cd1361032ca9bd2aeb9d900aa4d45d9ead80ac9423374c451a7254d0766"
+    ],
+    "first": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "new_2100": {
+     "content": "Fix the shed door",
+     "tags": [
+      [
+       "due",
+       "1797586400"
+      ],
+      [
+       "description",
+       "The top hinge is loose."
+      ],
+      [
+       "imeta",
+       "url https://blossom.example/a1.jpg",
+       "m image/jpeg"
+      ],
+      [
+       "moved-from",
+       "h:garden",
+       "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      ]
+     ]
+    },
+    "state": [
+     {
+      "action": "assign",
+      "who": "4d4b6cd1361032ca9bd2aeb9d900aa4d45d9ead80ac9423374c451a7254d0766"
+     },
+     {
+      "action": "done"
+     }
+    ],
+    "old_2101": [
+     [
+      "e",
+      "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+     ],
+     [
+      "action",
+      "moved"
+     ],
+     [
+      "moved-to",
+      "",
+      ""
+     ]
+    ]
+   },
+   {
+    "name": "an open channel → another open channel: both named",
+    "todo": {
+     "id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+     "title": "Fix the shed door",
+     "due": 1797586400,
+     "description": "The top hinge is loose.",
+     "files": [
+      [
+       "imeta",
+       "url https://blossom.example/a1.jpg",
+       "m image/jpeg"
+      ]
+     ],
+     "assignee": "4d4b6cd1361032ca9bd2aeb9d900aa4d45d9ead80ac9423374c451a7254d0766",
+     "done": true
+    },
+    "from": {
+     "kind": "group",
+     "id": "garden",
+     "open": true
+    },
+    "to": {
+     "kind": "group",
+     "id": "garden",
+     "open": true
+    },
+    "new_place_readers": [
+     "1b84c5567b126440995d3ed5aaba0565d71e1834604819ff9c17f5e9d5dd078f",
+     "4d4b6cd1361032ca9bd2aeb9d900aa4d45d9ead80ac9423374c451a7254d0766",
+     "531fe6068134503d2723133227c867ac8fa6c83c537e9a44c3c5bdbdcb1fe337"
+    ],
+    "first": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "new_2100": {
+     "content": "Fix the shed door",
+     "tags": [
+      [
+       "due",
+       "1797586400"
+      ],
+      [
+       "description",
+       "The top hinge is loose."
+      ],
+      [
+       "imeta",
+       "url https://blossom.example/a1.jpg",
+       "m image/jpeg"
+      ],
+      [
+       "moved-from",
+       "h:garden",
+       "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      ]
+     ]
+    },
+    "state": [
+     {
+      "action": "assign",
+      "who": "4d4b6cd1361032ca9bd2aeb9d900aa4d45d9ead80ac9423374c451a7254d0766"
+     },
+     {
+      "action": "done"
+     }
+    ],
+    "old_2101": [
+     [
+      "e",
+      "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+     ],
+     [
+      "action",
+      "moved"
+     ],
+     [
+      "moved-to",
+      "h:garden",
+      "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+     ]
+    ]
+   },
+   {
+    "name": "a private group → an open channel",
+    "todo": {
+     "id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+     "title": "Fix the shed door",
+     "due": 1797586400,
+     "description": "The top hinge is loose.",
+     "files": [
+      [
+       "imeta",
+       "url https://blossom.example/a1.jpg",
+       "m image/jpeg"
+      ]
+     ],
+     "assignee": "4d4b6cd1361032ca9bd2aeb9d900aa4d45d9ead80ac9423374c451a7254d0766",
+     "done": true
+    },
+    "from": {
+     "kind": "group",
+     "id": "pod-crew",
+     "open": false
+    },
+    "to": {
+     "kind": "group",
+     "id": "garden",
+     "open": true
+    },
+    "new_place_readers": [
+     "1b84c5567b126440995d3ed5aaba0565d71e1834604819ff9c17f5e9d5dd078f",
+     "4d4b6cd1361032ca9bd2aeb9d900aa4d45d9ead80ac9423374c451a7254d0766",
+     "531fe6068134503d2723133227c867ac8fa6c83c537e9a44c3c5bdbdcb1fe337"
+    ],
+    "first": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "new_2100": {
+     "content": "Fix the shed door",
+     "tags": [
+      [
+       "due",
+       "1797586400"
+      ],
+      [
+       "description",
+       "The top hinge is loose."
+      ],
+      [
+       "imeta",
+       "url https://blossom.example/a1.jpg",
+       "m image/jpeg"
+      ],
+      [
+       "moved-from",
+       "private",
+       "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      ]
+     ]
+    },
+    "state": [
+     {
+      "action": "assign",
+      "who": "4d4b6cd1361032ca9bd2aeb9d900aa4d45d9ead80ac9423374c451a7254d0766"
+     },
+     {
+      "action": "done"
+     }
+    ],
+    "old_2101": [
+     [
+      "e",
+      "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+     ],
+     [
+      "action",
+      "moved"
+     ],
+     [
+      "moved-to",
+      "h:garden",
+      "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+     ]
+    ]
+   },
+   {
+    "name": "an open channel → a private group: not named",
+    "todo": {
+     "id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+     "title": "Fix the shed door",
+     "due": 1797586400,
+     "description": "The top hinge is loose.",
+     "files": [
+      [
+       "imeta",
+       "url https://blossom.example/a1.jpg",
+       "m image/jpeg"
+      ]
+     ],
+     "assignee": "4d4b6cd1361032ca9bd2aeb9d900aa4d45d9ead80ac9423374c451a7254d0766",
+     "done": true
+    },
+    "from": {
+     "kind": "group",
+     "id": "garden",
+     "open": true
+    },
+    "to": {
+     "kind": "group",
+     "id": "pod-crew",
+     "open": false
+    },
+    "new_place_readers": [
+     "1b84c5567b126440995d3ed5aaba0565d71e1834604819ff9c17f5e9d5dd078f",
+     "4d4b6cd1361032ca9bd2aeb9d900aa4d45d9ead80ac9423374c451a7254d0766"
+    ],
+    "first": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "new_2100": {
+     "content": "Fix the shed door",
+     "tags": [
+      [
+       "due",
+       "1797586400"
+      ],
+      [
+       "description",
+       "The top hinge is loose."
+      ],
+      [
+       "imeta",
+       "url https://blossom.example/a1.jpg",
+       "m image/jpeg"
+      ],
+      [
+       "moved-from",
+       "h:garden",
+       "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      ]
+     ]
+    },
+    "state": [
+     {
+      "action": "assign",
+      "who": "4d4b6cd1361032ca9bd2aeb9d900aa4d45d9ead80ac9423374c451a7254d0766"
+     },
+     {
+      "action": "done"
+     }
+    ],
+    "old_2101": [
+     [
+      "e",
+      "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+     ],
+     [
+      "action",
+      "moved"
+     ],
+     [
+      "moved-to",
+      "",
+      ""
+     ]
+    ]
+   },
+   {
+    "name": "a conversation → Just me: who was on it cannot read it and comes off; done is kept",
+    "todo": {
+     "id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+     "title": "Fix the shed door",
+     "due": 1797586400,
+     "description": "The top hinge is loose.",
+     "files": [
+      [
+       "imeta",
+       "url https://blossom.example/a1.jpg",
+       "m image/jpeg"
+      ]
+     ],
+     "assignee": "4d4b6cd1361032ca9bd2aeb9d900aa4d45d9ead80ac9423374c451a7254d0766",
+     "done": true
+    },
+    "from": {
+     "kind": "conv"
+    },
+    "to": {
+     "kind": "personal"
+    },
+    "new_place_readers": [
+     "1b84c5567b126440995d3ed5aaba0565d71e1834604819ff9c17f5e9d5dd078f"
+    ],
+    "first": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "new_2100": {
+     "content": "Fix the shed door",
+     "tags": [
+      [
+       "due",
+       "1797586400"
+      ],
+      [
+       "description",
+       "The top hinge is loose."
+      ],
+      [
+       "imeta",
+       "url https://blossom.example/a1.jpg",
+       "m image/jpeg"
+      ],
+      [
+       "moved-from",
+       "private",
+       "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      ]
+     ]
+    },
+    "state": [
+     {
+      "action": "done"
+     }
+    ],
+    "old_2101": [
+     [
+      "e",
+      "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+     ],
+     [
+      "action",
+      "moved"
+     ],
+     [
+      "moved-to",
+      "",
+      ""
+     ]
+    ]
+   },
+   {
+    "name": "Just me → a conversation: moved-from \"\"",
+    "todo": {
+     "id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+     "title": "Fix the shed door",
+     "due": 1797586400,
+     "description": "The top hinge is loose.",
+     "files": [
+      [
+       "imeta",
+       "url https://blossom.example/a1.jpg",
+       "m image/jpeg"
+      ]
+     ],
+     "assignee": "1b84c5567b126440995d3ed5aaba0565d71e1834604819ff9c17f5e9d5dd078f",
+     "done": false
+    },
+    "from": {
+     "kind": "personal"
+    },
+    "to": {
+     "kind": "conv"
+    },
+    "new_place_readers": [
+     "1b84c5567b126440995d3ed5aaba0565d71e1834604819ff9c17f5e9d5dd078f",
+     "4d4b6cd1361032ca9bd2aeb9d900aa4d45d9ead80ac9423374c451a7254d0766"
+    ],
+    "first": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "new_2100": {
+     "content": "Fix the shed door",
+     "tags": [
+      [
+       "due",
+       "1797586400"
+      ],
+      [
+       "description",
+       "The top hinge is loose."
+      ],
+      [
+       "imeta",
+       "url https://blossom.example/a1.jpg",
+       "m image/jpeg"
+      ],
+      [
+       "moved-from",
+       "",
+       "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      ]
+     ]
+    },
+    "state": [
+     {
+      "action": "assign",
+      "who": "1b84c5567b126440995d3ed5aaba0565d71e1834604819ff9c17f5e9d5dd078f"
+     }
+    ],
+    "old_2101": [
+     [
+      "e",
+      "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+     ],
+     [
+      "action",
+      "moved"
+     ],
+     [
+      "moved-to",
+      "",
+      ""
+     ]
+    ]
+   },
+   {
+    "name": "moved a second time: moved-from keeps the FIRST id",
+    "todo": {
+     "id": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+     "title": "Fix the shed door",
+     "due": 1797586400,
+     "description": "The top hinge is loose.",
+     "files": [
+      [
+       "imeta",
+       "url https://blossom.example/a1.jpg",
+       "m image/jpeg"
+      ]
+     ],
+     "assignee": "4d4b6cd1361032ca9bd2aeb9d900aa4d45d9ead80ac9423374c451a7254d0766",
+     "done": false,
+     "movedFrom": {
+      "place": "private",
+      "first": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+     }
+    },
+    "from": {
+     "kind": "group",
+     "id": "garden",
+     "open": true
+    },
+    "to": {
+     "kind": "conv"
+    },
+    "new_place_readers": [
+     "1b84c5567b126440995d3ed5aaba0565d71e1834604819ff9c17f5e9d5dd078f",
+     "4d4b6cd1361032ca9bd2aeb9d900aa4d45d9ead80ac9423374c451a7254d0766"
+    ],
+    "first": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "new_2100": {
+     "content": "Fix the shed door",
+     "tags": [
+      [
+       "due",
+       "1797586400"
+      ],
+      [
+       "description",
+       "The top hinge is loose."
+      ],
+      [
+       "imeta",
+       "url https://blossom.example/a1.jpg",
+       "m image/jpeg"
+      ],
+      [
+       "moved-from",
+       "h:garden",
+       "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      ]
+     ]
+    },
+    "state": [
+     {
+      "action": "assign",
+      "who": "4d4b6cd1361032ca9bd2aeb9d900aa4d45d9ead80ac9423374c451a7254d0766"
+     }
+    ],
+    "old_2101": [
+     [
+      "e",
+      "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+     ],
+     [
+      "action",
+      "moved"
+     ],
+     [
+      "moved-to",
+      "",
+      ""
+     ]
+    ]
+   },
+   {
+    "name": "no due, no description, no files, nobody on it, not done",
+    "todo": {
+     "id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+     "title": "Water the plants",
+     "files": [],
+     "assignee": null,
+     "done": false
+    },
+    "from": {
+     "kind": "conv"
+    },
+    "to": {
+     "kind": "group",
+     "id": "garden",
+     "open": true
+    },
+    "new_place_readers": [
+     "1b84c5567b126440995d3ed5aaba0565d71e1834604819ff9c17f5e9d5dd078f",
+     "4d4b6cd1361032ca9bd2aeb9d900aa4d45d9ead80ac9423374c451a7254d0766",
+     "531fe6068134503d2723133227c867ac8fa6c83c537e9a44c3c5bdbdcb1fe337"
+    ],
+    "first": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "new_2100": {
+     "content": "Water the plants",
+     "tags": [
+      [
+       "moved-from",
+       "private",
+       "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      ]
+     ]
+    },
+    "state": [],
+    "old_2101": [
+     [
+      "e",
+      "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+     ],
+     [
+      "action",
+      "moved"
+     ],
+     [
+      "moved-to",
+      "h:garden",
+      "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+     ]
+    ]
+   }
+  ]
+ }
+}

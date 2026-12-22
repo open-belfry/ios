@@ -472,6 +472,10 @@ public struct TodoTask: Hashable, Sendable, Identifiable {
     public var about: String?
     /// The time it was made (its 2100).
     public var madeAt = 0
+    /// CH-109: moved away from here (read-only from then on).
+    public var moved: TodoMoved?
+    /// CH-109: it came from another place.
+    public var movedFrom: TodoMovedFrom?
     /// Its pictures and files (CH-111): the 2100's `imeta` tags, as on a kind 9.
     public var media: [Media] = []
     /// A conversation's to-do: its encrypted files (key and nonce in the sealed rumor's imeta).

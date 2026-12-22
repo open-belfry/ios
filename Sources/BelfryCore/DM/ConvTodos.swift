@@ -9,7 +9,7 @@ import Foundation
 /// vectors/personal-todos.json. Pure: no store, no network.
 public enum ConvTodos {
     public static let todo = 2100, action = 2101, comment = 2103
-    public static let actions: Set<String> = ["claim", "unclaim", "working", "idle", "done", "undone", "assign", "unassign", "delete"]
+    public static let actions: Set<String> = ["claim", "unclaim", "working", "idle", "done", "undone", "assign", "unassign", "delete", "moved"]
 
     private static func vals(_ r: NostrEvent, _ k: String) -> [String] { r.tags.filter { $0.count > 1 && $0[0] == k }.map { $0[1] } }
     private static func one(_ r: NostrEvent, _ k: String) -> String? { let v = vals(r, k); return v.count == 1 ? v[0] : nil }
@@ -33,6 +33,7 @@ public enum ConvTodos {
             if to.count != 1 { return "assign / unassign without one to" }
             if !want.contains(to[0]) { return "to names someone outside the conversation" }
         }
+        if a == "moved", TodoMove.movedTo(r.tags) == nil { return "moved without one valid moved-to" }
         return nil
     }
 
@@ -56,11 +57,14 @@ public enum ConvTodos {
                 t.media = f.plain
                 t.madeAt = r.createdAt
                 t.due = due(r)
+                t.movedFrom = TodoMove.movedFrom(r.tags)
                 tasks[r.id] = t
                 order.append(r.id)
                 continue
             }
             guard let tid = one(r, "e"), var t = tasks[tid] else { continue }
+            // CH-109: once moved, nothing dated after the move counts here (the same second does)
+            if let m = t.moved, r.createdAt > m.at { continue }
             if r.kind == comment {
                 let f = files(of: r)
                 t.comments.append(TaskComment(author: r.pubkey, text: strip(r.content, f).sliceUnits(2000), at: r.createdAt, media: f.plain, files: f.sealed))
@@ -90,6 +94,9 @@ public enum ConvTodos {
             // on it now is `claimed`, as after a claim
             case "working": if t.assignee == r.pubkey { t.claimed = true }
             case "idle": if t.assignee == r.pubkey { t.claimed = false }
+            // the earliest valid one wins (kept rumors come in date order)
+            case "moved":
+                if t.moved == nil, let to = TodoMove.movedTo(r.tags) { t.moved = TodoMoved(by: r.pubkey, at: r.createdAt, place: to.place, id: to.id) }
             default: break
             }
             tasks[tid] = t
@@ -113,7 +120,8 @@ public enum ConvTodos {
 
     public static func steps(_ rumors: [NostrEvent], people: [String]) -> [Step] {
         let live = Dictionary(fold(rumors, people: people).map { ($0.id, $0.title) }, uniquingKeysWith: { a, _ in a })
-        return rumors.filter { dropWhy($0, people: people) == nil && $0.kind != comment }
+        // CH-109: the state the mover carried over shows no line (the to-do's "moved here" stands for it)
+        return rumors.filter { dropWhy($0, people: people) == nil && $0.kind != comment && !($0.kind == action && TodoMove.carried($0.tags)) }
             .sorted { ($0.createdAt, $0.id) < ($1.createdAt, $1.id) }
             .compactMap { r in
                 let task = r.kind == todo ? r.id : (one(r, "e") ?? "")
