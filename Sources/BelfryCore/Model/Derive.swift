@@ -1823,6 +1823,8 @@ public final class Derive {
                 // CH-111: its files ride as imeta, their addresses in the text as on a kind 9: not part of the title
                 let (title, media) = Derive.todoTitleAndFiles(e)
                 guard !title.isEmpty else { continue }
+                // CH-107: a steward deleted it through the belfry (its 9005, docs/moderation.md): gone
+                if deleted().contains(e.id) { continue }
                 if tasks[e.id] == nil { order.append(e.id) }
                 var t = TodoTask(id: e.id, title: title, author: e.pubkey, pending: isPending(e.id), source: e.tag("q"))
                 t.media = media

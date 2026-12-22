@@ -10,6 +10,17 @@ extension AppModel {
     /// Who may do a to-do may edit it: anyone who writes in its place.
     func mayEditTodo(in group: String) -> Bool { !locked(group) && !guestReading }
 
+    /// CH-107: its author deletes a to-do with their own step (2101 `delete`); a steward of the
+    /// place through the belfry (POST /message-delete, docs/moderation.md: the 2100 and its steps
+    /// go, the 9005 follows), shown gone at once.
+    func deleteTodo(_ t: TodoTask, in group: String) {
+        if t.author == me || PersonalTodos.isPlace(group) || AppModel.convOf(place: group) != nil { todo(t, in: group, "delete"); return }
+        guard derive.mayDeleteTodo(t, in: group), let engine else { return }
+        let display = Draft(kind: 9005, tags: [["h", group], ["e", t.id]])
+        if engine.localOnly { engine.enqueue(display); return }
+        _ = engine.enqueueCall(HttpCall(url: config.apiBase + "/message-delete", json: ["channel": group, "id": t.id]), display: display)
+    }
+
     func setTodoDue(_ t: TodoTask, in group: String, due: Int?) {
         guard mayEditTodo(in: group), let e = derive.todoEvent(t.id), let text = derive.todoCurrentContent(t.id) else { return }
         engine?.enqueue(Actions.setTaskDue(e, title: text, due: due, current: derive.todoCurrentTags(t.id)))

@@ -115,7 +115,7 @@ public extension Derive {
         guard !ids.isEmpty else { return [:] }
         var out = [String: NostrEvent]()
         for e in ofKind(Derive.editKind) {
-            guard let id = e.tag("e"), ids.contains(id), !isDeleted(e.id), !Derive.todoTitleAndFiles(e).title.isEmpty else { continue }
+            guard let id = e.tag("e"), ids.contains(id), !deleted().contains(e.id), !Derive.todoTitleAndFiles(e).title.isEmpty else { continue }
             if let had = out[id], !(had.createdAt < e.createdAt || (had.createdAt == e.createdAt && had.id < e.id)) { continue }
             out[id] = e
         }
@@ -173,7 +173,7 @@ public extension Derive {
     /// The to-do's versions, oldest first: its 2100, then each 1010 that counts (CH-106).
     func todoVersions(_ taskId: String) -> [TodoVersion] {
         guard let first = todoEvent(taskId) else { return [] }
-        let edits = ofKind(Derive.editKind).filter { $0.tag("e") == taskId && !isDeleted($0.id) }.sorted(by: Derive.byTime)
+        let edits = ofKind(Derive.editKind).filter { $0.tag("e") == taskId && !deleted().contains($0.id) }.sorted(by: Derive.byTime)
         return ([first] + edits).compactMap { e in
             let (title, media) = Derive.todoTitleAndFiles(e)
             guard !title.isEmpty else { return nil }
@@ -296,7 +296,7 @@ public extension Derive {
             default: continue
             }
         }
-        for e in ofKind(Derive.editKind) where e.tag("e") == taskId && !isDeleted(e.id) && !Derive.todoTitleAndFiles(e).title.isEmpty {
+        for e in ofKind(Derive.editKind) where e.tag("e") == taskId && !deleted().contains(e.id) && !Derive.todoTitleAndFiles(e).title.isEmpty {
             out.append(TodoStep(kind: .edited, by: e.pubkey, at: e.createdAt))
         }
         return out.enumerated().sorted { a, b in a.element.at != b.element.at ? a.element.at > b.element.at : a.offset > b.offset }.map(\.element)

@@ -41,6 +41,12 @@ public extension Derive {
         m.ev.pubkey != me && !isPending(m.id) && keepsSafe(groupId)
     }
 
+    /// CH-107: a to-do is deleted by its author and by the place's stewards (the belfry's too);
+    /// never a pending one by someone else.
+    func mayDeleteTodo(_ t: TodoTask, in groupId: String) -> Bool {
+        t.author == me || (!t.pending && keepsSafe(groupId))
+    }
+
     /// A closed group with none of its own stewards here: a belfry steward may appoint one of its
     /// members (MOD-11). The device knows the stewards; whether they still hold a pass is the
     /// belfry's answer (`/group-powers` `appoint`), which wins when it came.

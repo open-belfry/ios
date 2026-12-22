@@ -187,7 +187,7 @@ struct TodoScreen: View {
         }
         .confirmationDialog("Delete this to-do?", isPresented: $askDelete, titleVisibility: .visible) {
             Button("Delete", role: .destructive) {
-                model.todo(t, in: key.group, "delete")
+                model.deleteTodo(t, in: key.group)
                 dismiss()
             }
         } message: { Text("It goes for everyone in \(channelName).") }
@@ -238,7 +238,8 @@ struct TodoScreen: View {
                 UIPasteboard.general.string = model.derive.todoURL(key.group, t.id)
                 UINotificationFeedbackGenerator().notificationOccurred(.success)
             } label: { Label("Copy link", systemImage: "link") }
-            if t.author == model.me {
+            // CH-107: its author, and the place's stewards
+            if t.author == model.me || model.derive.mayDeleteTodo(t, in: key.group) {
                 Divider()
                 Button(role: .destructive) { askDelete = true } label: { Label("Delete the to-do", systemImage: "trash") }
             }

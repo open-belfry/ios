@@ -79,6 +79,15 @@ final class TodoShapeTests: XCTestCase {
         XCTAssertEqual(gone.words { "\($0)" }, "changed the title, removed the description and removed the due date")
     }
 
+    /// CH-107: a steward's delete through the belfry is a 9005 naming the 2100: the to-do is gone.
+    func testAStewardsDeleteRemovesTheTodo() throws {
+        let task = ev(A, 2100, 100, Actions.taskTags("g"), "Fix the gate")
+        let keep = ev(A, 2100, 101, Actions.taskTags("g"), "Paint the gate")
+        let gone = ev(B, 9005, 120, [["h", "g"], ["e", task.id]])
+        XCTAssertEqual(Derive(events: [task, keep], me: A).tasks("g").map(\.title), ["Fix the gate", "Paint the gate"])
+        XCTAssertEqual(Derive(events: [task, keep, gone], me: A).tasks("g").map(\.title), ["Paint the gate"])
+    }
+
     func testLinesWeaveActionsAndComments() throws {
         let task = ev(A, 2100, 100, Actions.taskTags("g"), "Fix the gate")
         let claim = ev(B, 2101, 110, [["e", task.id], ["action", "claim"]] + Actions.taskTags("g"))
