@@ -689,7 +689,17 @@ struct TodoItself: View {
                 // a channel's to-do (a conversation's has its own screen and files)
                 if AppModel.convOf(place: group) == nil, !PersonalTodos.isPlace(group) {
                     Divider().padding(.leading, 48)
-                    TodoAddFiles(t: t, group: group) { row("Add a picture or a file", "plus") }
+                    TodoAddFiles(t: t, group: group) { adding in
+                        // the board's "Adding…" while it is prepared, uploaded and sent
+                        HStack(spacing: 12) {
+                            if adding { ProgressView().frame(width: 24) } else { Image(systemName: "plus").foregroundStyle(.secondary).frame(width: 24) }
+                            Text(adding ? "Adding…" : "Add a picture or a file").foregroundStyle(adding ? .secondary : .primary)
+                            Spacer(minLength: 0)
+                            if !adding { Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(.tertiary) }
+                        }
+                        .padding(.horizontal, 12).frame(minHeight: 44)
+                        .contentShape(Rectangle())
+                    }
                 }
             }
             .background(Color(uiColor: .secondarySystemBackground), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
@@ -1042,22 +1052,34 @@ struct TodoAddFiles<Row: View>: View {
     @EnvironmentObject var model: AppModel
     let t: TodoTask
     let group: String
-    @ViewBuilder var label: () -> Row
+    /// The row; true while something picked here is on its way (being prepared, or its new
+    /// version still in the outbox with its files).
+    @ViewBuilder var label: (Bool) -> Row
+    @State private var preparing = false
     @State private var camera = false
     @State private var photoPicker = false
     @State private var filePicker = false
     @State private var photos: [PhotosPickerItem] = []
 
+    private var sending: Bool {
+        model.engine?.outboxItems().contains { o in
+            o.kind == Derive.editKind && !o.attachments.isEmpty && o.status == .queued && o.tags.contains { $0.count > 1 && $0[0] == "e" && $0[1] == t.id }
+        } ?? false
+    }
+
     var body: some View {
+        let _ = model.version
+        let adding = preparing || sending
         Menu {
             if UIImagePickerController.isSourceTypeAvailable(.camera) {
                 Button { hideKeyboard(); camera = true } label: { Label("Take a picture", systemImage: "camera") }
             }
             Button { hideKeyboard(); photoPicker = true } label: { Label("Photos", systemImage: "photo.on.rectangle") }
             Button { hideKeyboard(); filePicker = true } label: { Label("File", systemImage: "doc") }
-        } label: { label() }
+        } label: { label(adding) }
         .menuOrder(.fixed)
         .buttonStyle(.plain)
+        .disabled(adding)
         .accessibilityIdentifier("todo-add-file")
         .photosPicker(isPresented: $photoPicker, selection: $photos, maxSelectionCount: 6, matching: .images)
         .onChange(of: photos) { _, items in load(items) }
@@ -1074,6 +1096,7 @@ struct TodoAddFiles<Row: View>: View {
     private func load(_ items: [PhotosPickerItem]) {
         guard !items.isEmpty else { return }
         photos = []
+        preparing = true
         Task {
             var images = [UIImage]()
             for item in items {
@@ -1085,7 +1108,8 @@ struct TodoAddFiles<Row: View>: View {
 
     /// Pictures as JPEG (as a message's are), encoded off the main thread, then one new version.
     private func add(_ images: [UIImage]) {
-        guard !images.isEmpty else { return }
+        guard !images.isEmpty else { preparing = false; return }
+        preparing = true
         Task {
             var files = [Attachment]()
             for (i, img) in images.enumerated() {
@@ -1098,6 +1122,7 @@ struct TodoAddFiles<Row: View>: View {
             }
             UIImpactFeedbackGenerator(style: .light).impactOccurred()
             model.addTodoFiles(t, in: group, files: files)
+            preparing = false
         }
     }
 
