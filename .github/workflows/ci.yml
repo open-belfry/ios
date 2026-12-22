@@ -58,22 +58,23 @@ jobs:
     concurrency:
       group: ci-${{ github.ref }}-core
       cancel-in-progress: true
-    # xcode-27, as sim and testflight (the lead, 2026-12-15): macos-15 gave no runner five times in a day
-    runs-on: xcode-27
+    # macos-26 while the xcode-27 pool is short (the lead, 2026-12-22: core was cancelled there
+    # after 15 minutes in the queue and the upload behind it skipped); the newest Xcode there.
+    runs-on: macos-26
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
-      - name: Xcode 27
+      - name: Xcode (newest of 26 and 27)
         run: |
-          XCODE=$(ls -d /Applications/Xcode_27*.app 2>/dev/null | grep -v -i beta | grep -E 'Xcode_27(\.[0-9]+)?\.app$' | sort -V | tail -1)
-          [ -n "$XCODE" ] || { echo "no Xcode 27 on this runner"; ls /Applications | grep -i xcode; exit 1; }
+          XCODE=$(ls -d /Applications/Xcode_2[67]*.app 2>/dev/null | grep -v -i beta | grep -E 'Xcode_2[67](\.[0-9]+)*\.app$' | sort -V | tail -1)
+          [ -n "$XCODE" ] || { echo "no Xcode 26 or 27 on this runner"; ls /Applications | grep -i xcode; exit 1; }
           sudo xcode-select -s "$XCODE" && xcodebuild -version
       # the checkout path is in the cache (module cache, PCH): a moved repository (opencollective/belfry-ios
       # → open-belfry/ios, 2026-11-30) failed on the old path, so the key names the repository
       - uses: actions/cache@v4
         with:
           path: .build
-          key: spm-x27-${{ github.event.repository.name }}-${{ runner.os }}-${{ hashFiles('Package.swift', 'Package.resolved') }}
+          key: spm-m26-${{ github.event.repository.name }}-${{ runner.os }}-${{ hashFiles('Package.swift', 'Package.resolved') }}
       - name: swift test
         run: |
           set -o pipefail
@@ -92,7 +93,8 @@ jobs:
     # after core and TestFlight (2026-12-15): the xcode-27 pool often has one machine free, and a job
     # queued 15 min behind another is cancelled (core was, on main, five times in a day)
     needs: [plan, core, testflight]
-    if: always() && needs.plan.result == 'success' && needs.plan.outputs.parts != '[]'
+    # a push whose message holds [no-sim] runs no simulator job (an upload that must not wait)
+    if: always() && needs.plan.result == 'success' && needs.plan.outputs.parts != '[]' && !contains(github.event.head_commit.message || '', '[no-sim]')
     strategy:
       fail-fast: false
       matrix:
