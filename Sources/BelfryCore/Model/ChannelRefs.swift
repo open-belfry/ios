@@ -65,8 +65,13 @@ public enum ChannelRefs {
 
     /// One-line previews (plainRefs): mentions as NPUB, channel references as "#name" (NAMEOF gives
     /// a known channel's name; the kind's word otherwise), other naddrs as they are.
-    public static func plain(_ text: String, npub: String = "@…", nameOf: (String) -> String?) -> String {
-        let noKeys = replaceAll(npubLoose, in: text) { _ in npub }
+    /// PERSON, when given, names each mention from its key (hex; "" when the address can't be read)
+    /// in place of NPUB.
+    public static func plain(_ text: String, npub: String = "@…", person: ((String) -> String)? = nil, nameOf: (String) -> String?) -> String {
+        let noKeys = replaceAll(npubLoose, in: text) { m in
+            guard let person else { return npub }
+            return person(Bech32.pubkey(npub: String(m.whole.dropFirst("nostr:".count))) ?? "")
+        }
         return replaceAll(naddrRx, in: noKeys) { m in
             guard let id = groupOf(m[1] ?? "") else { return m.whole }
             return "#" + (nameOf(id).flatMap { $0.isEmpty ? nil : $0 } ?? ChannelRefs.unknownLabel(id))

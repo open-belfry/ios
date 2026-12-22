@@ -1976,13 +1976,20 @@ public final class Derive {
         return out
     }
 
-    /// The title a message gives its to-do: its text without mentions, channels as "#name", one line, 300 units.
+    /// The title a message gives its to-do: its text with each mention as plain words, "@Sam Rivera"
+    /// as this device names them then, "@Somebody" when it has no name (never a key, an address or
+    /// a p tag; the lead's ruling, 2026-12-22: the stored title keeps what was meant), channels as
+    /// "#name", one line, 300 units.
     public func todoTitle(_ m: Message) -> String { todoText(m).sliceUnits(300) }
 
     /// The same, whole: when it is over the limit the form shows it and the person shortens it
     /// (SPEC 19.46: a to-do's text is never cut silently).
     public func todoText(_ m: Message) -> String {
-        Derive.spacesRx.replace(plainRefs(m.text, npub: "", links: false), with: " ").jsTrim()
+        let named = ChannelRefs.plain(m.text, person: { pk in
+            let r = pk.isEmpty ? "" : self.realName(pk)
+            return "@" + (r.isEmpty ? "Somebody" : r)
+        }) { self.group($0)?.name }
+        return Derive.spacesRx.replace(named, with: " ").jsTrim()
     }
 
     /// "Turn into a to-do" is offered: sent, with a title, and no to-do made from it yet.

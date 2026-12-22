@@ -751,7 +751,10 @@ assigning adds `["l","assigned","belfry/inbox"],["e",card],["p",assignee]`.
 
 The task list of 19.8 is called **To-dos** in the interface. "Turn into a to-do" on a message
 queues a kind 2100 with the list's tags plus `["q", <message id>]`; its title is the message's
-text without `nostr:npub…` mentions, whitespace runs collapsed, 300 characters at most (nothing
+text with each `nostr:npub…` mention written as plain words ("@Sam Rivera" as the device names
+that person then, "@Somebody" when it has no name; never a key, no `nostr:` address, no `p` tag;
+the lead's ruling for the three apps, 2026-12-22: before, mentions were dropped), whitespace runs
+collapsed, 300 characters at most with the names counted (nothing
 is offered when that is empty, when the message is still queued, or when a to-do with that `q`
 exists already). The message then shows a mark: "To do", "To do · <assignee>" or "Done"; tapping
 it queues a 2101 `done` (or `undone` when it was done).

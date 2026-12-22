@@ -126,8 +126,12 @@ final class EditsPinsTodosTests: XCTestCase {
         let m = ev(B, 9, 100, [["h", "g"]], "Fix   the\ngate nostr:\(Bech32.npub(C)!)")
         var d = Derive(events: [m], me: A)
         let msg = d.messages("g")[0]
-        XCTAssertEqual(d.todoTitle(msg), "Fix the gate")
+        XCTAssertEqual(d.todoTitle(msg), "Fix the gate @Somebody", "a mention with no name here: never a key")
         XCTAssertTrue(d.canMakeTodo("g", msg))
+        // with a name: as plain words, no address left (the lead, 2026-12-22)
+        let named = Derive(events: [m, ev(C, 0, 50, [], "{\"name\":\"Sam Rivera\"}")], me: A)
+        XCTAssertEqual(named.todoTitle(named.messages("g")[0]), "Fix the gate @Sam Rivera")
+        XCTAssertFalse(named.todoText(named.messages("g")[0]).contains("npub1"))
         let t = ev(A, 2100, 200, Actions.addTask("g", title: d.todoTitle(msg), from: m.id).tags, "Fix the gate")
         d = Derive(events: [m, t], me: A)
         XCTAssertFalse(d.canMakeTodo("g", msg))
