@@ -856,16 +856,19 @@ struct EventFullPart: View {
                         .padding(.horizontal, 16).padding(.vertical, 5)
                 }
             }
-            // (a belfry with application threads lists them below, each opening its application)
-            if host && !e.remote && model.config.eventApplications != "thread" {
+            // the hosts' application screens are behind a switch, off in every uploaded build
+            // (`HostApplications`): off, the Asking section with Approve and Decline as before
+            if host && !HostApplications.on && !e.remote {
                 let asking = d.eventPeople(e).applications
                 if !asking.isEmpty {
                     PDHeader(text: "Asking · \(asking.count)")
                     ForEach(asking, id: \.pubkey) { a in DecideRow(e: e, a: a) { error = $0 }.padding(.horizontal, 16).padding(.vertical, 6) }
                 }
             }
-            // where the belfry keeps applications as threads: each row opens the application
-            if host { ApplicationRows(e: e) }
+            // on: one list, the threads (each opens its application) then the earlier requests
+            if host && HostApplications.on {
+                ApplicationRows(e: e, requests: e.remote ? [] : d.eventPeople(e).applications) { error = $0 }
+            }
             people("Going", lists.going)
             people("Maybe", lists.maybe)
             if !e.description.isEmpty {

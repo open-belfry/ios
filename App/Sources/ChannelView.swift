@@ -780,7 +780,8 @@ struct AppGroupFooter: View {
                 Button("Open") {
                     if let u = URL(string: model.config.channelLink(id)) { openWebPage(u) }
                 }
-                .buttonStyle(.bordered).controlSize(.small)
+                // the secondary look, readable on the bar (plain .bordered was grey on grey)
+                .buttonStyle(.bordered).tint(.primary).controlSize(.small)
                 .accessibilityIdentifier("appgroup-open-web")
             }
             .padding(.horizontal).padding(.vertical, 10)

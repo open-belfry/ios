@@ -26,6 +26,35 @@ struct ApplicationRead: Codable, Equatable {
     var read = false
 }
 
+/// The hosts' application screens (the Asking / Earlier rows on the event, the Application
+/// screen and the reading of the hosts' and thread keys behind them) are behind one switch
+/// (the lead, 23 Dec; Android's HOST_APPLICATIONS): OFF in every uploaded build, on in debug
+/// builds and so in the UI tests. They may not reach the public before the key part (step 3)
+/// is built, and internal and public TestFlight are the same build. Off: the event page keeps
+/// its Asking section with Approve and Decline, and nothing here reads a key or a thread.
+/// NOT behind it, in every build: applying opens the web page, nothing is written in
+/// pod-apply-… / pod-hosts-… groups, "Answer in the web chat for now", the Not sent leftovers.
+enum HostApplications {
+    #if DEBUG
+    static let on = true
+    #else
+    static let on = false
+    #endif
+}
+
+/// The face of an applicant: their picture and name when the profile is here, else the
+/// initial of the name the belfry gave (never "?" beside a name that is known).
+struct ApplicantFace: View {
+    @EnvironmentObject var model: AppModel
+    let pubkey: String
+    let name: String
+    var size: CGFloat = 36
+    var body: some View {
+        let known = model.profiles[pubkey] != nil
+        FaceCircle(name: known ? Derive.realName(pubkey, model.profiles) : name, picture: model.profiles[pubkey]?.picture, seed: pubkey, size: size)
+    }
+}
+
 enum ApplicationWords {
     static let states = ["pending": "Asking", "approved": "Approved, not paid yet", "paid": "In", "in": "In", "declined": "Declined", "withdrawn": "Withdrew"]
     /// ENC-29: nothing about keys.
@@ -37,6 +66,7 @@ enum ApplicationWords {
 extension AppModel {
     /// An event's hosts: its creator and co-hosts.
     func hostsEvent(of thread: String) -> CalEvent? {
+        guard HostApplications.on else { return nil }
         guard let rec = appGroups[thread], rec.kind == .thread, let e = derive.eventByLink(rec.link) ?? derive.calendar.first(where: { $0.d == rec.d }),
               e.hosts.contains(me) else { return nil }
         return e
@@ -56,6 +86,7 @@ extension AppModel {
     /// answer keeps what was kept.
     @MainActor func loadApplication(_ thread: String) async -> ApplicationRead? {
         let key = "application:" + thread
+        guard HostApplications.on else { return nil }
         var r = kept(key, as: ApplicationRead.self) ?? ApplicationRead()
         guard !isDemo, let e = hostsEvent(of: thread), let rec = appGroups[thread] else { return isDemo ? nil : r }
         r.applicant = r.applicant ?? rec.applicant
@@ -108,6 +139,7 @@ extension AppModel {
     /// The threads of an event I host, from the belfry (applications, holders, earlier); kept per
     /// account. Also names their groups (EV-94). Nil: no answer and nothing kept.
     @MainActor func loadApplications(_ e: CalEvent) async -> [ApplicationRow]? {
+        guard HostApplications.on else { return nil }
         let key = "applications:" + e.d
         if isDemo { return DemoApplication.rows(self, e) }
         let had = kept(key, as: [ApplicationRow].self)
@@ -137,16 +169,23 @@ extension AppModel {
 struct ApplicationRows: View {
     @EnvironmentObject var model: AppModel
     let e: CalEvent
+    /// Requests made the earlier way (a 9021 on the event's group): one list with the threads,
+    /// after them, each with Approve / Decline in a menu (no big buttons).
+    var requests: [EventApplication] = []
+    var report: (String?) -> Void = { _ in }
     @State private var rows: [ApplicationRow]?
     @State private var open: ApplicationRoute?
 
     var body: some View {
         let all = rows ?? []
         let asking = all.filter { !$0.earlier }, earlier = all.filter { $0.earlier }
+        // someone with a thread is listed once, by the thread
+        let old = requests.filter { a in !all.contains { $0.pubkey == a.pubkey } }
         VStack(spacing: 0) {
-            if !asking.isEmpty {
-                PDHeader(text: "Asking · \(asking.count)")
+            if !asking.isEmpty || !old.isEmpty {
+                PDHeader(text: "Asking · \(asking.count + old.count)")
                 ForEach(asking) { row($0) }
+                ForEach(old, id: \.pubkey) { a in RequestLine(e: e, a: a, report: report) }
             }
             if !earlier.isEmpty {
                 PDHeader(text: "Earlier")
@@ -164,7 +203,7 @@ struct ApplicationRows: View {
         let name = r.pubkey.flatMap { model.profiles[$0] != nil ? model.name($0) : nil } ?? (r.name ?? "").jsTrim()
         return Button { open = ApplicationRoute(thread: r.thread) } label: {
             HStack(spacing: 12) {
-                if let pk = r.pubkey { Avatar(pubkey: pk, size: 36) }
+                if let pk = r.pubkey { ApplicantFace(pubkey: pk, name: name, size: 36) }
                 VStack(alignment: .leading, spacing: 2) {
                     Text(name.isEmpty ? "Someone" : name).font(.body.weight(.medium)).foregroundStyle(.primary).lineLimit(1)
                     Text(r.line).font(.subheadline).foregroundStyle(.secondary).lineLimit(1)
@@ -177,6 +216,49 @@ struct ApplicationRows: View {
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier("application-row-" + r.thread)
+    }
+}
+
+/// A request made the earlier way, in the hosts' one list: face, name, their words, and
+/// Approve / Decline behind ⋯ (the header is not a List: no swipe actions here).
+struct RequestLine: View {
+    @EnvironmentObject var model: AppModel
+    let e: CalEvent
+    let a: EventApplication
+    let report: (String?) -> Void
+    @State private var busy = false
+
+    var body: some View {
+        HStack(spacing: 12) {
+            Avatar(pubkey: a.pubkey, size: 36)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(model.name(a.pubkey)).font(.body.weight(.medium)).lineLimit(1)
+                Text(a.answer.isEmpty ? "Asks for a place" : a.answer).font(.subheadline).foregroundStyle(.secondary).lineLimit(2)
+            }
+            Spacer(minLength: 8)
+            if busy { ProgressView().controlSize(.small) }
+            Menu {
+                Button { go(true) } label: { Label("Approve", systemImage: "checkmark") }
+                Button(role: .destructive) { go(false) } label: { Label("Decline", systemImage: "xmark") }
+            } label: {
+                Image(systemName: "ellipsis").font(.body.weight(.semibold)).foregroundStyle(.secondary)
+                    .frame(width: 44, height: 44).contentShape(Rectangle())
+            }
+            .disabled(busy)
+            .accessibilityLabel("Approve or decline \(model.name(a.pubkey))")
+            .accessibilityIdentifier("request-line-menu")
+        }
+        .padding(.leading, 16).padding(.trailing, 4).padding(.vertical, 2)
+        .accessibilityIdentifier("request-line")
+    }
+
+    private func go(_ approve: Bool) {
+        guard !busy else { return }
+        busy = true
+        Task {
+            report(await model.decide(e, a.pubkey, approve: approve, ticket: a.ticket, application: a.ev))
+            busy = false
+        }
     }
 }
 
@@ -223,7 +305,7 @@ struct ApplicationScreen: View {
         List {
             Section {
                 HStack(spacing: 12) {
-                    if let a = r.applicant ?? rec.applicant { Avatar(pubkey: a, size: 44) }
+                    if let a = r.applicant ?? rec.applicant { ApplicantFace(pubkey: a, name: name, size: 44) }
                     VStack(alignment: .leading, spacing: 2) {
                         Text(name).font(.headline).lineLimit(1)
                         Text("\(r.holder ? "Holds a ticket for" : "Applied to") \(e.title)").font(.subheadline).foregroundStyle(.secondary).lineLimit(2)

@@ -544,7 +544,14 @@ show the sign-in's code screen / the older-belfry state with made-up values (not
   main (`ApplicationUI.swift`, `Enc/GroupKeys.swift`, `Model/Forms.swift`; contract: the server's
   docs/event-applications.md): 1. reading only (done on the branch); 2. Approve / Decline / Mark
   paid; 3. making, wrapping and rotating the hosts' key. Until step 3 an iPhone NEVER makes or
-  rotates a group or thread key, and no build with this goes to the public TestFlight group. Every
+  rotates a group or thread key. The hosts' screens and every read behind them sit behind ONE
+  switch, `HostApplications.on` (the lead, 23 Dec): off in every uploaded build (Release), on in
+  debug and so in the UI tests; never turn it on for an upload before step 3 and the lead's word.
+  Off, the event page keeps its Asking section with Approve / Decline. In every build: applying
+  opens the event's web page in Safari's view (`openWebPage`), and NOTHING is written in a
+  pod-apply-… / pod-hosts-… group, whatever the config says (`AppGroups.refuses` in the outbox;
+  the composer is "Answer in the web chat for now" + Open; a new automatic write must not go
+  around it). Every
   check of §5–§6 applies when reading: what fails is treated as not there. Never log an answer.
 - 2026-12-20 later (CH-110…113, SPEC 19.82; Xavier through the lead): the column opens on Nobody (first face;
   `chosen` in `ConvTodosPulled`), no Show all bar; a channel's foot composer is the one `Composer(todoTitle:)`
