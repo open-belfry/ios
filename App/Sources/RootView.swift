@@ -112,7 +112,12 @@ struct RootView: View {
                     FreshElsewherePrompt()
                 }
             }
-            .fullScreenCover(item: $model.lightbox) { LightboxView(box: $0) }
+            .fullScreenCover(item: $model.lightbox) { box in
+                // UI-103: "Go to the message ›" opens the post where it is (a to-do's picture: the to-do)
+                LightboxView(box: box) { s in
+                    if let t = s.todo { model.openTodo = TodoKey(group: s.group, task: t) } else { openChat(s.group, s.message) }
+                }
+            }
             .sheet(isPresented: $model.joinAsked) { JoinSheet() }
             .sheet(isPresented: $newChannel) {
                 NewChannelSheet(category: newChannelCategory) { id in

@@ -162,3 +162,22 @@ final class TodoMoveTests: XCTestCase {
         XCTAssertEqual(Actions.carried(.everybody, to: "garden", task: "x").tags, [["e", "x"], ["action", "assign"], ["each", "1"], ["moved", "1"]] + Actions.taskTags("garden"))
     }
 }
+
+final class MediaSourceTests: XCTestCase {
+    /// UI-103: the viewer finds who posted a picture and where, from its address.
+    func testWhereAPictureWasPosted() {
+        let a = String(repeating: "a", count: 64)
+        func ev(_ n: Int, _ kind: Int, _ tags: [Tag], _ c: String = "") -> NostrEvent {
+            NostrEvent(id: String(format: "%064x", n), pubkey: a, createdAt: 100 + n, kind: kind, tags: tags, content: c)
+        }
+        let msg = ev(1, 9, [["h", "g"], ["imeta", "url https://x.example/a.jpg", "m image/jpeg"]], "Look https://x.example/a.jpg")
+        let todo = ev(2, 2100, Actions.taskTags("g") + [["imeta", "url https://x.example/b.jpg", "m image/jpeg"]], "Fix the door")
+        let comment = ev(3, 2103, Actions.taskTags("g") + [["e", todo.id], ["imeta", "url https://x.example/c.jpg", "m image/jpeg"]], "Like this")
+        let d = Derive(events: [msg, todo, comment], me: a)
+        XCTAssertEqual(d.mediaSource("https://x.example/a.jpg"), MediaSource(by: a, at: 101, group: "g", message: msg.id, todo: nil))
+        XCTAssertEqual(d.mediaSource("https://x.example/b.jpg"), MediaSource(by: a, at: 102, group: "g", message: nil, todo: todo.id))
+        XCTAssertEqual(d.mediaSource("https://x.example/c.jpg")?.todo, todo.id)
+        XCTAssertNil(d.mediaSource("https://x.example/none.jpg"))
+        XCTAssertNil(d.mediaSource(""))
+    }
+}

@@ -321,6 +321,17 @@ final class MenuShots: XCTestCase {
         shot("62c-files-large")
         // which picture the tap lands on depends on the grid; the words are what is checked
         XCTAssertNotNil(counter.label.range(of: "^[0-9]+ of [0-9]+$", options: .regularExpression), "the counter reads \(counter.label)")
+        // UI-103: ✕, Save, who posted it, and "Go to the message ›" which closes the viewer and opens the post
+        XCTAssertTrue(app.buttons["lightbox-close"].firstMatch.exists, "the viewer has no ✕")
+        XCTAssertTrue(app.buttons["lightbox-save"].firstMatch.exists, "the viewer has no Save")
+        XCTAssertTrue(app.descendants(matching: .any)["lightbox-who"].firstMatch.exists, "the viewer does not say who posted the picture")
+        let goTo = app.buttons["lightbox-go"].firstMatch
+        XCTAssertTrue(goTo.exists, "the viewer has no Go to the message")
+        goTo.tap()
+        XCTAssertFalse(counter.waitForExistence(timeout: 3), "Go to the message did not close the viewer")
+        XCTAssertTrue(app.descendants(matching: .any).matching(identifier: "composer-field").firstMatch.waitForExistence(timeout: 10), "Go to the message did not open the channel")
+        sleep(1)
+        shot("62d-went-to-the-message")
     }
 
     /// CH-123 (boards groups/settings-tags, -tags-typing): a group's tags are chips with ✕; "Add a

@@ -143,52 +143,35 @@ struct DmPictureGrid: View {
     }
 }
 
-/// Full screen: swipe between the block's pictures; Save and Share.
+/// Full screen, the one viewer's frame (UI-103): swipe between the block's pictures, ✕, "2 of 4",
+/// Save. No "Go to the message": it is opened from the conversation itself.
 struct DmPictureViewer: View {
     @EnvironmentObject var model: AppModel
-    @Environment(\.dismiss) private var dismiss
     let files: [DmFile]
     let start: Int
     @State private var page = 0
     @State private var images = [String: UIImage]()
-    @State private var saved = false
 
     var body: some View {
-        NavigationStack {
-            TabView(selection: $page) {
-                ForEach(Array(files.enumerated()), id: \.offset) { i, f in
-                    SwiftUI.Group {
-                        if let img = images[f.ox] { Image(uiImage: img).resizable().scaledToFit() } else { ProgressView().tint(.white) }
-                    }
-                    .tag(i)
-                    .task { if images[f.ox] == nil, let d = await model.dms?.plain(f), let img = UIImage(data: d) { images[f.ox] = img } }
+        PictureViewerFrame(count: files.count, page: $page, current: { files.indices.contains(page) ? images[files[page].ox] : nil }) { i in
+            SwiftUI.Group {
+                if files.indices.contains(i), let img = images[files[i].ox] {
+                    Image(uiImage: img).resizable().scaledToFit()
+                        .accessibilityLabel("Photo").accessibilityAddTraits(.isImage)
+                } else {
+                    ProgressView().tint(.white)
                 }
             }
-            .tabViewStyle(.page(indexDisplayMode: files.count > 1 ? .automatic : .never))
-            .background(Color.black.ignoresSafeArea())
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("Close") { dismiss() } }
-                ToolbarItemGroup(placement: .bottomBar) {
-                    if let img = current {
-                        Button {
-                            UIImageWriteToSavedPhotosAlbum(img, nil, nil, nil)
-                            saved = true
-                        } label: { Label(saved ? "Saved" : "Save", systemImage: saved ? "checkmark" : "square.and.arrow.down") }
-                        .sensoryFeedback(.success, trigger: saved) { _, n in n }
-                        Spacer()
-                        ShareLink(item: Image(uiImage: img), preview: SharePreview("Picture", image: Image(uiImage: img))) {
-                            Label("Share", systemImage: "square.and.arrow.up")
-                        }
-                    }
-                }
+            .task {
+                guard files.indices.contains(i) else { return }
+                let f = files[i]
+                if images[f.ox] == nil, let d = await model.dms?.plain(f), let img = UIImage(data: d) { images[f.ox] = img }
             }
-            .toolbarBackground(.visible, for: .bottomBar)
-            .onChange(of: page) { _, _ in saved = false }
+        } foot: {
+            EmptyView()
         }
         .onAppear { page = start }
     }
-
-    private var current: UIImage? { files.indices.contains(page) ? images[files[page].ox] : nil }
 }
 
 /// A file: its name (cut in the middle), "PDF · 1.2 MB"; a tap opens it in the phone's viewer.

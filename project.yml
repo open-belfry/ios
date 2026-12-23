@@ -63,6 +63,7 @@ targets:
           - CFBundleURLName: sh.belfry.app.connect
             CFBundleURLSchemes: [sh.belfry.app]
         NSPhotoLibraryUsageDescription: Choose photos to send in a channel.
+        NSPhotoLibraryAddUsageDescription: Save a picture from Belfry to your photos.
         NSMicrophoneUsageDescription: Record audio to post in a channel (a meeting, a voice note).
         NSCameraUsageDescription: Scan the QR code of an invitation or of a ticket at an event, or take a picture to add to a to-do.
         BelfryKeychainGroup: $(AppIdentifierPrefix)sh.belfry.app.shared
