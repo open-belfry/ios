@@ -725,25 +725,41 @@ struct ConversationView: View {
     }
 
     /// The navigation bar's middle: who this is, the lock, the to-dos (out of `body`, as `row`).
-    @ToolbarContentBuilder private func bar(mail: Bool, notes: Bool, outside: Bool, sealed: SealedConv?) -> some ToolbarContent {
-        // each branch's content is a function of its own: the whole chain in one builder was more
-        // than the compiler could type-check in time (Xcode 26.6 in body, Xcode 27 here; 2026-12-23)
+    /// What the bar's middle shows; nil: the plain title.
+    private enum BarKind { case outside, person(String), groupTodos, notes3, title }
+
+    /// Which one (plain code: the same chain written as one toolbar builder could not be
+    /// type-checked in reasonable time, Xcode 26.6 and 27; 2026-12-23).
+    private func barKind(mail: Bool, notes: Bool, outside: Bool, sealed: SealedConv?) -> BarKind? {
         // someone outside: face, name, the through-the-belfry lock next to it (MSG-103)
-        if outside {
-            ToolbarItem(placement: .principal) { OutsideHeader(conv: conv) }
-        } else if !mail, !notes, MailThreads.peers(conv).count == 1, let peer = MailThreads.peers(conv).first, isHex64(peer) {
-            ToolbarItem(placement: .principal) { barPerson(peer, sealed) }
-        } else if !mail, !notes, !outside, model.convTodosOffered(conv), !model.convTodos(conv).isEmpty {
-            // CH-103: a group's names, the lock, then the to-dos on the same line (board dm-todos-group)
-            ToolbarItem(placement: .principal) { barGroupTodos(sealed) }
-        } else if notes, model.sealed.format3 {
-            // format 3: "Encrypted for your N devices" under the name; a tap: Who can read this
-            ToolbarItem(placement: .principal) { Enc3NotesHeader { hideKeyboard(); e2eLock = true } }
-        } else if sealed != nil || model.sealed.notAllowed || (notes && model.notesLocked) || (mail && !MailThreads.isNewMail(conv)) {
-            // a group, an e-mail thread: its title with the lock (always while this device is not allowed);
-            // an e-mail thread names the address its replies go to under the subject (Xavier,
-            // 2026-12-01: replies went to the thread's Gmail address and nothing said so)
-            ToolbarItem(placement: .principal) { barTitle(mail: mail, notes: notes, sealed: sealed) }
+        if outside { return .outside }
+        let peers = MailThreads.peers(conv)
+        if !mail, !notes, peers.count == 1, let peer = peers.first, isHex64(peer) { return .person(peer) }
+        // CH-103: a group's names, the lock, then the to-dos on the same line (board dm-todos-group)
+        if !mail, !notes, model.convTodosOffered(conv), !model.convTodos(conv).isEmpty { return .groupTodos }
+        // format 3: "Encrypted for your N devices" under the name; a tap: Who can read this
+        if notes, model.sealed.format3 { return .notes3 }
+        // a group, an e-mail thread: its title with the lock (always while this device is not allowed);
+        // an e-mail thread names the address its replies go to under the subject (Xavier,
+        // 2026-12-01: replies went to the thread's Gmail address and nothing said so)
+        let mailThread = mail && !MailThreads.isNewMail(conv)
+        if sealed != nil || model.sealed.notAllowed || (notes && model.notesLocked) || mailThread { return .title }
+        return nil
+    }
+
+    @ToolbarContentBuilder private func bar(mail: Bool, notes: Bool, outside: Bool, sealed: SealedConv?) -> some ToolbarContent {
+        if let kind = barKind(mail: mail, notes: notes, outside: outside, sealed: sealed) {
+            ToolbarItem(placement: .principal) { barMiddle(kind, mail: mail, notes: notes, sealed: sealed) }
+        }
+    }
+
+    @ViewBuilder private func barMiddle(_ kind: BarKind, mail: Bool, notes: Bool, sealed: SealedConv?) -> some View {
+        switch kind {
+        case .outside: OutsideHeader(conv: conv)
+        case .person(let peer): barPerson(peer, sealed)
+        case .groupTodos: barGroupTodos(sealed)
+        case .notes3: Enc3NotesHeader { hideKeyboard(); e2eLock = true }
+        case .title: barTitle(mail: mail, notes: notes, sealed: sealed)
         }
     }
 
