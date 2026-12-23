@@ -533,6 +533,15 @@ enum Demo {
                     "**Room for a choir rehearsal**\n*General enquiry*\nIs the hall free on Thursday evenings for a small choir?")
         let rp2 = ev(ps["emma"]!, 1985, now - 1700, Buttons.press(messageId: r3.id, author: r3.pubkey, group: "requests", button: "close").tags)
         evs += [r1, r2, r3, rp2]
+        // MSG-113 (boards channels/actions-waiting*): an offer a steward approved, and one still waiting
+        let offer: [Tag] = [["button", "offer-yes", "Approve", "primary", Buttons.offerDecide], ["button", "offer-no", "Decline", "", Buttons.offerDecide]]
+        let o1 = ev(ps["ana"]!, 9, now - 2 * day, [["h", "requests"]] + offer, "**A table at the seed swap**\nFor the school garden, Sunday morning.")
+        let op = ev(ps["emma"]!, 1985, now - 2 * day + 600, Buttons.press(messageId: o1.id, author: o1.pubkey, group: "requests", button: "offer-yes").tags)
+        let o2 = ev(ps["ben"]!, 9, now - 900, [["h", "requests"]] + offer,
+                    "**The long ladder, Saturday 10–12**\nTo clear the gutter of the garden shed. On approval, the shed code comes by message.")
+        evs += [o1, op, o2]
+        evs.append(ev(groupsKey, 1985, now - 2 * day + 603, [["L", Buttons.resultNS], ["l", "ok", Buttons.resultNS], ["e", o1.id], ["press", op.id], ["p", op.pubkey], ["h", "requests"], ["closed", "1"]],
+                      "Approved by Emma Lind."))
         evs.append(ev(groupsKey, 1985, now - 1697, [["L", Buttons.resultNS], ["l", "ok", Buttons.resultNS], ["e", r3.id], ["press", rp2.id], ["p", rp2.pubkey], ["h", "requests"], ["closed", "1"]],
                       "Closed by Emma Lind."))
         let rp = ev(ps["ana"]!, 1985, now - 3 * day, Buttons.press(messageId: r1.id, author: r1.pubkey, group: "requests", button: "close").tags)

@@ -131,7 +131,8 @@ final class MenuShots: XCTestCase {
     /// several lines keeps the keyboard, and in a published channel "Public on …" sits above the
     /// focused field; its ⓘ opens the sheet and OK brings the keyboard back.
     func testComposerTallAndPublicLine() {
-        let app = launch("channelpin")
+        // (the repair café is the demo's published channel; "channelpin" opens its settings)
+        let app = launch("receiptssome")
         let field = app.descendants(matching: .any).matching(identifier: "composer-field").firstMatch
         XCTAssertTrue(field.waitForExistence(timeout: 20))
         XCTAssertFalse(app.descendants(matching: .any)["public-line"].firstMatch.exists, "the Public line shows without the focus")
@@ -157,6 +158,46 @@ final class MenuShots: XCTestCase {
         ok.tap()
         XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 6), "the keyboard did not come back after OK")
         XCTAssertTrue(app.descendants(matching: .any)["public-line"].firstMatch.waitForExistence(timeout: 3))
+    }
+
+    /// MSG-113: a request nobody decided says "Waiting for a decision ⓘ" in the feed and opened;
+    /// its ⓘ names who can decide; opened, a steward gets Approve / Decline under the message.
+    func testWaitingForADecision() {
+        let app = launch("reqclose")
+        let waiting = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Waiting for a decision'")).firstMatch
+        XCTAssertTrue(waiting.waitForExistence(timeout: 20), "no waiting line in the feed")
+        XCTAssertFalse(app.buttons["Approve"].exists, "buttons in the feed")
+        shot("67a-waiting-feed")
+        waiting.tap()
+        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'can approve or decline this'")).firstMatch.waitForExistence(timeout: 5), "ⓘ opened no sheet")
+        sleep(1)
+        shot("67b-waiting-sheet")
+        app.buttons["Done"].firstMatch.tap()
+        app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'The long ladder'")).firstMatch.tap()
+        XCTAssertTrue(app.buttons["Approve"].firstMatch.waitForExistence(timeout: 8), "opened, a steward sees no Approve")
+        XCTAssertTrue(app.buttons["Decline"].firstMatch.exists)
+        XCTAssertTrue(app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Waiting for a decision'")).firstMatch.exists, "no waiting line in the opened message")
+        sleep(1)
+        shot("67c-waiting-opened")
+    }
+
+    /// PRIV-54 in a thread of a published channel: the line above the focused reply field.
+    func testPublicLineInAThread() {
+        let app = launch("receiptssome")
+        let field = app.descendants(matching: .any).matching(identifier: "composer-field").firstMatch
+        XCTAssertTrue(field.waitForExistence(timeout: 20))
+        // a tap on a message opens it (MSG-113)
+        let message = app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'sewing machine'")).firstMatch
+        if message.waitForExistence(timeout: 5) { message.tap() } else {
+            app.windows.firstMatch.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.45)).tap()
+        }
+        let reply = app.textViews.firstMatch
+        XCTAssertTrue(reply.waitForExistence(timeout: 8), "the message did not open")
+        reply.tap()
+        answers(app, after: "focusing a public thread's reply field")
+        XCTAssertTrue(app.descendants(matching: .any)["public-line"].firstMatch.waitForExistence(timeout: 6), "no Public line in a thread of a published channel")
+        sleep(1)
+        shot("68-public-thread")
     }
 
     /// The event's header: dragged up (the chat takes the screen), then all the way down.
