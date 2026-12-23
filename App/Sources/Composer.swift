@@ -889,7 +889,9 @@ struct PublicLine: View {
     var body: some View {
         HStack(spacing: 6) {
             Image(systemName: "globe").font(.footnote).foregroundStyle(.secondary).accessibilityHidden(true)
+            // (the identifier on the words, not on the row: on the row it would replace the ⓘ's own)
             Text("Public on " + address).font(.footnote).foregroundStyle(.secondary).lineLimit(1).truncationMode(.tail)
+                .accessibilityIdentifier("public-line")
             Button(action: info) {
                 Image(systemName: "info.circle").font(.footnote.weight(.medium)).foregroundStyle(.primary)
                     .padding(8).contentShape(Rectangle()).padding(-8)
@@ -900,7 +902,6 @@ struct PublicLine: View {
             Spacer(minLength: 0)
         }
         .padding(.horizontal, 8)
-        .accessibilityIdentifier("public-line")
     }
 }
 
