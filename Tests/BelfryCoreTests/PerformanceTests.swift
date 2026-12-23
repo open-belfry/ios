@@ -124,6 +124,37 @@ final class SnapshotLineTests: XCTestCase {
     }
 }
 
+final class BurstTests: XCTestCase {
+    /// 50 messages arrive one after the other, each asking for the next snapshot: the main thread
+    /// builds none, and the last one shown has them all.
+    @MainActor func testABurstBuildsNothingOnTheMainThread() throws {
+        let e = try SyncEngine(config: .defaults(domain: "example.org"), db: Database.memory(), signer: LocalSigner(secret: Keys.generateSecret()),
+                               localOnly: true, attachmentsDir: URL(fileURLWithPath: NSTemporaryDirectory()))
+        _ = e.add(PerformanceTests.bigLog(me: e.me), verify: false)
+        let ctx = WorldContext(me: e.me), line = SnapshotLine()
+        var shown = Derive(events: e.snapshot(), context: ctx), landed = 0
+        func ask() {
+            let prev = line.building ? nil : Derive(frozen: shown)
+            line.run({ Derive.prepared(events: e.snapshot(), context: ctx, after: prev, channels: ["channel-3"]) },
+                     done: { shown = $0; landed += 1 }, again: ask)
+        }
+        let before = Derive.builtOnMain
+        for i in 0..<50 {
+            let new = NostrEvent(id: String(format: "%064x", 900_000 + i), pubkey: String(repeating: "b", count: 64), createdAt: 1_770_000_000 + i, kind: 9,
+                                 tags: [["h", "channel-3"]], content: "burst \(i)")
+            _ = e.add([new], verify: false)
+            ask()
+            _ = shown.feedRows("channel-3", actions: true)
+            RunLoop.main.run(until: Date().addingTimeInterval(0.01))
+        }
+        let end = Date().addingTimeInterval(90)
+        while line.building, Date() < end { RunLoop.main.run(until: Date().addingTimeInterval(0.02)) }
+        XCTAssertEqual(Derive.builtOnMain - before, 0, "snapshots built on the main thread")
+        XCTAssertTrue(shown.idSet.contains(String(format: "%064x", 900_049)), "the last message is not shown")
+        print("perf: a burst of 50 messages: \(Derive.builtOnMain - before) snapshots on the main thread, \(landed) in the background")
+    }
+}
+
 final class CarryTests: XCTestCase {
     /// The next snapshot built on another thread while this one is being read: the same views as
     /// one built from scratch, and what the main thread then asks is only looked up.

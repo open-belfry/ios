@@ -549,7 +549,11 @@ public final class Derive {
     public init(events: [NostrEvent], context: WorldContext) {
         self.events = Derive.current(events)
         self.ctx = context
+        if Thread.isMainThread { Derive.builtOnMain += 1 }
     }
+    /// How many snapshots the main thread built itself, for the tests: what arrives must not add
+    /// to it (`testABurstBuildsNothingOnTheMainThread`). Only the main thread writes it.
+    nonisolated(unsafe) public private(set) static var builtOnMain = 0
 
     /// A copy of D's worked-out views, for the next snapshot being built on another thread
     /// (`carry(from:)`): a snapshot fills its caches while the screens read it, so it is never

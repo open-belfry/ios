@@ -165,18 +165,25 @@ public final class EncEngine: @unchecked Sendable {
         lock.lock(); let changed = w.privateIds != world.privateIds; world = w; worldFrom = nil; lock.unlock()
         if changed { engine.refreshFilters(.groups) }
     }
-    public func isPrivate(_ h: String) -> Bool { freshen(); return lock.withLock { world.privateIds.contains(h) } }
-    func membersNow(_ h: String) -> Set<String>? { freshen(); return lock.withLock { world.members[h] } }
+    // Two reads of the groups, named apart on purpose. `…ForSend`: the log as it is now, at the cost
+    // of building a snapshot on the calling thread; only on the way out (encrypting, sending in
+    // clear, making or sharing a key), never on the main thread. `…OnScreen`: what the last
+    // snapshot said, a lookup; for views, rows and filters, never to decide about a send.
+    func isPrivateForSend(_ h: String) -> Bool { freshen(); return lock.withLock { world.privateIds.contains(h) } }
+    func membersForSend(_ h: String) -> Set<String>? { freshen(); return lock.withLock { world.members[h] } }
+    func privateGroupsForSend() -> [String] { freshen(); return privateGroupsOnScreen() }
+    func privateGroupsOnScreen() -> [String] { lock.withLock { world.privateIds.filter { world.members[$0]?.contains(me) == true }.sorted() } }
     /// §26: private now, or ever encrypted on this device (a key of the group seen here).
     public func encryptedGroup(_ h: String) -> Bool { lock.withLock { world.privateIds.contains(h) || convs["g:" + h] != nil } }
 
     /// How a write of T in its group goes (the web's groupWriteMode): a group with a key seen here is
     /// always encrypted; on format 3 a private one is encrypted and one not known yet waits; with the
     /// format unknown on a device that saw it, private or unknown groups wait. §16.9's kinds go plain.
-    public func groupMode(_ t: EventTemplate) -> SyncEngine.GroupMode {
+    /// For a send: reads the log as it is now.
+    public func groupMode(_ t: EventTemplate) -> SyncEngine.GroupMode { freshen(); return lastMode(t) }
+    private func lastMode(_ t: EventTemplate) -> SyncEngine.GroupMode {
         guard let h = t.tags.first(where: { $0.count > 1 && $0[0] == "h" })?[1], !h.isEmpty else { return .plain }
         if t.kind == Enc.key || t.kind == Enc.msg || clearInGroup(kind: t.kind, pubkey: me, tags: t.tags) { return .plain }
-        freshen()
         let (here, priv, known) = lock.withLock { (convs["g:" + h] != nil, world.privateIds.contains(h), world.known.contains(h)) }
         if here { return .enc }
         if formatNow == 3 { return priv ? .enc : known ? .plain : .hold }
@@ -184,7 +191,6 @@ public final class EncEngine: @unchecked Sendable {
         return .plain
     }
     func isGuest(_ a: String) -> Bool { lock.withLock { world.guests.contains(a) } }
-    func privateGroups() -> [String] { freshen(); return lock.withLock { world.privateIds.filter { world.members[$0]?.contains(me) == true }.sorted() } }
     public var onKeys: (() -> Void)?
     public var onV1Secrets: (([(lb: String, secret: String)]) -> Void)?
     public var v1Provider: () -> [(lb: String, secret: String)] = { [] }
@@ -367,7 +373,7 @@ public final class EncEngine: @unchecked Sendable {
 
     /// Per private group: its 8571 and 8572 on the groups relay.
     public func groupFilters() -> [[String: Any]] {
-        let ids = privateGroups()
+        let ids = privateGroupsOnScreen() // asked again when the world changes (`setWorld`)
         guard !ids.isEmpty else { return [] }
         var f: [String: Any] = ["kinds": [Enc.key, Enc.msg], "#h": ids, "limit": 2000]
         let latest = engine.latestEncForGroups()
@@ -626,7 +632,7 @@ public final class EncEngine: @unchecked Sendable {
     public func typingForGroup(_ h: String, rumor: NostrEvent) -> EventTemplate? {
         guard rumor.kind == Typing.kind, groupEncrypts(h), listedHere() == .yes else { return nil }
         if AppGroups.isAppGroup(h) { return nil }
-        guard let members = membersNow(h), members.contains(me) else { return nil }
+        guard let members = membersForSend(h), members.contains(me) else { return nil }
         var devs = [String]()
         for a in members.sorted() {
             switch devices(a) {
@@ -677,9 +683,11 @@ public final class EncEngine: @unchecked Sendable {
 
     // ---- private groups ------------------------------------------------------------------------
 
-    public func groupEncrypts(_ h: String) -> Bool { lock.withLock { convs["g:" + h] != nil } || (writes3 && isPrivate(h)) }
-    /// A link preview's picture in this group is encrypted (§23).
-    public func previewEncrypted(_ h: String) -> Bool { groupMode(EventTemplate(kind: 9, content: "", tags: [["h", h]], createdAt: 0)) != .plain }
+    /// For a send (it reads the log as it is now): never from a view.
+    public func groupEncrypts(_ h: String) -> Bool { lock.withLock { convs["g:" + h] != nil } || (writes3 && isPrivateForSend(h)) }
+    /// A link preview's picture in this group is encrypted (§23). For the composer, on every
+    /// redraw: the last snapshot's word. The message itself is decided when it is sent.
+    public func previewEncrypted(_ h: String) -> Bool { lastMode(EventTemplate(kind: 9, content: "", tags: [["h", h]], createdAt: 0)) != .plain }
     public func clearInGroup(kind: Int, pubkey: String, tags: [Tag]) -> Bool { Enc.clearInGroup(kind: kind, pubkey: pubkey, tags: tags, groupsKey: groupsKey ?? "") }
     public func groupFirstAt(_ h: String) -> Int? { lock.withLock { convs["g:" + h] } }
     public func groupCantCheck(_ h: String) -> Bool { lock.withLock { cantCheck.contains(h) } }
@@ -1025,7 +1033,7 @@ public final class EncEngine: @unchecked Sendable {
             throw Held.noList(nil)
         }
         _ = engine.add(got); takeEnvelopes()
-        let pgroups = privateGroups()
+        let pgroups = privateGroupsForSend()
         if !pgroups.isEmpty {
             // an unanswered read of the private groups' keys holds the pack: never a partial one
             guard let ggot = await engine.queryPaged(.groups, [["kinds": [Enc.key], "#h": pgroups]], timeout: 8, maxPages: 50, total: 15) else {

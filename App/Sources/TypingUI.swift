@@ -62,19 +62,22 @@ import SwiftUI
         let parts = body.components(separatedBy: "/e:")
         let group = parts[0], root = parts.count > 1 ? parts[1] : nil
         if m.locked(group) { return }
-        // a private group: kind 28572 with the group key held here, or nothing (docs/typing.md §7)
-        if let g = m.derive.group(group), g.isPod, g.isPrivate {
-            guard let enc = m.dms?.enc else { return }
-            let rumor = NostrEvent(pubkey: m.me, createdAt: .now, kind: Typing.kind, tags: Typing.tags(group: group, root: root, stop: stop), content: "")
-            guard let t = enc.typingForGroup(group, rumor: rumor) else { return }
-            Task {
-                guard let ev = await e.signTyping(t) else { return }
-                await e.publishTyping(ev, to: .groups)
+        // a private group: kind 28572 with the group key held here, or nothing (docs/typing.md §7).
+        // Private is decided from the log as it is now, off the main thread (`EncEngine.freshen`):
+        // the screen's snapshot can be a moment behind, and typing must not slow the keyboard.
+        let shownPrivate = m.derive.group(group).map { $0.isPod && $0.isPrivate } ?? false
+        let enc = m.dms?.enc, me = m.me
+        let tags = Typing.tags(group: group, root: root, stop: stop)
+        Task.detached(priority: .utility) {
+            let t: EventTemplate
+            if shownPrivate || enc?.groupEncrypts(group) == true {
+                let rumor = NostrEvent(pubkey: me, createdAt: .now, kind: Typing.kind, tags: tags, content: "")
+                guard let sealed = enc?.typingForGroup(group, rumor: rumor) else { return }
+                t = sealed
+            } else {
+                t = EventTemplate(kind: Typing.kind, content: "", tags: tags, createdAt: .now)
             }
-            return
-        }
-        Task {
-            guard let ev = await e.signTyping(EventTemplate(kind: Typing.kind, content: "", tags: Typing.tags(group: group, root: root, stop: stop), createdAt: .now)) else { return }
+            guard let ev = await e.signTyping(t) else { return }
             await e.publishTyping(ev, to: .groups)
         }
     }

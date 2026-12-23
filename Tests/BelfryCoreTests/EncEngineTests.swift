@@ -179,14 +179,19 @@ final class EncEngineTests: XCTestCase {
         XCTAssertEqual(enc.groupMode(post), .plain, "an open group")
         // both arrive; no screen has caught up
         _ = e.add([ev(9002, 20, [["h", g], ["name", "Garden"], ["private"], ["closed"]]), ev(9001, 21, [["h", g], ["p", lina]])], verify: false)
+        // what a view reads is a lookup: the last snapshot's word, nothing built for it
+        let built = Derive.builtOnMain
+        XCTAssertEqual(enc.privateGroupsOnScreen(), [])
+        _ = enc.previewEncrypted(g)
+        XCTAssertEqual(Derive.builtOnMain, built, "a view's question built a snapshot")
         XCTAssertEqual(enc.groupMode(post), .enc, "sent in clear on an older snapshot")
         XCTAssertTrue(enc.groupEncrypts(g))
-        XCTAssertEqual(enc.membersNow(g), [sam], "the removed person still counts")
-        XCTAssertEqual(enc.privateGroups(), [g])
+        XCTAssertEqual(enc.membersForSend(g), [sam], "the removed person still counts")
+        XCTAssertEqual(enc.privateGroupsForSend(), [g])
         // the held job lands late, with the older snapshot: it takes nothing back
         enc.setWorld(from: old, data: oldData, answered: [])
         XCTAssertEqual(enc.groupMode(post), .enc, "an older snapshot made the group clear again")
-        XCTAssertEqual(enc.membersNow(g), [sam])
+        XCTAssertEqual(enc.membersForSend(g), [sam])
     }
 
     /// The review's P1-2 (the web's groupWriteMode): private → encrypted; known open → plain; not

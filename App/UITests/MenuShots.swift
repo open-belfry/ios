@@ -533,6 +533,17 @@ final class MenuShots: XCTestCase {
         shot("56e-today-menu2")
     }
 
+    /// 50 messages arrive in the open channel: the app itself builds no snapshot on the main
+    /// thread for them (the lead, 23 Dec), and the last one is on screen.
+    func testABurstInTheApp() {
+        let app = launch("burst")
+        let said = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "Built on main:")).firstMatch
+        XCTAssertTrue(said.waitForExistence(timeout: 40), "the burst did not end")
+        XCTAssertEqual(said.label, "Built on main: 0")
+        XCTAssertTrue(app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", "Burst 49")).firstMatch.exists, "the last message is not on screen")
+        shot("75f-burst")
+    }
+
     /// A guest has three places: Today, Calendar, Town.
     func testGuestTabBar() {
         let app = XCUIApplication()

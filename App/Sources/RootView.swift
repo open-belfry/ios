@@ -745,6 +745,21 @@ struct RootView: View {
                 model.version += 1
                 selection = .channel(which == "appthread" ? Demo.appThread : which == "apphosts" ? Demo.appHosts : Demo.appMine)
             }
+        // 50 messages by someone else in the channel on screen, in one second; then how many
+        // snapshots the main thread built for them (testABurstInTheApp)
+        case "burst":
+            selection = .channel(generalId)
+            Task { @MainActor in
+                try? await Task.sleep(nanoseconds: 5_000_000_000)
+                let before = Derive.builtOnMain, ben = Demo.signer("ben").pubkey
+                for i in 0..<50 {
+                    _ = model.engine?.add([NostrEvent(id: String(format: "%064x", 900_000 + i), pubkey: ben, createdAt: Int.now, kind: 9,
+                                                  tags: [["h", generalId]], content: "Burst \(i)")], verify: false)
+                    try? await Task.sleep(nanoseconds: 20_000_000)
+                }
+                try? await Task.sleep(nanoseconds: 2_000_000_000)
+                model.toast = "Built on main: \(Derive.builtOnMain - before)"
+            }
         // an application with its answers, as a host of the garden work day reads it
         case "application":
             selection = .channel(generalId)
