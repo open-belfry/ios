@@ -233,27 +233,16 @@ final class FormsTests: XCTestCase {
 /// a ticket that asks anything or may; never a 9021 with words.
 final class EventApplyTests: XCTestCase {
     func testTheWay() {
-        XCTAssertEqual(EventApply.way(threads: false, prompt: "Why?", form: true), .old, "a belfry without threads keeps today's sheet")
-        XCTAssertEqual(EventApply.way(threads: false, prompt: "", form: nil), .old)
-        XCTAssertEqual(EventApply.way(threads: true, prompt: "Why?", form: false), .web, "the ticket's own question")
-        XCTAssertEqual(EventApply.way(threads: true, prompt: "", form: true), .web, "the event's form")
-        XCTAssertEqual(EventApply.way(threads: true, prompt: "", form: nil), .web, "not known yet: the web, never the old way")
-        XCTAssertEqual(EventApply.way(threads: true, prompt: "  ", form: false), .plain, "nothing asked")
-    }
-
-    /// The words of every 9021 the app makes for a ticket go through `EventApply.words`
-    /// (`AppModel.applyTicket`): nothing on a belfry with threads.
-    func testNo9021LeavesWithWordsOnABelfryWithThreads() {
+        XCTAssertEqual(EventApply.way(threads: false), .old, "a belfry without threads keeps today's sheet")
+        XCTAssertEqual(EventApply.way(threads: true), .web, "every ticket that takes applications: the web, never the old way")
         XCTAssertEqual(EventApply.words("I would love to come", threads: true), "", "an answer the old way is readable by every attendee")
         XCTAssertEqual(EventApply.words("Hello", threads: false), "Hello")
     }
 
-    func testWhatTheFormAsksATicket() throws {
-        let v = try vector("forms")
-        let c = v.list("form_cases")[0]
-        let form = Forms.currentForm(try c.strs("events").map { try event(v.dict("form_events")[$0]) }, eventId: v.str("event_id") ?? "", hosts: Set(c.strs("hosts")))
-        XCTAssertTrue(EventApply.asks(form, ticket: "standard"))
-        XCTAssertFalse(EventApply.asks(nil, ticket: "standard"), "no form by a host: nothing asked")
+    func testTheConfigSaysThreads() {
+        XCTAssertEqual(BelfryConfig.parseApplications(["event_applications": "thread"]), "thread")
+        XCTAssertNil(BelfryConfig.parseApplications(["event_applications": "relay"]))
+        XCTAssertNil(BelfryConfig.parseApplications([:]))
     }
 
     func testThePage() {

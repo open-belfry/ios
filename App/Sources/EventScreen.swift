@@ -1357,13 +1357,8 @@ struct CohostBanner: View {
 }
 
 /// Apply for a ticket: the sheet, or the event's web page where the belfry keeps applications as
-/// threads and this ticket asks something, or may (`EventApply`).
+/// threads (`EventApply`: no ticket 9021 leaves the app there).
 @MainActor func startApply(_ model: AppModel, _ e: CalEvent, _ t: Ticket, sheet: @escaping (Ticket) -> Void) {
-    guard model.config.eventApplications == "thread" else { sheet(t); return }
-    Task { @MainActor in
-        // the web page for a ticket that asks anything, or may: never the old way there
-        if await model.applyWay(e, t) == .web {
-            if let u = EventApply.page(chat: model.config.chatURL, link: e.link) { UIApplication.shared.open(u) }
-        } else { sheet(t) }
-    }
+    guard EventApply.way(threads: model.config.eventApplications == "thread") == .web else { sheet(t); return }
+    if let u = EventApply.page(chat: model.config.chatURL, link: e.link) { UIApplication.shared.open(u) }
 }

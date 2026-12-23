@@ -147,7 +147,7 @@ public struct BelfryConfig: Codable, Hashable, Sendable {
         if let k = (doc["nostr"] as? [String: Any])?["pubkey"] as? String, isHex64(k) { c.belfryKey = k }
         if let k = (doc["groups_key"] as? [String: Any])?["pubkey"] as? String, isHex64(k) { c.groupsKeyHex = k }
         if let f = ((doc["encrypted"] as? [String: Any])?["format"] as? NSNumber)?.intValue, f == 1 || f == 3 { c.encryptedFormat = f }
-        if let a = doc["event_applications"] as? String, a == "thread" { c.eventApplications = a }
+        c.eventApplications = BelfryConfig.parseApplications(doc)
         if let o = doc["outside"] as? [String: Any], (o["messages"] as? Bool) == true { c.outsideMessages = true }
         c.imap = MailClientConfig.from(doc["imap"])
         c.reading = BelfryConfig.reading
@@ -489,5 +489,12 @@ public struct BunkerURL: Hashable, Sendable {
         relays = (c.queryItems ?? []).filter { $0.name == "relay" }.compactMap(\.value).filter { $0.hasPrefix("wss://") || $0.hasPrefix("ws://") }
         secret = c.queryItems?.first { $0.name == "secret" }?.value
         if relays.isEmpty { return nil }
+    }
+}
+
+public extension BelfryConfig {
+    /// belfry.json `event_applications`: only "thread" means anything here.
+    static func parseApplications(_ doc: [String: Any]) -> String? {
+        (doc["event_applications"] as? String) == "thread" ? "thread" : nil
     }
 }

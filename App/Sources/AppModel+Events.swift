@@ -67,23 +67,9 @@ extension AppModel {
     }
 
     /// Apply (or join the waitlist): a member sends the 9021; a guest signs it and hands it in.
-    /// How this ticket is applied for here (`EventApply`): on a belfry with application threads,
-    /// the web page unless it is known that nothing is asked.
-    func applyWay(_ e: CalEvent, _ t: Ticket) async -> EventApply.Way {
-        let threads = config.eventApplications == "thread"
-        guard threads, t.prompt.jsTrim().isEmpty, let engine, !isDemo else {
-            return EventApply.way(threads: threads, prompt: t.prompt, form: isDemo ? false : nil)
-        }
-        // the event's questions, from the community relay; no answer = not known
-        guard let got = await engine.queryPaged(.main, [["kinds": [Forms.form], "#d": [e.d]]], timeout: 4, total: 6) else {
-            return EventApply.way(threads: true, prompt: "", form: nil)
-        }
-        let form = Forms.currentForm(got.filter { $0.isValid }, eventId: e.d, hosts: e.hosts)
-        return EventApply.way(threads: true, prompt: "", form: EventApply.asks(form, ticket: t.d))
-    }
-
     func applyTicket(_ e: CalEvent, _ t: Ticket, answer: String, waitlist: Bool) async -> String? {
-        // never an answer the old way on a belfry with application threads
+        // a belfry with application threads: nothing leaves from here (the button opens the web page)
+        if EventApply.way(threads: config.eventApplications == "thread") == .web { return "Open this event on the web to apply." }
         let draft = EventActions.apply(e, t, answer: EventApply.words(answer, threads: config.eventApplications == "thread"), waitlist: waitlist)
         if !derive.amGuest && !e.remote { engine?.enqueue(draft); return nil }
         guard let engine else { return "Not signed in." }
