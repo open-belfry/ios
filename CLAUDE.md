@@ -539,7 +539,13 @@ show the sign-in's code screen / the older-belfry state with made-up values (not
   the label (the bar's glass cut it); application threads and hosts' groups read by their record
   (EV-94: `Model/AppGroups.swift`, `WorldContext.appGroups`, `AppModel+AppGroups`, kv `appgroups`;
   unnamed until the record is known, never the relay's "Application" / "Hosts"). The screens of an
-  application thread are NOT built on iPhone (waiting for Xavier's go through the lead).
+  application thread: Xavier's go came through the lead on 2026-12-23 ("3. Yes" to showing
+  applications with their answers on the phones). Built in three steps, each to the lead before
+  main (`ApplicationUI.swift`, `Enc/GroupKeys.swift`, `Model/Forms.swift`; contract: the server's
+  docs/event-applications.md): 1. reading only (done on the branch); 2. Approve / Decline / Mark
+  paid; 3. making, wrapping and rotating the hosts' key. Until step 3 an iPhone NEVER makes or
+  rotates a group or thread key, and no build with this goes to the public TestFlight group. Every
+  check of §5–§6 applies when reading: what fails is treated as not there. Never log an answer.
 - 2026-12-20 later (CH-110…113, SPEC 19.82; Xavier through the lead): the column opens on Nobody (first face;
   `chosen` in `ConvTodosPulled`), no Show all bar; a channel's foot composer is the one `Composer(todoTitle:)`
   with its ＋ (files on the 2100, `Derive.todoTitleAndFiles`, `TodoTask.media`, `vectors/todo-files.json` ours);
