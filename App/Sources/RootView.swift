@@ -745,6 +745,10 @@ struct RootView: View {
         case "applyweb":
             selection = .channel(generalId)
             model.config.eventApplications = "thread"
+            // once: this runs again when the screen comes back from under Safari's view, and
+            // opened the page again each time it was closed (run 51371416498)
+            guard !LaunchOnce.webPage else { break }
+            LaunchOnce.webPage = true
             DispatchQueue.main.asyncAfter(deadline: .now() + 2) {
                 if let u = EventApply.page(chat: model.config.chatURL, link: "2026-gwday1") { openWebPage(u) }
             }
@@ -1422,4 +1426,9 @@ struct NewChannelSheet: View {
         .presentationDetents([.large])
         .solidSheet()
     }
+}
+
+/// What a launch screen does once per run of the app.
+@MainActor enum LaunchOnce {
+    static var webPage = false
 }
