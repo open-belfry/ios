@@ -156,6 +156,36 @@ final class BurstTests: XCTestCase {
 }
 
 final class CarryTests: XCTestCase {
+    /// A deletion that names no channel, a moderator's, or a label ("Not spam") carries NOTHING
+    /// over: `carry` stops at any kind that is not an everyday one, so no channel keeps an old count.
+    func testADeletionOrALabelCarriesNoUnreadCountOver() {
+        let me = String(repeating: "a", count: 64), ben = String(repeating: "b", count: 64), ctx = WorldContext(me: me)
+        func ev(_ n: Int, _ kind: Int, _ tags: [Tag], _ c: String = "") -> NostrEvent {
+            NostrEvent(id: String(format: "%064x", n), pubkey: ben, createdAt: 1_770_000_000 + n, kind: kind, tags: tags, content: c)
+        }
+        let first = ev(1, 9, [["h", "channel-1"]], "one"), second = ev(2, 9, [["h", "channel-1"]], "two"), other = ev(3, 9, [["h", "channel-2"]], "three")
+        let log = [first, second, other]
+        let was = Derive(events: log, context: ctx)
+        XCTAssertEqual(was.unreadIn("channel-1", .empty, now: Int.now), 2)
+        XCTAssertEqual(was.unreadIn("channel-2", .empty, now: Int.now), 1)
+        // a kind 5 with only an `e`: gone from the count at once
+        let deletion = ev(4, 5, [["e", second.id]])
+        let after = Derive.prepared(events: log + [deletion], context: ctx, after: Derive(frozen: was), channels: [])
+        XCTAssertEqual(after.unreadIn("channel-1", .empty, now: Int.now), 1, "a deleted message still counts as unread")
+        // these, too, start from nothing
+        for new in [deletion, ev(5, 9005, [["h", "channel-1"], ["e", second.id]]), ev(6, 1985, [["L", "belfry/inbox"], ["l", "open", "belfry/inbox"], ["e", first.id]])] {
+            let next = Derive(events: log + [new], context: ctx)
+            next.carryNew(from: Derive(frozen: was))
+            XCTAssertTrue(next.unreadTimesCache.isEmpty, "kind \(new.kind) carried unread counts over")
+        }
+        // an ordinary message: only its own channel is counted again
+        let next = Derive(events: log + [ev(7, 9, [["h", "channel-1"]], "four")], context: ctx)
+        next.carryNew(from: Derive(frozen: was))
+        XCTAssertNil(next.unreadTimesCache["channel-1"])
+        XCTAssertNotNil(next.unreadTimesCache["channel-2"])
+        XCTAssertEqual(next.unreadIn("channel-1", .empty, now: Int.now), 3)
+    }
+
     /// The next snapshot built on another thread while this one is being read: the same views as
     /// one built from scratch, and what the main thread then asks is only looked up.
     func testPreparedOffTheMainThread() {
