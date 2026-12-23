@@ -312,7 +312,8 @@ private struct CodeScreen: View {
                     Text("Log in as \(l.address)").font(.largeTitle.bold())
                     // the security message, highlighted (board onboarding/scan-login)
                     Label {
-                        Text("Please confirm the 6-digit code sent to your e-mail\(pending.to.map { " (\($0))" } ?? ""). It works for 10 minutes.")
+                        // ONB-103 (23 Dec): the belfry's `to` is the name@domain that was typed, never the mailbox
+                        Text("Please confirm the 6-digit code sent by e-mail to the address \(l.address) uses here. It works for 10 minutes.")
                             .font(.subheadline.weight(.medium))
                     } icon: { Image(systemName: "envelope.badge.shield.half.filled") }
                         .frame(maxWidth: .infinity, alignment: .leading)
@@ -324,8 +325,9 @@ private struct CodeScreen: View {
             } else {
                 VStack(alignment: .leading, spacing: 8) {
                     Text("Enter the code").font(.largeTitle.bold())
-                    // the address is what the person typed (checked); `to` passed the mask check
-                    Text("We sent a 6-digit code to \(pending.to ?? "your e-mail address") to sign in as \(pending.address). It works for 10 minutes.")
+                    // ONB-103 (23 Dec): the belfry answers the same for a name nobody has, and its `to`
+                    // is the name@domain that was typed: never said as if it were the mailbox
+                    Text("We sent a 6-digit code by e-mail to the address \(pending.address) uses here. It works for 10 minutes.")
                         .foregroundStyle(.secondary)
                 }
             }
