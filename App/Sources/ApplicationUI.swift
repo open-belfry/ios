@@ -45,7 +45,7 @@ extension AppModel {
     /// The questions asked of this participant: the event's form, and the ticket's own question.
     func applicationFields(_ r: ApplicationRead, _ e: CalEvent) -> [Forms.Field] {
         var fields = r.form.flatMap { Forms.currentForm([$0], eventId: e.d, hosts: e.hosts) }?.fields ?? []
-        if let t = e.tickets.first(where: { $0.d == r.ticket }), !t.prompt.jsTrim().isEmpty, !fields.contains(where: { $0.id == Forms.prompt }),
+        if let t = derive.tickets(e).first(where: { $0.d == r.ticket }), !t.prompt.jsTrim().isEmpty, !fields.contains(where: { $0.id == Forms.prompt }),
            let f = Forms.parseField(["field", Forms.prompt, "text", t.prompt, "[]", "{\"renderElement\":\"paragraph\"}"]) {
             fields.append(f)
         }
@@ -123,7 +123,7 @@ struct ApplicationScreen: View {
         let name = who(rec, r)
         let fields = model.applicationFields(r, e)
         let answers = r.answers.flatMap { a in Forms.currentAnswers([a], author: a.pubkey, eventId: e.d) }
-        let ticket = e.tickets.first { $0.d == r.ticket }?.title ?? ""
+        let ticket = model.derive.tickets(e).first { $0.d == r.ticket }?.title ?? ""
         let line = [r.holder ? "Holds a ticket" : r.state.flatMap { ApplicationWords.states[$0] } ?? "", ticket, r.waitlist ? "Waitlist" : ""].filter { !$0.isEmpty }.joined(separator: " · ")
         let missing = Forms.unanswered(fields: fields, answers).count
         List {
