@@ -732,6 +732,13 @@ struct RootView: View {
         // the hosts' screens: the list (and the code) pushed straight onto Town's stack as soon as
         // the demo has the event; pushes chained through the event screen were missed (runs
         // 49883554363, 49892314491). CodesUI opens New code itself.
+        // a belfry with application threads: Apply opens the event's web page inside the app
+        case "applyweb":
+            selection = .channel(generalId)
+            model.config.eventApplications = "thread"
+            DispatchQueue.main.asyncAfter(deadline: .now() + 2) {
+                if let u = EventApply.page(chat: model.config.chatURL, link: "2026-gwday1") { openWebPage(u) }
+            }
         // an application with its answers, as a host of the garden work day reads it
         case "application":
             selection = .channel(generalId)

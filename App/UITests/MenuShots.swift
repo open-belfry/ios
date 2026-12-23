@@ -369,6 +369,19 @@ final class MenuShots: XCTestCase {
         XCTAssertTrue(missing.label.contains("Hasn't answered 1 question"))
     }
 
+    /// Applying where the belfry keeps applications as threads: the event's web page opens in
+    /// Safari's view INSIDE the app (the address is also our universal link: it must not hand the
+    /// page to the app, and the app stays in front).
+    func testApplyOpensTheWebPageInsideTheApp() {
+        let app = launch("applyweb")
+        let done = app.buttons["Done"].firstMatch
+        XCTAssertTrue(done.waitForExistence(timeout: 12), "the web page did not open in Safari's view")
+        XCTAssertEqual(app.state, .runningForeground, "the app left the front: the page went to another app")
+        shot("72-apply-web-page")
+        done.tap()
+        XCTAssertTrue(app.descendants(matching: .any).matching(identifier: "composer-field").firstMatch.waitForExistence(timeout: 8), "closing the page did not come back to the app's screen")
+    }
+
     /// The event page's Asking and Earlier rows open an application.
     func testApplicationRows() {
         let app = launch("applications")

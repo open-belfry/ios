@@ -1360,5 +1360,6 @@ struct CohostBanner: View {
 /// threads (`EventApply`: no ticket 9021 leaves the app there).
 @MainActor func startApply(_ model: AppModel, _ e: CalEvent, _ t: Ticket, sheet: @escaping (Ticket) -> Void) {
     guard EventApply.way(threads: model.config.eventApplications == "thread") == .web else { sheet(t); return }
-    if let u = EventApply.page(chat: model.config.chatURL, link: e.link) { UIApplication.shared.open(u) }
+    // in Safari's own view: the address is also this app's universal link and must not come back here
+    if let u = EventApply.page(chat: model.config.chatURL, link: e.link) { openWebPage(u) }
 }
