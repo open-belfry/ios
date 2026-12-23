@@ -231,6 +231,47 @@ final class FormsTests: XCTestCase {
 
 /// Applying from the phone on a belfry with application threads (Xavier, 23 Dec): the web page for
 /// a ticket that asks anything or may; never a 9021 with words.
+/// Nothing is written in an application's thread or a hosts' group of a belfry with sealed threads.
+final class AppGroupWritesTests: XCTestCase {
+    func testWhatIsRefused() {
+        let seen = Actions.seen("pod-apply-demo-7c2e").tags
+        XCTAssertTrue(AppGroups.refuses(tags: seen, threads: true), "a seen mark in a thread")
+        XCTAssertTrue(AppGroups.refuses(tags: [["h", "pod-hosts-demo-4b7a"], ["d", "x"]], threads: true), "a write in a hosts' group")
+        XCTAssertTrue(AppGroups.refuses(group: "pod-apply-demo-7c2e", threads: true))
+        // an older belfry: these are ordinary private groups
+        XCTAssertFalse(AppGroups.refuses(tags: seen, threads: false))
+        XCTAssertFalse(AppGroups.refuses(group: "pod-hosts-demo-4b7a", threads: false))
+        // every other group, and a write in no group
+        XCTAssertFalse(AppGroups.refuses(tags: Actions.seen("pod-garden-crew-8a1c").tags, threads: true))
+        XCTAssertFalse(AppGroups.refuses(tags: Actions.seen("general").tags, threads: true))
+        XCTAssertFalse(AppGroups.refuses(tags: [["p", "pod-apply-demo-7c2e"]], threads: true))
+        XCTAssertFalse(AppGroups.refuses(group: "general", threads: true))
+    }
+
+    /// The outbox takes none of it and says nothing: no item, no throw (Android 0.29.1 crashed on
+    /// the refusal of a seen mark sent by opening such a group).
+    func testTheOutboxRefusesQuietly() throws {
+        let e = SyncEngine(config: .defaults(domain: "example.org"), db: try Database.memory(),
+                           signer: try LocalSigner(secret: Keys.generateSecret()), localOnly: true,
+                           attachmentsDir: URL(fileURLWithPath: NSTemporaryDirectory()))
+        XCTAssertFalse(e.appThreads, "a belfry that says nothing has no sealed threads")
+        XCTAssertFalse(e.enqueue(Actions.seen("pod-apply-demo-7c2e")).isEmpty, "an older belfry: the mark is queued")
+        let before = e.outboxItems().count
+        e.setAppThreads(true)
+        XCTAssertEqual(e.enqueue(Actions.seen("pod-apply-demo-9d41")), "")
+        XCTAssertEqual(e.enqueue(Actions.seen("pod-hosts-demo-4b7a")), "")
+        XCTAssertEqual(e.enqueue(Draft(.groups, kind: 9, content: "hello", tags: [["h", "pod-hosts-demo-4b7a"]])), "")
+        XCTAssertEqual(e.outboxItems().count, before, "nothing was queued")
+        // every other place still takes its writes
+        XCTAssertFalse(e.enqueue(Actions.seen("general")).isEmpty)
+        var cfg = BelfryConfig.defaults(domain: "example.org"); cfg.eventApplications = "thread"
+        let t = SyncEngine(config: cfg, db: try Database.memory(), signer: try LocalSigner(secret: Keys.generateSecret()),
+                           localOnly: true, attachmentsDir: URL(fileURLWithPath: NSTemporaryDirectory()))
+        XCTAssertTrue(t.appThreads, "the config alone turns the rule on")
+        XCTAssertEqual(t.enqueue(Actions.seen("pod-apply-demo-7c2e")), "")
+    }
+}
+
 final class EventApplyTests: XCTestCase {
     func testTheWay() {
         XCTAssertEqual(EventApply.way(threads: false), .old, "a belfry without threads keeps today's sheet")

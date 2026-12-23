@@ -748,6 +748,24 @@ struct RootView: View {
             DispatchQueue.main.asyncAfter(deadline: .now() + 2) {
                 if let u = EventApply.page(chat: model.config.chatURL, link: "2026-gwday1") { openWebPage(u) }
             }
+        // an application's thread as a host, the hosts' group, and my own application, on a belfry
+        // with sealed threads: read only, and opening one sends nothing (the lead, 23 Dec)
+        case "appthread", "apphosts", "appmine":
+            selection = .channel(generalId)
+            model.config.eventApplications = "thread"
+            let which = model.launch.screen ?? ""
+            Task { @MainActor in
+                for _ in 0..<80 where model.derive.eventByKey("2026-gwday1") == nil { try? await Task.sleep(nanoseconds: 100_000_000) }
+                try? await Task.sleep(nanoseconds: 300_000_000)
+                if let e = model.derive.eventByKey("2026-gwday1") {
+                    model.appGroups[Demo.appThread] = AppGroup(kind: .thread, d: e.d, link: e.link, title: e.title,
+                                                               applicant: DemoApplication.lena, person: "Lena Fischer")
+                    model.appGroups[Demo.appHosts] = AppGroup(kind: .hosts, d: e.d, link: e.link, title: e.title)
+                }
+                model.appGroups[Demo.appMine] = AppGroup(kind: .thread, d: "2026-rpcafe", link: "2026-rpcafe", title: "Repair café", applicant: model.me)
+                model.version += 1
+                selection = .channel(which == "appthread" ? Demo.appThread : which == "apphosts" ? Demo.appHosts : Demo.appMine)
+            }
         // an application with its answers, as a host of the garden work day reads it
         case "application":
             selection = .channel(generalId)

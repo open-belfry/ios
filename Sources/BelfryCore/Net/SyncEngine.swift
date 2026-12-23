@@ -238,6 +238,11 @@ public final class SyncEngine: @unchecked Sendable {
     /// Groups nothing is written in (archived or deleted, SPEC 19.30): the app sets them from its
     /// snapshot. Only an unarchiving 9002 passes.
     public func setLocked(_ ids: Set<String>) { lock.lock(); lockedGroups = ids; lock.unlock() }
+    /// This belfry's applications are sealed threads: nothing is queued or sent in an application's
+    /// thread or a hosts' group (`AppGroups.refuses`). Starts from the config, follows the app's.
+    public func setAppThreads(_ on: Bool) { lock.lock(); appThreadsNow = on; lock.unlock() }
+    public var appThreads: Bool { lock.lock(); defer { lock.unlock() }; return appThreadsNow ?? (config.eventApplications == "thread") }
+    private var appThreadsNow: Bool?
     private var lockedGroups = Set<String>()
 
     @discardableResult
@@ -246,6 +251,8 @@ public final class SyncEngine: @unchecked Sendable {
         if d.target != .groups ? guestMode.refuse() : guestMode.refuse(kind: d.kind, tags: d.tags, fileTypes: attachments.map(\.mime)) { return "" }
         lock.lock(); let locked = lockedGroups; lock.unlock()
         if GroupLock.refuses(d, locked: locked) { return "" }
+        // quietly: a seen mark or a receipt is nothing the person did (the lead, 23 Dec)
+        if AppGroups.refuses(tags: d.tags, threads: appThreads) { return "" }
         let item = OutboxItem(target: d.target, kind: d.kind, content: d.content, tags: d.tags + [SyncEngine.clientTag],
                               createdAt: nextCreatedAt(), attachments: attachments)
         put(item, fresh: true)
@@ -261,6 +268,7 @@ public final class SyncEngine: @unchecked Sendable {
         if guestMode.refuse() { return "" }
         lock.lock(); let locked = lockedGroups; lock.unlock()
         if GroupLock.refuses(display, locked: locked) { return "" }
+        if AppGroups.refuses(tags: display.tags, threads: appThreads) { return "" }
         var item = OutboxItem(target: .api, kind: display.kind, content: display.content, tags: display.tags,
                               createdAt: nextCreatedAt(), http: call)
         // the same client_id on every try: the belfry does it once (docs/retries.md)
@@ -1117,6 +1125,8 @@ public final class SyncEngine: @unchecked Sendable {
         // a guest never posts in a private group, and everywhere else writes plain
         lock.lock(); let guest = guestNow, priv = guestPrivate.contains(h); lock.unlock()
         if guest { return priv ? .hold : .plain }
+        // something queued before the rule (an older build): it waits, never sealed with a key of this phone's own
+        if AppGroups.refuses(tags: t.tags, threads: appThreads) { return .hold }
         return groupMode?(t) ?? (encExpected ? .hold : .plain)
     }
     /// After a group wrap's envelopes went out.

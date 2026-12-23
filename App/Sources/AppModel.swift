@@ -92,6 +92,9 @@ final class AppModel: ObservableObject {
             // the belfry's stewards arrived or changed: what they may decide is worked out again
             // (a proposal's status counted only on the next event; the lead, 21 Dec)
             if config.admins != oldValue.admins { version += 1 }
+            if config.eventApplications != oldValue.eventApplications {
+                engine?.setAppThreads(config.eventApplications == "thread"); version += 1
+            }
         }
     }
     /// Outside people as the belfry described them (GET /outside-profile, POST /outside-lookup), by key.
@@ -524,6 +527,8 @@ final class AppModel: ObservableObject {
         if encEngine != nil { updateEncWorld(d) }
         // nothing is queued for an archived or deleted group (SPEC 19.30)
         engine?.setLocked(d.lockedGroups)
+        // nor in an application's thread or a hosts' group of a belfry with sealed threads
+        engine?.setAppThreads(config.eventApplications == "thread")
         return d
     }
 
@@ -1529,6 +1534,7 @@ final class AppModel: ObservableObject {
     /// Opening a channel tells it, at most every 6 hours.
     func markSeen(_ id: String) {
         if guestReading { return } // guest mode: reading leaves no trace
+        if appGroupReadOnly(id) { return } // nothing is written there from this phone
         guard let g = group(id), !(g.type == .pod && g.closed && !g.members.contains(me)) else { return }
         let now = Int.now
         guard Actions.shouldMarkSeen(now: now, mySeen: derive.mySeen(id), lastSentHere: seenSentHere[id] ?? 0) else { return }

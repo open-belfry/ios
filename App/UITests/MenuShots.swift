@@ -387,6 +387,30 @@ final class MenuShots: XCTestCase {
     }
 
     /// The event page's Asking and Earlier rows open an application.
+    /// Every kind of conversation opens as a whole screen and the app is still there a few seconds
+    /// later: opening one sends a seen mark and receipts by itself, and in an application's thread
+    /// or a hosts' group of a belfry with sealed threads those are refused (Android 0.29.1 crashed
+    /// there). Those three are read only: a line where the composer would be.
+    func testEveryKindOfConversationOpens() {
+        let plain = ["town", "pod", "grouparchived", "mailfeed", "conversation", "notesempty", "dmthread", "outsidethread"]
+        for screen in plain + ["appthread", "apphosts", "appmine"] {
+            let app = launch(screen)
+            sleep(4)
+            XCTAssertTrue(app.wait(for: .runningForeground, timeout: 5), "\(screen): the app is gone")
+            answers(app, after: "opening \(screen)")
+            if !plain.contains(screen) {
+                XCTAssertTrue(app.descendants(matching: .any)["appgroup-context"].firstMatch.waitForExistence(timeout: 10), "\(screen): the group did not open")
+                XCTAssertTrue(app.descendants(matching: .any)["appgroup-readonly"].firstMatch.exists, "\(screen): no line where the composer would be")
+                XCTAssertFalse(app.descendants(matching: .any)["composer-field"].firstMatch.exists, "\(screen): a composer that would send nothing")
+                XCTAssertEqual(app.staticTexts.matching(NSPredicate(format: "label CONTAINS[c] %@ OR label CONTAINS[c] %@", "couldn’t", "error")).count, 0, "\(screen): an error for something the person did not do")
+                shot("73-\(screen)")
+                sleep(3)
+                XCTAssertEqual(app.state, .runningForeground, "\(screen): the app is gone after its automatic writes")
+            }
+            app.terminate()
+        }
+    }
+
     func testApplicationRows() {
         let app = launch("applications")
         let row = app.descendants(matching: .any)["application-row-pod-apply-demo-7c2e"].firstMatch

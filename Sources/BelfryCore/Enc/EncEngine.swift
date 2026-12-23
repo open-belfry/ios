@@ -574,6 +574,7 @@ public final class EncEngine: @unchecked Sendable {
     /// would use now, matching current members' current device lists; no 39002 read, no new key.
     public func typingForGroup(_ h: String, rumor: NostrEvent) -> EventTemplate? {
         guard rumor.kind == Typing.kind, groupEncrypts(h), listedHere() == .yes else { return nil }
+        if AppGroups.refuses(group: h, threads: engine.appThreads) { return nil }
         guard let members = lock.withLock({ world.members[h] }), members.contains(me) else { return nil }
         var devs = [String]()
         for a in members.sorted() {

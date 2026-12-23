@@ -73,6 +73,9 @@ enum Demo {
     /// and an archived one.
     static let deletedGroup = "pod-canal-clean-up-41ec"
     static let archivedGroup = "pod-winter-market-2c9e"
+    /// Applications (EV-94, step 1): a thread Sam reads as a host, the hosts' group, and Sam's own
+    /// application to the repair café. Their records are put on the phone by the launch screens.
+    static let appThread = "pod-apply-demo-7c2e", appHosts = "pod-hosts-demo-4b7a", appMine = "pod-apply-demo-3a5f"
     /// A closed group nobody runs any more (made by the belfry's key, its maker gone): "No steward left".
     static let orphanGroup = "pod-bike-workshop-7f3a"
     static let people: [(String, String)] = [
@@ -428,6 +431,18 @@ enum Demo {
         channel(crew, "Garden crew", "The people who keep the beds alive", admins: [ps["ben"]!.pubkey],
                 members: [me, ps["ben"]!.pubkey, ps["chloe"]!.pubkey, ps["ana"]!.pubkey], at: now - 8 * day, tags: ["garden"])
         evs.append(ev(ps["ben"]!, 9, now - 8 * day, [["h", "garden-3f2a"], ["pod", crew]], "⬡ New group: Garden crew · The people who keep the beds alive"))
+        // an application's thread, the hosts' group and my own application: closed and private,
+        // named "Application" / "Hosts" on the relay (the name people read is worked out here)
+        for (id, name, members) in [(Demo.appThread, "Application", [me, ps["ben"]!.pubkey, String(repeating: "c", count: 64)]),
+                                    (Demo.appHosts, "Hosts", [me, ps["ben"]!.pubkey]),
+                                    (Demo.appMine, "Application", [me, ps["dev"]!.pubkey])] {
+            evs.append(ev(relay, 39000, now - 2 * day, [["d", id], ["name", name], ["closed"], ["private"]]))
+            evs.append(ev(relay, 39001, now - 2 * day, [["d", id]]))
+            evs.append(ev(relay, 39002, now - 2 * day, [["d", id]] + members.map { ["p", $0] }))
+        }
+        msg(ps["ben"]!, Demo.appThread, now - 5 * 3600, "Thanks for applying! Can you also come on Sunday?")
+        msg(ps["ben"]!, Demo.appHosts, now - 4 * 3600, "Two spades are missing, shall we say yes to Lena?")
+        msg(ps["dev"]!, Demo.appMine, now - 3 * 3600, "Welcome! What would you like to repair?")
         msg(ps["chloe"]!, crew, now - 3 * 3600, "Who waters on Sunday?")
         msg(ps["ben"]!, crew, now - 2 * 3600, "I'll bring the compost sieve on Saturday")
         if let lock = evs.first(where: { $0.kind == 2100 && $0.content == "Fix the hall's front door lock" }) {

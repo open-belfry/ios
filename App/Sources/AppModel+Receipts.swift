@@ -291,7 +291,7 @@ extension AppModel {
         let d = derive
         let r = readState
         let now = Int.now
-        for g in d.groups() where !locked(g.id) {
+        for g in d.groups() where !locked(g.id) && !appGroupReadOnly(g.id) {
             let (_, count) = receiptPeople(g.id)
             guard count <= Receipts.maxMembers, g.members.contains(me) || g.admins.contains(me) || g.type == .channel else { continue }
             let msgs = d.messages(g.id)

@@ -247,6 +247,9 @@ struct ChannelView: View {
                     GuestBar(group: id)
                 } else if locked {
                     if !embedded { ArchivedFooter() }
+                } else if model.appGroupReadOnly(id) {
+                    // nothing is written from this phone here yet: no composer that would do nothing
+                    if !embedded { AppGroupFooter() }
                 } else {
                 if model.cardWelcome == id { CardWelcome(group: id) }
                 if model.unsavedGuest && d.messages(id).contains(where: { $0.pubkey == model.me }) {
@@ -506,7 +509,7 @@ struct ChannelView: View {
 
     /// Holding a message: its menu; in guest mode the Join sheet instead.
     func hold(_ m: Message) {
-        if model.guestReading { model.joinAsked = true } else if !model.locked(id) { actionsFor = m }
+        if model.guestReading { model.joinAsked = true } else if !model.locked(id), !model.appGroupReadOnly(id) { actionsFor = m }
     }
 
     func takeThread() {
@@ -741,6 +744,20 @@ struct FlowRow: Layout {
             x += s.width + spacing
             line = max(line, s.height)
         }
+    }
+}
+
+/// Where the composer would be in an application's thread or a hosts' group this phone can't
+/// write in yet (a belfry with sealed threads). The words wait for the lead's.
+struct AppGroupFooter: View {
+    var body: some View {
+        Text("You can read here. To write, open this conversation on the web.")
+            .font(.footnote).foregroundStyle(.secondary)
+            .multilineTextAlignment(.center)
+            .frame(maxWidth: .infinity)
+            .padding(.horizontal).padding(.vertical, 12)
+            .background(.bar)
+            .accessibilityIdentifier("appgroup-readonly")
     }
 }
 
