@@ -763,6 +763,7 @@ struct RootView: View {
             Task { @MainActor in
                 // "burstlater": time for the test to scroll up first
                 try? await Task.sleep(nanoseconds: model.launch.screen == "burst" ? 5_000_000_000 : 14_000_000_000)
+                FeedPosition.trace = []
                 let before = Derive.builtOnMain, ben = Demo.signer("ben").pubkey
                 for i in 0..<50 {
                     _ = model.engine?.add([NostrEvent(id: String(format: "%064x", 900_000 + i), pubkey: ben, createdAt: Int.now, kind: 9,

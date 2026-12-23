@@ -566,8 +566,9 @@ final class MenuShots: XCTestCase {
         let said = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "Built on main:")).firstMatch
         XCTAssertTrue(said.waitForExistence(timeout: 40), "the burst did not end")
         XCTAssertEqual(said.label, "Built on main: 0")
-        XCTAssertTrue(app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", "Burst 49")).firstMatch.exists, "the last message is not on screen")
         shot("75f-burst")
+        print("feed: \(said.value as? String ?? "no trace")")
+        XCTAssertTrue(app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", "Burst 49")).firstMatch.exists, "the last message is not on screen")
     }
 
     /// The counts: Messages and Groups (news in one conversation, one group), never Town, which

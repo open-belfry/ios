@@ -160,8 +160,10 @@ final class CarryTests: XCTestCase {
     /// over: `carry` stops at any kind that is not an everyday one, so no channel keeps an old count.
     func testADeletionOrALabelCarriesNoUnreadCountOver() {
         let me = String(repeating: "a", count: 64), ben = String(repeating: "b", count: 64), ctx = WorldContext(me: me)
+        // of the last hour: anything older than what the read state keeps counts as read
+        let start = Int.now - 3600
         func ev(_ n: Int, _ kind: Int, _ tags: [Tag], _ c: String = "") -> NostrEvent {
-            NostrEvent(id: String(format: "%064x", n), pubkey: ben, createdAt: 1_770_000_000 + n, kind: kind, tags: tags, content: c)
+            NostrEvent(id: String(format: "%064x", n), pubkey: ben, createdAt: start + n, kind: kind, tags: tags, content: c)
         }
         let first = ev(1, 9, [["h", "channel-1"]], "one"), second = ev(2, 9, [["h", "channel-1"]], "two"), other = ev(3, 9, [["h", "channel-2"]], "three")
         let log = [first, second, other]
@@ -232,9 +234,12 @@ final class CarryTests: XCTestCase {
             for back in [0, 60, 6_000, 60_000] {
                 var r = ReadState.empty
                 r.c[g] = 1_760_000_000 + 1250 * 60 - back
-                let upTo = r.readUpTo("c", g, now: Int.now)
+                // as of the log's own end: a year later all of it counts as read
+                let at = 1_760_000_000 + 1250 * 60 + 200
+                let upTo = r.readUpTo("c", g, now: at)
                 let slow = (log + [new]).filter { $0.kind == 9 && $0.tag("h") == g && $0.pubkey != me && $0.createdAt > upTo }.count
-                XCTAssertEqual(next.unreadIn(g, r, now: Int.now), slow, "\(g), \(back) s before the end")
+                XCTAssertEqual(next.unreadIn(g, r, now: at), slow, "\(g), \(back) s before the end")
+                if back == 60_000 { XCTAssertGreaterThan(slow, 500, "nothing to count") }
             }
         }
         XCTAssertEqual(now.feedRows("channel-3", actions: true).count + 1, rows.count, "the snapshot on screen did not change")

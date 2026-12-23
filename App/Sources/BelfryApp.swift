@@ -51,6 +51,9 @@ struct BelfryApp: App {
                         .padding(.top, 8)
                         .transition(.move(edge: .top).combined(with: .opacity))
                         .accessibilityIdentifier("toast")
+                        // the burst test reads how the feed moved
+                        .accessibilityHint(FeedPosition.trace.map { $0.joined(separator: " ") } ?? "")
+                        .accessibilityValue(FeedPosition.trace.map { $0.joined(separator: " ") } ?? "")
                         .accessibilityAddTraits(.isStaticText)
                 }
             }

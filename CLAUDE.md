@@ -366,9 +366,9 @@ show the sign-in's code screen / the older-belfry state with made-up values (not
 - NSLock is used from async functions in `Net/` and `DM/` (warnings "unavailable from asynchronous
   contexts" in Swift 5 mode, errors in Swift 6). Move SyncEngine / DirectMessages / Relay state
   into actors before switching the package to Swift 6 language mode.
-- A feed is "at its end" (`FeedPosition.atBottom`) until a finger or a scroll upwards leaves it:
-  growing content never does. Messages come on screen in groups since 2026-12-23, and each group
-  makes the feed taller before `rows.count` changes.
+- A feed is "at its end" (`FeedPosition.atBottom`) until the PERSON leaves it (a finger, the status
+  bar) or a jump does (`leaveEnd()`: call it before any `scrollTo` a message). Never read it from
+  the offset: with several rows at once SwiftUI lost its place and showed the oldest ones.
 - Speed (Xavier, 2026-12-23: "the app is quite sluggish"). The next `Derive` is built OFF the main
   thread (`AppModel.prepareNext` → `Derive.prepared`), from `Derive(frozen:)`, and what the bar,
   the menu and the open channel read is worked out there. A `Derive` fills its caches while it is

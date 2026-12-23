@@ -552,6 +552,7 @@ struct ChannelView: View {
     }
 
     func jump(to mid: String, _ proxy: ScrollViewProxy) {
+        feedPos.leaveEnd()
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) {
             withAnimation { proxy.scrollTo(mid, anchor: .center) }
             flash = mid
@@ -565,6 +566,7 @@ struct ChannelView: View {
         guard let root = model.derive.threadsInOrder(id).max(by: { $0.info.count < $1.info.count })?.root else { return }
         pendingThreadLaunch = false
         openThreads.insert(root)
+        feedPos.leaveEnd()
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { proxy.scrollTo(root, anchor: .top) }
     }
 

@@ -88,6 +88,7 @@ struct ThreadView: View {
                 if let focusId, replies.contains(where: { $0.id == focusId }) {
                     // the reply the link names: centred, flashed for about 2 s
                     DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
+                        feedPos.leaveEnd()
                         withAnimation { proxy.scrollTo(focusId, anchor: .center) }
                         flash = focusId
                         DispatchQueue.main.asyncAfter(deadline: .now() + 2) { withAnimation(.easeOut(duration: 0.5)) { flash = nil } }

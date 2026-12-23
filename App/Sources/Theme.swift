@@ -101,6 +101,21 @@ extension View {
     /// never has to find a row; ScrollViewProxy.scrollTo("bottom") before iOS 18.
     var scrollToEnd: (_ animated: Bool) -> Void = { _ in }
 
+    /// The scroll view is in an animated scroll; GOINGTOEND: it is ours, to the end.
+    var animating = false
+    private(set) var goingToEnd = false
+    private var goes = 0
+    /// A jump to a message: the feed no longer follows what arrives.
+    func leaveEnd() { atBottom = false; goes += 1; goingToEnd = false }
+
+    /// The last movements, for testABurstInTheApp ("content/offset", ⇣ at the end).
+    static var trace: [String]?
+    func note(_ c0: CGFloat, _ o0: CGFloat, _ c1: CGFloat, _ o1: CGFloat, _ end: Bool) {
+        guard FeedPosition.trace != nil, c0 != c1 || abs(o0 - o1) > 40 else { return }
+        FeedPosition.trace?.append("\(Int(c1))/\(Int(o1))\(end ? "⇣" : "")\(animating ? "a" : "")")
+        if FeedPosition.trace!.count > 60 { FeedPosition.trace!.removeFirst() }
+    }
+
     /// The person put a finger on the feed since it was last opened at its end: the timed scrolls
     /// that follow an opening stop (they pulled the feed back under the finger for two seconds).
     var userTook = false
@@ -119,9 +134,19 @@ extension View {
     func toEnd(animated: Bool = false, mine: Bool = false) {
         if !mine, moving { LoopWatch.mark("toEnd skipped: the feed is being moved"); return }
         LoopWatch.mark("toEnd begin animated=\(animated)")
+        atBottom = true
+        goes += 1
+        let mark = goes
+        goingToEnd = animated
         scrollToEnd(animated)
         LoopWatch.mark("toEnd end")
-        if !animated { DispatchQueue.main.async { [weak self] in self?.settleAtEnd() } }
+        // a ScrollPosition that already says "bottom" does nothing when asked again: the scroll
+        // view itself is put there, after the glide when there is one
+        DispatchQueue.main.asyncAfter(deadline: .now() + (animated ? 0.5 : 0)) { [weak self] in
+            guard let self, self.goes == mark else { return }
+            self.goingToEnd = false
+            if self.atBottom { self.settleAtEnd() }
+        }
     }
 
     /// The feed's own scroll view (found by `ScrollViewFinder`).
@@ -251,12 +276,13 @@ extension View {
                         content: g.contentSize.height, offset: g.contentOffset.y)
             } action: { old, new in
                 LoopWatch.tick("atBottom")
+                pos.note(old.content, old.offset, new.content, new.offset, new.atEnd)
                 if new.atEnd { pos.atBottom = true; return }
-                // several messages at once make the feed taller before anything can follow them:
-                // that is not someone who left the end (2026-12-23: a burst left the channel on
-                // its oldest rows). Only a finger, or a scroll upwards (a jump), leaves it.
-                if new.content > old.content + 0.5, new.offset >= old.offset - 1, !pos.moving { return }
-                pos.atBottom = false
+                // The end is left by the person (a finger, a tap on the status bar) or by a jump to
+                // a message (`leaveEnd`), never by what the scroll view does by itself: several
+                // messages at once make the feed taller, and SwiftUI then lost its place and
+                // showed the channel's oldest rows (testABurstInTheApp, 2026-12-23).
+                if pos.moving || (pos.animating && !pos.goingToEnd && new.offset < old.offset - 1) { pos.atBottom = false }
             }
         } else {
             self
@@ -273,6 +299,7 @@ extension View {
         if #available(iOS 18, *) {
             self.onScrollPhaseChange { _, phase in
                 pos.userScrolling = phase == .interacting || phase == .decelerating
+                pos.animating = phase == .animating
                 if phase == .interacting { pos.userTook = true }
             }
             .onScrollGeometryChange(for: FeedGeometry.self) { g in
