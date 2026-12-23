@@ -375,7 +375,8 @@ final class MenuShots: XCTestCase {
     func testApplyOpensTheWebPageInsideTheApp() {
         let app = launch("applyweb")
         let done = app.buttons["Done"].firstMatch
-        XCTAssertTrue(done.waitForExistence(timeout: 12), "the web page did not open in Safari's view")
+        // Safari's view is another process: its first start on a fresh simulator takes a while
+        XCTAssertTrue(done.waitForExistence(timeout: 60), "the web page did not open in Safari's view")
         XCTAssertEqual(app.state, .runningForeground, "the app left the front: the page went to another app")
         shot("72-apply-web-page")
         done.tap()
@@ -1063,7 +1064,10 @@ final class MenuShots: XCTestCase {
         app.terminate()
         // everybody's that nobody did yet
         app = open("allopen")
-        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "Everybody · in ")).firstMatch.exists, "the bar of an everybody's to-do nobody did in an open channel is not who · where")
+        // an open channel, nobody did it yet: who · where, no count (CH-130)
+        XCTAssertEqual(app.staticTexts["todo-who-line"].firstMatch.label, "Everybody", "the bar of an everybody's to-do does not start with Everybody")
+        let rest = app.staticTexts["todo-place"].firstMatch.label
+        XCTAssertTrue(rest.contains("in ") && !rest.contains("done"), "the bar of an everybody's to-do nobody did reads \(rest)")
         shot("59g2-todo-everybody-open")
         app.terminate()
         // done

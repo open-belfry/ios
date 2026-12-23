@@ -56,8 +56,6 @@ shot 141j-todo-files todo-files light
 shot 141k-todo-everybody todo-everybody light
 shot 141l-todo-text-dark todo-text dark
 shot 141m-todo-allopen todo-allopen light
-shot 141n-todo-mine todo-mine light
-shot 141o-todo-mine-dark todo-mine dark
 shot 143-member-invite join-member light
 shot 210-og-preview ogpreview light
 shot 211-long-feed longfeed light

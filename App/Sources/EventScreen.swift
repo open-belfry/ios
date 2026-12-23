@@ -548,7 +548,7 @@ struct EventScreenBody: View {
             case "eventup": withAnimation { level = .up }
             // no animation: the picture is taken at a fixed time after launch
             case "eventtiny": level = .up
-            case "eventfull": withAnimation { level = .full }
+            case "eventfull", "applications": withAnimation { level = .full }
             // no animation: the scroll to the links follows at once (the picture is at a fixed time)
             case "eventaddress", "eventqr": level = .full
             case "eventinvite": DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) { invitingPeople = true }
