@@ -226,7 +226,9 @@ struct PlaceLine: View {
     var body: some View {
         let last = model.derive.messages(group.id).last
         let n = model.unread(group.id)
-        HStack(spacing: 12) {
+        // UI-104: the times in one column at the right, at the title's height in every row; the
+        // number of new messages below the time
+        HStack(alignment: .top, spacing: 12) {
             PlaceGlyph(group: group)
             VStack(alignment: .leading, spacing: 2) {
                 GroupTitle(group: group, id: group.id).font(.body.weight(n > 0 ? .semibold : .medium)).foregroundStyle(.primary).lineLimit(1)
@@ -240,9 +242,11 @@ struct PlaceLine: View {
             .lineLimit(1)
             Spacer(minLength: 4)
             VStack(alignment: .trailing, spacing: 4) {
-                if let last { Text(Format.short(last.at)).font(.caption).foregroundStyle(.secondary) }
+                if let last { Text(Format.short(last.at)).font(.caption).foregroundStyle(.secondary).lineLimit(1) }
                 if n > 0 { CountBadge(n: n) }
             }
+            .padding(.top, 2)
+            .fixedSize()
         }
         .accessibilityElement(children: .combine)
     }

@@ -355,8 +355,7 @@ struct ThreadRow: View {
                     if model.sealed.notAllowed, !model.lockedHere(thread.conv) {
                         Image(systemName: "lock.fill").font(.caption2).foregroundStyle(.secondary).accessibilityLabel("This device can't read new messages here yet")
                     }
-                    Spacer()
-                    Text(Format.brief(thread.last.at)).font(.caption).foregroundStyle(.secondary)
+                    Spacer(minLength: 0)
                 }
                 if model.lockedHere(thread.conv) {
                     HStack(spacing: 4) {
@@ -375,9 +374,15 @@ struct ThreadRow: View {
                     Text(oneLine(mail)).font(.subheadline).foregroundStyle(thread.unread > 0 ? .primary : .secondary).lineLimit(1)
                 }
             }
-            if thread.unread > 0 {
-                Circle().fill(Color.brand).frame(width: 10, height: 10).padding(.top, 6).accessibilityLabel("Unread")
+            // UI-104 (Xavier, 22 Dec; board home/messages): the times in one column at the right, with
+            // or without something new; the number of new messages below the time (it was a dot)
+            VStack(alignment: .trailing, spacing: 4) {
+                Text(Format.brief(thread.last.at)).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                    .accessibilityIdentifier("thread-time")
+                if thread.unread > 0 { CountBadge(n: thread.unread).accessibilityIdentifier("thread-count") }
             }
+            .padding(.top, 2)
+            .fixedSize()
         }
         .accessibilityElement(children: .combine)
     }
