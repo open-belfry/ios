@@ -729,6 +729,7 @@ struct RootView: View {
         // read "There is no such event here", run 51296637495)
         case "applications":
             selection = .channel(generalId)
+            model.config.eventApplications = "thread"
             Task { @MainActor in
                 for _ in 0..<80 where model.derive.eventByKey("2026-gwday1") == nil { try? await Task.sleep(nanoseconds: 100_000_000) }
                 try? await Task.sleep(nanoseconds: 500_000_000)

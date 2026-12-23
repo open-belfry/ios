@@ -556,7 +556,8 @@ struct EventScreenBody: View {
             case "eventpeople", "meetingpeople": sub = .people
             case "ticket": showTicket = true
             case "checkin": checkingIn = true
-            case "eventtickets", "eventticket", "eventticketedit", "eventapplyticket": ticketsSheet = true
+            case "eventtickets", "eventticket", "eventticketedit": ticketsSheet = true
+            case "eventapplyticket": getTickets = true
             case "eventrole": openProfile(Demo.signer("ana").pubkey)
             default: break
             }
@@ -855,7 +856,8 @@ struct EventFullPart: View {
                         .padding(.horizontal, 16).padding(.vertical, 5)
                 }
             }
-            if host && !e.remote {
+            // (a belfry with application threads lists them below, each opening its application)
+            if host && !e.remote && model.config.eventApplications != "thread" {
                 let asking = d.eventPeople(e).applications
                 if !asking.isEmpty {
                     PDHeader(text: "Asking · \(asking.count)")

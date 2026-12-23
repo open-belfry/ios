@@ -379,11 +379,14 @@ final class MenuShots: XCTestCase {
         XCTAssertTrue(site.waitForExistence(timeout: 40), "the web page did not open in Safari's view")
         XCTAssertEqual(app.state, .runningForeground, "the app left the front: the page went to another app")
         shot("72-apply-web-page")
+        // its close button is the first of its bar, top left ("Done" before iOS 26, ✕ since)
         let done = app.buttons.matching(NSPredicate(format: "label IN %@", ["Done", "Close"])).firstMatch
-        XCTAssertTrue(done.exists, "Safari's view has no close button")
-        if !done.exists { return }
-        done.tap()
-        XCTAssertTrue(app.descendants(matching: .any).matching(identifier: "composer-field").firstMatch.waitForExistence(timeout: 8), "closing the page did not come back to the app's screen")
+        if done.exists { done.tap() } else { app.coordinate(withNormalizedOffset: CGVector(dx: 0.095, dy: 0.1)).tap() }
+        sleep(2)
+        if site.exists { app.coordinate(withNormalizedOffset: CGVector(dx: 0.095, dy: 0.1)).tap(); sleep(2) }
+        XCTAssertFalse(site.exists, "Safari's view did not close")
+        XCTAssertEqual(app.state, .runningForeground)
+        XCTAssertTrue(app.buttons["composer-add"].firstMatch.waitForExistence(timeout: 8), "closing the page did not come back to the app's screen")
     }
 
     /// The event page's Asking and Earlier rows open an application.
@@ -398,9 +401,10 @@ final class MenuShots: XCTestCase {
     func testApplyButtonOpensTheWebPage() {
         let app = launch("eventapplyticket")
         let apply = app.buttons["Apply"].firstMatch
-        XCTAssertTrue(apply.waitForExistence(timeout: 15), "the demo's ticket by application has no Apply button")
-        if !apply.exists { return }
+        _ = apply.waitForExistence(timeout: 15)
         shot("74a-apply-button")
+        XCTAssertTrue(apply.exists, "the demo's ticket by application has no Apply button")
+        if !apply.exists { return }
         apply.tap()
         let site = safariBar(app)
         XCTAssertTrue(site.waitForExistence(timeout: 40), "Apply did not open the event's web page in Safari's view")
@@ -438,6 +442,9 @@ final class MenuShots: XCTestCase {
         let app = launch("applications")
         let row = app.descendants(matching: .any)["application-row-pod-apply-demo-7c2e"].firstMatch
         for _ in 0..<8 where !(row.exists && row.isHittable) { app.swipeUp(); usleep(600_000) }
+        // the Earlier row too, clear of the screen's foot
+        let last = app.descendants(matching: .any)["application-row-pod-apply-demo-9d41"].firstMatch
+        for _ in 0..<4 where !(last.exists && last.frame.maxY < app.frame.height * 0.8) { app.swipeUp(); usleep(600_000) }
         shot("71b-application-rows")
         XCTAssertTrue(row.waitForExistence(timeout: 8), "the event has no Asking row")
         if !row.exists { return }
