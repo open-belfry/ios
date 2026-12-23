@@ -372,7 +372,9 @@ show the sign-in's code screen / the older-belfry state with made-up values (not
   read: NEVER share one between threads, hand over a frozen copy. A new cache goes into
   `init(frozen:)` and `carry`. On the main thread one is built only for my own action (the outbox
   changed) or a changed context; a `version` bump alone (a read mark…) reuses it. The menu is
-  built only while it is open.
+  built only while it is open. The screens are therefore always a little BEHIND the log: what
+  decides about encryption reads the log itself, at the moment of the send (`EncEngine.freshen`,
+  and `writeMode` again right before a clear publish). Never decide it from `model.derive`.
 - Nothing has run on a device or against a real belfry (see PARITY.md). The UI has no XCTest
   (only the core); screenshots are the check.
 - Day and time labels in the channel line are fixed English / 24 h (as Android).

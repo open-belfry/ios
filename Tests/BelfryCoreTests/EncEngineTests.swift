@@ -161,6 +161,34 @@ final class EncEngineTests: XCTestCase {
         XCTAssertEqual(enc.devices(v.str("belfry")!), .service, "the belfry key is its own device")
     }
 
+    /// The screens' snapshot comes later than the log (it is built in the background): "private" and
+    /// a removal that arrived meanwhile count at the moment of a send all the same.
+    func testASendNeverWaitsForTheScreens() throws {
+        let (e, enc) = try samOn()
+        let g = "pod-garden-1a2b", relay = String(repeating: "f", count: 64)
+        let sam = K["sam"]!, lina = K["lina"]!
+        var n = 0
+        func ev(_ kind: Int, _ at: Int, _ tags: [Tag]) -> NostrEvent {
+            n += 1
+            return NostrEvent(id: String(format: "%064x", 9000 + n), pubkey: relay, createdAt: at, kind: kind, tags: tags, content: "")
+        }
+        _ = e.add([ev(39000, 10, [["d", g], ["name", "Garden"], ["open"]]), ev(39002, 10, [["d", g], ["p", sam], ["p", lina]])], verify: false)
+        let ctx = WorldContext(me: sam), old = Derive(events: e.snapshot(), context: ctx), oldData = e.dataVersion
+        enc.setWorld(from: old, data: oldData, answered: [])
+        let post = EventTemplate(kind: 9, content: "x", tags: [["h", g]], createdAt: 0)
+        XCTAssertEqual(enc.groupMode(post), .plain, "an open group")
+        // both arrive; no screen has caught up
+        _ = e.add([ev(9002, 20, [["h", g], ["name", "Garden"], ["private"], ["closed"]]), ev(9001, 21, [["h", g], ["p", lina]])], verify: false)
+        XCTAssertEqual(enc.groupMode(post), .enc, "sent in clear on an older snapshot")
+        XCTAssertTrue(enc.groupEncrypts(g))
+        XCTAssertEqual(enc.membersNow(g), [sam], "the removed person still counts")
+        XCTAssertEqual(enc.privateGroups(), [g])
+        // the held job lands late, with the older snapshot: it takes nothing back
+        enc.setWorld(from: old, data: oldData, answered: [])
+        XCTAssertEqual(enc.groupMode(post), .enc, "an older snapshot made the group clear again")
+        XCTAssertEqual(enc.membersNow(g), [sam])
+    }
+
     /// The review's P1-2 (the web's groupWriteMode): private → encrypted; known open → plain; not
     /// known yet → waits; §16.9's kinds plain; no engine with format 3 seen → waits.
     func testGroupWriteMode() throws {

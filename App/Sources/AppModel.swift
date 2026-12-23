@@ -373,9 +373,7 @@ final class AppModel: ObservableObject {
     private var cachedDerive: (Int, Int, Derive)?
     /// The engine, its data version and the time of `cachedDerive`.
     private var deriveKey: (engine: SyncEngine?, data: Int, at: Date)?
-    private var preparing = false
-    private var prepareAgain = false
-    private static let snapshots = DispatchQueue(label: "belfry.snapshots", qos: .userInitiated)
+    private let line = SnapshotLine()
     private var cachedGroups: (Int, Int, [BelfryCore.Group])?
     private var cachedProfiles: (Int, Int, [String: Profile])?
     var mailNamesCache: (version: Int, outbox: Int, map: [String: String])?
@@ -526,7 +524,7 @@ final class AppModel: ObservableObject {
         // the same log and the same context (a read mark, a setting of this phone…): the same
         // snapshot. Not past ten minutes or midnight: some views are about today and now.
         // While the next one is being built, a redraw keeps this one: the new events come with it.
-        if let c = cachedDerive, let k = deriveKey, k.engine === engine, k.data == data || (preparing && c.1 == ev), c.2.ctx == ctx,
+        if let c = cachedDerive, let k = deriveKey, k.engine === engine, k.data == data || (line.building && c.1 == ev), c.2.ctx == ctx,
            Date().timeIntervalSince(k.at) < 600, Calendar.current.isDate(k.at, inSameDayAs: Date()) {
             return install(c.2, ev: ev, data: k.data, at: k.at)
         }
@@ -537,12 +535,15 @@ final class AppModel: ObservableObject {
         return install(d, ev: ev, data: data, at: Date())
     }
 
+    /// The data version `derive` was built from.
+    var deriveData: Int { deriveKey?.data ?? -1 }
+
     @discardableResult private func install(_ d: Derive, ev: Int, data: Int, at: Date) -> Derive {
         cachedDerive = (version, ev, d)
         deriveKey = (engine, data, at)
         // format 3: the engine's view of the groups follows every snapshot
         updateGuestSession(d)
-        if encEngine != nil { updateEncWorld(d) }
+        if encEngine != nil { updateEncWorld(d, data: data) }
         // nothing is queued for an archived or deleted group (SPEC 19.30)
         engine?.setLocked(d.lockedGroups)
         return d
@@ -552,31 +553,20 @@ final class AppModel: ObservableObject {
     /// one, then the screens change once. One at a time; what arrives meanwhile makes one more.
     private func prepareNext() {
         guard let engine else { bumped(); return }
-        if preparing { prepareAgain = true; return }
-        preparing = true
-        prepareAgain = false
         let ev = engine.outboxVersion, data = engine.dataVersion, ctx = worldContext()
-        let job = SnapshotJob(prev: cachedDerive.map { Derive(frozen: $0.2) })
         let channels = [visibleChannel].compactMap { $0 }
-        AppModel.snapshots.async { [weak self] in
-            job.next = Derive.prepared(events: engine.snapshot(), context: ctx, after: job.prev, channels: channels)
-            DispatchQueue.main.async {
-                guard let self else { return }
-                self.preparing = false
-                guard self.engine === engine else { return }
-                // still true now (nothing of mine was queued, the context is the same): used as it
-                // is; else `derive` builds one the direct way. DATA is from before the snapshot was
-                // taken: at worst it reads as changed once more.
-                if engine.outboxVersion == ev, self.worldContext() == ctx, let d = job.next {
-                    self.version += 1
-                    self.install(d, ev: ev, data: data, at: Date())
-                    self.afterChange()
-                } else {
-                    self.bumped()
-                }
-                if self.prepareAgain { self.changed() }
-            }
-        }
+        // a frozen copy, and only when a job really starts
+        let prev = line.building ? nil : cachedDerive.map { Derive(frozen: $0.2) }
+        line.run({ Derive.prepared(events: engine.snapshot(), context: ctx, after: prev, channels: channels) }, done: { [weak self] d in
+            guard let self, self.engine === engine else { return }
+            // still true now (nothing of mine was queued, the context is the same): used as it is;
+            // else `derive` builds one the direct way. DATA is from before the snapshot was taken:
+            // at worst it reads as changed once more.
+            guard engine.outboxVersion == ev, self.worldContext() == ctx else { self.bumped(); return }
+            self.version += 1
+            self.install(d, ev: ev, data: data, at: Date())
+            self.afterChange()
+        }, again: { [weak self] in self?.changed() })
     }
 
     private func bumped() { version += 1; afterChange() }
@@ -1699,12 +1689,4 @@ extension AppModel {
         if storedDirectory?.contains(where: { $0.pubkey == pk || $0.agents.contains { $0.pubkey == pk } }) == true { return true }
         return d.groups().contains { $0.members.contains(pk) || $0.admins.contains(pk) }
     }
-}
-
-/// A snapshot on its way between the main thread and the one that builds it: PREV is a frozen
-/// copy nobody else reads, NEXT is handed over once and never touched again over there.
-private final class SnapshotJob: @unchecked Sendable {
-    let prev: Derive?
-    var next: Derive?
-    init(prev: Derive?) { self.prev = prev }
 }

@@ -46,7 +46,7 @@ extension AppModel {
             }
             Task { @MainActor in self?.version += 1; self?.refreshSealed() }
         }
-        updateEncWorld(derive)
+        updateEncWorld(derive, data: deriveData)
         e.refreshFilters()
         encNews()
         // the sessions (names, how many chat devices: §17.4) and the removed check (§16.6)
@@ -103,18 +103,12 @@ extension AppModel {
         }
     }
 
-    func updateEncWorld(_ d: Derive) {
+    /// The screens' snapshot, for the encryption engine; it reads the log again by itself before
+    /// it encrypts or sends anything (`EncEngine.freshen`). DATA: the data version D was built from.
+    func updateEncWorld(_ d: Derive, data: Int) {
         guard let enc = encEngine else { return }
-        var privateIds = Set<String>(), members = [String: Set<String>](), known = Set<String>()
-        for g in d.allGroups() {
-            if g.named || !g.metaExtra.isEmpty { known.insert(g.id) }
-            if g.isPod && g.isPrivate { privateIds.insert(g.id); members[g.id] = g.members }
-        }
-        let guests = Set(kinds.filter { $0.value == "guest" }.map(\.key))
         // the register's answer about guests: here once asked for the keys that came by links
-        let answered = whoisAnswered
-        let unanswered = Set(d.guestJoinKeys.filter { kinds[$0] == nil && !answered.contains($0) && $0 != me })
-        enc.setWorld(EncEngine.World(privateIds: privateIds, members: members, guests: guests, known: known, unanswered: unanswered))
+        enc.setWorld(from: d, data: data, answered: whoisAnswered)
         enc.setConfigFormat(config.encryptedFormat)
         enc.setPartners(dms?.threads().flatMap { MailThreads.peers($0.conv) }.filter { $0 != me && isHex64($0) } ?? [])
     }
@@ -123,7 +117,7 @@ extension AppModel {
     /// the store, direct messages processed immediately without blocking on slow catch-up or HTTP.
     func encNews() {
         guard let enc = encEngine, let e = engine else { ensureEnc(); return }
-        updateEncWorld(derive)
+        updateEncWorld(derive, data: deriveData)
         // catch-up and removed-device check run independently so live 8572 DMs and receipts open at once
         let d = dms
         Task.detached { [weak self] in

@@ -89,6 +89,41 @@ final class PerformanceTests: XCTestCase {
     }
 }
 
+final class SnapshotLineTests: XCTestCase {
+    private func engine() throws -> SyncEngine {
+        SyncEngine(config: .defaults(domain: "example.org"), db: try Database.memory(), signer: try LocalSigner(secret: Keys.generateSecret()),
+                   localOnly: true, attachmentsDir: URL(fileURLWithPath: NSTemporaryDirectory()))
+    }
+
+    /// The account changes while a snapshot of the old one is being built: it is dropped, and what
+    /// the new account asked for meanwhile is built, without waiting for its next event.
+    @MainActor func testAnotherAccountMeanwhile() throws {
+        let a = try engine(), b = try engine()
+        let line = SnapshotLine()
+        let hold = DispatchSemaphore(value: 0)
+        var current = a, shown = [String](), builds = 0
+        let landed = expectation(description: "the new account's snapshot")
+        func ask(_ e: SyncEngine) {
+            let ctx = WorldContext(me: e.me), first = e === a
+            line.run({ if first { hold.wait() }; return Derive.prepared(events: e.snapshot(), context: ctx, after: nil, channels: []) }, done: { d in
+                builds += 1
+                guard current === e else { return }
+                shown.append(d.me)
+                landed.fulfill()
+            }, again: { ask(current) })
+        }
+        ask(a)
+        current = b
+        ask(b); ask(b) // asked twice while the old one is held open: one more, not two
+        XCTAssertTrue(line.building)
+        hold.signal()
+        wait(for: [landed], timeout: 20)
+        XCTAssertEqual(shown, [b.me])
+        XCTAssertEqual(builds, 2)
+        XCTAssertFalse(line.building)
+    }
+}
+
 final class CarryTests: XCTestCase {
     /// The next snapshot built on another thread while this one is being read: the same views as
     /// one built from scratch, and what the main thread then asks is only looked up.

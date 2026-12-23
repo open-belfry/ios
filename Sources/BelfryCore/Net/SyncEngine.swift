@@ -330,6 +330,8 @@ public final class SyncEngine: @unchecked Sendable {
         let ev = try await signer.sign(template)
         if !localOnly {
             guard online else { throw BelfryError.relay("timeout: offline") }
+            // signing can take seconds (a remote signer): still clear now?
+            if d.target == .groups, writeMode(template) != .plain { throw BelfryError.relay("timeout: encryption isn’t ready on this device yet") }
             try await publish(d.target, ev)
         }
         lock.lock(); outboxVersion += 1; lock.unlock() // my own action: shown at once
@@ -796,6 +798,9 @@ public final class SyncEngine: @unchecked Sendable {
             synthesizeRelayEvents(ev)
             return ev
         }
+        // decided before the uploads and the signature, which can take minutes: a group that became
+        // private meanwhile never gets it in clear; the next try encrypts it, files included
+        if item.target == .groups, writeMode(template) != .plain { throw BelfryError.relay(SyncEngine.encHold) }
         try await publish(item.target, ev, step: step)
         return ev
     }

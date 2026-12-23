@@ -112,13 +112,61 @@ public final class EncEngine: @unchecked Sendable {
         public init(privateIds: Set<String> = [], members: [String: Set<String>] = [:], guests: Set<String> = [], known: Set<String> = [], unanswered: Set<String> = []) {
             self.privateIds = privateIds; self.members = members; self.guests = guests; self.known = known; self.unanswered = unanswered
         }
+        /// The groups, their members and the guests of a snapshot. ANSWERED: the keys the register
+        /// was asked about.
+        public static func of(_ d: Derive, answered: Set<String>) -> World {
+            var w = World()
+            for g in d.allGroups() {
+                if g.named || !g.metaExtra.isEmpty { w.known.insert(g.id) }
+                if g.isPod && g.isPrivate { w.privateIds.insert(g.id); w.members[g.id] = g.members }
+            }
+            let kinds = d.ctx.kinds
+            w.guests = Set(kinds.filter { $0.value == "guest" }.map(\.key))
+            w.unanswered = Set(d.guestJoinKeys.filter { kinds[$0] == nil && !answered.contains($0) && $0 != d.me })
+            return w
+        }
     }
     private var world = World()
-    public func setWorld(_ w: World) {
-        lock.lock(); let changed = w.privateIds != world.privateIds; world = w; lock.unlock()
+    /// The engine's data version `world` was read from, and what is needed to read it again
+    /// (`freshen`): nil when it was given without them (tests).
+    private var worldData = -1
+    private var worldFrom: (ctx: WorldContext, answered: Set<String>)?
+    /// Recursive: a changed world asks for new filters, which read the world again.
+    private let freshening = NSRecursiveLock()
+
+    /// DATA: the engine's data version D was built from. An older one than what this engine read
+    /// by itself since never takes a group's privacy or members back.
+    public func setWorld(from d: Derive, data: Int, answered: Set<String>) {
+        var w = World.of(d, answered: answered)
+        let changed = lock.withLock { () -> Bool in
+            worldFrom = (d.ctx, answered)
+            if data < worldData { w.privateIds = world.privateIds; w.members = world.members; w.known = world.known; w.unanswered.formUnion(world.unanswered.subtracting(answered)) }
+            else { worldData = data }
+            let changed = w.privateIds != world.privateIds
+            world = w
+            return changed
+        }
         if changed { engine.refreshFilters(.groups) }
     }
-    public func isPrivate(_ h: String) -> Bool { lock.withLock { world.privateIds.contains(h) } }
+
+    /// Before anything is encrypted, sent in clear, or a key is made or shared: the groups as the
+    /// log has them NOW, read here, on the thread that sends. Never as of the last redraw: the
+    /// screens' snapshot is built in the background and comes later (the lead, 2026-12-23).
+    func freshen() {
+        let v = engine.dataVersion
+        guard lock.withLock({ worldFrom != nil && worldData < v }) else { return }
+        freshening.lock(); defer { freshening.unlock() }
+        // another thread may have done it while this one waited
+        guard let from = lock.withLock({ worldData < v ? worldFrom : nil }) else { return }
+        let data = engine.dataVersion
+        setWorld(from: Derive(events: engine.snapshot(), context: from.ctx), data: data, answered: from.answered)
+    }
+    public func setWorld(_ w: World) {
+        lock.lock(); let changed = w.privateIds != world.privateIds; world = w; worldFrom = nil; lock.unlock()
+        if changed { engine.refreshFilters(.groups) }
+    }
+    public func isPrivate(_ h: String) -> Bool { freshen(); return lock.withLock { world.privateIds.contains(h) } }
+    func membersNow(_ h: String) -> Set<String>? { freshen(); return lock.withLock { world.members[h] } }
     /// §26: private now, or ever encrypted on this device (a key of the group seen here).
     public func encryptedGroup(_ h: String) -> Bool { lock.withLock { world.privateIds.contains(h) || convs["g:" + h] != nil } }
 
@@ -128,6 +176,7 @@ public final class EncEngine: @unchecked Sendable {
     public func groupMode(_ t: EventTemplate) -> SyncEngine.GroupMode {
         guard let h = t.tags.first(where: { $0.count > 1 && $0[0] == "h" })?[1], !h.isEmpty else { return .plain }
         if t.kind == Enc.key || t.kind == Enc.msg || clearInGroup(kind: t.kind, pubkey: me, tags: t.tags) { return .plain }
+        freshen()
         let (here, priv, known) = lock.withLock { (convs["g:" + h] != nil, world.privateIds.contains(h), world.known.contains(h)) }
         if here { return .enc }
         if formatNow == 3 { return priv ? .enc : known ? .plain : .hold }
@@ -135,7 +184,7 @@ public final class EncEngine: @unchecked Sendable {
         return .plain
     }
     func isGuest(_ a: String) -> Bool { lock.withLock { world.guests.contains(a) } }
-    func privateGroups() -> [String] { lock.withLock { world.privateIds.filter { world.members[$0]?.contains(me) == true }.sorted() } }
+    func privateGroups() -> [String] { freshen(); return lock.withLock { world.privateIds.filter { world.members[$0]?.contains(me) == true }.sorted() } }
     public var onKeys: (() -> Void)?
     public var onV1Secrets: (([(lb: String, secret: String)]) -> Void)?
     public var v1Provider: () -> [(lb: String, secret: String)] = { [] }
@@ -486,6 +535,7 @@ public final class EncEngine: @unchecked Sendable {
     public func encrypt(_ rumor: NostrEvent, people: [String], receipt: Bool = false, silentFor: ((String) -> Bool)? = nil) async throws -> (events: [NostrEvent], missing: [String])? {
         let m = me
         let all = Array(Set([m] + people)).sorted()
+        freshen()
         if lock.withLock({ all.contains(where: world.unanswered.contains) }) { throw Held.noList(nil) }
         if all.contains(where: { isGuest($0) }) { if await neverEncrypted(Enc.peopleId(all)) { return nil }; throw Held.guest }
         guard Enc.peopleOf(rumor) == Enc.peopleId(all) else { throw Enc.Failure.notAMessage }
@@ -550,6 +600,7 @@ public final class EncEngine: @unchecked Sendable {
         let all = Array(Set([m] + people)).sorted()
         let others = all.filter { $0 != m }
         guard !others.isEmpty, rumor.kind == Typing.kind, Enc.peopleOf(rumor) == Enc.peopleId(all) else { return nil }
+        freshen()
         if lock.withLock({ all.contains(where: world.unanswered.contains) }) { return nil }
         guard listedHere() == .yes else { return nil }
         var per = [(account: String, id: String)]()
@@ -575,7 +626,7 @@ public final class EncEngine: @unchecked Sendable {
     public func typingForGroup(_ h: String, rumor: NostrEvent) -> EventTemplate? {
         guard rumor.kind == Typing.kind, groupEncrypts(h), listedHere() == .yes else { return nil }
         if AppGroups.isAppGroup(h) { return nil }
-        guard let members = lock.withLock({ world.members[h] }), members.contains(me) else { return nil }
+        guard let members = membersNow(h), members.contains(me) else { return nil }
         var devs = [String]()
         for a in members.sorted() {
             switch devices(a) {

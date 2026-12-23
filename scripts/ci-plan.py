@@ -39,7 +39,7 @@ MAP = [
     (r"App/Sources/(TodoScreen|TodoMoveUI|AppModel\+Due|AssignUI)", "todo.*|mytodos", "testTodoAssign testTodoEditByAnyone testTodoOneList testTodoAddFile testTodoMineButtons testTodoMove"),
     (r"App/Sources/ConvTodosUI", "todos|dmtodos.*|profiletodos.*", "testTodoAssign testTodoEverybodyAtOnce"),
     (r"App/Sources/PersonalTodosUI", "mytodos.*|e3notes", ""),
-    (r"App/Sources/(TownDrawer|Tabs)", ".*drawer|home|town|calendar|groups|messagestab", "testNativeTabBar testTownOpensAtEnd testDrawerSwipe testMenuRows testHomeDrawer testCalendarAndGroupsDrawer"),
+    (r"App/Sources/(TownDrawer|Tabs)", ".*drawer|home|town|calendar|groups|messagestab", "testNativeTabBar testGuestTabBar testTownOpensAtEnd testDrawerSwipe testMenuRows testHomeDrawer testCalendarAndGroupsDrawer"),
     (r"App/Sources/(Nav2UI|AppModel\+Nav)", "bellsheet|belleverything|addchannel.*|channelpreview|channelpin|member-channelpin|.*drawer|messagestab|feed", "testDrawerSwipe"),
     (r"App/Sources/(HomeView|AppModel\+Home)", "home|homedrawer|guest-home|guest-applied|mytodos", "testHomeDrawer"),
     (r"App/Sources/TodayHeader", "home|today.*", "testTodayMenu testTodayMenu2"),

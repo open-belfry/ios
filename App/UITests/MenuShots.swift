@@ -533,6 +533,19 @@ final class MenuShots: XCTestCase {
         shot("56e-today-menu2")
     }
 
+    /// A guest has three places: Today, Calendar, Town.
+    func testGuestTabBar() {
+        let app = XCUIApplication()
+        app.launchArguments = ["-demo", "-guest", "home"]
+        app.launch()
+        let bar = app.tabBars.firstMatch
+        XCTAssertTrue(bar.waitForExistence(timeout: 20), "no system tab bar")
+        sleep(3)
+        shot("75e-guest-bar")
+        for t in ["Today", "Calendar", "Town"] { XCTAssertTrue(bar.buttons[t].firstMatch.exists, "a guest has no \(t)") }
+        for t in ["Messages", "Groups"] { XCTAssertFalse(bar.buttons[t].firstMatch.exists, "a guest has \(t)") }
+    }
+
     /// The bar is the system's: every place opens by its tab, comes back as it was left, a pushed
     /// screen covers the bar, and the menu opens and closes around it.
     func testNativeTabBar() {
@@ -545,6 +558,12 @@ final class MenuShots: XCTestCase {
             XCTAssertTrue(bar.buttons[t].firstMatch.isSelected, "\(t) is not the selected place")
             shot("75-tab-\(t.lowercased())")
         }
+        // the counts (the demo has news in both): Messages and Groups, never Town
+        func count(_ t: String) -> String { let b = bar.buttons[t].firstMatch; return "\(b.value as? String ?? "") \(b.label)" }
+        func hasNumber(_ s: String) -> Bool { s.rangeOfCharacter(from: .decimalDigits) != nil }
+        XCTAssertTrue(hasNumber(count("Messages")), "no count on Messages: \(count("Messages"))")
+        XCTAssertFalse(hasNumber(count("Town")), "a count on Town: \(count("Town"))")
+        print("bar: Messages [\(count("Messages"))] Groups [\(count("Groups"))] Calendar [\(count("Calendar"))]")
         // the menu, then closed again: the bar answers
         app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Menu")).firstMatch.tap()
         sleep(1)
