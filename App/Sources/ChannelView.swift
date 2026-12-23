@@ -582,7 +582,7 @@ struct ChannelView: View {
         case "members", "membersinvitech": DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { place = .members }
         case "todos", "todo", "todoassign": DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { place = .todos }
         case "photos": DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { place = .photos }
-        case "files", "filesimages": DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { place = .files }
+        case "files", "filesimages", "filesfiles": DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { place = .files }
         case "log": DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { place = .log }
         case "grouptags", "grouptagstyping": DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { place = .settings }
         case "chsettings", "chsettingsend", "chvisibility", "chpublic", "channelpin": DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { place = .settings }

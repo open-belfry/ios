@@ -302,7 +302,7 @@ final class MenuShots: XCTestCase {
         let files = app.descendants(matching: .any)["pd-files"].firstMatch
         XCTAssertTrue(files.waitForExistence(timeout: 6), "the menu has no Files row")
         files.tap()
-        XCTAssertTrue(app.descendants(matching: .any)["files-chip-all"].firstMatch.waitForExistence(timeout: 6), "Files did not open")
+        XCTAssertTrue(app.descendants(matching: .any)["files-chip-images"].firstMatch.waitForExistence(timeout: 6), "Files did not open")
         shot("62-files-from-menu")
         app.navigationBars.buttons.element(boundBy: 0).tap()
         sleep(2)
@@ -311,7 +311,7 @@ final class MenuShots: XCTestCase {
         shot("62b-menu-still-open")
         // and it still works: the same row opens Files again
         again.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.5)).tap()
-        XCTAssertTrue(app.descendants(matching: .any)["files-chip-all"].firstMatch.waitForExistence(timeout: 6), "back from Files: the menu's rows do not answer")
+        XCTAssertTrue(app.descendants(matching: .any)["files-chip-images"].firstMatch.waitForExistence(timeout: 6), "back from Files: the menu's rows do not answer")
         // channels/files-large: a picture opens large with "3 of 24", not the page dots
         let picture = app.descendants(matching: .any)["files-grid"].firstMatch
         XCTAssertTrue(picture.waitForExistence(timeout: 5), "Files has no grid of pictures")

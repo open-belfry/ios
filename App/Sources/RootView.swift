@@ -683,7 +683,7 @@ struct RootView: View {
         // by role but the demo's steward edits
         case "chsettingsend": selection = .channel("garden-3f2a")
         // files: #website holds pictures of four shapes and a PDF (CH-122)
-        case "website", "websitethread", "notify", "chvisibility", "chpublic", "files", "filesimages": selection = .channel("website")
+        case "website", "websitethread", "notify", "chvisibility", "chpublic", "files", "filesimages", "filesfiles": selection = .channel("website")
         case "reqclose", "reqcloseconfirm", "waitingsheet": selection = .channel("requests")
         // UI-100 / PRIV-54: the tall field in a published channel (focused, with lines, its sheet)
         case "publicline", "publiclines", "publicsheet", "publicchannel", "publiclong": selection = .channel("repair-cafe-91bc")

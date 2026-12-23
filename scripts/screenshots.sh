@@ -523,6 +523,7 @@ shot 26-members members light
 shot 27-todos todos light
 shot 28-files files light
 shot 28b-files-images filesimages light
+shot 28c-files-files filesfiles light
 shot 28c-files-dark files dark
 shot 31-all-events events light
 shot 32-event-host eventhost light
