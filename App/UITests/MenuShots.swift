@@ -369,6 +369,20 @@ final class MenuShots: XCTestCase {
         XCTAssertTrue(missing.label.contains("Hasn't answered 1 question"))
     }
 
+    /// The event page's Asking and Earlier rows open an application.
+    func testApplicationRows() {
+        let app = launch("applications")
+        let row = app.descendants(matching: .any)["application-row-pod-apply-demo-7c2e"].firstMatch
+        for _ in 0..<8 where !(row.exists && row.isHittable) { app.swipeUp(); usleep(600_000) }
+        XCTAssertTrue(row.waitForExistence(timeout: 8), "the event has no Asking row")
+        XCTAssertTrue(row.label.contains("Lena Fischer") && row.label.contains("Answers sent"), row.label)
+        XCTAssertTrue(app.descendants(matching: .any)["application-row-pod-apply-demo-9d41"].firstMatch.label.contains("Declined"))
+        shot("71b-application-rows")
+        row.tap()
+        XCTAssertTrue(app.descendants(matching: .any)["application-screen"].firstMatch.waitForExistence(timeout: 8), "the row did not open the application")
+        XCTAssertTrue(app.descendants(matching: .any)["application-answer-food"].firstMatch.label.contains("Vegetarian"))
+    }
+
     /// CH-128: one "Reachable by e-mail" switch in a channel's Settings; off: no address, nothing
     /// else about e-mail.
     func testReachableByEmail() {

@@ -7,7 +7,7 @@ import BelfryCore
 // hosts' key when it has an entry in it. It never makes, wraps or rotates a key here, and deciding
 // (Approve / Decline) is not on this screen yet.
 
-struct ApplicationRoute: Hashable { let thread: String }
+struct ApplicationRoute: Hashable, Identifiable { let thread: String; var id: String { thread } }
 
 /// What is kept of one application (per account, with the rest of the cache): the belfry's record,
 /// the questions, and the applicant's newest answers once this phone has opened them.
@@ -83,6 +83,100 @@ extension AppModel {
         }
         keep(key, r)
         return r
+    }
+}
+
+/// One row of the event's Asking / Earlier lists: the belfry's record of a thread (an application,
+/// or a holder: a ticket and no application). Never an answer.
+struct ApplicationRow: Codable, Equatable, Identifiable {
+    var thread: String
+    var pubkey: String?
+    var name: String?
+    var state: String?
+    var holder = false
+    var sent = false
+    var id: String { thread }
+    var earlier: Bool { state == "declined" || state == "withdrawn" }
+    /// "Asking", "Answers sent", "Approved, not paid yet · Answers sent", "Holds a ticket".
+    var line: String {
+        let words = [state.flatMap { $0 == "pending" ? nil : ApplicationWords.states[$0] }, sent ? "Answers sent" : nil].compactMap { $0 }
+        return words.isEmpty ? (holder ? "Holds a ticket" : "Asking") : words.joined(separator: " · ")
+    }
+}
+
+extension AppModel {
+    /// The threads of an event I host, from the belfry (applications, holders, earlier); kept per
+    /// account. Also names their groups (EV-94). Nil: no answer and nothing kept.
+    @MainActor func loadApplications(_ e: CalEvent) async -> [ApplicationRow]? {
+        let key = "applications:" + e.d
+        if isDemo { return DemoApplication.rows(self, e) }
+        let had = kept(key, as: [ApplicationRow].self)
+        guard e.hosts.contains(me), !guestReading else { return nil }
+        let path = e.link.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? e.link
+        guard let a = try? await api.signed(config.apiBase + "/events/" + path + "/applications"), a.ok else { return had }
+        var rows = [ApplicationRow](), found = appGroups
+        for k in ["applications", "holders", "earlier"] {
+            for case let x as [String: Any] in a.body?[k] as? [Any] ?? [] {
+                guard let t = x["thread"] as? String, AppGroups.isThread(t), !rows.contains(where: { $0.thread == t }) else { continue }
+                found.merge(AppGroups.take(x, mine: false, me: me, event: (d: e.d, link: e.link, title: e.title), known: found)) { _, new in new }
+                rows.append(ApplicationRow(thread: t, pubkey: (x["pubkey"] as? String).flatMap { isHex64($0) ? $0 : nil },
+                                           name: ((x["person"] as? [String: Any])?["name"] as? String).map { String($0.prefix(100)) },
+                                           state: (x["state"] as? String).flatMap { ApplicationWords.states[$0] == nil ? nil : $0 },
+                                           holder: (x["kind"] as? String) == "holder" || k == "holders",
+                                           sent: !(x["answers_sent_at"] == nil || x["answers_sent_at"] is NSNull)))
+            }
+        }
+        keep(key, rows)
+        if found != appGroups { appGroups = found; engine?.db.set(AppModel.appGroupsKey, found); version += 1 }
+        return rows
+    }
+}
+
+/// The event page's "Asking · N" and "Earlier" for its hosts, where the belfry keeps applications
+/// as threads: each row opens that person's application (no buttons on rows, as on the web).
+struct ApplicationRows: View {
+    @EnvironmentObject var model: AppModel
+    let e: CalEvent
+    @State private var rows: [ApplicationRow]?
+    @State private var open: ApplicationRoute?
+
+    var body: some View {
+        let all = rows ?? []
+        let asking = all.filter { !$0.earlier }, earlier = all.filter { $0.earlier }
+        VStack(spacing: 0) {
+            if !asking.isEmpty {
+                PDHeader(text: "Asking · \(asking.count)")
+                ForEach(asking) { row($0) }
+            }
+            if !earlier.isEmpty {
+                PDHeader(text: "Earlier")
+                ForEach(earlier) { row($0) }
+            }
+        }
+        .navigationDestination(item: $open) { r in ApplicationScreen(thread: r.thread) }
+        .task(id: e.d) {
+            if rows == nil, !model.isDemo { rows = model.kept("applications:" + e.d, as: [ApplicationRow].self) }
+            if let got = await model.loadApplications(e) { rows = got }
+        }
+    }
+
+    private func row(_ r: ApplicationRow) -> some View {
+        let name = r.pubkey.flatMap { model.profiles[$0] != nil ? model.name($0) : nil } ?? (r.name ?? "").jsTrim()
+        return Button { open = ApplicationRoute(thread: r.thread) } label: {
+            HStack(spacing: 12) {
+                if let pk = r.pubkey { Avatar(pubkey: pk, size: 36) }
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(name.isEmpty ? "Someone" : name).font(.body.weight(.medium)).foregroundStyle(.primary).lineLimit(1)
+                    Text(r.line).font(.subheadline).foregroundStyle(.secondary).lineLimit(1)
+                }
+                Spacer(minLength: 8)
+                Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(.tertiary)
+            }
+            .padding(.horizontal, 16).padding(.vertical, 6)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityIdentifier("application-row-" + r.thread)
     }
 }
 
@@ -179,8 +273,19 @@ enum DemoApplication {
     static func tag(_ id: String, _ type: String, _ label: String, _ options: String, _ render: String, _ required: Bool) -> Tag {
         ["field", id, type, label, options, "{\"renderElement\":\"\(render)\",\"required\":\(required)}"]
     }
+    static let earlier = "pod-apply-demo-9d41"
+    static let lena = String(repeating: "c", count: 64), noor = String(repeating: "d", count: 64)
+    /// The demo's two threads on the garden work day: one asking, one declined earlier.
+    @MainActor static func rows(_ model: AppModel, _ e: CalEvent) -> [ApplicationRow]? {
+        guard e.hosts.contains(model.me), e.link == "2026-gwday1" || e.d == "2026-gwday1" else { return nil }
+        model.appGroups[thread] = AppGroup(kind: .thread, d: e.d, link: e.link, title: e.title, applicant: lena, person: "Lena Fischer")
+        model.appGroups[earlier] = AppGroup(kind: .thread, d: e.d, link: e.link, title: e.title, applicant: noor, person: "Noor Haddad")
+        return [ApplicationRow(thread: thread, pubkey: lena, name: "Lena Fischer", state: "pending", sent: true),
+                ApplicationRow(thread: earlier, pubkey: noor, name: "Noor Haddad", state: "declined")]
+    }
     @MainActor static func read(_ model: AppModel, _ thread: String) -> ApplicationRead? {
         guard let e = model.hostsEvent(of: thread), let who = model.appGroups[thread]?.applicant else { return nil }
+        if thread == earlier { return ApplicationRead(state: "declined", applicant: who, read: true) }
         let form = NostrEvent(id: String(repeating: "f", count: 64), pubkey: model.me, createdAt: 1_799_000_000, kind: Forms.form, tags: [
             ["d", e.d],
             tag("bring", "text", "What will you bring?", "[]", "shortText", true),

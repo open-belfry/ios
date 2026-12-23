@@ -724,7 +724,7 @@ struct RootView: View {
             DispatchQueue.main.asyncAfter(deadline: .now() + 2) { path.append(PlaceRoute.channels) }
         case "proposal", "proposalup", "proposalfull": selection = .channel("prop-quiet-hours-after-22-00-7f3a2b")
         case "events": selection = .events
-        case "eventhost", "eventtickets", "eventticket", "eventticketedit":
+        case "eventhost", "eventtickets", "eventticket", "eventticketedit", "applications":
             selection = .channel(generalId)
             DispatchQueue.main.asyncAfter(deadline: .now() + 2) { model.openEvent = "2026-gwday1" }
         // discount codes (EV-73): the garden work day Sam hosts; EventScreen and CodesUI open the rest
@@ -739,7 +739,7 @@ struct RootView: View {
                 try? await Task.sleep(nanoseconds: 300_000_000)
                 guard let e = model.derive.eventByKey("2026-gwday1") else { return }
                 model.appGroups[DemoApplication.thread] = AppGroup(kind: .thread, d: e.d, link: e.link, title: e.title,
-                                                                   applicant: String(repeating: "c", count: 64), person: "Lena Fischer")
+                                                                   applicant: DemoApplication.lena, person: "Lena Fischer")
                 push(ApplicationRoute(thread: DemoApplication.thread))
             }
         case "codes", "codesempty", "codesnew", "codesnewtaken", "codesdetail", "codespaused", "codesdelete":

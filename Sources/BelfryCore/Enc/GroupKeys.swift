@@ -126,6 +126,12 @@ public extension Enc {
 
     /// My entry (DEVICE's secret), checked: it opens to a secret whose public half is the announced
     /// one, for this group and n. Nil: no entry for this device. Throws `Why.entry` when it lies.
+    ///
+    /// NOT checked here, and it MUST be before this phone wraps, rotates or writes anything with a
+    /// group key (the lead, 2026-12-23; step 3, and step 2 if a decision ever writes in the
+    /// thread): §5 check 3's other half, "the entries match exactly the devices of the members'
+    /// lists" (the web's `entriesMatch`). While the phone only reads, an extra entry cannot change
+    /// what it reads. `GroupKeysTests.testEntriesMatchTheMembersDevices` is skipped until then.
     static func openAnnouncement(device: Data, _ e: NostrEvent, _ a: Announcement) throws -> GKey? {
         guard let c = entries(e.content) else { throw Why.entry }
         guard let entry = c[pub(device)] as? String else { return nil }

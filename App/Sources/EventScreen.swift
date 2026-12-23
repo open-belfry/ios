@@ -862,6 +862,8 @@ struct EventFullPart: View {
                     ForEach(asking, id: \.pubkey) { a in DecideRow(e: e, a: a) { error = $0 }.padding(.horizontal, 16).padding(.vertical, 6) }
                 }
             }
+            // where the belfry keeps applications as threads: each row opens the application
+            if host { ApplicationRows(e: e) }
             people("Going", lists.going)
             people("Maybe", lists.maybe)
             if !e.description.isEmpty {

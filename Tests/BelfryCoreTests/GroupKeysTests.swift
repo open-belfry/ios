@@ -75,6 +75,14 @@ final class GroupKeysTests: XCTestCase {
         }
     }
 
+    /// §5 check 3 for members: the entries are exactly the members' devices (vectors
+    /// `entries_match`). Not built: iPhone only reads (step 1). It is required before the phone
+    /// wraps, rotates or writes with a group key (step 3).
+    func testEntriesMatchTheMembersDevices() throws {
+        XCTAssertFalse(v.list("entries_match").isEmpty)
+        throw XCTSkip("entriesMatch is not on iPhone yet: needed before step 3 (making, wrapping, rotating)")
+    }
+
     func testThreadEnvelopeChecks() throws {
         XCTAssertFalse(v.list("thread_checks").isEmpty)
         for c in v.list("thread_checks") {
