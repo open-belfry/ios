@@ -246,9 +246,18 @@ extension View {
     /// POS without touching view state.
     @ViewBuilder func trackAtBottom(_ pos: FeedPosition) -> some View {
         if #available(iOS 18, *) {
-            self.onScrollGeometryChange(for: Bool.self) { g in
-                g.contentOffset.y + g.containerSize.height >= g.contentSize.height - 80
-            } action: { _, v in LoopWatch.tick("atBottom"); pos.atBottom = v }
+            self.onScrollGeometryChange(for: FeedEnd.self) { g in
+                FeedEnd(atEnd: g.contentOffset.y + g.containerSize.height >= g.contentSize.height - 80,
+                        content: g.contentSize.height, offset: g.contentOffset.y)
+            } action: { old, new in
+                LoopWatch.tick("atBottom")
+                if new.atEnd { pos.atBottom = true; return }
+                // several messages at once make the feed taller before anything can follow them:
+                // that is not someone who left the end (2026-12-23: a burst left the channel on
+                // its oldest rows). Only a finger, or a scroll upwards (a jump), leaves it.
+                if new.content > old.content + 0.5, new.offset >= old.offset - 1, !pos.moving { return }
+                pos.atBottom = false
+            }
         } else {
             self
         }
@@ -293,6 +302,9 @@ extension View {
         if #available(iOS 18, *) { self.defaultScrollAnchor(.bottom, for: .initialOffset) } else { self.defaultScrollAnchor(.bottom) }
     }
 }
+
+/// What `trackAtBottom` compares between two frames.
+private struct FeedEnd: Equatable { var atEnd: Bool, content: CGFloat, offset: CGFloat }
 
 /// What `stickToEnd` compares between two frames.
 struct FeedGeometry: Equatable {

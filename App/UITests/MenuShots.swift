@@ -570,6 +570,34 @@ final class MenuShots: XCTestCase {
         shot("75f-burst")
     }
 
+    /// The counts: Messages and Groups (news in one conversation, one group), never Town, which
+    /// has news too.
+    func testTabBarCounts() {
+        let app = launch("barcounts")
+        let bar = app.tabBars.firstMatch
+        XCTAssertTrue(bar.waitForExistence(timeout: 15), "no system tab bar")
+        sleep(3)
+        shot("75g-bar-counts")
+        func said(_ t: String) -> String { let b = bar.buttons[t].firstMatch; return "\(b.label) \(b.value as? String ?? "")" }
+        print("bar: [\(said("Messages"))] [\(said("Groups"))] [\(said("Calendar"))] [\(said("Town"))]")
+        XCTAssertTrue(said("Messages").contains("1"), "no count on Messages: \(said("Messages"))")
+        XCTAssertTrue(said("Groups").contains("1"), "no count on Groups: \(said("Groups"))")
+        XCTAssertNil(said("Town").rangeOfCharacter(from: .decimalDigits), "a count on Town: \(said("Town"))")
+    }
+
+    /// Someone reading older messages stays there when new ones arrive.
+    func testABurstLeavesTheReaderAlone() {
+        let app = launch("burstlater")
+        app.swipeDown(); app.swipeDown()
+        sleep(1)
+        shot("75h-reading-older")
+        let said = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "Built on main:")).firstMatch
+        XCTAssertTrue(said.waitForExistence(timeout: 50), "the burst did not end")
+        shot("75i-reading-older-after")
+        let last = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", "Burst 49")).firstMatch
+        XCTAssertFalse(last.exists && last.isHittable, "the feed moved under someone reading older messages")
+    }
+
     /// A guest has three places: Today, Calendar, Town.
     func testGuestTabBar() {
         let app = XCUIApplication()
@@ -595,12 +623,6 @@ final class MenuShots: XCTestCase {
             XCTAssertTrue(bar.buttons[t].firstMatch.isSelected, "\(t) is not the selected place")
             shot("75-tab-\(t.lowercased())")
         }
-        // the counts (the demo has news in both): Messages and Groups, never Town
-        func count(_ t: String) -> String { let b = bar.buttons[t].firstMatch; return "\(b.value as? String ?? "") \(b.label)" }
-        func hasNumber(_ s: String) -> Bool { s.rangeOfCharacter(from: .decimalDigits) != nil }
-        XCTAssertTrue(hasNumber(count("Messages")), "no count on Messages: \(count("Messages"))")
-        XCTAssertFalse(hasNumber(count("Town")), "a count on Town: \(count("Town"))")
-        print("bar: Messages [\(count("Messages"))] Groups [\(count("Groups"))] Calendar [\(count("Calendar"))]")
         // the menu, then closed again: the bar answers
         app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Menu")).firstMatch.tap()
         sleep(1)

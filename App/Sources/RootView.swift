@@ -745,12 +745,24 @@ struct RootView: View {
                 model.version += 1
                 selection = .channel(which == "appthread" ? Demo.appThread : which == "apphosts" ? Demo.appHosts : Demo.appMine)
             }
+        // news in a conversation and in a group I'm in: the bar's counts (testNativeTabBar)
+        case "barcounts":
+            model.tab = .home
+            Task { @MainActor in
+                try? await Task.sleep(nanoseconds: 2_500_000_000)
+                try? await model.dms?.demoDM(from: Demo.signer("lina"), text: "Are you there?", at: Int.now)
+                _ = model.engine?.add([NostrEvent(id: String(format: "%064x", 910_001), pubkey: Demo.signer("ben").pubkey, createdAt: Int.now, kind: 9,
+                                                  tags: [["h", "pod-garden-crew-8a1c"]], content: "The hose is fixed")], verify: false)
+                _ = model.engine?.add([NostrEvent(id: String(format: "%064x", 910_002), pubkey: Demo.signer("ben").pubkey, createdAt: Int.now, kind: 9,
+                                                  tags: [["h", generalId]], content: "Soup at seven")], verify: false)
+            }
         // 50 messages by someone else in the channel on screen, in one second; then how many
         // snapshots the main thread built for them (testABurstInTheApp)
-        case "burst":
+        case "burst", "burstlater":
             selection = .channel(generalId)
             Task { @MainActor in
-                try? await Task.sleep(nanoseconds: 5_000_000_000)
+                // "burstlater": time for the test to scroll up first
+                try? await Task.sleep(nanoseconds: model.launch.screen == "burst" ? 5_000_000_000 : 14_000_000_000)
                 let before = Derive.builtOnMain, ben = Demo.signer("ben").pubkey
                 for i in 0..<50 {
                     _ = model.engine?.add([NostrEvent(id: String(format: "%064x", 900_000 + i), pubkey: ben, createdAt: Int.now, kind: 9,
