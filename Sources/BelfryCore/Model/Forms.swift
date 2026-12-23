@@ -156,3 +156,42 @@ public enum Forms {
         }
     }
 }
+
+/// Applying to an event from the phone (Xavier, 23 Dec, through the lead: "No, the web is enough").
+/// On a belfry that keeps applications as threads an answer never leaves the old way: a member's
+/// 9021 would put it in the event's own group, where every attendee reads it (EV-78 / EV-82), and
+/// a guest's is refused (422 private_answers). So a ticket that asks anything opens the event's
+/// web page; so does one the app cannot tell about yet.
+public enum EventApply {
+    public enum Way: Equatable, Sendable {
+        /// Today's sheet with its question (a belfry without threads).
+        case old
+        /// The event's page on the web.
+        case web
+        /// Nothing is asked: the request goes with no words at all.
+        case plain
+    }
+
+    /// PROMPT: the ticket's own question. FORM: does the event's form (30168) ask this ticket
+    /// anything; nil = not known yet.
+    public static func way(threads: Bool, prompt: String, form: Bool?) -> Way {
+        guard threads else { return .old }
+        if !prompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { return .web }
+        return form == false ? .plain : .web
+    }
+
+    /// Does the form ask this ticket anything (a field for everyone, or for this ticket).
+    public static func asks(_ form: Forms.Form?, ticket: String) -> Bool {
+        (form?.fields ?? []).contains { $0.tickets == nil || $0.tickets?.contains(ticket) == true }
+    }
+
+    /// What may leave as a 9021's words: nothing on a belfry with threads.
+    public static func words(_ answer: String, threads: Bool) -> String { threads ? "" : answer }
+
+    /// https://chat.<domain>/events/<link>
+    public static func page(chat: String, link: String) -> URL? {
+        let base = chat.hasSuffix("/") ? String(chat.dropLast()) : chat
+        guard let l = link.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed), !l.isEmpty, base.hasPrefix("https://") else { return nil }
+        return URL(string: base + "/events/" + l)
+    }
+}

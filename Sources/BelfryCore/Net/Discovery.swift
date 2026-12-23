@@ -39,6 +39,10 @@ public struct BelfryConfig: Codable, Hashable, Sendable {
     public var groupsKeyHex: String?
     /// belfry.json `encrypted.format` (docs/encrypted.md §12): 3 = write format 3; 1 (or absent) = today's.
     public var encryptedFormat: Int?
+    /// belfry.json `event_applications`: "thread" = applications and answers go in an encrypted
+    /// thread with the hosts (the server's docs/event-applications.md). The phones do not apply
+    /// there: see `EventApply`.
+    public var eventApplications: String?
     /// belfry.json `outside` (docs/outside-messages.md §2): "messages": true = people on any Nostr app
     /// can write to members; nil / false = nothing of it shows.
     public var outsideMessages: Bool?
@@ -143,6 +147,7 @@ public struct BelfryConfig: Codable, Hashable, Sendable {
         if let k = (doc["nostr"] as? [String: Any])?["pubkey"] as? String, isHex64(k) { c.belfryKey = k }
         if let k = (doc["groups_key"] as? [String: Any])?["pubkey"] as? String, isHex64(k) { c.groupsKeyHex = k }
         if let f = ((doc["encrypted"] as? [String: Any])?["format"] as? NSNumber)?.intValue, f == 1 || f == 3 { c.encryptedFormat = f }
+        if let a = doc["event_applications"] as? String, a == "thread" { c.eventApplications = a }
         if let o = doc["outside"] as? [String: Any], (o["messages"] as? Bool) == true { c.outsideMessages = true }
         c.imap = MailClientConfig.from(doc["imap"])
         c.reading = BelfryConfig.reading

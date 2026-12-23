@@ -128,6 +128,10 @@ final class AppModel: ObservableObject {
     var requestsAt: Date?
     /// Photos full screen (a message's photos, swiped through).
     @Published var lightbox: Lightbox?
+    /// UI-103: "Go to the message" from a channel's pushed screen (Files): the channel closes it.
+    @Published var closePlaces = 0
+    /// CH-128: the belfry's last word on a channel's e-mail (address, on, may_turn), by channel.
+    @Published var mailSwitch = [String: MailAlias]()
     /// A group's page to show (its card in the parent channel): pushed on the main stack.
     @Published var openGroup: String?
     /// Groups the relay said it does not have (SPEC 19.30; stored as `groups-absent`).
@@ -1010,6 +1014,7 @@ final class AppModel: ObservableObject {
         mySessions = nil
         mailClient = nil
         appGroups = [:]; appGroupsAt = nil; appGroupsAsked = [:]
+        mailSwitch = [:]
         freshNameAsked = []
         unlockerNames = []
         drawerQuery = ""

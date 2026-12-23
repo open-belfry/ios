@@ -76,22 +76,27 @@ struct ApplySheet: View {
     /// A priced ticket: asked for, paid to the hosts, theirs once the hosts confirm.
     private var price: TicketPrice { t.price(now: .now) }
     private var paying: Bool { price.priced && !full }
+    /// A belfry with application threads, and nothing is asked: no words go with the request.
+    private var plain: Bool { model.config.eventApplications == "thread" }
     var body: some View {
         NavigationStack {
             Form {
-                if paying { Section { LabeledContent(t.title, value: price.line) } }
+                if paying || plain { Section { LabeledContent(t.title, value: paying ? price.line : (full ? "Waitlist" : "By application")) } }
                 Section {
-                    Text(t.prompt.isEmpty ? (paying ? "A word for the hosts (optional)" : "Why would you like to come?") : t.prompt).font(.headline)
-                    TextField("Your answer", text: $answer, axis: .vertical).lineLimit(3...8).font(.body)
-                        .focused($focused)
+                    if !plain {
+                        Text(t.prompt.isEmpty ? (paying ? "A word for the hosts (optional)" : "Why would you like to come?") : t.prompt).font(.headline)
+                        TextField("Your answer", text: $answer, axis: .vertical).lineLimit(3...8).font(.body)
+                            .focused($focused)
+                    }
                 } footer: {
                     Text(full ? "This ticket is full: you join the waitlist and the hosts tell you."
                          : paying ? "You ask, you pay the hosts, and once they confirm your payment the place is yours."
+                         : plain ? "The hosts see that you asked and give you a place."
                          : "The hosts read your answer and give you a place.")
                 }
                 if let error { Section { Label(error, systemImage: "exclamationmark.circle").foregroundStyle(.red) } }
             }
-            .onAppear { focusSoon(model) { focused = true } }
+            .onAppear { if !plain { focusSoon(model) { focused = true } } }
             .navigationTitle(full ? "Join the waitlist" : paying ? "Ask for \(t.title)" : "Apply for \(t.title)")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -101,7 +106,7 @@ struct ApplySheet: View {
                         if let x = await model.applyTicket(e, t, answer: answer.jsTrim(), waitlist: full) { error = x } else { dismiss() }
                     }
                     // a priced ticket without a question: nothing has to be written
-                    .disabled(answer.jsTrim().isEmpty && !(paying && !t.closed && t.prompt.isEmpty))
+                    .disabled(!plain && answer.jsTrim().isEmpty && !(paying && !t.closed && t.prompt.isEmpty))
                 }
             }
         }

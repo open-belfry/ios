@@ -1050,7 +1050,7 @@ final class MenuShots: XCTestCase {
         app.terminate()
         // everybody's that nobody did yet
         app = open("allopen")
-        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "Everybody · Open")).firstMatch.exists, "the bar of an everybody's to-do nobody did does not say Open")
+        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "Everybody · in ")).firstMatch.exists, "the bar of an everybody's to-do nobody did in an open channel is not who · where")
         shot("59g2-todo-everybody-open")
         app.terminate()
         // done

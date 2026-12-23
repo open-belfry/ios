@@ -219,6 +219,7 @@ struct ChannelView: View {
             .onChange(of: scrollTarget) { _, t in if let t { jump(to: t, proxy); scrollTarget = nil } }
             .onChange(of: model.feedToEnd) { _, _ in if model.visibleChannel == id, !embedded { feedPos.toEnd(animated: true, mine: true) } }
             .onChange(of: model.openThread) { _, _ in takeThread() }
+            .onChange(of: model.closePlaces) { _, _ in place = nil; closePull() }
             .onAppear {
                 if let g, g.type == .channel, !embedded, !model.guestReading, !model.derive.amGuest, !model.inMenu(id) { model.previewing.insert(id) }
             }

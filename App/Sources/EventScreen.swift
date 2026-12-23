@@ -747,7 +747,7 @@ struct EventStatusControl: View {
                     // events/event-tickets); more than three: the rest behind one row
                     VStack(alignment: .leading, spacing: 10) {
                         ForEach(real.prefix(3)) { t in
-                            TicketRow(e: e, t: t, people: people, held: false) { applying = t }
+                            TicketRow(e: e, t: t, people: people, held: false) { startApply(model, e, t) { applying = $0 } }
                         }
                         if real.count > 3 {
                             Button(action: getTickets) { Text("All \(real.count) tickets").font(.subheadline.weight(.semibold)) }
@@ -988,7 +988,7 @@ struct GetTicketsSheet: View {
             List {
                 Section {
                     ForEach(list) { t in
-                        TicketRow(e: e, t: t, people: people, held: people.holders[model.me] == t.d) { applying = t }
+                        TicketRow(e: e, t: t, people: people, held: people.holders[model.me] == t.d) { startApply(model, e, t) { applying = $0 } }
                     }
                 } footer: { Text("Your ticket shows here once you have it, with its QR code for the door.") }
             }
@@ -1353,5 +1353,17 @@ struct CohostBanner: View {
         // after the push has settled: a change in the middle of it took the event off the stack
         try? await Task.sleep(nanoseconds: 500_000_000)
         await go(accept: true)
+    }
+}
+
+/// Apply for a ticket: the sheet, or the event's web page where the belfry keeps applications as
+/// threads and this ticket asks something, or may (`EventApply`).
+@MainActor func startApply(_ model: AppModel, _ e: CalEvent, _ t: Ticket, sheet: @escaping (Ticket) -> Void) {
+    guard model.config.eventApplications == "thread" else { sheet(t); return }
+    Task { @MainActor in
+        // the web page for a ticket that asks anything, or may: never the old way there
+        if await model.applyWay(e, t) == .web {
+            if let u = EventApply.page(chat: model.config.chatURL, link: e.link) { UIApplication.shared.open(u) }
+        } else { sheet(t) }
     }
 }

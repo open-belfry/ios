@@ -115,6 +115,7 @@ struct RootView: View {
             .fullScreenCover(item: $model.lightbox) { box in
                 // UI-103: "Go to the message ›" opens the post where it is (a to-do's picture: the to-do)
                 LightboxView(box: box) { s in
+                    model.closePlaces += 1
                     if let t = s.todo { model.openTodo = TodoKey(group: s.group, task: t) } else { openChat(s.group, s.message) }
                 }
             }
