@@ -3,8 +3,8 @@ import SwiftUI
 
 // A new meeting in a few taps (web ui/Meeting.tsx): the composer's ＋ → Meeting. Topic, people
 // (a grid of faces: the channel's most active members first; tap to pick, + to add someone by
-// name or e-mail), when (the next full hour), how long, where (the last place by default; a video
-// link). Members only. And the meeting's people on its page: who is there, check-in, add, hand over.
+// name or e-mail), when (the next full hour), how long, where (the last place by default), and a
+// Video call switch (EV-98). Members only. And the meeting's people on its page: who is there, check-in, add, hand over.
 
 struct MeetingFormSheet: View {
     @EnvironmentObject var model: AppModel
@@ -21,6 +21,7 @@ struct MeetingFormSheet: View {
     @State private var minutes = 60
     @State private var place = ""
     @State private var online = ""
+    @State private var video = false
     @State private var error: String?
     @State private var adding = false
     @State private var loaded = false
@@ -71,31 +72,24 @@ struct MeetingFormSheet: View {
                     ForEach(d.meetingPlaces().filter { $0 != place }, id: \.self) { p in
                         Button { place = p } label: { Label(p, systemImage: "mappin") }
                     }
-                    // the link itself once added, with ✕ to take it off (Xavier: "When adding a video
-                    // link, it should show the link")
-                    if online.isEmpty {
-                        Button { online = Actions.jitsiLink(topic.isEmpty ? "meeting" : topic) } label: { Label("Add a video link", systemImage: "video") }
-                            .accessibilityIdentifier("meeting-video-add")
-                    } else {
-                        // EV-93 (Xavier, 18 and 21 Dec): the link is a field holding the belfry's
-                        // proposal (Jitsi); any https link replaces it (Zoom, Google Meet…)
-                        HStack(spacing: 8) {
-                            Image(systemName: "video").foregroundStyle(.secondary)
-                            TextField("https://…", text: $online).font(.body)
-                                .keyboardType(.URL).textInputAutocapitalization(.never).autocorrectionDisabled()
-                                .textContentType(.URL)
-                                .accessibilityLabel("Video link")
-                                .accessibilityIdentifier("meeting-video-field")
-                            Button { online = "" } label: {
-                                Image(systemName: "xmark.circle.fill").foregroundStyle(.tertiary).frame(width: 32, height: 32).contentShape(Rectangle())
-                            }
-                            .buttonStyle(.plain)
-                            .accessibilityLabel("Remove the video link")
-                            .accessibilityIdentifier("meeting-video-remove")
-                        }
-                        // no identifier on the row itself: it would replace the field's own
-                    }
                 } header: { Text("Where") }
+                // EV-98 (Xavier, 22 Dec; boards events/meeting-new-call, -on): one question about
+                // video, a switch, off by default; on: the link right below, already filled in (the
+                // belfry's proposal, a Jitsi address) and editable (EV-93: any https link replaces it)
+                Section {
+                    Toggle("Video call", isOn: $video)
+                        .accessibilityIdentifier("meeting-video-switch")
+                    if video {
+                        TextField("https://…", text: $online).font(.body)
+                            .keyboardType(.URL).textInputAutocapitalization(.never).autocorrectionDisabled()
+                            .textContentType(.URL)
+                            .accessibilityLabel("Video link")
+                            .accessibilityIdentifier("meeting-video-field")
+                    }
+                } footer: {
+                    if video { Text("You can put your own Zoom or Google Meet link here.") }
+                }
+                .onChange(of: video) { _, on in online = on ? Actions.jitsiLink(topic.isEmpty ? "meeting" : topic) : "" }
                 if let error { Section { Label(error, systemImage: "exclamationmark.circle").foregroundStyle(.red) } }
             }
             .navigationTitle("New meeting")

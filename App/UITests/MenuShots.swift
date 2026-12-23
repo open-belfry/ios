@@ -352,15 +352,19 @@ final class MenuShots: XCTestCase {
         XCTAssertFalse(app.descendants(matching: .any)["group-tag-remove-garden"].firstMatch.exists, "✕ did not remove the tag")
     }
 
-    /// EV-93: "Add a video link" puts the belfry's proposal in a field that can be edited.
+    /// EV-98: a Video call switch, off by default; on: the belfry's proposal in a field right below
+    /// that can be edited (EV-93); off again: no link.
     func testMeetingLink() {
         let app = launch("meetingform")
-        let add = app.descendants(matching: .any)["meeting-video-add"].firstMatch
+        let add = app.switches["meeting-video-switch"].firstMatch
         for _ in 0..<4 where !(add.exists && add.isHittable) { app.swipeUp(); usleep(600_000) }
-        XCTAssertTrue(add.waitForExistence(timeout: 6), "the form has no Add a video link")
-        add.tap()
+        XCTAssertTrue(add.waitForExistence(timeout: 6), "the form has no Video call switch")
+        XCTAssertEqual(add.value as? String, "0", "Video call is not off by default")
+        XCTAssertFalse(app.textFields["meeting-video-field"].firstMatch.exists, "a link shows while Video call is off")
+        shot("61a-meeting-call-off")
+        add.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.5)).tap()
         let field = app.textFields["meeting-video-field"].firstMatch
-        XCTAssertTrue(field.waitForExistence(timeout: 5), "the video link is not a field")
+        XCTAssertTrue(field.waitForExistence(timeout: 5), "Video call on shows no link field")
         XCTAssertTrue(((field.value as? String) ?? "").hasPrefix("https://"), "the field does not hold the proposed link")
         shot("61b-meeting-link")
         field.tap()
