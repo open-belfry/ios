@@ -377,7 +377,9 @@ show the sign-in's code screen / the older-belfry state with made-up values (not
   and `writeMode` again right before a clear publish). Never decide it from `model.derive`. That
   read builds a snapshot on the calling thread: the engine's `…ForSend` functions, `groupMode` and
   `groupEncrypts` are for the way out only, never from a view, a row or a filter (those take
-  `…OnScreen`). `testABurstInTheApp`: 50 messages build none on the main thread.
+  `…OnScreen`). What the bar, ☰ and the menu ask (`unreadIn`, `mentionsOfMe`, `menuChannels`,
+  `channelSections`) is kept per snapshot and warmed in `Derive.prepared`: a new count on the bar
+  goes there too, never a scan per redraw. `testABurstInTheApp`: 50 messages build none on the main thread.
 - Nothing has run on a device or against a real belfry (see PARITY.md). The UI has no XCTest
   (only the core); screenshots are the check.
 - Day and time labels in the channel line are fixed English / 24 h (as Android).

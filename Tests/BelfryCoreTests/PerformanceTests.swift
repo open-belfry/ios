@@ -181,12 +181,32 @@ final class CarryTests: XCTestCase {
         let t = Date()
         let rows = next.feedRows("channel-3", actions: true)
         _ = next.channelSections(); _ = next.mentionsOfMe(); _ = next.groups()
+        // and what the bar, ☰ and the menu ask on every redraw
+        for g in next.groups() { _ = next.unreadIn(g.id, .empty, now: Int.now) }
+        _ = next.menuChannels(now: Int.now, pinsMine: [])
         let ms = Date().timeIntervalSince(t) * 1000
-        print("perf: main thread: a prepared snapshot read \(Int(ms)) ms")
+        print("perf: main thread: a prepared snapshot read \(String(format: "%.1f", ms)) ms")
+        #if DEBUG
+        XCTAssertLessThan(ms, 30, "something is worked out again at every read")
+        #else
+        XCTAssertLessThan(ms, 4, "something is worked out again at every read")
+        #endif
         let scratch = Derive(events: log + [new], context: ctx)
         XCTAssertEqual(rows.map(\.id), scratch.feedRows("channel-3", actions: true).map(\.id))
         XCTAssertEqual(next.feedRows("channel-7", actions: true).map(\.id), scratch.feedRows("channel-7", actions: true).map(\.id))
         XCTAssertEqual(next.groups().map(\.id), scratch.groups().map(\.id))
+        XCTAssertEqual(next.mentionsOfMe().map(\.id), scratch.mentionsOfMe().map(\.id))
+        // the count by halves = counting one by one, whatever the mark, my own never counted
+        for c in 0..<12 {
+            let g = "channel-\(c)"
+            for back in [0, 60, 6_000, 60_000] {
+                var r = ReadState.empty
+                r.c[g] = 1_760_000_000 + 1250 * 60 - back
+                let upTo = r.readUpTo("c", g, now: Int.now)
+                let slow = (log + [new]).filter { $0.kind == 9 && $0.tag("h") == g && $0.pubkey != me && $0.createdAt > upTo }.count
+                XCTAssertEqual(next.unreadIn(g, r, now: Int.now), slow, "\(g), \(back) s before the end")
+            }
+        }
         XCTAssertEqual(now.feedRows("channel-3", actions: true).count + 1, rows.count, "the snapshot on screen did not change")
     }
 

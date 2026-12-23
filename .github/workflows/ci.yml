@@ -91,7 +91,7 @@ jobs:
           set -o pipefail
           swift test --sanitize=thread --scratch-path .build-tsan --filter "$TSAN_FILTER" 2>&1 | grep -E "ThreadSanitizer|SUMMARY|perf:|Test Case|error:|Executed" | tail -60
       - name: Speed in a release build (offline first budgets, CLAUDE.md)
-        run: swift test -c release --filter PerformanceTests 2>&1 | grep -E "perf:|passed|failed|error" | tail -20
+        run: swift test -c release --filter "PerformanceTests|CarryTests|BurstTests" 2>&1 | grep -E "perf:|passed|failed|error" | tail -20
       - name: Test log
         if: always()
         uses: actions/upload-artifact@v4

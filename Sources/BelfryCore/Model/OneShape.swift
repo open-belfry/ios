@@ -97,8 +97,12 @@ public extension Derive {
 
     /// The menu's channels (MenuChannels.list over this snapshot).
     func menuChannels(now: Int, pinsMine: [String]) -> (pinned: [String], recent: [String]) {
-        MenuChannels.list(events: events, me: me, now: now, known: townChannels().map(\.id),
-                          pinsAll: pinnedForEveryone(), pinsMine: pinsMine)
+        let key = "\(now / 3600)|" + pinsMine.joined(separator: ",")
+        if let c = menuCache[key] { return c }
+        let list = MenuChannels.list(events: events, me: me, now: now, known: townChannels().map(\.id),
+                                     pinsAll: pinnedForEveryone(), pinsMine: pinsMine)
+        menuCache[key] = list
+        return list
     }
 }
 

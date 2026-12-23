@@ -168,14 +168,27 @@ public extension Derive {
     /// A channel's top-level messages by someone else after its mark.
     func unreadIn(_ groupId: String, _ r: ReadState, now: Int) -> Int {
         let upTo = r.readUpTo("c", groupId, now: now)
+        // the first one after the mark, by halves: this is asked for every channel on every redraw
+        let times = unreadTimes(groupId)
+        var lo = 0, hi = times.count
+        while lo < hi {
+            let mid = (lo + hi) / 2
+            if times[mid] > upTo { hi = mid } else { lo = mid + 1 }
+        }
+        return times.count - lo
+    }
+
+    /// When each message that can be unread in GROUPID was sent, oldest first (once per snapshot).
+    private func unreadTimes(_ groupId: String) -> [Int] {
+        if let c = unreadTimesCache[groupId] { return c }
         // CH-96: an e-mail kept out of the channel is no unread mark there (display only, the lead)
         let quiet = hiddenMailIds(groupId)
         let del = deleted()
-        var n = 0
-        for e in inGroup(groupId) where e.kind == 9 && e.createdAt > upTo && e.pubkey != me && !del.contains(e.id) && !quiet.contains(e.id) {
-            n += 1
-        }
-        return n
+        let times = inGroup(groupId)
+            .filter { $0.kind == 9 && $0.pubkey != me && !del.contains($0.id) && !quiet.contains($0.id) }
+            .map(\.createdAt).sorted()
+        unreadTimesCache[groupId] = times
+        return times
     }
 
     /// A thread's replies by someone else after its mark, only when I am in it.

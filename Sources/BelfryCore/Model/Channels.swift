@@ -182,6 +182,12 @@ public extension Derive {
     /// is not known is at the top level (`orphans`). No group (CH-124, Xavier, 22 Dec: "groups
     /// should only be in the groups screen. Not on the left."): groups are on the Groups screen.
     func channelSections() -> (pub: [Group], members: [Group], nested: [String: [Group]], orphans: [Group]) {
+        if let c = sectionsCache { return c }
+        let s = computeSections()
+        sectionsCache = s
+        return s
+    }
+    private func computeSections() -> (pub: [Group], members: [Group], nested: [String: [Group]], orphans: [Group]) {
         let all = groups()
         let chans = all.filter { $0.type == .channel && !Derive.hiddenPlace($0.id) }
         let pods = all.filter { $0.isProposal && ($0.members.contains(me) || $0.admins.contains(me)) }
@@ -197,6 +203,12 @@ public extension Derive {
 
     /// Messages and thread replies that tag me (p) or name my npub, newest first (web mentions()).
     func mentionsOfMe(limit: Int = 100) -> [NostrEvent] {
+        if let c = mentionsCache { return Array(c.prefix(limit)) }
+        let all = computeMentions()
+        mentionsCache = all
+        return Array(all.prefix(limit))
+    }
+    private func computeMentions() -> [NostrEvent] {
         guard !me.isEmpty else { return [] }
         let npub = Bech32.npub(me).map { "nostr:" + $0 }
         var seen = Set<String>()
@@ -208,7 +220,7 @@ public extension Derive {
                 out.append(e)
             }
         }
-        return Array(out.sorted { $0.createdAt > $1.createdAt }.prefix(limit))
+        return out.sorted { $0.createdAt > $1.createdAt }
     }
 }
 

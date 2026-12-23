@@ -570,12 +570,13 @@ public final class Derive {
         webCache = d.webCache; eventPeopleCache = d.eventPeopleCache; stewardsCache = d.stewardsCache
         sortedByH = d.sortedByH; feedRowsCache = d.feedRowsCache
         charterCache = d.charterCache; belfryJoinsCache = d.belfryJoinsCache
+        unreadTimesCache = d.unreadTimesCache
     }
 
     /// The next snapshot, whole, off the main thread: PREV is a frozen copy (`init(frozen:)`);
     /// what the bar, the menu and the channels on screen (CHANNELS) read is worked out here, so
     /// the main thread only looks it up.
-    public static func prepared(events: [NostrEvent], context: WorldContext, after prev: Derive?, channels: [String]) -> Derive {
+    public static func prepared(events: [NostrEvent], context: WorldContext, after prev: Derive?, channels: [String], pinsMine: [String] = []) -> Derive {
         let d = Derive(events: events, context: context)
         if let prev { d.carryNew(from: prev) }
         _ = d.idSet
@@ -583,6 +584,7 @@ public final class Derive {
         _ = d.deleted()
         _ = d.channelSections()
         _ = d.mentionsOfMe()
+        _ = d.menuChannels(now: Int.now, pinsMine: pinsMine)
         for g in d.groups() { _ = d.unreadIn(g.id, .empty, now: Int.now) }
         for c in channels { _ = d.feedRows(c, actions: true) }
         return d
@@ -675,6 +677,13 @@ public final class Derive {
     /// Per-group caches populated by extension files (Events.swift / GroupRoles.swift / Channels.swift).
     var eventPeopleCache = [String: EventPeople]()
     var stewardsCache = [String: Set<String>]()
+    /// What the bar, ☰ and the menu read on every redraw, worked out once per snapshot: when each
+    /// message that can be unread was sent, by channel (`unreadIn`), the messages that name me,
+    /// the channel list, the menu's channels (by my pins and the hour).
+    var unreadTimesCache = [String: [Int]]()
+    var mentionsCache: [NostrEvent]?
+    var sectionsCache: (pub: [Group], members: [Group], nested: [String: [Group]], orphans: [Group])?
+    var menuCache = [String: (pinned: [String], recent: [String])]()
     var vouchLabelsCache: [String: [String: (v: String, at: Int)]]?
     var belfryJoinsCache: [GuestJoin]?
     /// Cached DateFormatters for ChannelLine.swift (Derive is single-actor).
@@ -1844,6 +1853,7 @@ public final class Derive {
         keep(prev.webCache, &webCache)
         keep(prev.eventPeopleCache, &eventPeopleCache)
         keep(prev.stewardsCache, &stewardsCache)
+        keep(prev.unreadTimesCache, &unreadTimesCache)
         keep(prev.sortedByH, &sortedByH)
         if !touched.contains(Derive.charterId), let ch = prev.charterCache, charterCache == nil { charterCache = ch }
         if !touched.contains(generalId), let bj = prev.belfryJoinsCache, belfryJoinsCache == nil { belfryJoinsCache = bj }

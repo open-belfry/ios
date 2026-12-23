@@ -554,10 +554,10 @@ final class AppModel: ObservableObject {
     private func prepareNext() {
         guard let engine else { bumped(); return }
         let ev = engine.outboxVersion, data = engine.dataVersion, ctx = worldContext()
-        let channels = [visibleChannel].compactMap { $0 }
+        let channels = [visibleChannel].compactMap { $0 }, pins = myPins
         // a frozen copy, and only when a job really starts
         let prev = line.building ? nil : cachedDerive.map { Derive(frozen: $0.2) }
-        line.run({ Derive.prepared(events: engine.snapshot(), context: ctx, after: prev, channels: channels) }, done: { [weak self] d in
+        line.run({ Derive.prepared(events: engine.snapshot(), context: ctx, after: prev, channels: channels, pinsMine: pins) }, done: { [weak self] d in
             guard let self, self.engine === engine else { return }
             // still true now (nothing of mine was queued, the context is the same): used as it is;
             // else `derive` builds one the direct way. DATA is from before the snapshot was taken:
