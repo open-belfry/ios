@@ -314,5 +314,11 @@ To-dos column", boards todo-column/*). Where iOS differs from the boards, for th
   Never on a device.
 - 2026-12-23 (CH-109, CH-127…CH-130, UI-103, UI-104, EV-98; SPEC 19.89): done as the SPEC says.
   NOT done: moving a to-do from or to a conversation or Just me; the viewer's "who · when" line
-  for a direct message's picture; "View application" (the answers); notes (CH-93); the chip
+  for a direct message's picture; notes (CH-93); the chip
   (UI-101) and voice messages (UI-102), web only for now. Never on a device.
+- 2026-12-23 (event applications, step 1; ONB-103; SPEC 19.90): an application's answers for the
+  event's hosts, the Asking / Earlier rows, applying through the web page on a belfry with
+  application threads, nothing written in an application's thread or a hosts' group (the web
+  and Android write there; this phone reads and says "Answer in the web chat for now"). NOT
+  done: Approve / Decline / Mark paid (step 2), the hosts' key and writing there (step 3),
+  a thread's sealed messages in the chat itself. Never on a device.
