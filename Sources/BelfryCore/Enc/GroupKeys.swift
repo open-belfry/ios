@@ -245,3 +245,71 @@ public extension Enc {
         return .success(o)
     }
 }
+
+// ---- reading one thread, whole (step 1: nothing is written, no key is made) ------------------------
+
+public extension Enc {
+    /// What this device reads of a thread.
+    struct ThreadRead: Sendable {
+        /// The rumors of the messages that opened and passed every check, oldest first.
+        public let rumors: [NostrEvent]
+        /// Sealed messages this device holds no key for.
+        public let locked: Int
+    }
+
+    /// The newest member list of GROUP as the groups relay signed it: members and admins.
+    internal static func membersNow(_ events: [NostrEvent], relay: String, group: String) -> Set<String> {
+        var out = Set<String>()
+        for kind in [39002, 39001] {
+            let newest = events.filter { $0.kind == kind && $0.pubkey == relay && only($0.tags, "d") == group }.max { $0.createdAt < $1.createdAt }
+            if let n = newest, let m = membersOf(n, relay: relay, group: group) { out.formUnion(m) }
+        }
+        return out
+    }
+
+    /// Read THREAD (a pod-apply-… group) from what the groups relay served: its member lists, the
+    /// hosts' group's announcements, the thread's envelopes and messages. Every check of §5 and §6
+    /// applies: an announcement, envelope or message that fails one is treated as not there. Every
+    /// thread key that opens is used (a thread keeps its older keys for its history).
+    static func readThread(_ events: [NostrEvent], thread: String, hosts: String, device: Data, belfry: String, relay: String,
+                           knownListN: (@Sendable (String, Int) -> Int?)? = nil, now: Int = now0()) -> ThreadRead {
+        let hostsTrust = Trust(belfry: belfry, members: membersNow(events, relay: relay, group: hosts), knownListN: knownListN)
+        let threadTrust = Trust(belfry: belfry, members: membersNow(events, relay: relay, group: thread), knownListN: knownListN)
+        // the hosts' group keys this device has an entry in
+        var groupKeys = [GKey]()
+        for e in events where e.kind == key && only(e.tags, "h") == hosts {
+            guard case .success(let a) = checkAnnouncement(e, group: hosts, hostsTrust, now: now),
+                  let k = try? openAnnouncement(device: device, e, a) else { continue }
+            groupKeys.append(k)
+        }
+        // the thread keys: my own entry (the participant's devices), or through a hosts' key
+        var threadKeys = [String: TKey]()
+        for e in events where e.kind == key && only(e.tags, "h") == thread {
+            guard case .success(let env) = checkThreadEnvelope(e, thread: thread, threadTrust, now: now), threadKeys[env.tp] == nil else { continue }
+            if let k = try? openThreadEnvelope(e, env, by: .device(device)) { threadKeys[env.tp] = k; continue }
+            for g in groupKeys { if let k = try? openThreadEnvelope(e, env, by: .group(g)) { threadKeys[env.tp] = k; break } }
+        }
+        var rumors = [String: NostrEvent](), locked = 0
+        for m in events where m.kind == msg && only(m.tags, "h") == thread && valid(m) {
+            guard let d = only(m.tags, "d"), let k = threadKeys[d] else { locked += 1; continue }
+            if case .success(let o) = readThreadMessage(ts: k.ts, m, thread: thread, threadTrust) { rumors[o.rumor.id] = o.rumor }
+        }
+        return ThreadRead(rumors: rumors.values.sorted { ($0.createdAt, $0.id) < ($1.createdAt, $1.id) }, locked: locked)
+    }
+}
+
+public extension EncEngine {
+    /// Ask the groups relay for a thread and read it with this device's key. Nil: no answer from
+    /// the relay (offline), or its own key is not known.
+    func readThread(_ thread: String, hosts: String) async -> Enc.ThreadRead? {
+        guard let belfry, let relay = await groupsRelayKey() else { return nil }
+        guard let got = await engine.queryPaged(.groups, [
+            ["kinds": [39002, 39001], "#d": [thread, hosts]],
+            ["kinds": [Enc.key], "#h": [thread, hosts]],
+            ["kinds": [Enc.msg], "#h": [thread]],
+        ], timeout: 8, total: 25) else { return nil }
+        return Enc.readThread(got, thread: thread, hosts: hosts, device: device, belfry: belfry, relay: relay, knownListN: { [weak self] account, at in
+            self?.chain(account)?.lists.filter { $0.createdAt <= at }.map(\.n).max()
+        })
+    }
+}

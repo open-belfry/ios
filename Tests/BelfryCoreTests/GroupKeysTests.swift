@@ -131,6 +131,33 @@ final class GroupKeysTests: XCTestCase {
     }
 }
 
+extension GroupKeysTests {
+    /// A thread read whole, as a host's device and as a device with no key.
+    func testReadingAThreadWhole() throws {
+        var all = [try event(v.dict("members")["hosts"]), try event(v.dict("members")["thread"])]
+        for n in ["1", "2a", "2b", "proof_forged", "not_member"] { all.append(try announcement(n)) }
+        for n in ["start", "rewrap", "change", "g_without_for", "proof_other_device"] { all.append(try envelope(n)) }
+        let names = ["participant", "host", "answers", "after_change", "wrong_label", "author_not_outer"]
+        for n in names { all.append(try event(v.dict("thread_messages")[n])) }
+        // hd2: a host's device with an entry in n = 1 and in n = 2
+        let host = Enc.readThread(all, thread: thread, hosts: hosts, device: secret("hd2"), belfry: belfry, relay: relay, now: now)
+        XCTAssertEqual(host.locked, 0)
+        XCTAssertEqual(Set(host.rumors.map(\.content)), ["Hello hosts, I would love to come.", "Welcome! One question about your workshop.", "", "New key from here on."],
+                       "the four good messages, across both thread keys; the two that fail a check are not there")
+        XCTAssertEqual(host.rumors.filter { $0.kind == Forms.answers }.count, 1)
+        // the participant's other device: its own entry opens the first key only
+        let other = Enc.readThread(all, thread: thread, hosts: hosts, device: secret("pd2"), belfry: belfry, relay: relay, now: now)
+        XCTAssertTrue(other.rumors.contains { $0.kind == Forms.answers })
+        // a device with no entry anywhere reads nothing and says how many it could not open
+        let none = Enc.readThread(all, thread: thread, hosts: hosts, device: secret("hd5"), belfry: belfry, relay: relay, now: now)
+        XCTAssertTrue(none.rumors.isEmpty)
+        XCTAssertEqual(none.locked, names.count)
+        // without the relay's member lists nothing is trusted
+        let blind = Enc.readThread(Array(all.dropFirst(2)), thread: thread, hosts: hosts, device: secret("hd2"), belfry: belfry, relay: relay, now: now)
+        XCTAssertTrue(blind.rumors.isEmpty)
+    }
+}
+
 final class FormsTests: XCTestCase {
     var v: [String: Any] = [:]
     override func setUpWithError() throws { v = try vector("forms") }

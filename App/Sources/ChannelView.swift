@@ -759,6 +759,20 @@ struct AppGroupContext: View {
             Text(AppGroupWords.lines(hosts: hosts, event: event, who: who(rec), mine: rec?.applicant == model.me))
                 .font(.subheadline).foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
+            // the event's hosts read the application and its answers (step 1: reading only)
+            if !hosts, rec?.applicant != model.me, model.hostsEvent(of: id) != nil {
+                NavigationLink(value: ApplicationRoute(thread: id)) {
+                    HStack(spacing: 6) {
+                        Text("View application").font(.subheadline.weight(.semibold)).foregroundStyle(.primary)
+                        Spacer(minLength: 0)
+                        Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(.tertiary)
+                    }
+                    .frame(minHeight: 36)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("appgroup-application")
+            }
             if let link = rec?.link, !link.isEmpty {
                 // CH-129 (Xavier, 22 Dec): one link per line, each with ›
                 Button { hideKeyboard(); model.openEvent = link } label: {

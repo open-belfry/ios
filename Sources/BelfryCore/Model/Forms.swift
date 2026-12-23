@@ -140,8 +140,9 @@ public enum Forms {
 
     /// "Hasn't answered N questions": the required fields of the current form with no valid answer
     /// in the newest answers. The ticket scope is not applied yet.
-    public static func unanswered(_ form: Form, _ a: Answers?) -> [String] {
-        form.fields.filter { $0.required && valueOf($0, a?.values[$0.id]) == nil }.map(\.id)
+    public static func unanswered(_ form: Form, _ a: Answers?) -> [String] { unanswered(fields: form.fields, a) }
+    public static func unanswered(fields: [Field], _ a: Answers?) -> [String] {
+        fields.filter { $0.required && valueOf($0, a?.values[$0.id]) == nil }.map(\.id)
     }
 
     /// What a host reads for one question: the text, or the chosen options' labels; nil = no answer.

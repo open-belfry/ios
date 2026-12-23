@@ -731,6 +731,17 @@ struct RootView: View {
         // the hosts' screens: the list (and the code) pushed straight onto Town's stack as soon as
         // the demo has the event; pushes chained through the event screen were missed (runs
         // 49883554363, 49892314491). CodesUI opens New code itself.
+        // an application with its answers, as a host of the garden work day reads it
+        case "application":
+            selection = .channel(generalId)
+            Task { @MainActor in
+                for _ in 0..<80 where model.derive.eventByKey("2026-gwday1") == nil { try? await Task.sleep(nanoseconds: 100_000_000) }
+                try? await Task.sleep(nanoseconds: 300_000_000)
+                guard let e = model.derive.eventByKey("2026-gwday1") else { return }
+                model.appGroups[DemoApplication.thread] = AppGroup(kind: .thread, d: e.d, link: e.link, title: e.title,
+                                                                   applicant: String(repeating: "c", count: 64), person: "Lena Fischer")
+                push(ApplicationRoute(thread: DemoApplication.thread))
+            }
         case "codes", "codesempty", "codesnew", "codesnewtaken", "codesdetail", "codespaused", "codesdelete":
             selection = .channel(generalId)
             let s = model.launch.screen ?? ""

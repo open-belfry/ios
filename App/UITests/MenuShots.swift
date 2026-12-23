@@ -352,6 +352,23 @@ final class MenuShots: XCTestCase {
         XCTAssertFalse(app.descendants(matching: .any)["group-tag-remove-garden"].firstMatch.exists, "✕ did not remove the tag")
     }
 
+    /// Event applications, step 1: a host reads an application's answers; the option's label shows,
+    /// a question without an answer says so, and the count of unanswered required questions.
+    func testApplicationAnswers() {
+        let app = launch("application")
+        XCTAssertTrue(app.descendants(matching: .any)["application-screen"].firstMatch.waitForExistence(timeout: 15), "the application did not open")
+        XCTAssertTrue(app.staticTexts["Lena Fischer"].firstMatch.exists)
+        XCTAssertTrue(app.descendants(matching: .any)["application-state"].firstMatch.label.contains("Asking"))
+        XCTAssertTrue(app.descendants(matching: .any)["application-answer-bring"].firstMatch.label.contains("Seeds and two spades"))
+        XCTAssertTrue(app.descendants(matching: .any)["application-answer-food"].firstMatch.label.contains("Vegetarian"))
+        XCTAssertTrue(app.descendants(matching: .any)["application-answer-days"].firstMatch.label.contains("No answer yet"))
+        shot("71a-application-answers")
+        let missing = app.descendants(matching: .any)["application-missing"].firstMatch
+        for _ in 0..<3 where !missing.exists { app.swipeUp(); usleep(500_000) }
+        XCTAssertTrue(missing.exists, "no line about the unanswered question")
+        XCTAssertTrue(missing.label.contains("Hasn't answered 1 question"))
+    }
+
     /// CH-128: one "Reachable by e-mail" switch in a channel's Settings; off: no address, nothing
     /// else about e-mail.
     func testReachableByEmail() {

@@ -1,0 +1,198 @@
+import SwiftUI
+import BelfryCore
+
+// Applications to an event, with their answers, for the event's hosts (Xavier, 23 Dec, through the
+// lead; the server's docs/event-applications.md; the web's HostApplication). STEP 1: reading only.
+// The answers are a sealed message in the application's thread; this phone opens them with the
+// hosts' key when it has an entry in it. It never makes, wraps or rotates a key here, and deciding
+// (Approve / Decline) is not on this screen yet.
+
+struct ApplicationRoute: Hashable { let thread: String }
+
+/// What is kept of one application (per account, with the rest of the cache): the belfry's record,
+/// the questions, and the applicant's newest answers once this phone has opened them.
+struct ApplicationRead: Codable, Equatable {
+    var holder = false
+    var state: String?
+    var ticket: String?
+    var waitlist = false
+    var applicant: String?
+    var hosts: String?
+    var form: NostrEvent?
+    var answers: NostrEvent?
+    /// Sealed messages this phone could not open, at the last read.
+    var locked = 0
+    /// The relay answered at least once.
+    var read = false
+}
+
+enum ApplicationWords {
+    static let states = ["pending": "Asking", "approved": "Approved, not paid yet", "paid": "In", "in": "In", "declined": "Declined", "withdrawn": "Withdrew"]
+    /// ENC-29: nothing about keys.
+    static let locked = "This phone can't read the answers yet. Open the event on another device you use, or ask a co-host to open it."
+    static let notHere = "This application isn't here. Only the event's hosts can open it."
+    static func missing(_ n: Int) -> String { "Hasn't answered \(n) \(n == 1 ? "question" : "questions")" }
+}
+
+extension AppModel {
+    /// An event's hosts: its creator and co-hosts.
+    func hostsEvent(of thread: String) -> CalEvent? {
+        guard let rec = appGroups[thread], rec.kind == .thread, let e = derive.eventByLink(rec.link) ?? derive.calendar.first(where: { $0.d == rec.d }),
+              e.hosts.contains(me) else { return nil }
+        return e
+    }
+
+    /// The questions asked of this participant: the event's form, and the ticket's own question.
+    func applicationFields(_ r: ApplicationRead, _ e: CalEvent) -> [Forms.Field] {
+        var fields = r.form.flatMap { Forms.currentForm([$0], eventId: e.d, hosts: e.hosts) }?.fields ?? []
+        if let t = e.tickets.first(where: { $0.d == r.ticket }), !t.prompt.jsTrim().isEmpty, !fields.contains(where: { $0.id == Forms.prompt }),
+           let f = Forms.parseField(["field", Forms.prompt, "text", t.prompt, "[]", "{\"renderElement\":\"paragraph\"}"]) {
+            fields.append(f)
+        }
+        return fields
+    }
+
+    /// Read one application again: the belfry's record, the questions, the thread. What does not
+    /// answer keeps what was kept.
+    @MainActor func loadApplication(_ thread: String) async -> ApplicationRead? {
+        let key = "application:" + thread
+        var r = kept(key, as: ApplicationRead.self) ?? ApplicationRead()
+        guard !isDemo, let e = hostsEvent(of: thread), let rec = appGroups[thread] else { return isDemo ? nil : r }
+        r.applicant = r.applicant ?? rec.applicant
+        let path = rec.link.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? rec.link
+        if let a = try? await api.signed(config.apiBase + "/events/" + path + "/applications"), a.ok {
+            for k in ["applications", "holders", "earlier"] {
+                for case let x as [String: Any] in a.body?[k] as? [Any] ?? [] where x["thread"] as? String == thread {
+                    r.holder = (x["kind"] as? String) == "holder" || k == "holders"
+                    r.state = (x["state"] as? String).flatMap { ApplicationWords.states[$0] == nil ? nil : $0 }
+                    r.ticket = (x["ticket"] as? String).map { String($0.prefix(100)) }
+                    r.waitlist = x["waitlist"] as? Bool ?? false
+                    if let p = x["pubkey"] as? String, isHex64(p) { r.applicant = p }
+                    if let h = x["hosts"] as? String, AppGroups.isHosts(h) { r.hosts = h }
+                }
+            }
+        }
+        if let engine {
+            let forms = await engine.query(.main, [["kinds": [Forms.form], "#d": [e.d], "authors": Array(e.hosts)]], timeout: 6).filter { $0.isValid }
+            if let f = Forms.currentForm(forms, eventId: e.d, hosts: e.hosts), let ev = forms.first(where: { $0.id == f.id }) { r.form = ev }
+        }
+        if let hosts = r.hosts, let who = r.applicant, let got = await encEngine?.readThread(thread, hosts: hosts) {
+            r.read = true
+            r.locked = got.locked
+            if let a = Forms.currentAnswers(got.rumors, author: who, eventId: e.d) { r.answers = got.rumors.first { $0.id == a.id } }
+        }
+        keep(key, r)
+        return r
+    }
+}
+
+struct ApplicationScreen: View {
+    @EnvironmentObject var model: AppModel
+    let thread: String
+    @State private var read: ApplicationRead?
+    @State private var loading = true
+
+    var body: some View {
+        let rec = model.appGroups[thread]
+        let e = model.hostsEvent(of: thread)
+        SwiftUI.Group {
+            if let e, let rec {
+                list(e, rec, read ?? ApplicationRead())
+            } else {
+                ContentUnavailableView("Not here", systemImage: "lock", description: Text(ApplicationWords.notHere))
+                    .accessibilityIdentifier("application-nothere")
+            }
+        }
+        .navigationTitle("Application")
+        .navigationBarTitleDisplayMode(.inline)
+        .task {
+            if model.isDemo { read = DemoApplication.read(model, thread); loading = false; return }
+            if read == nil { read = model.kept("application:" + thread, as: ApplicationRead.self) }
+            if let r = await model.loadApplication(thread) { read = r }
+            loading = false
+        }
+    }
+
+    private func who(_ rec: AppGroup, _ r: ApplicationRead) -> String {
+        if let a = r.applicant ?? rec.applicant, model.profiles[a] != nil { return model.name(a) }
+        let given = (rec.person ?? "").jsTrim()
+        return given.isEmpty ? "Someone" : given
+    }
+
+    @ViewBuilder private func list(_ e: CalEvent, _ rec: AppGroup, _ r: ApplicationRead) -> some View {
+        let name = who(rec, r)
+        let fields = model.applicationFields(r, e)
+        let answers = r.answers.flatMap { a in Forms.currentAnswers([a], author: a.pubkey, eventId: e.d) }
+        let ticket = e.tickets.first { $0.d == r.ticket }?.title ?? ""
+        let line = [r.holder ? "Holds a ticket" : r.state.flatMap { ApplicationWords.states[$0] } ?? "", ticket, r.waitlist ? "Waitlist" : ""].filter { !$0.isEmpty }.joined(separator: " · ")
+        let missing = Forms.unanswered(fields: fields, answers).count
+        List {
+            Section {
+                HStack(spacing: 12) {
+                    if let a = r.applicant ?? rec.applicant { Avatar(pubkey: a, size: 44) }
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(name).font(.headline).lineLimit(1)
+                        Text("\(r.holder ? "Holds a ticket for" : "Applied to") \(e.title)").font(.subheadline).foregroundStyle(.secondary).lineLimit(2)
+                        if !line.isEmpty { Text(line).font(.subheadline).foregroundStyle(.secondary).lineLimit(1).accessibilityIdentifier("application-state") }
+                    }
+                }
+            }
+            Section {
+                if fields.isEmpty {
+                    Text(loading ? "Loading the questions…" : "This event asks no questions.").foregroundStyle(.secondary)
+                } else {
+                    ForEach(fields) { f in
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text(f.label).font(.footnote).foregroundStyle(.secondary)
+                            if let a = Forms.shown(f, answers) {
+                                Text(a).font(.body).textSelection(.enabled)
+                            } else {
+                                Text("No answer yet").font(.body).foregroundStyle(.tertiary)
+                            }
+                        }
+                        .padding(.vertical, 2)
+                        .accessibilityElement(children: .combine)
+                        .accessibilityIdentifier("application-answer-" + f.id)
+                    }
+                }
+            } header: { Text("Answers") } footer: {
+                if !fields.isEmpty {
+                    if answers == nil, r.locked > 0 {
+                        Text(ApplicationWords.locked).accessibilityIdentifier("application-locked")
+                    } else if answers == nil {
+                        Text(loading ? "Looking for the answers…" : "Answers not received yet.").accessibilityIdentifier("application-none")
+                    } else if missing > 0 {
+                        Text(ApplicationWords.missing(missing)).accessibilityIdentifier("application-missing")
+                    }
+                }
+            }
+        }
+        .listStyle(.insetGrouped)
+        .accessibilityIdentifier("application-screen")
+    }
+}
+
+/// The demo's application (screenshots and UI tests): fixed questions and answers, nothing read
+/// from anywhere.
+enum DemoApplication {
+    static let thread = "pod-apply-demo-7c2e"
+    static func tag(_ id: String, _ type: String, _ label: String, _ options: String, _ render: String, _ required: Bool) -> Tag {
+        ["field", id, type, label, options, "{\"renderElement\":\"\(render)\",\"required\":\(required)}"]
+    }
+    @MainActor static func read(_ model: AppModel, _ thread: String) -> ApplicationRead? {
+        guard let e = model.hostsEvent(of: thread), let who = model.appGroups[thread]?.applicant else { return nil }
+        let form = NostrEvent(id: String(repeating: "f", count: 64), pubkey: model.me, createdAt: 1_799_000_000, kind: Forms.form, tags: [
+            ["d", e.d],
+            tag("bring", "text", "What will you bring?", "[]", "shortText", true),
+            tag("food", "option", "Food", "[[\"veg\",\"Vegetarian\"],[\"all\",\"Anything\"]]", "radioButton", true),
+            tag("days", "option", "Which days?", "[[\"sat\",\"Saturday\"],[\"sun\",\"Sunday\"]]", "checkboxes", true),
+            tag("about", "text", "Tell us about you", "[]", "paragraph", false),
+        ], content: "")
+        let answers = NostrEvent(id: String(repeating: "a", count: 64), pubkey: who, createdAt: 1_799_000_100, kind: Forms.answers, tags: [
+            ["a", "\(Forms.form):\(model.me):\(e.d)"],
+            ["response", "bring", "Seeds and two spades", "{}"], ["response", "food", "veg", "{}"],
+            ["response", "about", "I keep the garden behind the library and would love to help with the beds.", "{}"],
+        ], content: "")
+        return ApplicationRead(state: "pending", applicant: who, form: form, answers: answers, read: true)
+    }
+}

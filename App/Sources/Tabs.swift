@@ -224,6 +224,7 @@ struct PlaceDestinations: ViewModifier {
                 if r.conv == OutsideRequestsScreen.route { OutsideRequestsScreen() } else { ConversationView(conv: r.conv) }
             }
             .navigationDestination(for: TodoKey.self) { k in TodoScreen(key: k) }
+            .navigationDestination(for: ApplicationRoute.self) { r in ApplicationScreen(thread: r.thread) }
             .navigationDestination(for: GroupPick.self) { p in NewGroupPickScreen(group: p.id) }
             .navigationDestination(for: CodesRoute.self) { r in CodesRouteView(route: r) }
     }
