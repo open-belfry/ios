@@ -31,7 +31,7 @@ MAP = [
     (r"App/Sources/(OneShapeUI|ChannelHeader|ActivityPreview|ActivityRunsUI)", "activityfolded|activityopen|feed|thread|threadscreen|pulldown|mailfeed|inbox.*|town|todos", ""),
     (r"App/Sources/(FilesScreen|Lightbox)", "files.*", "testPullDownStaysOpen"),
     (r"App/Sources/(ChannelDetails|MailForwardScreen)", "chsettings", "testGroupTags testReachableByEmail"),
-    (r"App/Sources/ApplicationUI", "application", "testApplicationAnswers testApplicationRows"),
+    (r"App/Sources/ApplicationUI", "application", "testApplicationAnswers testApplicationRows testHostScreensOff"),
     (r"(Sources/BelfryCore/Model/AppGroups|App/Sources/AppModel\+AppGroups)", "", "testEveryKindOfConversationOpens testApplyButtonOpensTheWebPage"),
     (r"App/Sources/SafariView", "", "testApplyOpensTheWebPageInsideTheApp"),
     (r"App/Sources/MeetingUI", "meeting.*", "testMeetingLink"),
