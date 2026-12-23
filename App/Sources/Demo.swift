@@ -331,6 +331,12 @@ enum Demo {
             if !t.3.isEmpty { tags.append(["quantity", t.3]) }
             evs.append(ev(ps["dev"]!, 30402, now - 3 * day + 5 + i, tags, t.2))
         }
+        // a ticket by application, only for the screen that presses its Apply (other screens keep two tickets)
+        if ProcessInfo.processInfo.arguments.contains("eventapplyticket") {
+            evs.append(ev(ps["dev"]!, 30402, now - 3 * day + 8, [["d", "\(dd):fixer"], ["a", coord, "wss://relay.demo.belfry.sh"], ["h", rgroup], ["title", "Fixer"],
+                                                              ["t", "ticket"], ["position", "3"], ["summary", "Join the fixers: tell us what you repair"], ["closed"]],
+                          "Join the fixers: tell us what you repair"))
+        }
         for (i, (who, t)) in [(me, "volunteer"), (ps["ana"]!.pubkey, "seat"), (ps["ben"]!.pubkey, "seat"), (ps["chloe"]!.pubkey, "seat")].enumerated() {
             evs.append(ev(groupsKey, 9000, now - 2 * day + i, [["h", rgroup], ["p", who, "member"], ["ticket", "\(dd):\(t)"], ["paid", "free"], ["a", coord]]))
         }

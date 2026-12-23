@@ -30,18 +30,25 @@ public enum AppGroups {
     /// A group of these kinds by its id (the relay's name of it is never shown).
     public static func isAppGroup(_ id: String) -> Bool { id.hasPrefix("pod-apply-") || id.hasPrefix("pod-hosts-") }
 
-    /// Nothing is written from this phone in an application's thread or a hosts' group of a belfry
-    /// whose applications are sealed threads (`event_applications: "thread"`, event-applications.md):
-    /// what is written there is sealed with the thread's key or the hosts' key, which this phone
-    /// does not make or use yet (steps 2 and 3). Without this the ordinary private-group path
-    /// would make a key of its own and wrap it for every member's devices one by one (ENC-26
-    /// forbids that for hosts), for a seen mark or a receipt nobody asked to send. THREADS false
-    /// (an older belfry): such a group is an ordinary private group and takes writes.
-    public static func refuses(tags: [Tag], threads: Bool) -> Bool {
-        guard threads, let h = tags.first(where: { $0.count > 1 && $0[0] == "h" })?[1] else { return false }
+    /// Nothing is written from this phone in an application's thread or a hosts' group
+    /// (event-applications.md): what is written there is sealed with the thread's key or the
+    /// hosts' key, which this phone does not make or use yet (steps 2 and 3). Without this the
+    /// ordinary private-group path would make a key of its own and wrap it for every member's
+    /// devices one by one (ENC-26 forbids that for hosts), for a seen mark or a receipt nobody
+    /// asked to send. Whatever the belfry's config says (the lead, 23 Dec; Android's rule): only
+    /// belfries with application threads make these ids, and a config not read yet must not open
+    /// a way to write.
+    public static func refuses(tags: [Tag]) -> Bool {
+        guard let h = tags.first(where: { $0.count > 1 && $0[0] == "h" })?[1] else { return false }
         return isAppGroup(h)
     }
-    public static func refuses(group: String, threads: Bool) -> Bool { threads && isAppGroup(group) }
+    /// What an older build left queued there: a message the person wrote stays, shown as not sent
+    /// (its text to copy, Discard); everything else (seen marks, receipts, reactions) is dropped.
+    public static func keepsUnsent(kind: Int, content: String) -> Bool {
+        [9, 10, 11, 12, 1111].contains(kind) && !content.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+    /// The fixed reason an unsent message there carries (a final refusal: never tried again).
+    public static let notSent = "blocked: answer in the web chat for now"
 
     /// What one record says: its thread and its hosts' group. MINE: the record is my own application
     /// (the applicant is ME); EVENT: the event the list was asked for (an older belfry gives its d alone).

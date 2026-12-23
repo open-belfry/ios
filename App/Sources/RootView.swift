@@ -752,7 +752,6 @@ struct RootView: View {
         // with sealed threads: read only, and opening one sends nothing (the lead, 23 Dec)
         case "appthread", "apphosts", "appmine":
             selection = .channel(generalId)
-            model.config.eventApplications = "thread"
             let which = model.launch.screen ?? ""
             Task { @MainActor in
                 for _ in 0..<80 where model.derive.eventByKey("2026-gwday1") == nil { try? await Task.sleep(nanoseconds: 100_000_000) }
@@ -803,10 +802,13 @@ struct RootView: View {
         case "eventform":
             selection = .channel(generalId)
             DispatchQueue.main.asyncAfter(deadline: .now() + 2) { model.launchEventForm = true }
-        case "event", "eventup", "eventtiny", "eventfull", "eventaddress", "eventqr", "eventinvite", "eventphotos", "eventpeople", "ticket", "checkin", "eventrole", "eventonline":
+        case "event", "eventup", "eventtiny", "eventfull", "eventapplyticket", "eventaddress", "eventqr", "eventinvite", "eventphotos", "eventpeople", "ticket", "checkin", "eventrole", "eventonline":
             selection = .channel(generalId)
             // eventonline: the demo's online event (0.8.0, one-shape/event-default-online)
             let soon = ["eventaddress", "eventqr"].contains(model.launch.screen ?? "") ? 1.0 : 2.0
+            // a belfry with application threads, and a ticket by application (the demo adds one for
+            // this screen): its Apply opens the event's web page
+            if model.launch.screen == "eventapplyticket" { model.config.eventApplications = "thread" }
             DispatchQueue.main.asyncAfter(deadline: .now() + soon) { model.openEvent = model.launch.screen == "eventonline" ? "garden-planning" : "repair-cafe" }
         case "stewardoutside", "stewardhold", "stewarddelete": selection = .channel("pod-seed-swap-5e1d")
         case "stewardnone": selection = .channel(Demo.orphanGroup)

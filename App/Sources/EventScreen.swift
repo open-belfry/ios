@@ -541,7 +541,7 @@ struct EventScreenBody: View {
             }
             return
         }
-        guard s.hasPrefix("event") || ["ticket", "checkin", "eventrole", "meetingpeople"].contains(s) else { return }
+        guard s.hasPrefix("event") || ["ticket", "checkin", "eventrole", "meetingpeople", "applications"].contains(s) else { return }
         model.launchEventDone = true
         DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) {
             switch s {
@@ -556,7 +556,7 @@ struct EventScreenBody: View {
             case "eventpeople", "meetingpeople": sub = .people
             case "ticket": showTicket = true
             case "checkin": checkingIn = true
-            case "eventtickets", "eventticket", "eventticketedit": ticketsSheet = true
+            case "eventtickets", "eventticket", "eventticketedit", "eventapplyticket": ticketsSheet = true
             case "eventrole": openProfile(Demo.signer("ana").pubkey)
             default: break
             }

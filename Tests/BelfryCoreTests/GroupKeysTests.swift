@@ -231,33 +231,34 @@ final class FormsTests: XCTestCase {
 
 /// Applying from the phone on a belfry with application threads (Xavier, 23 Dec): the web page for
 /// a ticket that asks anything or may; never a 9021 with words.
-/// Nothing is written in an application's thread or a hosts' group of a belfry with sealed threads.
+/// Nothing is written in an application's thread or a hosts' group, whatever the config says.
 final class AppGroupWritesTests: XCTestCase {
     func testWhatIsRefused() {
-        let seen = Actions.seen("pod-apply-demo-7c2e").tags
-        XCTAssertTrue(AppGroups.refuses(tags: seen, threads: true), "a seen mark in a thread")
-        XCTAssertTrue(AppGroups.refuses(tags: [["h", "pod-hosts-demo-4b7a"], ["d", "x"]], threads: true), "a write in a hosts' group")
-        XCTAssertTrue(AppGroups.refuses(group: "pod-apply-demo-7c2e", threads: true))
-        // an older belfry: these are ordinary private groups
-        XCTAssertFalse(AppGroups.refuses(tags: seen, threads: false))
-        XCTAssertFalse(AppGroups.refuses(group: "pod-hosts-demo-4b7a", threads: false))
+        XCTAssertTrue(AppGroups.refuses(tags: Actions.seen("pod-apply-demo-7c2e").tags), "a seen mark in a thread")
+        XCTAssertTrue(AppGroups.refuses(tags: [["d", "x"], ["h", "pod-hosts-demo-4b7a"]]), "a write in a hosts' group")
         // every other group, and a write in no group
-        XCTAssertFalse(AppGroups.refuses(tags: Actions.seen("pod-garden-crew-8a1c").tags, threads: true))
-        XCTAssertFalse(AppGroups.refuses(tags: Actions.seen("general").tags, threads: true))
-        XCTAssertFalse(AppGroups.refuses(tags: [["p", "pod-apply-demo-7c2e"]], threads: true))
-        XCTAssertFalse(AppGroups.refuses(group: "general", threads: true))
+        XCTAssertFalse(AppGroups.refuses(tags: Actions.seen("pod-garden-crew-8a1c").tags))
+        XCTAssertFalse(AppGroups.refuses(tags: Actions.seen("general").tags))
+        XCTAssertFalse(AppGroups.refuses(tags: [["p", "pod-apply-demo-7c2e"]]))
+        // what stays of an older build's queue: a message with words
+        XCTAssertTrue(AppGroups.keepsUnsent(kind: 9, content: "See you Sunday"))
+        XCTAssertTrue(AppGroups.keepsUnsent(kind: 1111, content: "Yes"))
+        XCTAssertFalse(AppGroups.keepsUnsent(kind: 9, content: "  "))
+        XCTAssertFalse(AppGroups.keepsUnsent(kind: 30078, content: ""), "a seen mark")
+        XCTAssertFalse(AppGroups.keepsUnsent(kind: 7, content: "👍"), "a reaction")
+        XCTAssertEqual(Outbox.classify(AppGroups.notSent), .failed, "never tried again")
+    }
+
+    private func engine(_ db: Database, _ cfg: BelfryConfig = .defaults(domain: "example.org")) throws -> SyncEngine {
+        SyncEngine(config: cfg, db: db, signer: try LocalSigner(secret: Keys.generateSecret()), localOnly: true,
+                   attachmentsDir: URL(fileURLWithPath: NSTemporaryDirectory()))
     }
 
     /// The outbox takes none of it and says nothing: no item, no throw (Android 0.29.1 crashed on
-    /// the refusal of a seen mark sent by opening such a group).
+    /// the refusal of a seen mark sent by opening such a group). The config plays no part.
     func testTheOutboxRefusesQuietly() throws {
-        let e = SyncEngine(config: .defaults(domain: "example.org"), db: try Database.memory(),
-                           signer: try LocalSigner(secret: Keys.generateSecret()), localOnly: true,
-                           attachmentsDir: URL(fileURLWithPath: NSTemporaryDirectory()))
-        XCTAssertFalse(e.appThreads, "a belfry that says nothing has no sealed threads")
-        XCTAssertFalse(e.enqueue(Actions.seen("pod-apply-demo-7c2e")).isEmpty, "an older belfry: the mark is queued")
+        let e = try engine(try Database.memory())
         let before = e.outboxItems().count
-        e.setAppThreads(true)
         XCTAssertEqual(e.enqueue(Actions.seen("pod-apply-demo-9d41")), "")
         XCTAssertEqual(e.enqueue(Actions.seen("pod-hosts-demo-4b7a")), "")
         XCTAssertEqual(e.enqueue(Draft(.groups, kind: 9, content: "hello", tags: [["h", "pod-hosts-demo-4b7a"]])), "")
@@ -265,10 +266,24 @@ final class AppGroupWritesTests: XCTestCase {
         // every other place still takes its writes
         XCTAssertFalse(e.enqueue(Actions.seen("general")).isEmpty)
         var cfg = BelfryConfig.defaults(domain: "example.org"); cfg.eventApplications = "thread"
-        let t = SyncEngine(config: cfg, db: try Database.memory(), signer: try LocalSigner(secret: Keys.generateSecret()),
-                           localOnly: true, attachmentsDir: URL(fileURLWithPath: NSTemporaryDirectory()))
-        XCTAssertTrue(t.appThreads, "the config alone turns the rule on")
-        XCTAssertEqual(t.enqueue(Actions.seen("pod-apply-demo-7c2e")), "")
+        XCTAssertEqual(try engine(try Database.memory(), cfg).enqueue(Actions.seen("pod-apply-demo-7c2e")), "")
+    }
+
+    /// An older build's queue, read at the start: the message is kept as not sent, the mark is gone.
+    func testWhatAnOlderBuildQueued() throws {
+        let db = try Database.memory()
+        let h: Tag = ["h", "pod-apply-demo-7c2e"]
+        db.putOutbox(OutboxItem(localId: "local-msg", target: .groups, kind: 9, content: "See you Sunday", tags: [h], createdAt: 10))
+        db.putOutbox(OutboxItem(localId: "local-seen", target: .groups, kind: 30078, content: "", tags: Actions.seen("pod-apply-demo-7c2e").tags, createdAt: 11))
+        db.putOutbox(OutboxItem(localId: "local-other", target: .groups, kind: 9, content: "Hi all", tags: [["h", "general"]], createdAt: 12))
+        let e = try engine(db)
+        let items = Dictionary(uniqueKeysWithValues: e.outboxItems().map { ($0.localId, $0) })
+        XCTAssertEqual(items["local-msg"]?.status, .failed)
+        XCTAssertEqual(items["local-msg"]?.error, AppGroups.notSent)
+        XCTAssertEqual(items["local-msg"]?.content, "See you Sunday", "its text is there to copy")
+        XCTAssertNil(items["local-seen"], "the seen mark is dropped")
+        XCTAssertEqual(items["local-other"]?.status, .queued, "another channel's message is untouched")
+        XCTAssertFalse(db.outbox().contains { $0.localId == "local-seen" })
     }
 }
 

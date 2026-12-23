@@ -6,9 +6,17 @@ import BelfryCore
 // application's records, kept per account (kv `appgroups`) so they read offline. Display only.
 extension AppModel {
     static let appGroupsKey = "appgroups"
-    /// This phone writes nothing in ID: an application's thread or a hosts' group of a belfry with
-    /// sealed threads (`AppGroups.refuses`). The screen then has a line where the composer would be.
-    func appGroupReadOnly(_ id: String) -> Bool { AppGroups.refuses(group: id, threads: config.eventApplications == "thread") }
+    /// This phone writes nothing in ID: an application's thread or a hosts' group, whatever the
+    /// config says (`AppGroups.refuses`). The screen then has a line where the composer would be.
+    func appGroupReadOnly(_ id: String) -> Bool { AppGroups.isAppGroup(id) }
+    /// Messages an older build left queued in ID: never sent from here, shown with their text.
+    func appGroupUnsent(_ id: String) -> [OutboxItem] {
+        guard AppGroups.isAppGroup(id) else { return [] }
+        return (engine?.outboxItems() ?? [])
+            .filter { $0.tags.contains(["h", id]) && AppGroups.keepsUnsent(kind: $0.kind, content: $0.content) }
+            .sorted { $0.createdAt < $1.createdAt }
+    }
+    func discardUnsent(_ localId: String) { engine?.cancel(localId); version += 1 }
 
     /// Ask the belfry for the records while one of my groups of these kinds has no name here:
     /// mine (every 5 minutes at most), and the lists of the events I host (every 10 minutes).

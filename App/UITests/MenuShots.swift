@@ -375,7 +375,7 @@ final class MenuShots: XCTestCase {
     func testApplyOpensTheWebPageInsideTheApp() {
         let app = launch("applyweb")
         // Safari's view shows the site's name in its bar and a close button ("Done" before iOS 26, ✕ since)
-        let site = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS[c] %@ OR value CONTAINS[c] %@", "demo.belfry.sh", "demo.belfry.sh")).firstMatch
+        let site = safariBar(app)
         XCTAssertTrue(site.waitForExistence(timeout: 40), "the web page did not open in Safari's view")
         XCTAssertEqual(app.state, .runningForeground, "the app left the front: the page went to another app")
         shot("72-apply-web-page")
@@ -387,9 +387,31 @@ final class MenuShots: XCTestCase {
     }
 
     /// The event page's Asking and Earlier rows open an application.
+    /// The address in the bar of Safari's own view: the site's name alone (a message that quotes
+    /// a link of the site is not it), or the bar's own element.
+    private func safariBar(_ app: XCUIApplication) -> XCUIElement {
+        app.descendants(matching: .any).matching(NSPredicate(format: "label ==[c] %@ OR value ==[c] %@ OR identifier == %@", "demo.belfry.sh", "demo.belfry.sh", "URL")).firstMatch
+    }
+
+    /// Apply on a real ticket of the demo, on a belfry with application threads: the event's web
+    /// page comes up in Safari's view, inside the app, and no Apply sheet opens.
+    func testApplyButtonOpensTheWebPage() {
+        let app = launch("eventapplyticket")
+        let apply = app.buttons["Apply"].firstMatch
+        XCTAssertTrue(apply.waitForExistence(timeout: 15), "the demo's ticket by application has no Apply button")
+        if !apply.exists { return }
+        shot("74a-apply-button")
+        apply.tap()
+        let site = safariBar(app)
+        XCTAssertTrue(site.waitForExistence(timeout: 40), "Apply did not open the event's web page in Safari's view")
+        XCTAssertEqual(app.state, .runningForeground, "the app left the front: the page went to another app")
+        XCTAssertFalse(app.staticTexts["Apply for Fixer"].firstMatch.exists || app.navigationBars["Apply for Fixer"].firstMatch.exists, "the Apply sheet opened as well")
+        shot("74b-apply-button-web-page")
+    }
+
     /// Every kind of conversation opens as a whole screen and the app is still there a few seconds
     /// later: opening one sends a seen mark and receipts by itself, and in an application's thread
-    /// or a hosts' group of a belfry with sealed threads those are refused (Android 0.29.1 crashed
+    /// or a hosts' group those are refused (Android 0.29.1 crashed
     /// there). Those three are read only: a line where the composer would be.
     func testEveryKindOfConversationOpens() {
         let plain = ["town", "pod", "grouparchived", "mailfeed", "conversation", "notesempty", "dmthread", "outsidethread"]
@@ -400,7 +422,8 @@ final class MenuShots: XCTestCase {
             answers(app, after: "opening \(screen)")
             if !plain.contains(screen) {
                 XCTAssertTrue(app.descendants(matching: .any)["appgroup-context"].firstMatch.waitForExistence(timeout: 10), "\(screen): the group did not open")
-                XCTAssertTrue(app.descendants(matching: .any)["appgroup-readonly"].firstMatch.exists, "\(screen): no line where the composer would be")
+                XCTAssertTrue(app.staticTexts["Answer in the web chat for now"].firstMatch.exists, "\(screen): no line where the composer would be")
+                XCTAssertTrue(app.buttons["appgroup-open-web"].firstMatch.exists, "\(screen): no Open button")
                 XCTAssertFalse(app.descendants(matching: .any)["composer-field"].firstMatch.exists, "\(screen): a composer that would send nothing")
                 XCTAssertEqual(app.staticTexts.matching(NSPredicate(format: "label CONTAINS[c] %@ OR label CONTAINS[c] %@", "couldn’t", "error")).count, 0, "\(screen): an error for something the person did not do")
                 shot("73-\(screen)")

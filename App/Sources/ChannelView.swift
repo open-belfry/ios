@@ -249,7 +249,7 @@ struct ChannelView: View {
                     if !embedded { ArchivedFooter() }
                 } else if model.appGroupReadOnly(id) {
                     // nothing is written from this phone here yet: no composer that would do nothing
-                    if !embedded { AppGroupFooter() }
+                    if !embedded { AppGroupFooter(id: id) }
                 } else {
                 if model.cardWelcome == id { CardWelcome(group: id) }
                 if model.unsavedGuest && d.messages(id).contains(where: { $0.pubkey == model.me }) {
@@ -747,17 +747,47 @@ struct FlowRow: Layout {
     }
 }
 
-/// Where the composer would be in an application's thread or a hosts' group this phone can't
-/// write in yet (a belfry with sealed threads). The words wait for the lead's.
+/// Where the composer would be in an application's thread or a hosts' group: this phone writes
+/// nothing there yet. The lead's words (23 Dec, the same as Android's), and Open for the
+/// conversation in the web chat, in Safari's own view. Above it, what an older build left
+/// queued: each message as not sent, its text to copy, Discard.
 struct AppGroupFooter: View {
+    @EnvironmentObject var model: AppModel
+    let id: String
+
     var body: some View {
-        Text("You can read here. To write, open this conversation on the web.")
-            .font(.footnote).foregroundStyle(.secondary)
-            .multilineTextAlignment(.center)
-            .frame(maxWidth: .infinity)
-            .padding(.horizontal).padding(.vertical, 12)
-            .background(.bar)
-            .accessibilityIdentifier("appgroup-readonly")
+        let _ = model.version
+        VStack(spacing: 0) {
+            ForEach(model.appGroupUnsent(id)) { item in
+                VStack(alignment: .leading, spacing: 6) {
+                    Label("Not sent", systemImage: "exclamationmark.circle").font(.footnote.weight(.semibold)).foregroundStyle(.red)
+                    Text(item.content).font(.subheadline).lineLimit(4).frame(maxWidth: .infinity, alignment: .leading)
+                    HStack(spacing: 10) {
+                        CopyRow(text: item.content, title: "Copy text", wide: true)
+                        Button(role: .destructive) { model.discardUnsent(item.localId) } label: { Text("Discard").frame(maxWidth: .infinity) }
+                            .buttonStyle(.bordered).tint(.red)
+                            .accessibilityIdentifier("appgroup-discard")
+                    }
+                }
+                .padding(.horizontal).padding(.vertical, 10)
+                .accessibilityIdentifier("appgroup-unsent")
+                Divider()
+            }
+            HStack(spacing: 12) {
+                Text("Answer in the web chat for now")
+                    .font(.footnote).foregroundStyle(.secondary)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                Button("Open") {
+                    if let u = URL(string: model.config.channelLink(id)) { openWebPage(u) }
+                }
+                .buttonStyle(.bordered).controlSize(.small)
+                .accessibilityIdentifier("appgroup-open-web")
+            }
+            .padding(.horizontal).padding(.vertical, 10)
+        }
+        .background(.bar)
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("appgroup-readonly")
     }
 }
 

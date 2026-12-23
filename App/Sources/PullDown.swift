@@ -384,6 +384,10 @@ struct PullDownList: View {
     private func places(_ c: ChannelCounts, _ g: Channel?) -> [PDPlace] {
         let locked = g?.archived == true
         var out = [PDPlace]()
+        // an application's thread or a hosts' group: who is in it, nothing that writes there or
+        // leads nowhere (to-dos, files, settings; the lead, 23 Dec). The application and the
+        // event are on the card at the top of the group.
+        if AppGroups.isAppGroup(id) { return [PDPlace(place: .members, value: "\(c.members)")] }
         if model.derive.isInbox(g) {
             let open = model.derive.shownMailThreads(id).filter { $0.state.status == .open }.count
             out.append(PDPlace(place: .emails, value: open > 0 ? "\(open) open" : nil))
