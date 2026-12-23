@@ -268,10 +268,29 @@ final class TodoWorkingTests: XCTestCase {
                    ev(2101, 120, [["t", list], ["e", t.id], ["action", "working"]]),
                    ev(2101, 300, [["t", list], ["e", t.id], ["action", "working"]]),
                    ev(2101, 2000, [["t", list], ["e", t.id], ["action", "working"]])]
-        let d = Derive(events: evs, me: me)
-        let task = d.tasks("general")[0]
+        // a person stays on it until Pause, Done or a new assignee: no heartbeat needed (the lead,
+        // 2026-12-23: Start came back by itself after 5 minutes), and the stretch keeps its start
+        var d = Derive(events: evs, me: me)
+        var task = d.tasks("general")[0]
         XCTAssertEqual(task.beat, 2000)
-        XCTAssertEqual(task.workingSince, 2000) // a gap over 5 minutes starts a new stretch
+        XCTAssertEqual(task.workingSince, 120)
+        XCTAssertTrue(task.isWorking(now: 2100))
+        XCTAssertTrue(task.isWorking(now: 2400))
+        XCTAssertTrue(task.isWorking(now: 2000 + 86400))
+        d = Derive(events: evs + [ev(2101, 2500, [["t", list], ["e", t.id], ["action", "idle"]])], me: me)
+        XCTAssertFalse(d.tasks("general")[0].isWorking(now: 2501), "Pause")
+        d = Derive(events: evs + [ev(2101, 2500, [["t", list], ["e", t.id], ["action", "done"]])], me: me)
+        XCTAssertFalse(d.tasks("general")[0].isWorking(now: 2501), "Done")
+        let other = String(repeating: "b", count: 64)
+        d = Derive(events: evs + [ev(2101, 2500, [["t", list], ["e", t.id], ["action", "assign"], ["p", other]])], me: me)
+        XCTAssertFalse(d.tasks("general")[0].isWorking(now: 2501), "a new assignee")
+        // an agent needs its heartbeat: 5 minutes without one and it is no longer working; a gap
+        // over 5 minutes starts a new stretch
+        var ctx = WorldContext(me: me)
+        ctx.kinds = [me: "agent"]
+        d = Derive(events: evs, context: ctx)
+        task = d.tasks("general")[0]
+        XCTAssertEqual(task.workingSince, 2000)
         XCTAssertTrue(task.isWorking(now: 2100))
         XCTAssertFalse(task.isWorking(now: 2400))
     }

@@ -517,8 +517,15 @@ public struct TodoTask: Hashable, Sendable, Identifiable {
     mutating func endEverybody() { everybody = false; doneBy = [:]; done = false; doneAt = nil }
 
     public static let beatFresh = 300
-    /// Someone is on it now: not done, a heartbeat in the last 5 minutes (web isWorking).
-    public func isWorking(now: Int) -> Bool { !done && beat.map { now - $0 < TodoTask.beatFresh } ?? false }
+    /// The one working on it is an agent: only an agent needs its heartbeat.
+    public var beatByAgent = false
+    /// Someone is on it now: not done, and they started (a `working`). A person stays on it until
+    /// Pause (`idle`), Done or a new assignee; an agent only while its heartbeat is under 5 minutes
+    /// old (the lead, 2026-12-23, as on the web: Start came back by itself after 5 minutes).
+    public func isWorking(now: Int) -> Bool {
+        guard !done, let beat else { return false }
+        return !beatByAgent || now - beat < TodoTask.beatFresh
+    }
 }
 
 public struct MemberRow: Hashable, Sendable, Identifiable {
@@ -1910,7 +1917,8 @@ public final class Derive {
                     if t.assignee == e.pubkey { t.idle = false }
                     beats[e.pubkey] = (tid, e.createdAt)
                     let k = tid + e.pubkey
-                    if let s = stretch[k], e.createdAt - s.last < TodoTask.beatFresh { stretch[k] = (s.start, e.createdAt) } else { stretch[k] = (e.createdAt, e.createdAt) }
+                    // an agent's stretch ends with a gap over 5 minutes; a person's only with Pause or Done
+                    if let s = stretch[k], e.createdAt - s.last < TodoTask.beatFresh || !isAgent(e.pubkey) { stretch[k] = (s.start, e.createdAt) } else { stretch[k] = (e.createdAt, e.createdAt) }
                 case "idle":
                     if t.assignee == e.pubkey { t.idle = true }
                     if beats[e.pubkey]?.task == tid { beats[e.pubkey] = nil }
@@ -1924,6 +1932,7 @@ public final class Derive {
         for (p, b) in beats {
             guard var t = tasks[b.task], t.assignee == p else { continue }
             t.beat = b.at
+            t.beatByAgent = isAgent(p)
             t.workingSince = stretch[b.task + p]?.start ?? b.at
             tasks[b.task] = t
         }
