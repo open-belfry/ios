@@ -531,7 +531,7 @@
               "40cdc7a8f540035aa9d3cd252c780b6e36b5b95815dbb45129895b93ca8ea072"
             ],
             "type": "proposal",
-            "parent": "general",
+            "parent": null,
             "closed": false,
             "prompt": null,
             "applications": []

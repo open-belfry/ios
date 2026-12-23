@@ -19,7 +19,9 @@ final class ModelTests: XCTestCase {
                 XCTAssertEqual(g.members.sorted(), w.strs("members"), g.id)
                 XCTAssertEqual(g.admins.sorted(), w.strs("admins"), g.id)
                 XCTAssertEqual(g.type.rawValue, w.str("type"), g.id)
-                XCTAssertEqual(g.parent, w.str("parent"), g.id)
+                // the parent people are told about (EV-97; groups.json b8bb595: one nothing announced has none).
+                // `parent` itself may still be the Townsquare, as the place such a group is LISTED under.
+                XCTAssertEqual(g.knownParent, w.str("parent"), g.id)
                 XCTAssertEqual(g.closed, w["closed"] as? Bool, g.id)
                 XCTAssertEqual(g.prompt, w.str("prompt"), g.id)
                 XCTAssertEqual(g.applications.map(\.pubkey), w.list("applications").map { $0.str("pubkey")! }, g.id)
