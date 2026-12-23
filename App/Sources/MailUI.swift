@@ -310,7 +310,8 @@ struct MailThreadView: View {
     }
 
     private func content(_ t: InboxThread, _ d: Derive) -> some View {
-        let may = canMail(t, d)
+        // CH-128: no answer by e-mail from a channel whose e-mail is off
+        let may = canMail(t, d) && !model.mailOff(group)
         let act = d.runsGroup(group) && !model.locked(group)
         return ScrollViewReader { proxy in
             ScrollView {
@@ -355,6 +356,12 @@ struct MailThreadView: View {
                 ArchivedFooter()
             } else {
                 VStack(alignment: .leading, spacing: 0) {
+                    if model.mailOff(group), canMail(t, d) {
+                        Text("E-mail is off here, so an answer can't be sent. A steward can turn it on in Settings.")
+                            .font(.footnote).foregroundStyle(.secondary)
+                            .padding(.horizontal, 16).padding(.bottom, 6)
+                            .accessibilityIdentifier("mail-off-reason")
+                    }
                     sendLine(t)
                     Composer(group: group, placeholder: "Comment for the team", autoFocus: focusReply, threadMode: true,
                              draftKey: "t:\(group):\(t.id)") { text, files, _ in

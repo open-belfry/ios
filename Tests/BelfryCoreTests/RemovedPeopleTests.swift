@@ -198,6 +198,13 @@ final class AcceptsTests: XCTestCase {
         XCTAssertEqual(a?.custom, true)
         XCTAssertEqual(a?.maySet, false)
         XCTAssertNil(MailAlias.parse(["address": "not an address"]))
+        // CH-128: an older belfry says nothing about on; a newer one says on and may_turn
+        XCTAssertNil(a?.on); XCTAssertNil(a?.mayTurn)
+        let on = MailAlias.parse(["channel": "g", "alias": "garden", "address": "garden@riverside.example", "on": true, "may_turn": true])
+        XCTAssertEqual(on?.on, true); XCTAssertEqual(on?.mayTurn, true)
+        let off = MailAlias.parse(["channel": "g", "on": false])
+        XCTAssertEqual(off?.on, false); XCTAssertEqual(off?.mayTurn, false); XCTAssertEqual(off?.address, "")
+        XCTAssertNil(MailAlias.parse(["channel": "g", "on": true]), "on without an address is no answer")
         XCTAssertEqual(MailAlias.checkLine("available", address: "bike@riverside.example"), "bike@riverside.example is free.")
         XCTAssertEqual(MailAlias.checkLine("", address: "x"), "")
     }

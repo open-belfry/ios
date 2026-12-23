@@ -297,14 +297,20 @@ struct SettingsTab: View {
             } header: { Text("Posts") }
         }
         Section {
-            // the channel's address, from the belfry (docs/mail.md "A channel's address")
-            if g?.type == .channel || g?.isPod == true { MailAliasRow(channel: id, fallback: model.derive.mailAddress(id)) }
-            Toggle("E-mails from anyone", isOn: Binding(get: { inbox }, set: { inbox = $0; inboxTouched = true })).tint(Theme.toggle)
-            // a copy of every e-mail to an outside address (channels only; saved at once, apart from Save)
-            if g?.type == .channel, !model.isDemo { MailForwardRow(channel: id) }
+            // CH-128: one switch; the address and the options under it only when it is on
+            if g?.type == .channel || g?.isPod == true { MailSwitchRow(channel: id) }
+            if !model.mailOff(id) {
+                // the channel's address, from the belfry (docs/mail.md "A channel's address")
+                if g?.type == .channel || g?.isPod == true { MailAliasRow(channel: id, fallback: model.derive.mailAddress(id)) }
+                Toggle("E-mails from anyone", isOn: Binding(get: { inbox }, set: { inbox = $0; inboxTouched = true })).tint(Theme.toggle)
+                // a copy of every e-mail to an outside address (channels only; saved at once, apart from Save)
+                if g?.type == .channel, !model.isDemo { MailForwardRow(channel: id) }
+            }
         } header: { Text("E-mail") } footer: {
-            Text(inbox ? "Anyone can e-mail this address. Mails land here as cards and the channel's admins answer as the channel."
-                 : "Only members can e-mail this address; their mail shows as their message.")
+            if !model.mailOff(id) {
+                Text(inbox ? "Anyone can e-mail this address. Mails land here as cards and the channel's admins answer as the channel."
+                     : "Only members can e-mail this address; their mail shows as their message.")
+            }
         }
         // Pin comes right after E-mail (Xavier's order); it applies at once, apart from Save
         PinSection(id: id)

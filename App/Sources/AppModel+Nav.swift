@@ -134,7 +134,19 @@ extension AppModel {
     /// no answer: what is kept stays.
     func refreshChannelAddress(_ id: String) async {
         guard !isDemo, !guestReading, let a = try? await api.mailAlias(channel: id) else { return }
-        keepChannelAddress(id, a.address)
+        keepMail(a, for: id)
+    }
+
+    /// CH-128: is this channel's e-mail off (the belfry's last word).
+    func mailOff(_ id: String) -> Bool { mailOffChannels.contains(id) }
+
+    /// The belfry's answer about a channel's e-mail: its address, and whether it is on.
+    func keepMail(_ a: MailAlias, for id: String) {
+        if !a.address.isEmpty { keepChannelAddress(id, a.address) }
+        let off = a.on == false
+        guard mailOffChannels.contains(id) != off else { return }
+        if off { mailOffChannels.insert(id) } else { mailOffChannels.remove(id) }
+        if !isDemo { UserDefaults.standard.set(Array(mailOffChannels), forKey: AppModel.perAccount("belfry-mail-off")) }
     }
 
     /// The part before the @ an answer as the channel goes out from: uses the locally kept /

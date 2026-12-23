@@ -162,6 +162,9 @@ final class AppModel: ObservableObject {
     /// A channel's address as the belfry gives it (POST /mail-alias), kept per account: what the
     /// app shows and answers from. A channel not in here: the address worked out on the device.
     @Published var channelAddresses: [String: String] = (UserDefaults.standard.dictionary(forKey: AppModel.perAccount("belfry-channel-addresses")) as? [String: String]) ?? [:]
+    /// CH-128: channels the belfry says are not reachable by e-mail (kept per account): their
+    /// address and the e-mail reply are hidden.
+    @Published var mailOffChannels: Set<String> = Set(UserDefaults.standard.stringArray(forKey: AppModel.perAccount("belfry-mail-off")) ?? [])
     /// How many members the belfry has, from its directory (the menu's header): the last answer,
     /// kept per account. Never the Townsquare's own list (members read it without being in it).
     @Published var directoryCount: Int?

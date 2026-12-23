@@ -352,6 +352,24 @@ final class MenuShots: XCTestCase {
         XCTAssertFalse(app.descendants(matching: .any)["group-tag-remove-garden"].firstMatch.exists, "✕ did not remove the tag")
     }
 
+    /// CH-128: one "Reachable by e-mail" switch in a channel's Settings; off: no address, nothing
+    /// else about e-mail.
+    func testReachableByEmail() {
+        let app = launch("chsettings")
+        let sw = app.switches["settings-mail-on"].firstMatch
+        for _ in 0..<6 where !(sw.exists && sw.isHittable) { app.swipeUp(); usleep(600_000) }
+        XCTAssertTrue(sw.waitForExistence(timeout: 6), "Settings have no Reachable by e-mail switch")
+        XCTAssertEqual(sw.value as? String, "1")
+        XCTAssertTrue(app.descendants(matching: .any)["settings-address"].firstMatch.exists, "on: no address")
+        shot("137d-settings-email-on")
+        sw.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.5)).tap()
+        sleep(1)
+        XCTAssertEqual(sw.value as? String, "0", "the switch did not turn off")
+        XCTAssertFalse(app.descendants(matching: .any)["settings-address"].firstMatch.exists, "off: the address still shows")
+        XCTAssertFalse(app.switches["E-mails from anyone"].firstMatch.exists, "off: E-mails from anyone still shows")
+        shot("137e-settings-email-off")
+    }
+
     /// EV-98: a Video call switch, off by default; on: the belfry's proposal in a field right below
     /// that can be edited (EV-93); off again: no link.
     func testMeetingLink() {

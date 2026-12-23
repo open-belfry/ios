@@ -538,13 +538,30 @@ public struct MailAlias: Hashable, Sendable, Codable {
     public let custom: Bool
     /// I may change it (the belfry's admins).
     public let maySet: Bool
+    /// CH-128: is the channel reachable by e-mail; nil when the belfry's answer does not say
+    /// (an older belfry: the settings as before).
+    public let on: Bool?
+    /// I may turn it on or off (never an agent).
+    public let mayTurn: Bool?
 
+    public init(channel: String, alias: String, address: String, custom: Bool, maySet: Bool, on: Bool? = nil, mayTurn: Bool? = nil) {
+        self.channel = channel; self.alias = alias; self.address = address; self.custom = custom; self.maySet = maySet
+        self.on = on; self.mayTurn = mayTurn
+    }
+
+    /// An answer without a good address is nothing, unless it says the channel is off (then the
+    /// address may be missing: it is hidden anyway).
     public static func parse(_ b: [String: Any]?) -> MailAlias? {
-        guard let b, let address = b["address"] as? String, address.contains("@"), address.count <= 200,
-              !address.contains(where: { $0.isWhitespace || $0 == "<" || $0 == ">" }) else { return nil }
+        guard let b else { return nil }
+        let on = b["on"] as? Bool
+        var address = b["address"] as? String ?? ""
+        let good = address.contains("@") && address.count <= 200 && !address.contains(where: { $0.isWhitespace || $0 == "<" || $0 == ">" })
+        guard good || on == false else { return nil }
+        if !good { address = "" }
         let alias = (b["alias"] as? String) ?? String(address.split(separator: "@").first ?? "")
         return MailAlias(channel: b["channel"] as? String ?? "", alias: alias, address: address,
-                         custom: b["custom"] as? Bool ?? false, maySet: b["may_set"] as? Bool ?? false)
+                         custom: b["custom"] as? Bool ?? false, maySet: b["may_set"] as? Bool ?? false,
+                         on: on, mayTurn: on == nil ? nil : (b["may_turn"] as? Bool ?? false))
     }
 
     /// What the live check says about a name, in words ("" while nothing is typed).
@@ -590,6 +607,16 @@ public extension BelfryAPI {
     func checkMailAlias(channel: String, name: String) async throws -> (state: String, alias: String) {
         let b = try await mailAliasCall(["channel": channel, "check": name])
         return (b["state"] as? String ?? "invalid", b["alias"] as? String ?? name)
+    }
+
+    /// CH-128: turn "Reachable by e-mail" on or off (`{"channel","on"}` alone; a repeat is harmless).
+    /// 403 not_allowed, 409 archived.
+    func turnMail(channel: String, on: Bool) async throws -> MailAlias {
+        let a = try await signed(base + "/mail-alias", method: "POST", json: ["channel": channel, "on": on])
+        var errors = BelfryAPI.mailAliasErrors
+        errors["not_allowed"] = "Only its stewards can turn e-mail on or off here."
+        guard a.ok, let m = MailAlias.parse(a.body) else { throw BelfryAPI.fail(a, errors, "That did not work. Try again.") }
+        return m
     }
 
     /// Set it, or with nil go back to the automatic one (the belfry's admins).

@@ -150,6 +150,64 @@ struct MailForwardScreen: View {
 
 // ---- the channel's address (Settings → E-mail; docs/mail.md "A channel's address") ---------------
 
+/// CH-128 (Xavier, 22 Dec; boards channels/settings-email-off, -on): one switch, "Reachable by
+/// e-mail". Off: nothing else about e-mail shows. Shown when the belfry's answer says whether it is
+/// on; whoever may not turn it sees it greyed. Saved at once, apart from Save.
+struct MailSwitchRow: View {
+    @EnvironmentObject var model: AppModel
+    let channel: String
+    @State private var alias: MailAlias?
+    @State private var busy = false
+    @State private var error: String?
+
+    var body: some View {
+        SwiftUI.Group {
+            if let a = alias, let on = a.on {
+                Toggle(isOn: Binding(get: { on }, set: { v in Task { await turn(v) } })) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Reachable by e-mail")
+                        Text(error ?? (on ? "People can write here by e-mail" : "Off: no e-mail address"))
+                            .font(.footnote).foregroundStyle(error == nil ? Color.secondary : Color.red)
+                    }
+                }
+                .tint(Theme.toggle)
+                .disabled(busy || a.mayTurn != true)
+                .accessibilityIdentifier("settings-mail-on")
+            }
+        }
+        .task {
+            guard alias == nil else { return }
+            if model.isDemo {
+                // the demo: on, and mine to turn (nothing leaves the phone)
+                alias = MailAlias(channel: channel, alias: "", address: model.derive.mailAddress(channel), custom: false, maySet: false,
+                                  on: !model.mailOff(channel), mayTurn: true)
+                return
+            }
+            alias = model.kept("mail-alias:" + channel, as: MailAlias.self)
+            if let a = try? await model.api.mailAlias(channel: channel) { alias = a; model.keep("mail-alias:" + channel, a) }
+            if let a = alias { model.keepMail(a, for: channel) }
+        }
+    }
+
+    private func turn(_ on: Bool) async {
+        guard !busy, let now = alias, now.on != on else { return }
+        busy = true
+        defer { busy = false }
+        if model.isDemo {
+            let a = MailAlias(channel: channel, alias: now.alias, address: now.address, custom: false, maySet: false, on: on, mayTurn: true)
+            alias = a; model.keepMail(a, for: channel)
+            return
+        }
+        do {
+            let a = try await model.api.turnMail(channel: channel, on: on)
+            alias = a; error = nil
+            model.keep("mail-alias:" + channel, a)
+            model.keepMail(a, for: channel)
+            UINotificationFeedbackGenerator().notificationOccurred(.success)
+        } catch let e as ApiError { error = e.message } catch { error = BelfryAPI.network }
+    }
+}
+
 /// "hello@riverside.example": the belfry's word for the channel's address, shown to whoever
 /// edits the channel; the belfry's stewards open it to change the part before the @.
 struct MailAliasRow: View {
@@ -173,9 +231,9 @@ struct MailAliasRow: View {
             guard alias == nil, !model.isDemo else { return }
             alias = model.kept("mail-alias:" + channel, as: MailAlias.self)
             if let a = try? await model.api.mailAlias(channel: channel) { alias = a; model.keep("mail-alias:" + channel, a) }
-            if let a = alias { model.keepChannelAddress(channel, a.address) }
+            if let a = alias { model.keepMail(a, for: channel) }
         }
-        .onChange(of: alias) { _, a in if let a { model.keepChannelAddress(channel, a.address) } }
+        .onChange(of: alias) { _, a in if let a { model.keepMail(a, for: channel) } }
     }
 
     private func line(_ address: String) -> some View {
