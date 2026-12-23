@@ -258,7 +258,7 @@ struct WhoDecidesSheet: View {
                             HStack(spacing: 12) {
                                 Avatar(pubkey: pk, size: 32)
                                 // my own name, not "You": the line already says "(you)"
-                                Text(d.displayName(pk) + (pk == model.me ? " (you)" : "")).foregroundStyle(.primary)
+                                Text(pk != model.me ? model.name(pk) : d.realName(pk).isEmpty ? "You" : d.realName(pk) + " (you)").foregroundStyle(.primary)
                                 Spacer(minLength: 0)
                                 Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(.tertiary)
                             }
