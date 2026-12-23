@@ -97,9 +97,12 @@ struct Composer: View {
         return plain || threadMode || !compact
     }
     /// PRIV-54: where this place is public on the website (a message's composer in a published
-    /// channel, its threads and replies; not a to-do's or an e-mail's).
+    /// channel, its threads and replies, and a to-do's comment there: "thread, reply, comment",
+    /// the lead 23 Dec; not a new to-do's title or an e-mail's).
     private var publicAddress: String? {
-        guard tint == nil, !todoTitle, typing, !group.isEmpty else { return nil }
+        guard tint == nil, !todoTitle, typing || fieldId == "todo-comment", !group.isEmpty else { return nil }
+        // screenshots: a long address, cut with … before the ⓘ
+        if model.launch.screen == "publiclong" { return "riverside-commons-neighbourhood.belfry.sh/repair-cafe-and-tool-library" }
         return ChannelView.publicAddress(model, model.group(group))
     }
 
@@ -308,7 +311,7 @@ struct Composer: View {
             }
             // UI-100 / PRIV-54 screenshots: the field focused in a published channel, with several
             // lines, its ⓘ sheet; pictures and a file inside the field
-            if !compact, !threadMode, group == "repair-cafe-91bc", let s = model.launch.screen, ["publicline", "publiclines", "publicsheet"].contains(s) {
+            if !compact, !threadMode, group == "repair-cafe-91bc", let s = model.launch.screen, ["publicline", "publiclines", "publicsheet", "publiclong"].contains(s) {
                 // (the demo's channels may not be read yet when the field appears)
                 for _ in 0..<40 where model.group(group) == nil { try? await Task.sleep(for: .milliseconds(250)) }
                 try? await Task.sleep(for: .seconds(1))

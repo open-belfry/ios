@@ -208,6 +208,7 @@ shot 160c-public-lines publiclines light
 shot 160d-public-lines-dark publiclines dark
 shot 160e-public-sheet publicsheet light
 shot 160f-public-sheet-dark publicsheet dark
+shot 160g-public-long publiclong light
 shot 161a-composer-attach composerattach light
 shot 161b-composer-attach-dark composerattach dark
 shot 162a-waiting-sheet waitingsheet light

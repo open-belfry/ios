@@ -197,6 +197,21 @@ final class MenuShots: XCTestCase {
         XCTAssertTrue(app.descendants(matching: .any)["public-line"].firstMatch.waitForExistence(timeout: 6), "no Public line in a thread of a published channel")
         sleep(1)
         shot("68-public-thread")
+        // Reply in the message's menu: the same line above its field
+        app.navigationBars.buttons.firstMatch.tap()
+        XCTAssertTrue(message.waitForExistence(timeout: 8), "back did not return to the channel")
+        sleep(1)
+        message.press(forDuration: 1.5)
+        XCTAssertTrue(app.buttons["Reply"].waitForExistence(timeout: 6), "the message's menu did not open")
+        app.buttons["Reply"].tap()
+        answers(app, after: "Reply in a public channel")
+        // (Reply opens the message with its field; focus it if it is not yet)
+        let replyField = app.textViews.matching(NSPredicate(format: "label BEGINSWITH 'Reply'")).firstMatch
+        if replyField.waitForExistence(timeout: 6), !app.descendants(matching: .any)["public-line"].firstMatch.exists { replyField.tap() }
+        XCTAssertTrue(app.descendants(matching: .any)["public-line"].firstMatch.waitForExistence(timeout: 8), "no Public line after Reply in a published channel")
+        XCTAssertTrue(app.buttons["public-line-info"].firstMatch.exists, "the Public line after Reply has no ⓘ")
+        sleep(1)
+        shot("68b-public-reply")
     }
 
     /// The event's header: dragged up (the chat takes the screen), then all the way down.
