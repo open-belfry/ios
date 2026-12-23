@@ -204,7 +204,7 @@ struct MailSwitchRow: View {
             model.keep("mail-alias:" + channel, a)
             model.keepMail(a, for: channel)
             UINotificationFeedbackGenerator().notificationOccurred(.success)
-        } catch let e as ApiError { error = e.message } catch { error = BelfryAPI.network }
+        } catch let e as ApiError { error = e.message } catch { self.error = BelfryAPI.network }
     }
 }
 

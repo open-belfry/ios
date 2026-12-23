@@ -1,4 +1,5 @@
 import SwiftUI
+import BelfryCore
 
 // Photos as big as possible (web dabedd9 / 9768c93): swipe through a message's photos, pinch or
 // double-tap to zoom, drag down or ✕ to close.
