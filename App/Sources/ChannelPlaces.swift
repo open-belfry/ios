@@ -108,11 +108,13 @@ struct ChannelPlaceView: View {
                 }
                 // CH-125: -todo text | files | everybody (with -open: after "Show more")
                 let want = args.firstIndex(of: "-todo").flatMap { $0 + 1 < args.count ? args[$0 + 1] : nil }.map { $0.replacingOccurrences(of: "-open", with: "") }
-                if let want, ["text", "files", "everybody", "allopen"].contains(want) {
+                if let want, ["text", "files", "everybody", "allopen", "mine"].contains(want) {
                     var special: TodoTask?
                     if want == "text" { special = list.filter { $0.about != nil }.max(by: { ($0.about ?? "").count < ($1.about ?? "").count }) }
                     if want == "files" { special = list.first(where: { $0.media.count == 1 }) }
                     if want == "everybody" { special = list.first(where: { $0.everybody && !$0.doneBy.isEmpty }) }
+                    // CH-130: an open one that is on me (Start, then Pause and Done)
+                    if want == "mine" { special = list.first(where: { !$0.done && !$0.everybody && $0.assignee == model.me }) }
                     if want == "allopen" { special = list.first(where: { $0.everybody && $0.doneBy.isEmpty }) }
                     if let t = special {
                         try? await Task.sleep(for: .milliseconds(600))

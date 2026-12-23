@@ -843,6 +843,44 @@ final class MenuShots: XCTestCase {
         shot("64b-todo-add-file-menu")
     }
 
+    /// CH-130: an open to-do that is on me: Start, then Pause and Done, as buttons; the bar says
+    /// who · due · where; Everybody's has one Done and no Start.
+    func testTodoMineButtons() {
+        func open(_ pick: String) -> XCUIApplication {
+            let app = XCUIApplication()
+            app.launchArguments = ["-demo", "-screen", "todo", "-todo", pick]
+            app.launch()
+            XCTAssertTrue(app.descendants(matching: .any)["todo-full-title"].firstMatch.waitForExistence(timeout: 25), "the to-do (\(pick)) did not open")
+            sleep(2)
+            return app
+        }
+        var app = open("mine")
+        let start = app.buttons["todo-start"].firstMatch
+        XCTAssertTrue(start.waitForExistence(timeout: 5), "no Start on an open to-do that is on me")
+        XCTAssertFalse(app.buttons["todo-done"].firstMatch.exists, "Done shows before Start")
+        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "You")).firstMatch.exists, "the bar does not say it is on me")
+        shot("69a-todo-start")
+        start.tap()
+        XCTAssertTrue(app.buttons["todo-pause"].firstMatch.waitForExistence(timeout: 8), "no Pause after Start")
+        XCTAssertTrue(app.buttons["todo-done"].firstMatch.exists, "no Done after Start")
+        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "started it")).firstMatch.waitForExistence(timeout: 5), "the feed has no line for the start")
+        sleep(1)
+        shot("69b-todo-pause-done")
+        app.buttons["todo-pause"].firstMatch.tap()
+        XCTAssertTrue(app.buttons["todo-start"].firstMatch.waitForExistence(timeout: 8), "no Start after Pause")
+        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "stopped working on it")).firstMatch.waitForExistence(timeout: 5), "the feed has no line for the stop")
+        app.terminate()
+        // everybody's, mine not done yet: one Done, no Start
+        app = open("allopen")
+        XCTAssertTrue(app.buttons["todo-done"].firstMatch.waitForExistence(timeout: 5), "no Done on everybody's to-do")
+        XCTAssertFalse(app.buttons["todo-start"].firstMatch.exists, "Start on everybody's to-do")
+        shot("69c-todo-everybody")
+        app.buttons["todo-done"].firstMatch.tap()
+        sleep(2)
+        XCTAssertFalse(app.buttons["todo-done"].firstMatch.exists, "Done is still there after I did mine")
+        shot("69d-todo-everybody-done")
+    }
+
     func testTodoOneList() {
         func open(_ pick: String?) -> XCUIApplication {
             let app = XCUIApplication()
@@ -859,7 +897,9 @@ final class MenuShots: XCTestCase {
         XCTAssertEqual(more.label, "Show more")
         // (the bar's own identifier covers its lines: found by their words)
         XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "in Townsquare")).firstMatch.exists, "the bar does not say where the to-do is")
-        XCTAssertTrue(app.descendants(matching: .any)["todo-due"].firstMatch.exists, "the due date is not under the title")
+        // CH-130: the due date is in the bar ("who · due · where"), no line under the title
+        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", " · due ")).firstMatch.exists, "the bar does not say when the to-do is due")
+        XCTAssertFalse(app.descendants(matching: .any)["todo-due"].firstMatch.exists, "a due line is still under the title")
         XCTAssertFalse(app.descendants(matching: .any)["todo-edit"].firstMatch.exists, "Edit shows before Show more")
         shot("59a-todo-short")
         more.tap()

@@ -183,8 +183,8 @@ struct TodoScreen: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .principal) {
-                TodoBarTitle(title: TodoBar.title(MarkdownText.plainLinks(t.title)), sub: TodoHeader.barWho(t, model, in: key.group),
-                             place: place.map { "in " + $0 }, dimmed: t.whoPendingFrom != nil,
+                TodoBarTitle(title: TodoBar.title(MarkdownText.plainLinks(t.title)), line: TodoHeader.barLine(t, model, in: key.group, place: place),
+                             dimmed: t.whoPendingFrom != nil,
                              attached: TodoAttached.of(t.media, lines: lines), id: "todo-header")
             }
             if !locked { ToolbarItem(placement: .topBarTrailing) { moreMenu(t) } }
@@ -409,23 +409,22 @@ struct TodoHeader: View {
     let t: TodoTask
 
     var body: some View {
-        TodoBarTitle(title: TodoBar.title(MarkdownText.plainLinks(t.title)), sub: "", dimmed: false, attached: TodoAttached.of(t.media), id: "todo-header")
+        TodoBarTitle(title: TodoBar.title(MarkdownText.plainLinks(t.title)), line: TodoBarLine(who: ""), dimmed: false, attached: TodoAttached.of(t.media), id: "todo-header")
     }
 
     /// Who it is on and how far (board todo-column/phone-todo, 21 Dec; Android's `TodoWho`):
     /// "Ben Okafor · Working on it", "You · Up next", "Nobody yet", "Ben Okafor · Done".
     /// The top bar's words (CH-125, the same as Android's `TodoWho.whoLine`): lower case in the
     /// middle of the line: "You · up next", "Ben Okafor · working on it", "Lena · done", "Nobody yet".
-    @MainActor static func barWho(_ t: TodoTask, _ model: AppModel, in group: String) -> String {
-        // everybody's: the count stays once I did mine (the tick says that), "Open" while nobody did
-        // (the lead, 22 Dec; Android's words): "Everybody · 2 of 4 done", "Everybody · 2 done", "Everybody · Open"
-        if t.everybody {
-            let words = model.derive.everybodyWords(t, in: group)
-            return words == "Everybody" ? "Everybody · Open" : words
-        }
-        guard let a = t.assignee else { return t.done ? "Done" : "Nobody yet" }
+    /// CH-130 (Xavier, 22 Dec): who · due · where ("You · due Fri 25 Dec · in #garden"); how far it
+    /// is shows in the tick and the buttons, not here. Everybody's: its count after the name, which
+    /// stays once I did mine (the tick says that). A done one: "Lena · done · in #garden", no due.
+    @MainActor static func barLine(_ t: TodoTask, _ model: AppModel, in group: String, place: String?) -> TodoBarLine {
+        let due = t.done ? nil : t.due.map { TodoFormat.day($0) }
+        if t.everybody { return TodoBarLine.everybody(model.derive.everybodyWords(t, in: group), due: t.due.map { TodoFormat.day($0) }, place: place) }
+        guard let a = t.assignee else { return TodoBarLine(who: t.done ? "Done" : "Nobody yet", due: due, place: place) }
         let who = a == model.me ? "You" : model.name(a)
-        return who + " · " + (t.done ? "done" : t.isWorking(now: Int.now) ? "working on it" : "up next")
+        return TodoBarLine(who: t.done ? who + " · done" : who, due: due, place: place)
     }
 
     @MainActor static func whoLine(_ t: TodoTask, _ model: AppModel, in group: String) -> String {
@@ -443,22 +442,31 @@ struct TodoHeader: View {
 /// its way (CH-115).
 struct TodoBarTitle: View {
     let title: AttributedString
-    let sub: String
-    /// "in Townsquare": stays readable; the counts go first, then the name is shortened (the lead, 22 Dec)
-    var place: String? = nil
+    /// who · due · where (CH-130). What gives way, in this order: what is attached, Everybody's
+    /// count (as a whole), then the name is cut; due and the place stay readable.
+    let line: TodoBarLine
     var dimmed = false
     var attached: TodoAttached = TodoAttached.of([])
     let id: String
 
-    @ViewBuilder private func line(counts: Bool) -> some View {
+    /// A conversation's to-do: its own words, cut at the end.
+    init(title: AttributedString, sub: String, dimmed: Bool = false, attached: TodoAttached = TodoAttached.of([]), id: String) {
+        self.init(title: title, line: TodoBarLine(who: sub), dimmed: dimmed, attached: attached, id: id)
+    }
+    init(title: AttributedString, line: TodoBarLine, dimmed: Bool = false, attached: TodoAttached = TodoAttached.of([]), id: String) {
+        self.title = title; self.line = line; self.dimmed = dimmed; self.attached = attached; self.id = id
+    }
+
+    @ViewBuilder private func row(counts: Bool, count: Bool = true) -> some View {
+        let tail = line.tail(count: count)
         HStack(spacing: 8) {
             HStack(spacing: 0) {
-                if !sub.isEmpty {
-                    Text(sub).lineLimit(1).truncationMode(.tail)
+                if !line.who.isEmpty {
+                    Text(line.who).lineLimit(1).truncationMode(.tail)
                         .accessibilityIdentifier("todo-who-line")
                 }
-                if let place {
-                    Text((sub.isEmpty ? "" : " · ") + place).lineLimit(1).fixedSize().layoutPriority(1)
+                if !tail.isEmpty {
+                    Text(line.who.isEmpty ? String(tail.dropFirst(3)) : tail).lineLimit(1).fixedSize().layoutPriority(1)
                         .accessibilityIdentifier("todo-place")
                 }
             }
@@ -481,11 +489,12 @@ struct TodoBarTitle: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 1) {
             Text(title).font(.headline).foregroundStyle(.primary).lineLimit(1).truncationMode(.tail)
-            if !sub.isEmpty || place != nil || !attached.none {
+            if !line.who.isEmpty || line.rest != nil || !attached.none {
                 ViewThatFits(in: .horizontal) {
-                    line(counts: true).fixedSize()
-                    line(counts: false).fixedSize()
-                    line(counts: false)
+                    row(counts: true).fixedSize()
+                    row(counts: false).fixedSize()
+                    if line.count != nil { row(counts: false, count: false).fixedSize() }
+                    row(counts: false, count: false)
                 }
                 .font(.caption).foregroundStyle(.secondary)
             }
@@ -533,6 +542,41 @@ struct TodoWhoRows: View {
             if t.assignee != nil || t.everybody {
                 Button { assign(nil) } label: { Label("Put it back to Nobody", systemImage: "person.crop.circle.badge.minus") }
             }
+        }
+    }
+}
+
+/// An open to-do that is on me (CH-130, Xavier 22 Dec; boards todocol/phone-todo, -start,
+/// -everybody): Start, or Pause and Done, as buttons under its text and files. Everybody's: one Done
+/// for my part while I have not done mine, no Start or Pause. Someone else's, a done one: nothing.
+/// Each locks while it works (BusyButton).
+struct TodoMineButtons: View {
+    let t: TodoTask
+    let me: String
+    /// Am I working on it now; nil where a to-do has no such step (my own to-dos): Done only.
+    let working: Bool?
+    /// working | idle | done
+    let act: (String) async -> Void
+
+    var body: some View {
+        if !t.done, t.everybody || t.assignee == me {
+            HStack(spacing: 10) {
+                if !t.everybody, let working {
+                    BusyButton { await act(working ? "idle" : "working") } label: {
+                        Label(working ? "Pause" : "Start", systemImage: working ? "pause.fill" : "play.fill")
+                    }
+                    .buttonStyle(.bordered)
+                    .accessibilityIdentifier(working ? "todo-pause" : "todo-start")
+                }
+                if t.everybody || working != false {
+                    BusyButton { await act("done") } label: { Label("Done", systemImage: "checkmark") }
+                        .buttonStyle(.brand)
+                        .accessibilityIdentifier("todo-done")
+                }
+                Spacer(minLength: 0)
+            }
+            .controlSize(.small)
+            .buttonBorderShape(.capsule)
         }
     }
 }
@@ -636,6 +680,11 @@ struct TodoItself: View {
                 MediaBlock(media: t.media).padding(.horizontal, 16).padding(.top, 8)
                     .accessibilityIdentifier("todo-files")
             }
+            if mayEdit {
+                // CH-130: mine: Start, or Pause and Done, as buttons (not only in ⋯)
+                TodoMineButtons(t: t, me: model.me, working: PersonalTodos.isPlace(group) ? nil : t.isWorking(now: Int.now)) { model.todo(t, in: group, $0) }
+                    .padding(.horizontal, 16).padding(.top, 10)
+            }
             if open { more }
             if mayEdit || t.source != nil || about.map(TodoDue.isLong) == true {
                 Button(open ? "Show less" : "Show more", action: toggle)
@@ -653,13 +702,8 @@ struct TodoItself: View {
         if t.done {
             Text(t.doneAt.map { "Done " + TodoFormat.day($0) } ?? "Done").font(.subheadline).foregroundStyle(.secondary)
                 .accessibilityIdentifier("todo-done-day")
-        } else if let at = t.due {
-            Button(action: due) { Text("Due " + TodoFormat.due(at)).font(.subheadline).foregroundStyle(.secondary) }
-                .buttonStyle(.borderless)
-                .disabled(!mayEdit)
-                .accessibilityHint("Changes the due date")
-                .accessibilityIdentifier("todo-due")
         }
+        // CH-130: an open one's due date is in the bar ("who · due · where"); it changes behind "Show more"
     }
 
     /// Behind "Show more": where it came from, then Edit and the due date as two rows.
@@ -876,6 +920,8 @@ struct TodoLineRow: View {
         case .everybody: return "person.3"
         case .done: return "checkmark.circle.fill"
         case .reopened: return "arrow.uturn.backward.circle"
+        case .started: return "play.circle"
+        case .stopped: return "pause.circle"
         case .due: return "calendar"
         case .edited: return "pencil"
         case .comment: return "bubble.left"
@@ -895,6 +941,8 @@ struct TodoLineRow: View {
         case .notEverybody: return "took it off everybody"
         case .done: return "marked it done"
         case .reopened: return "reopened it"
+        case .started: return "started it"
+        case .stopped: return "stopped working on it"
         case .due(let at): return at.map { "set the due date to " + TodoFormat.due($0) } ?? "removed the due date"
         case .edited(let c): return c.words { TodoFormat.due($0) }
         case .comment: return ""

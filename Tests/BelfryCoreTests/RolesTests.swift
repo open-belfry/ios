@@ -254,6 +254,45 @@ final class RequestsTests: XCTestCase {
 }
 
 final class TodoWorkingTests: XCTestCase {
+    /// CH-130: the to-do's feed says "started it" and "stopped working on it" once each, never per heartbeat.
+    func testOneLinePerStartAndStop() {
+        let me = String(repeating: "a", count: 64)
+        let list = Derive.listIdFor("general")
+        var n = 0
+        func ev(_ at: Int, _ action: String?, _ kind: Int = 2101, _ c: String = "") -> NostrEvent {
+            n += 1
+            return NostrEvent(id: String(format: "%064x", 9000 + n), pubkey: me, createdAt: at, kind: kind,
+                              tags: [["t", list], ["h", "general"]] + (action.map { [["e", String(format: "%064x", 9001)], ["action", $0]] } ?? []), content: c)
+        }
+        let evs = [ev(100, nil, 2100, "Fix the gate"), ev(110, "claim"), ev(120, "working"), ev(300, "working"), ev(2000, "working"),
+                   ev(2500, "idle"), ev(2600, "idle"), ev(3000, "working"), ev(3100, "working"), ev(3200, "done")]
+        let d = Derive(events: evs, me: me)
+        let kinds: [String] = d.todoLines("general", evs[0].id).map {
+            switch $0.what {
+            case .started: return "started"
+            case .stopped: return "stopped"
+            case .done: return "done"
+            case .claimed: return "claimed"
+            case .made: return "made"
+            default: return "other"
+            }
+        }
+        XCTAssertEqual(kinds, ["made", "claimed", "started", "stopped", "started", "done"])
+    }
+
+    /// CH-130: who · due · where; Everybody's count goes as a whole, never half of it.
+    func testBarLine() {
+        let mine = TodoBarLine(who: "You", due: "Fri 25 Dec", place: "#garden")
+        XCTAssertEqual(mine.candidates, ["You · due Fri 25 Dec · in #garden"])
+        let all = TodoBarLine.everybody("Everybody · 2 of 4 done", due: "Fri 25 Dec", place: "#garden")
+        XCTAssertEqual(all.candidates, ["Everybody · 2 of 4 done · due Fri 25 Dec · in #garden", "Everybody · due Fri 25 Dec · in #garden"])
+        XCTAssertEqual(all.who, "Everybody"); XCTAssertEqual(all.count, "2 of 4 done")
+        XCTAssertEqual(all.tail(count: false), " · due Fri 25 Dec · in #garden")
+        XCTAssertEqual(TodoBarLine.everybody("Everybody · 2 done", due: nil, place: "#garden").candidates.first, "Everybody · 2 done · in #garden")
+        XCTAssertEqual(TodoBarLine.everybody("Everybody", due: nil, place: nil).candidates, ["Everybody"])
+        XCTAssertEqual(TodoBarLine(who: "Nobody yet").tail(count: true), "")
+    }
+
     func testHeartbeatAndStretch() {
         let me = String(repeating: "a", count: 64)
         let list = Derive.listIdFor("general")

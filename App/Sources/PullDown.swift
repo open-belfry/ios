@@ -492,7 +492,8 @@ struct WorkingRing: View {
             let mins = max(0, (Int(ctx.date.timeIntervalSince1970) - since) / 60)
             ZStack {
                 Circle().stroke(Color.secondary.opacity(0.25), lineWidth: 2)
-                Circle().trim(from: 0, to: CGFloat(mins % 60) / 60).stroke(Color.green, style: StrokeStyle(lineWidth: 2, lineCap: .round)).rotationEffect(.degrees(-90))
+                // CH-130: a quarter filled from the first minute, so a stretch just started is seen
+                Circle().trim(from: 0, to: max(0.25, CGFloat(mins % 60) / 60)).stroke(Color.green, style: StrokeStyle(lineWidth: 2, lineCap: .round)).rotationEffect(.degrees(-90))
                 if mins >= 60 { Text("\(mins / 60)h").font(.system(size: 7, weight: .bold)) }
             }
             .frame(width: 16, height: 16)

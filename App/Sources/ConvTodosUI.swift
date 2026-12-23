@@ -1094,6 +1094,7 @@ struct ConvTodoScreen: View {
     private func entries(_ t: TodoTask, _ steps: [ConvTodos.Step]) -> [Entry] {
         func name(_ pk: String?) -> String { pk.map { $0 == model.me ? "you" : model.firstName($0) } ?? "someone" }
         var out = [Entry]()
+        var onIt = Set<String>()
         for s in steps where s.task == t.id {
             let w: (String, String)?
             switch s.verb {
@@ -1104,6 +1105,9 @@ struct ConvTodoScreen: View {
             case "unassign": w = ("took it off " + name(s.to), "person.crop.circle.badge.minus")
             case "done": w = ("marked it done", "checkmark.circle")
             case "undone": w = ("reopened it", "arrow.uturn.backward.circle")
+            // CH-130: one line per start and per stop, none per heartbeat
+            case "working": w = onIt.insert(s.who).inserted ? ("started it", "play.circle") : nil
+            case "idle": w = onIt.remove(s.who) != nil ? ("stopped working on it", "pause.circle") : nil
             default: w = nil
             }
             if let w { out.append(Entry(id: s.id, who: s.who, at: s.at, words: w.0, icon: w.1)) }
@@ -1121,6 +1125,11 @@ struct ConvTodoScreen: View {
         List {
             if t.pending {
                 Label("Not sent yet", systemImage: "clock").font(.footnote).foregroundStyle(.secondary).listRowSeparator(.hidden)
+            }
+            if !t.done, t.assignee == model.me {
+                // CH-130: mine: Start, or Pause and Done, as buttons
+                TodoMineButtons(t: t, me: model.me, working: t.claimed) { a in await model.convTodo(t.id, conv: conv, a) }
+                    .listRowSeparator(.hidden)
             }
             if t.hasFiles {
                 // CH-111: the to-do's own pictures and files
@@ -1160,7 +1169,7 @@ struct ConvTodoScreen: View {
         .environment(\.defaultMinListRowHeight, 10)
         .scrollDismissesKeyboard(.interactively)
         // CH-125: who it is on is the bar's second line, not a line under the title
-        .safeAreaInset(edge: .top, spacing: 0) { TodoTitleBlock(t: t, group: AppModel.convPlace(conv), info: TodoTitleBlock.info(due: t.due, place: nil)) }
+        .safeAreaInset(edge: .top, spacing: 0) { TodoTitleBlock(t: t, group: AppModel.convPlace(conv)) }
         .safeAreaInset(edge: .bottom, spacing: 0) {
             // the one composer with its ＋ (CH-111; no audio: as a channel's to-do comment)
             Composer(group: "", placeholder: "Comment", threadMode: true, draftKey: "todo:d:\(conv):\(t.id)", typing: false,

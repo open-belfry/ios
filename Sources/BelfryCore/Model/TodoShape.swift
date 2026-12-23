@@ -183,6 +183,8 @@ public struct TodoEntry: Hashable, Sendable, Identifiable {
         case notEverybody                 // taken off everybody
         case done
         case reopened
+        case started                      // CH-130: one line when a stretch of work starts
+        case stopped                      // and one when it is paused; none per heartbeat
         case due(Int?)
         /// A new version (a 1010, CH-106) that changed more than the due date.
         case edited(TodoChange)
@@ -237,6 +239,8 @@ public extension Derive {
         var out = [TodoEntry]()
         let fromAuthor = t.source.flatMap { message(groupId, $0)?.ev.pubkey }
         out.append(TodoEntry(id: t.id, author: t.author, at: t.madeAt, what: .made(from: fromAuthor)))
+        // who is in a stretch of work, and their last heartbeat (CH-130)
+        var onIt = [String: Int]()
         for e in inGroupSorted(groupId) where (e.kind == 2101 || e.kind == 2103) && e.tag("e") == taskId && e.tag("t") == listId {
             if e.kind == 2103 {
                 let c = Derive.parseMedia(e)
@@ -254,11 +258,23 @@ public extension Derive {
             case "unassign":
                 if e.tag("p") == nil { w = e.tag("each") == "1" ? .notEverybody : nil }
                 else { w = e.tag("p").map { .unassigned(who: $0) } }
-            case "done": w = .done
+            case "done": w = .done; onIt[e.pubkey] = nil
             case "undone": w = .reopened
+            case "working":
+                // the first of a stretch; an agent's stretch ends with a gap over 5 minutes
+                let last = onIt[e.pubkey]
+                onIt[e.pubkey] = e.createdAt
+                if let last, !(isAgent(e.pubkey) && e.createdAt - last >= TodoTask.beatFresh) { w = nil } else { w = .started }
+            case "idle": w = onIt.removeValue(forKey: e.pubkey) == nil ? nil : .stopped
             default: w = nil
             }
-            if let w { out.append(TodoEntry(id: e.id, author: e.pubkey, at: e.createdAt, what: w)) }
+            if let w {
+                switch w {
+                case .assigned, .unassigned, .letGo, .everybody, .notEverybody: onIt = [:]
+                default: break
+                }
+                out.append(TodoEntry(id: e.id, author: e.pubkey, at: e.createdAt, what: w))
+            }
         }
         // each new version (CH-106: by anyone) that changed something: what it changed
         let versions = todoVersions(taskId)
