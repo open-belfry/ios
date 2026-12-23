@@ -370,6 +370,9 @@ final class AppModel: ObservableObject {
     var channelCountsCache: (version: Int, outbox: Int, map: [String: ChannelCounts])?
     var receiptPeopleCache: (version: Int, outbox: Int, map: [String: (people: [String], count: Int)])?
     var myGroupsCache: (version: Int, outbox: Int, list: [Channel])?
+    /// CH-109: to-dos on their way to another place (old id → the new place), until the old
+    /// place's "moved" is out; in memory only (the outbox itself survives a restart).
+    var movingTodos = [String: String]()
     var myTodosCache: (version: Int, outbox: Int, day: Int, value: (onMe: [TodoRef], open: [TodoRef], doneToday: [TodoRef]))?
     var guestUntilCache: (version: Int, outbox: Int, date: Date?)?
     var whoisAnsweredCache: (engine: ObjectIdentifier, set: Set<String>)?

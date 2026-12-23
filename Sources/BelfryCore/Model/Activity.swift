@@ -85,10 +85,12 @@ public extension Derive {
         if let c = activitiesCache[groupId] { return c }
         var out = [Activity]()
         let listId = Derive.listIdFor(groupId)
-        let titles = Dictionary(tasks(groupId).map { ($0.id, $0.title) }, uniquingKeysWith: { a, _ in a })
+        let titles = Dictionary(tasksWithMoved(groupId).map { ($0.id, $0.title) }, uniquingKeysWith: { a, _ in a })
         for e in (taskEventsByList[listId] ?? []) where (e.kind == 2100 || e.kind == 2101) && e.tag("h") == groupId {
             let p = e.tag("p")
             let each = e.tag("each") == "1"
+            // CH-109: no line for a move, nor for the state carried over with it
+            if e.kind == 2101, TodoMove.carried(e.tags) { continue }
             guard let verb = ActivityRules.todoVerb(kind: e.kind, action: e.tag("action"), p: p, each: each) else { continue }
             let tid = e.kind == 2100 ? e.id : (e.tag("e") ?? "")
             guard let t = titles[tid] else { continue }
@@ -134,7 +136,7 @@ public extension Derive {
         guard !me.isEmpty else { return false }
         switch a.item {
         case .todo(let tid):
-            guard let t = tasks(groupId).first(where: { $0.id == tid }) else { return false }
+            guard let t = tasksWithMoved(groupId).first(where: { $0.id == tid }) else { return false }
             return t.openFor(me)
         case .event(let coord):
             guard let ev = calendar.first(where: { $0.coord == coord }) else { return false }

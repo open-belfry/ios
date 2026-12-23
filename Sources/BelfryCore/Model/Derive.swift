@@ -1824,7 +1824,15 @@ public final class Derive {
         return out.mapValues { $0.sorted(by: Derive.byTime) }
     }()
 
+    /// A place's to-dos, without those moved away (CH-109: a moved one leaves the lists; its own
+    /// screen still opens, read-only: `tasksWithMoved`).
     public func tasks(_ groupId: String) -> [TodoTask] {
+        let all = tasksWithMoved(groupId)
+        return all.contains { $0.moved != nil } ? all.filter { $0.moved == nil } : all
+    }
+
+    /// Every to-do of a place, also those moved away (looked up by id: its screen, its lines, a link to it).
+    public func tasksWithMoved(_ groupId: String) -> [TodoTask] {
         if let c = tasksCache[groupId] { return c }
         let listId = Derive.listIdFor(groupId)
         guard let listEvents = taskEventsByList[listId], !listEvents.isEmpty else {

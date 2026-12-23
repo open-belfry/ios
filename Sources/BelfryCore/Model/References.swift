@@ -298,7 +298,7 @@ public extension Derive {
             guard inChannel(g, me) else {
                 return RefShown(kind: .locked, name: "a to-do in a closed channel", title: "A to-do in a closed channel", line: "Only its members can open it")
             }
-            guard let t = tasks(gid).first(where: { $0.id == task }) else { return RefShown(kind: .unknown, name: "To-do", title: "To-do", line: "") }
+            guard let t = tasksWithMoved(gid).first(where: { $0.id == task }) else { return RefShown(kind: .unknown, name: "To-do", title: "To-do", line: "") }
             let who = t.done ? "Done" : t.assignee == nil ? "Nobody on it yet" : t.assignee == me ? "You are on it" : displayName(t.assignee!) + " is on it"
             return RefShown(kind: .todo, name: (t.done ? "☑ " : "☐ ") + t.title, title: t.title, line: "To-do in " + g.label + " · " + who,
                             open: .todo(group: gid, task: task), done: t.done)

@@ -102,3 +102,24 @@ public enum TodoMove {
         return Parts(first: first, content: title.jsTrim().sliceUnits(300), tags: tags, state: state, toPlace: to.named, task: id)
     }
 }
+
+// What a move between two channels or groups puts in the outbox, in this order: the new place's
+// 2100, its state, then the old place's "moved" (the web's todomove.ts). The 2100 is named by its
+// local id until it is out (`SyncEngine.resolveLocal`).
+public extension Actions {
+    static func movedIn(_ p: TodoMove.Parts, to group: String) -> Draft {
+        Draft(kind: 2100, content: p.content, tags: taskTags(group) + p.tags)
+    }
+    static func carried(_ s: TodoMove.Carried, to group: String, task: String) -> Draft {
+        var tags: [Tag] = [["e", task]]
+        switch s {
+        case .assign(let who): tags += [["action", "assign"], ["p", who]]
+        case .everybody: tags += [["action", "assign"], ["each", "1"]]
+        case .done: tags += [["action", "done"]]
+        }
+        return Draft(kind: 2101, tags: tags + [["moved", "1"]] + taskTags(group))
+    }
+    static func movedAway(_ p: TodoMove.Parts, from group: String, new: String) -> Draft {
+        Draft(kind: 2101, tags: p.old(new) + taskTags(group) + [[SyncEngine.afterTag, new]])
+    }
+}

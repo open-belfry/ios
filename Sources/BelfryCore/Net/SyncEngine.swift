@@ -13,6 +13,9 @@ public final class SyncEngine: @unchecked Sendable {
     public static let kindsGroups = [0, 39000, 39001, 39002, 9, 1111, 1010, 7, 9007, 9002, 9008, 9000, 9001, 9005, 9021, 9022, 1068, 1018, 5, 1985, 30078, 2100, 2101, 2102, 2103, 31925, 8534, 8535, 8536, 8538]
     public static let kindsMain = [0, 31922, 31923, 31925, 30023, 30402, 5]
     public static let clientTag: Tag = ["client", "belfry-ios"]
+    /// On a queued item only, never sent: it waits until the item named by this local id is out
+    /// (CH-109: the old place's "moved" goes after the new place's 2100, also when it names no id).
+    public static let afterTag = "belfry-after"
 
     public let config: BelfryConfig
     public let db: Database
@@ -629,17 +632,27 @@ public final class SyncEngine: @unchecked Sendable {
 
     /// TAGS with every `e` that names a queued item by its local id replaced by the id it was sent
     /// as. Still queued: this one waits its turn ("hold:"); gone unsent: it can never be sent.
+    /// The same for a `moved-to`'s id (CH-109), and an `afterTag` is taken out once what it names is out.
     func resolveLocal(_ tags: [Tag]) throws -> [Tag] {
-        guard tags.contains(where: { $0.count > 1 && $0[0] == "e" && $0[1].hasPrefix("local-") }) else { return tags }
+        // where a tag holds a local id
+        func at(_ t: Tag) -> Int? {
+            if t.count > 1, t[0] == "e" || t[0] == SyncEngine.afterTag, t[1].hasPrefix("local-") { return 1 }
+            if t.count > 2, t[0] == "moved-to", t[2].hasPrefix("local-") { return 2 }
+            return nil
+        }
+        guard tags.contains(where: { at($0) != nil }) else { return tags }
         lock.lock()
         let m = sentAs ?? (db.get("outbox-sent", as: [String: String].self) ?? [:])
         sentAs = m
         let waiting = Set(outbox.keys)
         lock.unlock()
-        return try tags.map { t in
-            guard t.count > 1, t[0] == "e", t[1].hasPrefix("local-") else { return t }
-            if let id = m[t[1]] { var n = t; n[1] = id; return n }
-            if waiting.contains(t[1]) { throw BelfryError.relay("hold: waits for what it is about") }
+        return try tags.compactMap { t -> Tag? in
+            guard let i = at(t) else { return t }
+            if let id = m[t[i]] {
+                if t[0] == SyncEngine.afterTag { return nil }
+                var n = t; n[i] = id; return n
+            }
+            if waiting.contains(t[i]) { throw BelfryError.relay("hold: waits for what it is about") }
             throw BelfryError.relay("invalid: what it is about was never sent")
         }
     }

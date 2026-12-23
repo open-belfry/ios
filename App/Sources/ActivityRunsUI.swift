@@ -129,7 +129,7 @@ struct RunItemRow: View {
 
     var body: some View {
         let d = model.derive
-        let t: TodoTask? = { if case .todo(let id) = a.item { return d.tasks(group).first { $0.id == id } } else { return nil } }()
+        let t: TodoTask? = { if case .todo(let id) = a.item { return d.tasksWithMoved(group).first { $0.id == id } } else { return nil } }()
         VStack(alignment: .leading, spacing: 4) {
             Button { open() } label: {
                 HStack(spacing: 10) {

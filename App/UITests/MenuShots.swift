@@ -896,6 +896,39 @@ final class MenuShots: XCTestCase {
         shot("69d-todo-everybody-done")
     }
 
+    /// CH-109: "Move to…" in a to-do's ⋯: the list of places, a tap moves it; the old place says
+    /// where it went and offers Open; the new one says where it came from.
+    func testTodoMove() {
+        let app = XCUIApplication()
+        app.launchArguments = ["-demo", "-screen", "todo", "-todo", "mine"]
+        app.launch()
+        XCTAssertTrue(app.descendants(matching: .any)["todo-full-title"].firstMatch.waitForExistence(timeout: 25), "the to-do did not open")
+        sleep(2)
+        app.buttons["todo-more"].firstMatch.tap()
+        let item = app.buttons["Move to…"].firstMatch
+        XCTAssertTrue(item.waitForExistence(timeout: 5), "⋯ has no Move to…")
+        item.tap()
+        XCTAssertTrue(app.descendants(matching: .any)["move-now"].firstMatch.waitForExistence(timeout: 8), "Move to does not say where it is now")
+        let to = app.buttons.matching(identifier: "move-to").firstMatch
+        XCTAssertTrue(to.waitForExistence(timeout: 5), "Move to lists no other place")
+        sleep(1)
+        shot("70a-move-to")
+        to.tap()
+        let moved = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "Moved to")).firstMatch
+        XCTAssertTrue(moved.waitForExistence(timeout: 15), "the old place does not say where it went")
+        XCTAssertTrue(app.descendants(matching: .any)["todo-moved-foot"].firstMatch.exists, "the moved to-do still has a comment field")
+        XCTAssertFalse(app.buttons["todo-start"].firstMatch.exists, "the moved to-do still offers Start")
+        sleep(1)
+        shot("70b-moved-old")
+        let open = app.buttons["todo-moved-open"].firstMatch
+        XCTAssertTrue(open.waitForExistence(timeout: 5), "no Open on the moved to-do")
+        open.tap()
+        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "moved this here from")).firstMatch.waitForExistence(timeout: 10), "the new place does not say where it came from")
+        XCTAssertTrue(app.buttons["todo-start"].firstMatch.waitForExistence(timeout: 5), "it did not arrive on me")
+        sleep(1)
+        shot("70c-moved-new")
+    }
+
     func testTodoOneList() {
         func open(_ pick: String?) -> XCUIApplication {
             let app = XCUIApplication()

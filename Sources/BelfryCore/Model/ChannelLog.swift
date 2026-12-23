@@ -60,7 +60,7 @@ public enum ChannelLog {
         case 5, 9005: return line("🗑", e.tag("k") == "7" ? "took back a reaction" : "deleted something")
         case 2100: return line("☑️", "made a todo", short((e.tag("title") ?? "").isEmpty ? e.content : e.tag("title")!, 200), .todos)
         case 2101:
-            guard let w = taskWords[e.tag("action") ?? ""] else { return nil }
+            guard !TodoMove.carried(e.tags), let w = taskWords[e.tag("action") ?? ""] else { return nil }
             return line(e.tag("action") == "done" ? "✅" : "☑️", w, titles[e.tag("e") ?? ""], .todos)
         case 2103: return line("💬", "commented on a todo", short(e.content, 200), .todos)
         case 9000:
@@ -95,7 +95,7 @@ public enum ChannelLog {
 public extension Derive {
     /// Everything that happened in a channel, newest first (at most LIMIT lines).
     func channelLog(_ groupId: String, limit: Int = 1000) -> [LogItem] {
-        let titles = Dictionary(tasks(groupId).map { ($0.id, $0.title) }, uniquingKeysWith: { a, _ in a })
+        let titles = Dictionary(tasksWithMoved(groupId).map { ($0.id, $0.title) }, uniquingKeysWith: { a, _ in a })
         var out = [LogItem]()
         // an inbox label (Closed / assigned) whose card was deleted with its thread, or never
         // came, stays on the relay (moderation.md): it draws no line

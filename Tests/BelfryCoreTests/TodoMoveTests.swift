@@ -103,7 +103,8 @@ final class TodoMoveTests: XCTestCase {
         var d = Derive(events: [task, assign, bad], me: a)
         XCTAssertNil(try XCTUnwrap(d.tasks("g").first).moved, "a moved without a valid moved-to changes nothing")
         d = Derive(events: [task, assign, bad, moved, sameSecond] + late, me: a)
-        let t = try XCTUnwrap(d.tasks("g").first, "the to-do stays, read-only")
+        XCTAssertTrue(d.tasks("g").isEmpty, "a moved to-do leaves the place's lists")
+        let t = try XCTUnwrap(d.tasksWithMoved("g").first, "the to-do stays, read-only")
         XCTAssertEqual(t.moved, TodoMoved(by: b, at: 130, place: "h:garden", id: new))
         XCTAssertEqual(t.title, "Fix the shed door")
         XCTAssertFalse(t.done)
@@ -114,5 +115,50 @@ final class TodoMoveTests: XCTestCase {
         let odd = ev(b, 2100, 132, Actions.taskTags("h2") + [["moved-from", "g", task.id]], "Odd")
         d = Derive(events: [arrived, odd], me: a)
         XCTAssertEqual(d.tasks("h2").map(\.movedFrom), [TodoMovedFrom(place: "h:g", first: task.id), nil])
+    }
+
+    /// A move between two channels through the outbox: the new 2100, its state, then the old
+    /// place's "moved", which names the new to-do by the id it was sent as.
+    func testMoveThroughTheOutbox() async throws {
+        let db = try Database(path: NSTemporaryDirectory() + "belfry-test-\(UUID().uuidString).sqlite")
+        let me = try LocalSigner(secret: Keys.generateSecret())
+        let e = SyncEngine(config: .defaults(domain: "example.org"), db: db, signer: me, localOnly: true,
+                           attachmentsDir: URL(fileURLWithPath: NSTemporaryDirectory()))
+        func settle() async throws {
+            for _ in 0..<100 where !e.outboxItems().isEmpty {
+                await e.flush()
+                try await Task.sleep(nanoseconds: 50_000_000)
+            }
+            XCTAssertTrue(e.outboxItems().isEmpty)
+        }
+        let other = String(repeating: "b", count: 64)
+        e.enqueue(Actions.addTask("g", title: "Fix the shed door"))
+        try await settle()
+        let old = try XCTUnwrap(Derive(events: e.snapshot(), me: me.pubkey).tasks("g").first)
+        let p = TodoMove.parts(id: old.id, title: old.title, due: nil, description: nil, files: [], assignee: other, done: true, movedFrom: nil,
+                               from: .group(id: "g", open: true), to: .group(id: "garden", open: true)) { _ in true }
+        let new = e.enqueue(Actions.movedIn(p, to: "garden"))
+        for s in p.state { e.enqueue(Actions.carried(s, to: "garden", task: new)) }
+        e.enqueue(Actions.movedAway(p, from: "g", new: new))
+        try await settle()
+        let sent = e.snapshot()
+        XCTAssertFalse(sent.contains { ev in ev.tags.contains { $0.first == SyncEngine.afterTag || $0.contains { $0.hasPrefix("local-") } } }, "nothing local is sent")
+        let d = Derive(events: sent, me: me.pubkey)
+        let arrived = try XCTUnwrap(d.tasks("garden").first)
+        XCTAssertEqual(arrived.title, "Fix the shed door")
+        XCTAssertEqual(arrived.movedFrom, TodoMovedFrom(place: "h:g", first: old.id))
+        XCTAssertEqual(arrived.assignee, other)
+        XCTAssertTrue(arrived.done)
+        XCTAssertTrue(d.tasks("g").isEmpty)
+        let gone = try XCTUnwrap(d.tasksWithMoved("g").first)
+        XCTAssertEqual(gone.moved?.place, "h:garden")
+        XCTAssertEqual(gone.moved?.id, arrived.id)
+        // the carried assign and done say nothing in the new to-do's own feed
+        XCTAssertEqual(d.todoLines("garden", arrived.id).count, 1)
+        // a private place is not named: the old place's line reads "Moved"
+        let q = TodoMove.parts(id: old.id, title: old.title, due: nil, description: nil, files: [], assignee: nil, done: false, movedFrom: nil,
+                               from: .group(id: "g", open: true), to: .group(id: "board", open: false)) { _ in true }
+        XCTAssertEqual(Actions.movedAway(q, from: "g", new: "local-1").tags.first { $0.first == "moved-to" }, ["moved-to", "", ""])
+        XCTAssertEqual(Actions.carried(.everybody, to: "garden", task: "x").tags, [["e", "x"], ["action", "assign"], ["each", "1"], ["moved", "1"]] + Actions.taskTags("garden"))
     }
 }

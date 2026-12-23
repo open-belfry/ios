@@ -123,11 +123,14 @@ struct TodoScreen: View {
     @State private var fromMessage: ChatRoute?
     /// "Show more" was tapped: the whole text, where it came from, Edit and the due date (CH-125).
     @State private var open = false
+    /// CH-109: "Move to…" in ⋯, and the moved to-do opened in its new place.
+    @State private var moveOpen = false
+    @State private var movedOpen: TodoKey?
 
     var body: some View {
         let _ = model.version
         let d = model.derive
-        if let t = d.tasks(key.group).first(where: { $0.id == key.task }) {
+        if let t = d.tasksWithMoved(key.group).first(where: { $0.id == key.task }) {
             content(t, d)
         } else {
             ContentUnavailableView("This to-do is gone", systemImage: "checklist",
@@ -138,7 +141,9 @@ struct TodoScreen: View {
     }
 
     @ViewBuilder private func content(_ t: TodoTask, _ d: Derive) -> some View {
-        let locked = model.locked(key.group) || model.guestReading
+        // CH-109: moved away, or on its way: read-only here from then on
+        let gone = t.moved != nil || model.movingTodos[t.id] != nil
+        let locked = model.locked(key.group) || model.guestReading || gone
         let lines = d.todoLines(key.group, t.id)
         let about = d.todoDescription(key.group, t)
         let place: String? = PersonalTodos.isPlace(key.group) ? nil : channelName
@@ -152,6 +157,16 @@ struct TodoScreen: View {
                            due: { hideKeyboard(); dueOpen = true }, edit: { hideKeyboard(); editOpen = true })
                     .listRowSeparator(.hidden)
                     .listRowInsets(EdgeInsets())
+                if gone {
+                    TodoMovedBar(t: t, movingTo: model.movingTodos[t.id]) { movedOpen = $0 }
+                        .listRowSeparator(.hidden)
+                        .listRowInsets(EdgeInsets(top: 10, leading: 16, bottom: 6, trailing: 16))
+                }
+                if t.movedFrom != nil {
+                    Text("Its earlier comments stay where they were.").font(.footnote).foregroundStyle(.secondary)
+                        .listRowSeparator(.hidden)
+                        .listRowInsets(EdgeInsets(top: 8, leading: 16, bottom: 0, trailing: 16))
+                }
                 if t.pending {
                     Label("Not sent yet", systemImage: "clock").font(.footnote).foregroundStyle(.secondary).listRowSeparator(.hidden)
                 }
@@ -160,7 +175,7 @@ struct TodoScreen: View {
                         .frame(maxWidth: .infinity).listRowSeparator(.hidden)
                         .listRowInsets(EdgeInsets(top: 12, leading: 16, bottom: 4, trailing: 16))
                     ForEach(day.lines) { l in
-                        TodoLineRow(line: l, group: key.group, task: t.id, locked: locked, openVersion: { version = TodoVersionRoute(id: $0) }, openSource: sourceOpener(t)).listRowSeparator(.hidden).id(l.id)
+                        TodoLineRow(line: l, group: key.group, task: t.id, locked: locked, movedFrom: l.id == t.id ? t.movedFrom : nil, openVersion: { version = TodoVersionRoute(id: $0) }, openSource: sourceOpener(t)).listRowSeparator(.hidden).id(l.id)
                             .listRowInsets(EdgeInsets(top: 6, leading: 16, bottom: 6, trailing: 16))
                     }
                 }
@@ -177,7 +192,11 @@ struct TodoScreen: View {
             .onChange(of: lines.count) { _, _ in if let last = lines.last { withAnimation { proxy.scrollTo(last.id, anchor: .bottom) } } }
         }
         .safeAreaInset(edge: .bottom, spacing: 0) {
-            if !locked { commentBar(t) }
+            if gone {
+                Text("Moved: no new comments here.").font(.footnote).foregroundStyle(.secondary)
+                    .frame(maxWidth: .infinity).padding(.vertical, 12).background(.bar)
+                    .accessibilityIdentifier("todo-moved-foot")
+            } else if !locked { commentBar(t) }
         }
         .navigationTitle(t.title)
         .navigationBarTitleDisplayMode(.inline)
@@ -201,6 +220,8 @@ struct TodoScreen: View {
         .navigationDestination(item: $fromMessage) { r in ChannelScreen(id: r.id, focus: r.focus, pushed: true) }
         .navigationDestination(isPresented: $dueOpen) { TodoDueScreen(key: key).overRoot() }
         .navigationDestination(isPresented: $editOpen) { TodoEditScreen(key: key).overRoot() }
+        .navigationDestination(isPresented: $moveOpen) { TodoMoveScreen(key: key).overRoot() }
+        .navigationDestination(item: $movedOpen) { k in TodoScreen(key: k).overRoot() }
         .navigationDestination(item: $version) { v in TodoVersionScreen(key: key, version: v.id).overRoot() }
         .onAppear {
             if model.launch.screen == "todoassign" { DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) { picking = true } }
@@ -232,6 +253,10 @@ struct TodoScreen: View {
             Divider()
             // CH-106: who may do it may edit it (⋯ is not there when the place is locked)
             Button { hideKeyboard(); editOpen = true } label: { Label("Edit", systemImage: "pencil") }
+            // CH-109: a channel's or a group's to-do can go to another one
+            if AppModel.convOf(place: key.group) == nil, !PersonalTodos.isPlace(key.group), !t.pending {
+                Button { hideKeyboard(); moveOpen = true } label: { Label("Move to…", systemImage: "arrow.right") }
+            }
             // Xavier: "the ... menu top right should also allow me to get the link to the todo"
             Button {
                 UIPasteboard.general.string = model.derive.todoURL(key.group, t.id)
@@ -651,7 +676,7 @@ struct TodoItself: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(alignment: .top, spacing: 4) {
-                TodoTick(t: t, group: group)
+                TodoTick(t: t, group: group).disabled(!mayEdit)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(MarkdownText.plainLinks(t.title)).font(.body.weight(.semibold)).strikethrough(t.done)
                         .foregroundStyle(t.done ? .secondary : .primary)
@@ -781,6 +806,8 @@ struct TodoLineRow: View {
     let group: String
     var task: String = ""
     var locked = false
+    /// CH-109: the to-do's first line in the place it was moved to ("moved this here from …").
+    var movedFrom: TodoMovedFrom? = nil
     /// A line of an edit opens that version (CH-106); nil: it is a plain line.
     var openVersion: ((String) -> Void)? = nil
     /// "made this to-do from X's message" opens that message (CH-125, as Android); nil: a plain line.
@@ -932,6 +959,7 @@ struct TodoLineRow: View {
 
     private var words: String {
         switch line.what {
+        case .made where movedFrom != nil: return movedFrom.map { TodoMoveWords.here($0, author: line.author, model) } ?? ""
         case .made(let from): return from.map { "made this to-do from " + ($0 == model.me ? "your" : model.name($0) + "'s") + " message" } ?? "made this to-do"
         case .claimed: return "took it"
         case .assigned(let to): return "assigned it to " + (to == model.me ? "you" : model.name(to))
@@ -961,7 +989,7 @@ struct TodoEditScreen: View {
     @FocusState private var focused: Bool
 
     var body: some View {
-        let t = model.derive.tasks(key.group).first { $0.id == key.task }
+        let t = model.derive.tasksWithMoved(key.group).first { $0.id == key.task }
         let over = text.jsTrim().utf16.count - TodoDue.descriptionLimit
         let titleOver = title.jsTrim().utf16.count - 300
         Form {
@@ -1052,7 +1080,7 @@ struct TodoDueScreen: View {
     @State private var loaded = false
 
     var body: some View {
-        let t = model.derive.tasks(key.group).first { $0.id == key.task }
+        let t = model.derive.tasksWithMoved(key.group).first { $0.id == key.task }
         Form {
             Section {
                 DatePicker("Due", selection: $date, displayedComponents: [.date, .hourAndMinute])

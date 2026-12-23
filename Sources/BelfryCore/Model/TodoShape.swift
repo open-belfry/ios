@@ -234,7 +234,7 @@ public extension Derive {
 
     /// The to-do's conversation, oldest first: the quiet lines and its comments.
     func todoLines(_ groupId: String, _ taskId: String) -> [TodoEntry] {
-        guard let t = tasks(groupId).first(where: { $0.id == taskId }) else { return [] }
+        guard let t = tasksWithMoved(groupId).first(where: { $0.id == taskId }) else { return [] }
         let listId = Derive.listIdFor(groupId)
         var out = [TodoEntry]()
         let fromAuthor = t.source.flatMap { message(groupId, $0)?.ev.pubkey }
@@ -247,6 +247,8 @@ public extension Derive {
                 out.append(TodoEntry(id: e.id, author: e.pubkey, at: e.createdAt, what: .comment(c.text.sliceUnits(2000)), media: c.media))
                 continue
             }
+            // CH-109: the state the mover sent again in the new place says nothing new
+            if TodoMove.carried(e.tags) { continue }
             let w: TodoEntry.What?
             switch e.tag("action") ?? "" {
             case "claim": w = .claimed
@@ -420,7 +422,7 @@ public extension Derive {
     /// Unassigned by X (letting go too) · Edited by · Made by, only the steps that happened (no
     /// comments or due changes). To-dos canvas v9 note, web 50c7084.
     func todoTimeline(_ groupId: String, _ taskId: String) -> [TodoStep] {
-        guard let t = tasks(groupId).first(where: { $0.id == taskId }) else { return [] }
+        guard let t = tasksWithMoved(groupId).first(where: { $0.id == taskId }) else { return [] }
         var out = [TodoStep]()
         for l in todoLines(groupId, taskId) {
             switch l.what {
