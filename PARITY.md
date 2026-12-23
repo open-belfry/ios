@@ -312,3 +312,7 @@ To-dos column", boards todo-column/*). Where iOS differs from the boards, for th
   Everybody to-do under "On you" (`TodoTask.isOn`). NOT done: editing a conversation's to-do,
   removing or adding files on a to-do's edit screen.
   Never on a device.
+- 2026-12-23 (CH-109, CH-127…CH-130, UI-103, UI-104, EV-98; SPEC 19.89): done as the SPEC says.
+  NOT done: moving a to-do from or to a conversation or Just me; the viewer's "who · when" line
+  for a direct message's picture; "View application" (the answers); notes (CH-93); the chip
+  (UI-101) and voice messages (UI-102), web only for now. Never on a device.
