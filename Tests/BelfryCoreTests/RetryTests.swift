@@ -66,8 +66,14 @@ final class RetryTests: XCTestCase {
         // on a slower runner, macos-26-intel, run 51188315769)
         let watcher = Task.detached { while !stop.value { look(); try? await Task.sleep(nanoseconds: 1_000_000) } }
         e.localHold = false
-        await e.flush()
-        for _ in 0..<3000 where e.pending(id) != nil { try await Task.sleep(nanoseconds: 10_000_000) }
+        // the pass that enqueue started may still be running, or have ended held ("timeout:
+        // offline", tries 1) with nothing scheduled after it: one flush is then not enough (run
+        // 51201300225). Ask again until it is out.
+        for i in 0..<600 where e.pending(id) != nil {
+            if i % 20 == 19 { e.retryNow() }
+            await e.flush()
+            try await Task.sleep(nanoseconds: 50_000_000)
+        }
         stop.value = true
         await watcher.value
         look()
