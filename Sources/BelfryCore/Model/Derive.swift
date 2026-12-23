@@ -551,6 +551,47 @@ public final class Derive {
         self.ctx = context
     }
 
+    /// A copy of D's worked-out views, for the next snapshot being built on another thread
+    /// (`carry(from:)`): a snapshot fills its caches while the screens read it, so it is never
+    /// shared between threads itself. Cheap: the arrays and dictionaries are copy-on-write.
+    public init(frozen d: Derive) {
+        events = d.events
+        ctx = d.ctx
+        idSet = d.idSet
+        messagesCache = d.messagesCache; messagesByIdCache = d.messagesByIdCache
+        reactionsCache = d.reactionsCache
+        repliesCache = d.repliesCache; repliesByRootCache = d.repliesByRootCache; repliesByIdCache = d.repliesByIdCache
+        threadsCache = d.threadsCache; joinsCache = d.joinsCache; pinnedCache = d.pinnedCache
+        tasksCache = d.tasksCache; activitiesCache = d.activitiesCache; mailThreadsCache = d.mailThreadsCache
+        webCache = d.webCache; eventPeopleCache = d.eventPeopleCache; stewardsCache = d.stewardsCache
+        sortedByH = d.sortedByH; feedRowsCache = d.feedRowsCache
+        charterCache = d.charterCache; belfryJoinsCache = d.belfryJoinsCache
+    }
+
+    /// The next snapshot, whole, off the main thread: PREV is a frozen copy (`init(frozen:)`);
+    /// what the bar, the menu and the channels on screen (CHANNELS) read is worked out here, so
+    /// the main thread only looks it up.
+    public static func prepared(events: [NostrEvent], context: WorldContext, after prev: Derive?, channels: [String]) -> Derive {
+        let d = Derive(events: events, context: context)
+        if let prev { d.carryNew(from: prev) }
+        _ = d.idSet
+        _ = d.profiles()
+        _ = d.deleted()
+        _ = d.channelSections()
+        _ = d.mentionsOfMe()
+        for g in d.groups() { _ = d.unreadIn(g.id, .empty, now: Int.now) }
+        for c in channels { _ = d.feedRows(c, actions: true) }
+        return d
+    }
+
+    /// `carry` with what is new worked out: nothing is kept when something went away.
+    public func carryNew(from prev: Derive) {
+        guard events.count >= prev.events.count, events.count - prev.events.count < 500 else { return }
+        let known = prev.idSet
+        let fresh = events.filter { !known.contains($0.id) }
+        if fresh.count == events.count - prev.events.count { carry(from: prev, newEvents: fresh) }
+    }
+
     /// Kinds whose older copies stay readable on purpose: a proposal's versions (its Versions tab)
     /// and calendar events (each host's copy; the reader takes the newest of the hosts' copies).
     static let keepsVersions: Set<Int> = [30023, 31922, 31923]

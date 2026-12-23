@@ -208,7 +208,8 @@ struct RootView: View {
             if model.townTapOnTown, selection == .channel(generalId), path.isEmpty {
                 model.feedToEnd += 1
             } else {
-                if selection != .channel(generalId) { selection = .channel(generalId) }
+                // Town stays built behind the other places: it still opens on the newest message
+                if selection != .channel(generalId) { selection = .channel(generalId) } else if path.isEmpty { model.feedToEnd += 1 }
                 path = NavigationPath()
             }
         }
@@ -380,47 +381,23 @@ struct RootView: View {
                 detail
             }
         } else {
-            // only the place on screen is built (its stack's path is kept here): four lists in
-            // the tree made every UI query of the tests time out
-            SwiftUI.Group {
-                switch model.tab {
-                case .home:
-                    // Home's ☰ opens the same Town drawer (2026-11-17)
-                    DrawerContainer(open: $drawer, edgeSwipe: homePath.isEmpty && model.pushedOverRoot == 0) {
-                        drawerList(inDrawer: true)
-                    } main: {
-                        NavigationStack(path: $homePath) { HomeView().tabBarInset().placeDestinations() }
-                            .environment(\.openDrawer) { openDrawer() }
+            // one menu around the system's tab bar; a place is built when first opened and stays
+            DrawerContainer(open: $drawer, edgeSwipe: current.wrappedValue.isEmpty && model.pushedOverRoot == 0) {
+                drawerList(inDrawer: true)
+            } main: {
+                let guest = model.derive.amGuest || model.guestReading
+                TabView(selection: Binding(get: { model.tab }, set: { model.tabTapped($0) })) {
+                    NavigationStack(path: $homePath) { HomeView().placeDestinations() }.place(.home, model)
+                    NavigationStack(path: $calendarPath) { CalendarView().placeDestinations() }.place(.calendar, model)
+                    if !guest {
+                        NavigationStack(path: $messagesPath) { MessagesView().placeDestinations() }.place(.messages, model)
+                        NavigationStack(path: $groupsPath) { GroupsView().placeDestinations() }.place(.groups, model)
                     }
-                case .calendar:
-                    // Calendar and Groups have the same ☰ and drawer as Home (2026-11-17)
-                    DrawerContainer(open: $drawer, edgeSwipe: calendarPath.isEmpty && model.pushedOverRoot == 0) {
-                        drawerList(inDrawer: true)
-                    } main: {
-                        NavigationStack(path: $calendarPath) { CalendarView().tabBarInset().placeDestinations() }
-                            .environment(\.openDrawer) { openDrawer() }
-                    }
-                case .groups:
-                    DrawerContainer(open: $drawer, edgeSwipe: groupsPath.isEmpty && model.pushedOverRoot == 0) {
-                        drawerList(inDrawer: true)
-                    } main: {
-                        NavigationStack(path: $groupsPath) { GroupsView().tabBarInset().placeDestinations() }
-                            .environment(\.openDrawer) { openDrawer() }
-                    }
-                case .messages:
-                    DrawerContainer(open: $drawer, edgeSwipe: messagesPath.isEmpty && model.pushedOverRoot == 0) {
-                        drawerList(inDrawer: true)
-                    } main: {
-                        NavigationStack(path: $messagesPath) { MessagesView().tabBarInset().placeDestinations() }
-                            .environment(\.openDrawer) { openDrawer() }
-                    }
-                case .town:
-                    DrawerContainer(open: $drawer, edgeSwipe: path.isEmpty && model.pushedOverRoot == 0) {
-                        drawerList(inDrawer: true)
-                    } main: {
-                        detail.environment(\.openDrawer) { openDrawer() }
-                    }
+                    detail.place(.town, model)
                 }
+                .environment(\.openDrawer) { openDrawer() }
+                // co-host invitations for Calendar's count, before Calendar is ever opened (not for guests)
+                .task { if !guest { await model.loadCohostInvites() } }
             }
             .environment(\.openConversation) { conv in push(ConvRoute(conv: conv)) }
         }
@@ -483,7 +460,6 @@ struct RootView: View {
                     .toolbar { ToolbarItem(placement: .topBarLeading) { DrawerButton() } }
             }
             }
-            .tabBarInset(phone)
             .placeDestinations()
         }
         .environment(\.openConversation) { conv in
@@ -944,12 +920,19 @@ struct DrawerContainer<Drawer: View, Main: View>: View {
     @ViewBuilder var main: () -> Main
     @State private var drag: CGFloat = 0
     @State private var dragging = false
+    /// The menu is still under the page sliding back over it.
+    @State private var lingers = false
     /// False again by itself when an edge or shade drag ends or is CANCELLED (no `onEnded` then:
     /// `dragging` stayed true and the page under it took no touch at all).
     @GestureState private var fingerDown = false
 
     var body: some View {
-        page.onChange(of: fingerDown) { _, on in
+        page
+        .onChange(of: open || dragging) { _, on in
+            if on { lingers = true; return }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) { if !open, !dragging { lingers = false } }
+        }
+        .onChange(of: fingerDown) { _, on in
             guard !on else { return }
             // after `onEnded`, when there is one; a cancelled drag: back to where the drawer was
             DispatchQueue.main.async { if !fingerDown, dragging { finish(open) } }
@@ -962,13 +945,16 @@ struct DrawerContainer<Drawer: View, Main: View>: View {
             let x = max(0, min(width, (open ? width : 0) + drag))
             let p = x / width
             ZStack(alignment: .leading) {
-                // always in the tree too, for the same reason (hidden while closed)
-                drawer()
-                    .frame(width: width)
-                    .offset(x: (p - 1) * width * 0.25)
-                    .opacity(p > 0 || open ? 1 : 0)
-                    .allowsHitTesting(open)
-                    .accessibilityHidden(!open)
+                // built only while it shows (2026-12-23: closed, it was worked out again with every
+                // message); it stays until the page has slid back over it
+                if open || dragging || drag != 0 || lingers {
+                    drawer()
+                        .frame(width: width)
+                        .offset(x: (p - 1) * width * 0.25)
+                        .allowsHitTesting(open)
+                        .accessibilityHidden(!open)
+                        .transition(.identity)
+                }
                 main()
                     .frame(width: geo.size.width)
                     .allowsHitTesting(!open && !dragging)

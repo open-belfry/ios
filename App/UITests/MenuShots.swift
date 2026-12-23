@@ -533,12 +533,45 @@ final class MenuShots: XCTestCase {
         shot("56e-today-menu2")
     }
 
+    /// The bar is the system's: every place opens by its tab, comes back as it was left, a pushed
+    /// screen covers the bar, and the menu opens and closes around it.
+    func testNativeTabBar() {
+        let app = launch("home")
+        let bar = app.tabBars.firstMatch
+        XCTAssertTrue(bar.waitForExistence(timeout: 15), "no system tab bar")
+        for t in ["Calendar", "Messages", "Groups", "Town", "Today"] {
+            bar.buttons[t].firstMatch.tap()
+            sleep(1)
+            XCTAssertTrue(bar.buttons[t].firstMatch.isSelected, "\(t) is not the selected place")
+            shot("75-tab-\(t.lowercased())")
+        }
+        // the menu, then closed again: the bar answers
+        app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Menu")).firstMatch.tap()
+        sleep(1)
+        shot("75b-menu-open")
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.96, dy: 0.5)).tap()
+        sleep(1)
+        bar.buttons["Messages"].firstMatch.tap()
+        sleep(1)
+        XCTAssertTrue(bar.buttons["Messages"].firstMatch.isSelected, "the bar does not answer after the menu closed")
+        // a conversation covers the bar
+        let row = app.staticTexts["Lina Moreau"].firstMatch
+        XCTAssertTrue(row.waitForExistence(timeout: 6), "no conversation to open")
+        row.tap()
+        sleep(2)
+        shot("75c-conversation-covers-bar")
+        XCTAssertFalse(bar.exists && bar.isHittable, "the bar shows over a conversation")
+        app.navigationBars.buttons.firstMatch.tap()
+        XCTAssertTrue(bar.waitForExistence(timeout: 6), "the bar did not come back")
+        shot("75d-back-on-messages")
+    }
+
     /// Town, tapped from Today, opens its channel on the latest messages at once (Xavier,
     /// 2026-12-03: a blank page until a finger moved it). A long channel of uneven rows; the
     /// picture is taken right after the tap, then the last message must be on screen.
     func testTownOpensAtEnd() {
         let app = launch("longfeedhome")
-        let town = app.buttons["tab-town"].firstMatch
+        let town = app.tabBars.buttons["Town"].firstMatch
         XCTAssertTrue(town.waitForExistence(timeout: 10), "no Town tab")
         town.tap()
         usleep(600_000)

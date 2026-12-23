@@ -168,6 +168,9 @@ public final class SyncEngine: @unchecked Sendable {
         return list
     }
 
+    /// Goes up with every change of what `snapshot()` holds: the same number, the same events.
+    public var dataVersion: Int { lock.lock(); defer { lock.unlock() }; return version }
+
     public func outboxItems() -> [OutboxItem] {
         lock.lock(); defer { lock.unlock() }
         return outbox.values.sorted { $0.createdAt != $1.createdAt ? $0.createdAt < $1.createdAt : $0.localId < $1.localId }

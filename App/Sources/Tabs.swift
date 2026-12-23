@@ -5,9 +5,11 @@ import SwiftUI
 // buttons but remove the + from there as it is redundant, replace it with Messages"): a bottom
 // bar Today · Calendar · Messages · Groups · Town, from you to others. Messages and Groups carry
 // red counts; Town has none. Creating is the ＋ by the message box (and the ＋ of GROUPS and
-// CHANNELS in the menu). Each place has its own navigation stack; the bar sits at the root of
-// each (a safe-area inset of the root screen), so a pushed chat, event or profile covers it, and
-// it hides while the keyboard is up. Guests: Today · Calendar · Town. iPad keeps the split view.
+// CHANNELS in the menu). The bar is the system's `TabView` (Xavier, 2026-12-23: "use as much as
+// possible the native components"; before, a row of our own buttons on glass, which could not have
+// the system's moving selection). Each place has its own navigation stack and stays as it was left;
+// a pushed chat, event or profile covers the bar (`coversTabBar`), the keyboard does by itself.
+// Guests: Today · Calendar · Town. iPad keeps the split view.
 
 enum AppTab: String, CaseIterable, Hashable {
     // "home" stays the stored name of Today (belfry-last-tab)
@@ -32,131 +34,41 @@ enum AppTab: String, CaseIterable, Hashable {
         case .town: return "building.columns"
         }
     }
-
-    /// The selected place's symbol (the calendar has no filled one).
-    var selectedIcon: String { self == .calendar ? "calendar" : icon + ".fill" }
 }
 
-/// The floating bar: five places (members), three (guests).
-struct TabBar: View {
-    @EnvironmentObject var model: AppModel
-    static let height: CGFloat = 66
-
-    var body: some View {
-        let guest = model.derive.amGuest || model.guestReading
-        HStack(spacing: 0) {
-            item(.home)
-            item(.calendar)
-            if !guest {
-                item(.messages)
-                item(.groups)
-            }
-            item(.town)
-        }
-        .padding(.horizontal, 6)
-        .padding(.vertical, 5)
-        .glass(in: Capsule())
-        .padding(.horizontal, 16)
-        .padding(.bottom, 2)
-        // co-host invitations for Calendar's dot, before Calendar is ever opened (not for guests)
-        .task { if !guest { await model.loadCohostInvites() } }
+extension AppModel {
+    /// A tap on the bar. Town always opens the belfry's main channel, never the last open one; a
+    /// second tap there goes to the newest message. A second tap on another place: its root.
+    func tabTapped(_ t: AppTab) {
+        if t == .town, !(derive.amGuest || guestReading) {
+            townTapOnTown = tab == .town
+            if tab != .town { tab = .town }
+            townTapped += 1
+        } else if tab == t { tabReselected += 1 } else { tab = t }
     }
 
-    private func item(_ t: AppTab) -> some View {
-        let on = model.tab == t
-        let n = count(t)
-        // Calendar: a dot while Invited holds invitations not seen there (board events/cohost-cal-many)
-        let dot = t == .calendar && !(model.derive.amGuest || model.guestReading) && model.newInvitedCount > 0
-        return Button {
-            if t == .town, !(model.derive.amGuest || model.guestReading) {
-                // Town always opens the belfry's main channel, never the last open one; a second
-                // tap there goes to the newest message
-                model.townTapOnTown = model.tab == .town
-                if model.tab != .town { model.tab = .town }
-                model.townTapped += 1
-            } else if model.tab == t { model.tabReselected += 1 } else { model.tab = t }
-        } label: {
-            VStack(spacing: 2) {
-                Image(systemName: on ? t.selectedIcon : t.icon).font(.system(size: 18, weight: .medium))
-                    .frame(height: 22)
-                    .overlay(alignment: .topTrailing) { badge(n) }
-                    .overlay(alignment: .topTrailing) { if t == .calendar && dot { invitedDot } }
-                Text(t.title).font(.caption2.weight(on ? .semibold : .regular)).lineLimit(1).minimumScaleFactor(0.8)
-            }
-            .foregroundStyle(on ? Color.brand : Color.primary)
-            .frame(maxWidth: .infinity, minHeight: 50)
-            .background(on ? Color.primary.opacity(0.08) : Color.clear, in: Capsule())
-            .contentShape(Capsule())
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel(n > 0 ? "\(t.title), \(n) new" : (t == .calendar && dot ? "\(t.title), new invitations" : t.title))
-        .accessibilityAddTraits(on ? .isSelected : [])
-        .accessibilityIdentifier("tab-" + t.rawValue)
-    }
-
-    /// Red counts: Messages (conversations with new messages), Groups (my groups with news).
-    private func count(_ t: AppTab) -> Int {
+    /// The bar's counts: conversations with new messages, my groups with news, invitations not
+    /// seen on Calendar (board events/cohost-cal-many).
+    func tabCount(_ t: AppTab) -> Int {
         switch t {
-        case .messages: return model.unreadDMs
-        case .groups: return model.groupsUnread
+        case .messages: return unreadDMs
+        case .groups: return groupsUnread
+        case .calendar: return derive.amGuest || guestReading ? 0 : newInvitedCount
         default: return 0
         }
-    }
-
-    private var invitedDot: some View {
-        Circle().fill(Color.red).frame(width: 9, height: 9)
-            .overlay(Circle().stroke(Color(.systemBackground), lineWidth: 1.5))
-            .offset(x: 6, y: -2)
-            .accessibilityHidden(true)
-            .accessibilityIdentifier("calendar-invited-dot")
-    }
-
-    @ViewBuilder private func badge(_ n: Int) -> some View {
-        if n > 0 {
-            Text(n > 99 ? "99+" : "\(n)")
-                .font(.system(size: 11, weight: .bold)).monospacedDigit()
-                .foregroundStyle(.white)
-                .padding(.horizontal, 4)
-                .frame(minWidth: 17, minHeight: 17)
-                .background(Color.red, in: Capsule())
-                .offset(x: 12, y: -6)
-                .fixedSize()
-                .accessibilityHidden(true)
-        }
-    }
-}
-
-/// The bar under a place's root screen; gone while the keyboard is up.
-struct TabBarInset: ViewModifier {
-    @State private var keyboard = false
-    func body(content: Content) -> some View {
-        content
-            .safeAreaInset(edge: .bottom, spacing: 0) {
-                TabBar()
-                    // fixed in both directions (CLAUDE.md layout rules): nothing around the
-                    // chat's composer measures the bar
-                    .frame(height: keyboard ? 0 : TabBar.height)
-                    .frame(maxWidth: .infinity)
-                    .opacity(keyboard ? 0 : 1)
-                    .clipped()
-                    .allowsHitTesting(!keyboard)
-                    .accessibilityHidden(keyboard)
-            }
-            .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { _ in keyboard = true }
-            .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { _ in keyboard = false }
     }
 }
 
 extension View {
-    /// Only on iPhone (the compact layout): the root of a place gets the bar.
-    func tabBarInset(_ on: Bool = true) -> some View { modifier(OptionalTabBar(on: on)) }
-}
-
-private struct OptionalTabBar: ViewModifier {
-    let on: Bool
-    func body(content: Content) -> some View {
-        if on { content.modifier(TabBarInset()) } else { content }
+    /// A place of the system's own tab bar (iOS 26: the glass, and the lens that follows the
+    /// finger, are the system's).
+    @MainActor func place(_ t: AppTab, _ model: AppModel) -> some View {
+        tabItem { Label(t.title, systemImage: t.icon) }
+            .badge(model.tabCount(t))
+            .tag(t)
     }
+    /// A pushed screen covers the bar (chats have their composer there).
+    func coversTabBar() -> some View { toolbar(.hidden, for: .tabBar) }
 }
 
 /// The belfry's logo from its branding, else the Arms.
@@ -211,22 +123,25 @@ struct PlaceDestinations: ViewModifier {
     @EnvironmentObject var model: AppModel
     func body(content: Content) -> some View {
         content
-            .navigationDestination(for: ProfileKey.self) { k in ProfileView(pubkey: k.pubkey, pushed: true, group: k.group) }
-            .navigationDestination(for: EventRoute.self) { r in EventScreen(key: r.key, ticket: r.ticket, focus: r.focus) }
-            .navigationDestination(for: GroupRoute.self) { r in GroupPage(id: r.id) }
-            .navigationDestination(for: ChannelRoute.self) { r in ChannelScreen(id: r.id, pushed: true) }
-            .navigationDestination(for: ChatRoute.self) { r in ChannelScreen(id: r.id, focus: r.focus, pushed: true) }
-            .navigationDestination(for: PlaceRoute.self) { r in r.view }
-            .navigationDestination(for: MailShotRoute.self) { r in r.view }
-            .navigationDestination(for: BackdropShotRoute.self) { r in r.view }
+            .navigationDestination(for: ProfileKey.self) { k in ProfileView(pubkey: k.pubkey, pushed: true, group: k.group).coversTabBar() }
+            .navigationDestination(for: EventRoute.self) { r in EventScreen(key: r.key, ticket: r.ticket, focus: r.focus).coversTabBar() }
+            .navigationDestination(for: GroupRoute.self) { r in GroupPage(id: r.id).coversTabBar() }
+            .navigationDestination(for: ChannelRoute.self) { r in ChannelScreen(id: r.id, pushed: true).coversTabBar() }
+            .navigationDestination(for: ChatRoute.self) { r in ChannelScreen(id: r.id, focus: r.focus, pushed: true).coversTabBar() }
+            .navigationDestination(for: PlaceRoute.self) { r in r.view.coversTabBar() }
+            .navigationDestination(for: MailShotRoute.self) { r in r.view.coversTabBar() }
+            .navigationDestination(for: BackdropShotRoute.self) { r in r.view.coversTabBar() }
             .navigationDestination(for: ConvRoute.self) { r in
                 // Message requests ride on the conversations' route (pushed like one, from Messages)
-                if r.conv == OutsideRequestsScreen.route { OutsideRequestsScreen() } else { ConversationView(conv: r.conv) }
+                SwiftUI.Group {
+                    if r.conv == OutsideRequestsScreen.route { OutsideRequestsScreen() } else { ConversationView(conv: r.conv) }
+                }
+                .coversTabBar()
             }
-            .navigationDestination(for: TodoKey.self) { k in TodoScreen(key: k) }
-            .navigationDestination(for: ApplicationRoute.self) { r in ApplicationScreen(thread: r.thread) }
-            .navigationDestination(for: GroupPick.self) { p in NewGroupPickScreen(group: p.id) }
-            .navigationDestination(for: CodesRoute.self) { r in CodesRouteView(route: r) }
+            .navigationDestination(for: TodoKey.self) { k in TodoScreen(key: k).coversTabBar() }
+            .navigationDestination(for: ApplicationRoute.self) { r in ApplicationScreen(thread: r.thread).coversTabBar() }
+            .navigationDestination(for: GroupPick.self) { p in NewGroupPickScreen(group: p.id).coversTabBar() }
+            .navigationDestination(for: CodesRoute.self) { r in CodesRouteView(route: r).coversTabBar() }
     }
 }
 

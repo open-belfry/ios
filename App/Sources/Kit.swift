@@ -301,6 +301,7 @@ private struct OverRoot: ViewModifier {
     @State private var counted = false
     func body(content: Content) -> some View {
         content
+            .coversTabBar()
             .onAppear { if !counted { counted = true; model.pushedOverRoot += 1 } }
             .onDisappear { if counted { counted = false; model.pushedOverRoot = max(0, model.pushedOverRoot - 1) } }
     }

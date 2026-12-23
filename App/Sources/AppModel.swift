@@ -371,6 +371,11 @@ final class AppModel: ObservableObject {
     /// right after my own action (a group I just made, a saved setting) sees it in the same frame
     /// (the model's own bump is debounced; incoming events only bump the model).
     private var cachedDerive: (Int, Int, Derive)?
+    /// The engine, its data version and the time of `cachedDerive`.
+    private var deriveKey: (engine: SyncEngine?, data: Int, at: Date)?
+    private var preparing = false
+    private var prepareAgain = false
+    private static let snapshots = DispatchQueue(label: "belfry.snapshots", qos: .userInitiated)
     private var cachedGroups: (Int, Int, [BelfryCore.Group])?
     private var cachedProfiles: (Int, Int, [String: Profile])?
     var mailNamesCache: (version: Int, outbox: Int, map: [String: String])?
@@ -497,9 +502,8 @@ final class AppModel: ObservableObject {
     var me: String { engine?.me ?? "" }
     var isDemo: Bool { session?.demo ?? false }
 
-    var derive: Derive {
-        let ev = engine?.outboxVersion ?? -1
-        if let c = cachedDerive, c.0 == version, c.1 == ev { return c.2 }
+    /// What the app knows besides the log, for a snapshot.
+    private func worldContext() -> WorldContext {
         let pendingIds = Set((engine?.outboxItems() ?? []).filter { $0.signed == nil }.map(\.localId))
         var ctx = WorldContext(me: me, domain: config.domain, communityName: config.name, communityAdmins: Set(config.admins),
                                groupsKey: groupsKey, bridgeKey: dms?.bridge, groupsRelay: config.groupsRelay,
@@ -508,17 +512,34 @@ final class AppModel: ObservableObject {
         ctx.placeNames = true // #general reads Townsquare (SPEC 19.31)
         ctx.appGroups = appGroups // EV-94
         ctx.hideUnverifiedMail = true // CH-96: only in the channel's "Unverified senders"
-        let list = engine?.snapshot() ?? []
-        let d = Derive(events: list, context: ctx)
+        return ctx
+    }
+
+    /// The snapshot every screen reads. What arrives is worked out off the main thread
+    /// (`prepareNext`); here only my own action (the outbox changed: shown in the same frame), or
+    /// a changed context, builds one at once.
+    var derive: Derive {
+        let ev = engine?.outboxVersion ?? -1
+        if let c = cachedDerive, c.0 == version, c.1 == ev { return c.2 }
+        let data = engine?.dataVersion ?? -1
+        let ctx = worldContext()
+        // the same log and the same context (a read mark, a setting of this phone…): the same
+        // snapshot. Not past ten minutes or midnight: some views are about today and now.
+        // While the next one is being built, a redraw keeps this one: the new events come with it.
+        if let c = cachedDerive, let k = deriveKey, k.engine === engine, k.data == data || (preparing && c.1 == ev), c.2.ctx == ctx,
+           Date().timeIntervalSince(k.at) < 600, Calendar.current.isDate(k.at, inSameDayAs: Date()) {
+            return install(c.2, ev: ev, data: k.data, at: k.at)
+        }
+        let d = Derive(events: engine?.snapshot() ?? [], context: ctx)
         // offline first: the channels nothing arrived in keep what the last snapshot worked out
         // (both sides counted after older copies of replaceable events were dropped: Derive.current)
-        let cur = d.events
-        if let prev = cachedDerive?.2, cur.count >= prev.events.count, cur.count - prev.events.count < 500 {
-            let known = prev.idSet
-            let fresh = cur.filter { !known.contains($0.id) }
-            if fresh.count == cur.count - prev.events.count { d.carry(from: prev, newEvents: fresh) }
-        }
+        if let prev = cachedDerive?.2 { d.carryNew(from: prev) }
+        return install(d, ev: ev, data: data, at: Date())
+    }
+
+    @discardableResult private func install(_ d: Derive, ev: Int, data: Int, at: Date) -> Derive {
         cachedDerive = (version, ev, d)
+        deriveKey = (engine, data, at)
         // format 3: the engine's view of the groups follows every snapshot
         updateGuestSession(d)
         if encEngine != nil { updateEncWorld(d) }
@@ -526,6 +547,40 @@ final class AppModel: ObservableObject {
         engine?.setLocked(d.lockedGroups)
         return d
     }
+
+    /// Something arrived: the next snapshot is built on another thread, from a frozen copy of this
+    /// one, then the screens change once. One at a time; what arrives meanwhile makes one more.
+    private func prepareNext() {
+        guard let engine else { bumped(); return }
+        if preparing { prepareAgain = true; return }
+        preparing = true
+        prepareAgain = false
+        let ev = engine.outboxVersion, data = engine.dataVersion, ctx = worldContext()
+        let job = SnapshotJob(prev: cachedDerive.map { Derive(frozen: $0.2) })
+        let channels = [visibleChannel].compactMap { $0 }
+        AppModel.snapshots.async { [weak self] in
+            job.next = Derive.prepared(events: engine.snapshot(), context: ctx, after: job.prev, channels: channels)
+            DispatchQueue.main.async {
+                guard let self else { return }
+                self.preparing = false
+                guard self.engine === engine else { return }
+                // still true now (nothing of mine was queued, the context is the same): used as it
+                // is; else `derive` builds one the direct way. DATA is from before the snapshot was
+                // taken: at worst it reads as changed once more.
+                if engine.outboxVersion == ev, self.worldContext() == ctx, let d = job.next {
+                    self.version += 1
+                    self.install(d, ev: ev, data: data, at: Date())
+                    self.afterChange()
+                } else {
+                    self.bumped()
+                }
+                if self.prepareAgain { self.changed() }
+            }
+        }
+    }
+
+    private func bumped() { version += 1; afterChange() }
+    private func afterChange() { refreshSealed(); pinsCheck(); settingsCheck(); receiptsChanged() }
 
     var groups: [BelfryCore.Group] {
         let ev = engine?.outboxVersion ?? -1
@@ -554,7 +609,7 @@ final class AppModel: ObservableObject {
 
     private func changed() {
         bump?.cancel()
-        let w = DispatchWorkItem { [weak self] in self?.version += 1; self?.refreshSealed(); self?.pinsCheck(); self?.settingsCheck(); self?.receiptsChanged() }
+        let w = DispatchWorkItem { [weak self] in self?.prepareNext() }
         bump = w
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.05, execute: w)
     }
@@ -1644,4 +1699,12 @@ extension AppModel {
         if storedDirectory?.contains(where: { $0.pubkey == pk || $0.agents.contains { $0.pubkey == pk } }) == true { return true }
         return d.groups().contains { $0.members.contains(pk) || $0.admins.contains(pk) }
     }
+}
+
+/// A snapshot on its way between the main thread and the one that builds it: PREV is a frozen
+/// copy nobody else reads, NEXT is handed over once and never touched again over there.
+private final class SnapshotJob: @unchecked Sendable {
+    let prev: Derive?
+    var next: Derive?
+    init(prev: Derive?) { self.prev = prev }
 }

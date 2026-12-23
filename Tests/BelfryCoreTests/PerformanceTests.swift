@@ -90,6 +90,40 @@ final class PerformanceTests: XCTestCase {
 }
 
 final class CarryTests: XCTestCase {
+    /// The next snapshot built on another thread while this one is being read: the same views as
+    /// one built from scratch, and what the main thread then asks is only looked up.
+    func testPreparedOffTheMainThread() {
+        let me = String(repeating: "a", count: 64)
+        let log = PerformanceTests.bigLog(me: me)
+        let ctx = WorldContext(me: me)
+        let now = Derive(events: log, context: ctx)
+        _ = now.feedRows("channel-3", actions: true); _ = now.feedRows("channel-7", actions: true)
+        let new = NostrEvent(id: String(repeating: "e", count: 64), pubkey: me, createdAt: 1_770_000_000, kind: 9, tags: [["h", "channel-3"]], content: "new")
+        let t0 = Date()
+        let frozen = Derive(frozen: now)
+        print("perf: main thread: freeze \(Int(Date().timeIntervalSince(t0) * 1000)) ms")
+        let done = expectation(description: "prepared")
+        var next: Derive?
+        DispatchQueue.global().async {
+            next = Derive.prepared(events: log + [new], context: ctx, after: frozen, channels: ["channel-3"])
+            done.fulfill()
+        }
+        // the screens keep reading, and filling, the one they have
+        for c in 0..<12 { _ = now.feedRows("channel-\(c)", actions: true); _ = now.unreadIn("channel-\(c)", .empty, now: Int.now) }
+        wait(for: [done], timeout: 60)
+        guard let next else { return XCTFail("nothing prepared") }
+        let t = Date()
+        let rows = next.feedRows("channel-3", actions: true)
+        _ = next.channelSections(); _ = next.mentionsOfMe(); _ = next.groups()
+        let ms = Date().timeIntervalSince(t) * 1000
+        print("perf: main thread: a prepared snapshot read \(Int(ms)) ms")
+        let scratch = Derive(events: log + [new], context: ctx)
+        XCTAssertEqual(rows.map(\.id), scratch.feedRows("channel-3", actions: true).map(\.id))
+        XCTAssertEqual(next.feedRows("channel-7", actions: true).map(\.id), scratch.feedRows("channel-7", actions: true).map(\.id))
+        XCTAssertEqual(next.groups().map(\.id), scratch.groups().map(\.id))
+        XCTAssertEqual(now.feedRows("channel-3", actions: true).count + 1, rows.count, "the snapshot on screen did not change")
+    }
+
     /// A snapshot built on the one before gives the same views as one built from scratch.
     func testCarryGivesTheSameFeed() {
         let me = String(repeating: "a", count: 64)

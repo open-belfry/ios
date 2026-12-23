@@ -197,9 +197,12 @@ show the sign-in's code screen / the older-belfry state with made-up values (not
   behind `#if compiler(>=6.2)` + `if #available(iOS 26, *)`, material before (`Theme.swift`:
   `glass(in:)`, `topBar`, `bottomBar`).
 - iPhone layout (2026-11-16, the owner's canvas "One belfry, five places"): a bottom bar Home ·
-  Calendar · Create (＋) · Groups · Town (`Tabs.swift`: `AppTab` in `model.tab`, `TabBar`,
-  `tabBarInset()` on each place's ROOT so pushed screens cover it and it slides with the root;
-  hidden with the keyboard). Each place is a `NavigationStack` (only the one on screen is built; its path stays in RootView) with
+  Calendar · Create (＋) · Groups · Town (`Tabs.swift`: `AppTab` in `model.tab`). Since 2026-12-23
+  the bar is the system's `TabView` (Xavier: "use as much as possible the native components"):
+  never draw our own bar, badge or selection. A pushed screen covers it with `coversTabBar()`
+  (`placeDestinations` and `overRoot()` do it), the keyboard by itself; a tap goes through
+  `model.tabTapped`. One `DrawerContainer` around it. Each place is a `NavigationStack` (built
+  when first opened, then kept as it was left; its path stays in RootView) with
   `placeDestinations()` (profiles, events, group pages, `ChatRoute` chats, `PlaceRoute` screens,
   conversations); `RootView.push` appends to the place on screen, so `openProfile / openEvent /
   openGroup / messageAuthor` and `openChannel` (outside Town) push there. Home (`HomeView`),
@@ -363,9 +366,13 @@ show the sign-in's code screen / the older-belfry state with made-up values (not
 - NSLock is used from async functions in `Net/` and `DM/` (warnings "unavailable from asynchronous
   contexts" in Swift 5 mode, errors in Swift 6). Move SyncEngine / DirectMessages / Relay state
   into actors before switching the package to Swift 6 language mode.
-- A new `Derive` is built per change of the log (cached per `version`); some views (tasks, pins,
-  proposals, calendar) scan the whole log. Fine for a community; index per group if logs grow
-  past tens of thousands of events.
+- Speed (Xavier, 2026-12-23: "the app is quite sluggish"). The next `Derive` is built OFF the main
+  thread (`AppModel.prepareNext` → `Derive.prepared`), from `Derive(frozen:)`, and what the bar,
+  the menu and the open channel read is worked out there. A `Derive` fills its caches while it is
+  read: NEVER share one between threads, hand over a frozen copy. A new cache goes into
+  `init(frozen:)` and `carry`. On the main thread one is built only for my own action (the outbox
+  changed) or a changed context; a `version` bump alone (a read mark…) reuses it. The menu is
+  built only while it is open.
 - Nothing has run on a device or against a real belfry (see PARITY.md). The UI has no XCTest
   (only the core); screenshots are the check.
 - Day and time labels in the channel line are fixed English / 24 h (as Android).
