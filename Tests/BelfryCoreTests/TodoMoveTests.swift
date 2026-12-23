@@ -1,7 +1,7 @@
 import XCTest
 @testable import BelfryCore
 
-// CH-109, a to-do moved to another place: vectors/todo-move.json = open-belfry/chat main ff0e949
+// CH-109, a to-do moved to another place: vectors/todo-move.json = open-belfry/chat feed17c (sha256 1fe6fb04…)
 // (belfry-webapp, src/core/convtodos.ts), unchanged.
 final class TodoMoveTests: XCTestCase {
     private func runSteps(_ section: [String: Any]) throws {
@@ -72,13 +72,13 @@ final class TodoMoveTests: XCTestCase {
             let readers = Set(c.strs("new_place_readers"))
             let from: TodoMovedFrom? = (t["movedFrom"] as? [String: Any]).map { TodoMovedFrom(place: $0.str("place") ?? "", first: $0.str("first") ?? "") }
             let p = TodoMove.parts(id: t.str("id") ?? "", title: t.str("title") ?? "", due: t.int("due"), description: t.str("description"),
-                                   files: (t["files"] as? [[String]]) ?? [], assignee: t["assignee"] as? String, done: t["done"] as? Bool ?? false,
+                                   files: (t["files"] as? [[String]]) ?? [], assignee: t["assignee"] as? String, done: t["done"] as? Bool ?? false, everybody: t["everybody"] as? Bool ?? false,
                                    movedFrom: from, from: place(c.dict("from")), to: place(c.dict("to"))) { readers.contains($0) }
             XCTAssertEqual(p.first, c.str("first"), name)
             let n = c.dict("new_2100")
             XCTAssertEqual(p.content, n.str("content"), name)
             XCTAssertEqual(p.tags, n["tags"] as? [[String]], name)
-            let state: [TodoMove.Carried] = c.list("state").map { $0.str("action") == "assign" ? .assign($0.str("who") ?? "") : .done }
+            let state: [TodoMove.Carried] = c.list("state").map { $0.str("action") != "assign" ? .done : $0["each"] as? Bool == true ? .everybody : .assign($0.str("who") ?? "") }
             XCTAssertEqual(p.state, state, name)
             XCTAssertEqual(p.old(newId), c["old_2101"] as? [[String]], name)
         }

@@ -60,7 +60,8 @@ public enum TodoMove {
         public var named: String? { if case .group(let id, true) = self { return "h:" + id }; return nil }
     }
 
-    public enum Carried: Hashable, Sendable { case assign(String), done }
+    /// EVERYBODY: a 2101 assign with ["each","1"] and no p (CH-118), in a channel or group.
+    public enum Carried: Hashable, Sendable { case assign(String), everybody, done }
 
     /// What a move sends; the senders add each place's own tags (h + t, or p).
     public struct Parts: Sendable {
@@ -79,7 +80,7 @@ public enum TodoMove {
     public static let descriptionMax = 2000
 
     /// FILES: the latest version's imeta tags, as they stand. MAY READ: who can read the new place.
-    public static func parts(id: String, title: String, due: Int?, description: String?, files: [Tag], assignee: String?, done: Bool,
+    public static func parts(id: String, title: String, due: Int?, description: String?, files: [Tag], assignee: String?, done: Bool, everybody: Bool = false,
                              movedFrom: TodoMovedFrom?, from: Place, to: Place, mayRead: (String) -> Bool) -> Parts {
         let first = movedFrom?.first ?? id
         let fromPlace = from.named ?? (from == .personal ? "" : "private")
@@ -90,8 +91,14 @@ public enum TodoMove {
         tags += files
         tags.append(["moved-from", fromPlace, first])
         var state = [Carried]()
-        if let a = assignee, !a.isEmpty, mayRead(a) { state.append(.assign(a)) }
-        if done { state.append(.done) }
+        if everybody {
+            // given to Everybody: it arrives so in a channel or group, open for all (other people's
+            // done marks can't be carried); in a conversation or Just me it is on nobody
+            if case .group = to { state.append(.everybody) }
+        } else {
+            if let a = assignee, !a.isEmpty, mayRead(a) { state.append(.assign(a)) }
+            if done { state.append(.done) }
+        }
         return Parts(first: first, content: title.jsTrim().sliceUnits(300), tags: tags, state: state, toPlace: to.named, task: id)
     }
 }

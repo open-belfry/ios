@@ -1,5 +1,5 @@
 {
- "about": "A to-do moved to another place (open-belfry/server CH-109, docs/requirements/channels.md). Written by belfry-webapp 2026-12-18 from src/core/convtodos.ts for web, iPhone and Android; wire agreed with belfry 17 Dec. No new kind. NEW PLACE: a kind 2100 with the latest version (content = title; due, description, imeta tags) plus [\"moved-from\", <place>, <first id>]: place = \"h:<group id>\" when the old place is a channel or group every member may know (not private), \"private\" for a private conversation or private group, \"\" for a personal to-do; first id = the old 2100's own moved-from id when it has one, else its id. Right after it the mover sends the state as ordinary 2101s in the new place, each with [\"moved\",\"1\"]: assign ([\"to\",x] in a conversation, [\"p\",x] in a channel) when that person can read the new place, then done when it was done; apps that know [\"moved\",\"1\"] show no activity line for them. OLD PLACE: a kind 2101 [\"e\", <the old 2100>], [\"action\",\"moved\"], [\"moved-to\", <place>, <new 2100 id>] with the place's usual tags; place and id are both \"\" unless the new place is a channel or group every member may know (the line then reads \"Moved\", with no Open). Valid from anyone who may do the to-do. The earliest valid moved wins (created_at, then lowest id); every 2101 / 2103 / 1010 naming that to-do with created_at GREATER than the move's is ignored there (the same second counts as before); the to-do stays, read-only. A moved with no single valid moved-to is dropped. ORDER: the new 2100 (and its state 2101s) first, then the old place's 2101, each through the outbox. old_place / new_place: steps in a conversation (the rule is the same in a channel: h + t tags in place of p, and assign names its person in p); each step gives the rumor, whether it is dropped, and the to-do after it. sends: what moveParts builds for each pair of places (new_id stands for the new 2100's id).",
+ "about": "A to-do moved to another place (open-belfry/server CH-109, docs/requirements/channels.md). Written by belfry-webapp 2026-12-18 from src/core/convtodos.ts for web, iPhone and Android; wire agreed with belfry 17 Dec. No new kind. NEW PLACE: a kind 2100 with the latest version (content = title; due, description, imeta tags) plus [\"moved-from\", <place>, <first id>]: place = \"h:<group id>\" when the old place is a channel or group every member may know (not private), \"private\" for a private conversation or private group, \"\" for a personal to-do; first id = the old 2100's own moved-from id when it has one, else its id. Right after it the mover sends the state as ordinary 2101s in the new place, each with [\"moved\",\"1\"]: assign ([\"to\",x] in a conversation, [\"p\",x] in a channel) when that person can read the new place, then done when it was done; a to-do given to Everybody (CH-118) arrives in a channel or group given to Everybody (an assign with [\"each\",\"1\"] and no p) and starts open for all (other people's done marks can't be carried), and into a conversation or Just me on nobody; apps that know [\"moved\",\"1\"] show no activity line for them. OLD PLACE: a kind 2101 [\"e\", <the old 2100>], [\"action\",\"moved\"], [\"moved-to\", <place>, <new 2100 id>] with the place's usual tags; place and id are both \"\" unless the new place is a channel or group every member may know (the line then reads \"Moved\", with no Open). Valid from anyone who may do the to-do. The earliest valid moved wins (created_at, then lowest id); every 2101 / 2103 / 1010 naming that to-do with created_at GREATER than the move's is ignored there (the same second counts as before); the to-do stays, read-only. A moved with no single valid moved-to is dropped. ORDER: the new 2100 (and its state 2101s) first, then the old place's 2101, each through the outbox. old_place / new_place: steps in a conversation (the rule is the same in a channel: h + t tags in place of p, and assign names its person in p); each step gives the rumor, whether it is dropped, and the to-do after it. sends: what moveParts builds for each pair of places (new_id stands for the new 2100's id).",
  "keys": {
   "me": "1b84c5567b126440995d3ed5aaba0565d71e1834604819ff9c17f5e9d5dd078f",
   "b": "4d4b6cd1361032ca9bd2aeb9d900aa4d45d9ead80ac9423374c451a7254d0766",
@@ -1651,6 +1651,304 @@
       "moved-to",
       "h:garden",
       "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+     ]
+    ]
+   },
+   {
+    "name": "given to Everybody → an open channel: given to Everybody there (assign with [\"each\",\"1\"], no p); other people's done marks can't be carried: it starts open for all",
+    "todo": {
+     "id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+     "title": "Fix the shed door",
+     "due": 1797586400,
+     "description": "The top hinge is loose.",
+     "files": [
+      [
+       "imeta",
+       "url https://blossom.example/a1.jpg",
+       "m image/jpeg"
+      ]
+     ],
+     "assignee": null,
+     "done": true,
+     "everybody": true
+    },
+    "from": {
+     "kind": "group",
+     "id": "garden",
+     "open": true
+    },
+    "to": {
+     "kind": "group",
+     "id": "garden",
+     "open": true
+    },
+    "new_place_readers": [
+     "1b84c5567b126440995d3ed5aaba0565d71e1834604819ff9c17f5e9d5dd078f",
+     "4d4b6cd1361032ca9bd2aeb9d900aa4d45d9ead80ac9423374c451a7254d0766",
+     "531fe6068134503d2723133227c867ac8fa6c83c537e9a44c3c5bdbdcb1fe337"
+    ],
+    "first": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "new_2100": {
+     "content": "Fix the shed door",
+     "tags": [
+      [
+       "due",
+       "1797586400"
+      ],
+      [
+       "description",
+       "The top hinge is loose."
+      ],
+      [
+       "imeta",
+       "url https://blossom.example/a1.jpg",
+       "m image/jpeg"
+      ],
+      [
+       "moved-from",
+       "h:garden",
+       "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      ]
+     ]
+    },
+    "state": [
+     {
+      "action": "assign",
+      "each": true
+     }
+    ],
+    "old_2101": [
+     [
+      "e",
+      "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+     ],
+     [
+      "action",
+      "moved"
+     ],
+     [
+      "moved-to",
+      "h:garden",
+      "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+     ]
+    ]
+   },
+   {
+    "name": "given to Everybody → a private group: the same (assign with each)",
+    "todo": {
+     "id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+     "title": "Fix the shed door",
+     "due": 1797586400,
+     "description": "The top hinge is loose.",
+     "files": [
+      [
+       "imeta",
+       "url https://blossom.example/a1.jpg",
+       "m image/jpeg"
+      ]
+     ],
+     "assignee": null,
+     "done": false,
+     "everybody": true
+    },
+    "from": {
+     "kind": "group",
+     "id": "garden",
+     "open": true
+    },
+    "to": {
+     "kind": "group",
+     "id": "pod-crew",
+     "open": false
+    },
+    "new_place_readers": [
+     "1b84c5567b126440995d3ed5aaba0565d71e1834604819ff9c17f5e9d5dd078f",
+     "4d4b6cd1361032ca9bd2aeb9d900aa4d45d9ead80ac9423374c451a7254d0766"
+    ],
+    "first": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "new_2100": {
+     "content": "Fix the shed door",
+     "tags": [
+      [
+       "due",
+       "1797586400"
+      ],
+      [
+       "description",
+       "The top hinge is loose."
+      ],
+      [
+       "imeta",
+       "url https://blossom.example/a1.jpg",
+       "m image/jpeg"
+      ],
+      [
+       "moved-from",
+       "h:garden",
+       "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      ]
+     ]
+    },
+    "state": [
+     {
+      "action": "assign",
+      "each": true
+     }
+    ],
+    "old_2101": [
+     [
+      "e",
+      "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+     ],
+     [
+      "action",
+      "moved"
+     ],
+     [
+      "moved-to",
+      "",
+      ""
+     ]
+    ]
+   },
+   {
+    "name": "given to Everybody → a conversation: on nobody",
+    "todo": {
+     "id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+     "title": "Fix the shed door",
+     "due": 1797586400,
+     "description": "The top hinge is loose.",
+     "files": [
+      [
+       "imeta",
+       "url https://blossom.example/a1.jpg",
+       "m image/jpeg"
+      ]
+     ],
+     "assignee": null,
+     "done": false,
+     "everybody": true
+    },
+    "from": {
+     "kind": "group",
+     "id": "garden",
+     "open": true
+    },
+    "to": {
+     "kind": "conv"
+    },
+    "new_place_readers": [
+     "1b84c5567b126440995d3ed5aaba0565d71e1834604819ff9c17f5e9d5dd078f",
+     "4d4b6cd1361032ca9bd2aeb9d900aa4d45d9ead80ac9423374c451a7254d0766"
+    ],
+    "first": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "new_2100": {
+     "content": "Fix the shed door",
+     "tags": [
+      [
+       "due",
+       "1797586400"
+      ],
+      [
+       "description",
+       "The top hinge is loose."
+      ],
+      [
+       "imeta",
+       "url https://blossom.example/a1.jpg",
+       "m image/jpeg"
+      ],
+      [
+       "moved-from",
+       "h:garden",
+       "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      ]
+     ]
+    },
+    "state": [],
+    "old_2101": [
+     [
+      "e",
+      "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+     ],
+     [
+      "action",
+      "moved"
+     ],
+     [
+      "moved-to",
+      "",
+      ""
+     ]
+    ]
+   },
+   {
+    "name": "given to Everybody → Just me: on nobody",
+    "todo": {
+     "id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+     "title": "Fix the shed door",
+     "due": 1797586400,
+     "description": "The top hinge is loose.",
+     "files": [
+      [
+       "imeta",
+       "url https://blossom.example/a1.jpg",
+       "m image/jpeg"
+      ]
+     ],
+     "assignee": null,
+     "done": true,
+     "everybody": true
+    },
+    "from": {
+     "kind": "group",
+     "id": "garden",
+     "open": true
+    },
+    "to": {
+     "kind": "personal"
+    },
+    "new_place_readers": [
+     "1b84c5567b126440995d3ed5aaba0565d71e1834604819ff9c17f5e9d5dd078f"
+    ],
+    "first": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "new_2100": {
+     "content": "Fix the shed door",
+     "tags": [
+      [
+       "due",
+       "1797586400"
+      ],
+      [
+       "description",
+       "The top hinge is loose."
+      ],
+      [
+       "imeta",
+       "url https://blossom.example/a1.jpg",
+       "m image/jpeg"
+      ],
+      [
+       "moved-from",
+       "h:garden",
+       "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      ]
+     ]
+    },
+    "state": [],
+    "old_2101": [
+     [
+      "e",
+      "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+     ],
+     [
+      "action",
+      "moved"
+     ],
+     [
+      "moved-to",
+      "",
+      ""
      ]
     ]
    }
