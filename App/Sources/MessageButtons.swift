@@ -53,6 +53,12 @@ struct MessageButtonsView: View {
             .sheet(isPresented: $whoDecides) {
                 WhoDecidesSheet(onlyClose: onlyClose, opened: !feed)
             }
+            // screenshots: the sheet of the request that waits for a decision
+            .task {
+                guard model.launch.screen == "waitingsheet", feed, !onlyClose else { return }
+                try? await Task.sleep(for: .seconds(2))
+                whoDecides = true
+            }
         }
         if !buttons.isEmpty, feed, !state.closed {
             // my own press that failed: a short line for me, without the reason (it is in the

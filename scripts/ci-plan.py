@@ -24,7 +24,7 @@ MAP = [
     (r"App/Sources/(CharterUI|AppModel\+Charter)", "charter|whoagreed|agreement|welcomecharter|guest-apply|home|mytodos.*", "testMyTodosSwipe"),
     (r"App/Sources/WelcomeUI", "welcome.*", ""),
     (r"App/Sources/(Composer|MessageField)", "composer.*|feed|thread|mailreply", "testKeyboardComposer testAddMenu testEventChatTyping"),
-    (r"App/Sources/(ChannelView|MessageRow|MarkdownText|MessageButtons|RefBox)", "feed|reactors|thread|threadscreen|website|reqclose|reqcloseconfirm|composer|mailfeed|town|linkboxes|backdropchannel", "testMessageMenu testKeyboardComposer testReactorsLongPress testTownOpensAtEnd testRefInThread testMessageOpensOnTap"),
+    (r"App/Sources/(ChannelView|MessageRow|MarkdownText|MessageButtons|RefBox)", "feed|reactors|thread|threadscreen|website|reqclose|reqcloseconfirm|composer|mailfeed|town|linkboxes|backdropchannel", "testMessageMenu testKeyboardComposer testReactorsLongPress testTownOpensAtEnd testRefInThread testMessageOpensOnTap testWaitingForADecision testComposerTallAndPublicLine testPublicLineInAThread"),
     (r"App/Sources/MessageActions", "menu|delete|edit|feed|thread|threadscreen|steward.*", "testMessageMenu"),
     (r"App/Sources/DmThreadUI", "dmthread|conversation", "testDmMenu"),
     (r"App/Sources/ThreadView", "thread|threadscreen|threadlong|mentions", "testThreadMention"),

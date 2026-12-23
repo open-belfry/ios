@@ -199,6 +199,17 @@ shot 212f-lock-mailthread-dark mailthreadlock dark
 shot 150c-request-close reqclose light
 shot 150d-request-close-dark reqclose dark
 shot 150e-request-close-confirm reqcloseconfirm light
+# 2026-12-23: UI-100 the tall composer, PRIV-54 the Public line, MSG-113 waiting for a decision
+shot 160a-public-line publicline light
+shot 160b-public-line-dark publicline dark
+shot 160c-public-lines publiclines light
+shot 160d-public-lines-dark publiclines dark
+shot 160e-public-sheet publicsheet light
+shot 160f-public-sheet-dark publicsheet dark
+shot 161a-composer-attach composerattach light
+shot 161b-composer-attach-dark composerattach dark
+shot 162a-waiting-sheet waitingsheet light
+shot 162b-waiting-sheet-dark waitingsheet dark
 shot 151-settings-failed settingsfailed light
 shot 152-settings-failed-alert settingsfailedalert light
 shot 152b-settings-failed-alert-dark settingsfailedalert dark
