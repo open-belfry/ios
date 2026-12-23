@@ -616,7 +616,7 @@ struct RootView: View {
         case "meplace", "typingsetting", "enconlydevice", "outsideprivacy":
             selection = .channel(generalId)
             DispatchQueue.main.asyncAfter(deadline: .now() + 2) { path.append(PlaceRoute.me) }
-        case "feed", "bellsheet", "belleverything", "activityfolded", "activityopen", "reactors", "thread", "details", "invite", "invitesearch", "inviteexternal", "actions", "pulldown", "pullfull", "menu", "delete", "edit", "threadscreen", "threadlong", "reflink", "chsearch", "add", "composer", "composermention", "encelsewhere", "encelsewheredone", "typing", "typingtwo", "typingmany": selection = .channel(generalId)
+        case "composerattach", "feed", "bellsheet", "belleverything", "activityfolded", "activityopen", "reactors", "thread", "details", "invite", "invitesearch", "inviteexternal", "actions", "pulldown", "pullfull", "menu", "delete", "edit", "threadscreen", "threadlong", "reflink", "chsearch", "add", "composer", "composermention", "encelsewhere", "encelsewheredone", "typing", "typingtwo", "typingmany": selection = .channel(generalId)
         case "drawer", "channels":
             selection = .channel(generalId)
             DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { openDrawer() }
@@ -681,7 +681,7 @@ struct RootView: View {
         case "website", "websitethread", "notify", "chvisibility", "chpublic", "files", "filesimages": selection = .channel("website")
         case "reqclose", "reqcloseconfirm", "waitingsheet": selection = .channel("requests")
         // UI-100 / PRIV-54: the tall field in a published channel (focused, with lines, its sheet)
-        case "publicline", "publiclines", "publicsheet": selection = .channel("repair-cafe-91bc")
+        case "publicline", "publiclines", "publicsheet", "publicchannel": selection = .channel("repair-cafe-91bc")
         case "ogpreview", "ogcomposer", "longfeed", "longfeedseen", "longfeedhome": selection = .channel("tools-2b8e")
         case "closedask", "closedpending", "closedrequests": selection = .channel("board-5d1e")
         case "settingsfailed", "settingsfailedalert": selection = .channel("garden-3f2a")

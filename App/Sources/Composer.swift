@@ -309,6 +309,8 @@ struct Composer: View {
             // UI-100 / PRIV-54 screenshots: the field focused in a published channel, with several
             // lines, its ⓘ sheet; pictures and a file inside the field
             if !compact, !threadMode, group == "repair-cafe-91bc", let s = model.launch.screen, ["publicline", "publiclines", "publicsheet"].contains(s) {
+                // (the demo's channels may not be read yet when the field appears)
+                for _ in 0..<40 where model.group(group) == nil { try? await Task.sleep(for: .milliseconds(250)) }
                 try? await Task.sleep(for: .seconds(1))
                 if s == "publiclines" { text = "Can I bring a toaster that trips the fuse? I can come at ten and stay to help with the bikes afterwards, and I have a box of spare cables if someone needs one." }
                 if s == "publicsheet" { publicInfo = true } else { focused = true }
@@ -321,6 +323,7 @@ struct Composer: View {
                     UIGraphicsImageRenderer(size: CGSize(width: 120, height: 120)).image { ctx in c.setFill(); ctx.fill(CGRect(x: 0, y: 0, width: 120, height: 120)) }
                 }
                 attachImages(images)
+                try? await Task.sleep(for: .seconds(1))
                 if let a = model.saveAttachment(Data(count: 48_000), name: "Minutes.pdf", mime: "application/pdf", width: nil, height: nil) { attachments.append(a) }
                 text = "The pictures from Saturday, and the minutes"
                 focused = true

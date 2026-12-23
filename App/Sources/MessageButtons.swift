@@ -257,7 +257,8 @@ struct WhoDecidesSheet: View {
                         } label: {
                             HStack(spacing: 12) {
                                 Avatar(pubkey: pk, size: 32)
-                                Text(model.name(pk) + (pk == model.me ? " (you)" : "")).foregroundStyle(.primary)
+                                // my own name, not "You": the line already says "(you)"
+                                Text(d.displayName(pk) + (pk == model.me ? " (you)" : "")).foregroundStyle(.primary)
                                 Spacer(minLength: 0)
                                 Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(.tertiary)
                             }

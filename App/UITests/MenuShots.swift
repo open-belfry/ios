@@ -131,8 +131,8 @@ final class MenuShots: XCTestCase {
     /// several lines keeps the keyboard, and in a published channel "Public on …" sits above the
     /// focused field; its ⓘ opens the sheet and OK brings the keyboard back.
     func testComposerTallAndPublicLine() {
-        // (the repair café is the demo's published channel; "channelpin" opens its settings)
-        let app = launch("receiptssome")
+        // (the repair café is the demo's published channel)
+        let app = launch("publicchannel")
         let field = app.descendants(matching: .any).matching(identifier: "composer-field").firstMatch
         XCTAssertTrue(field.waitForExistence(timeout: 20))
         XCTAssertFalse(app.descendants(matching: .any)["public-line"].firstMatch.exists, "the Public line shows without the focus")
@@ -183,15 +183,14 @@ final class MenuShots: XCTestCase {
 
     /// PRIV-54 in a thread of a published channel: the line above the focused reply field.
     func testPublicLineInAThread() {
-        let app = launch("receiptssome")
+        let app = launch("publicchannel")
         let field = app.descendants(matching: .any).matching(identifier: "composer-field").firstMatch
         XCTAssertTrue(field.waitForExistence(timeout: 20))
         // a tap on a message opens it (MSG-113)
         let message = app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'sewing machine'")).firstMatch
-        if message.waitForExistence(timeout: 5) { message.tap() } else {
-            app.windows.firstMatch.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.45)).tap()
-        }
-        let reply = app.textViews.firstMatch
+        XCTAssertTrue(message.waitForExistence(timeout: 8))
+        message.tap()
+        let reply = app.textViews.matching(NSPredicate(format: "label BEGINSWITH 'Reply'")).firstMatch
         XCTAssertTrue(reply.waitForExistence(timeout: 8), "the message did not open")
         reply.tap()
         answers(app, after: "focusing a public thread's reply field")
