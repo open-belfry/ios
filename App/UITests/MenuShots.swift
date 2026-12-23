@@ -386,7 +386,10 @@ final class MenuShots: XCTestCase {
         if site.exists { app.coordinate(withNormalizedOffset: CGVector(dx: 0.095, dy: 0.1)).tap(); sleep(2) }
         XCTAssertFalse(site.exists, "Safari's view did not close")
         XCTAssertEqual(app.state, .runningForeground)
-        XCTAssertTrue(app.buttons["composer-add"].firstMatch.waitForExistence(timeout: 8), "closing the page did not come back to the app's screen")
+        // back on the screen it was opened from (the + of the composer is a menu, not a button)
+        let back = app.descendants(matching: .any).matching(NSPredicate(format: "identifier == %@ OR label == %@", "composer-add", "Townsquare")).firstMatch
+        XCTAssertTrue(back.waitForExistence(timeout: 8), "closing the page did not come back to the app's screen")
+        shot("72b-apply-web-page-closed")
     }
 
     /// The event page's Asking and Earlier rows open an application.
