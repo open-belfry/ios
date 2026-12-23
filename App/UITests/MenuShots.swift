@@ -374,11 +374,14 @@ final class MenuShots: XCTestCase {
     /// page to the app, and the app stays in front).
     func testApplyOpensTheWebPageInsideTheApp() {
         let app = launch("applyweb")
-        let done = app.buttons["Done"].firstMatch
-        // Safari's view is another process: its first start on a fresh simulator takes a while
-        XCTAssertTrue(done.waitForExistence(timeout: 60), "the web page did not open in Safari's view")
+        // Safari's view shows the site's name in its bar and a close button ("Done" before iOS 26, ✕ since)
+        let site = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS[c] %@ OR value CONTAINS[c] %@", "demo.belfry.sh", "demo.belfry.sh")).firstMatch
+        XCTAssertTrue(site.waitForExistence(timeout: 40), "the web page did not open in Safari's view")
         XCTAssertEqual(app.state, .runningForeground, "the app left the front: the page went to another app")
         shot("72-apply-web-page")
+        let done = app.buttons.matching(NSPredicate(format: "label IN %@", ["Done", "Close"])).firstMatch
+        XCTAssertTrue(done.exists, "Safari's view has no close button")
+        if !done.exists { return }
         done.tap()
         XCTAssertTrue(app.descendants(matching: .any).matching(identifier: "composer-field").firstMatch.waitForExistence(timeout: 8), "closing the page did not come back to the app's screen")
     }
@@ -388,10 +391,11 @@ final class MenuShots: XCTestCase {
         let app = launch("applications")
         let row = app.descendants(matching: .any)["application-row-pod-apply-demo-7c2e"].firstMatch
         for _ in 0..<8 where !(row.exists && row.isHittable) { app.swipeUp(); usleep(600_000) }
+        shot("71b-application-rows")
         XCTAssertTrue(row.waitForExistence(timeout: 8), "the event has no Asking row")
+        if !row.exists { return }
         XCTAssertTrue(row.label.contains("Lena Fischer") && row.label.contains("Answers sent"), row.label)
         XCTAssertTrue(app.descendants(matching: .any)["application-row-pod-apply-demo-9d41"].firstMatch.label.contains("Declined"))
-        shot("71b-application-rows")
         row.tap()
         XCTAssertTrue(app.descendants(matching: .any)["application-screen"].firstMatch.waitForExistence(timeout: 8), "the row did not open the application")
         XCTAssertTrue(app.descendants(matching: .any)["application-answer-food"].firstMatch.label.contains("Vegetarian"))
@@ -1065,9 +1069,9 @@ final class MenuShots: XCTestCase {
         // everybody's that nobody did yet
         app = open("allopen")
         // an open channel, nobody did it yet: who · where, no count (CH-130)
-        XCTAssertEqual(app.staticTexts["todo-who-line"].firstMatch.label, "Everybody", "the bar of an everybody's to-do does not start with Everybody")
-        let rest = app.staticTexts["todo-place"].firstMatch.label
-        XCTAssertTrue(rest.contains("in ") && !rest.contains("done"), "the bar of an everybody's to-do nobody did reads \(rest)")
+        // (the bar's own identifier covers its texts: they are found by their words)
+        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label == %@", "Everybody")).firstMatch.waitForExistence(timeout: 6), "the bar of an everybody's to-do does not start with Everybody")
+        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@ AND NOT (label CONTAINS %@)", "· in ", "done")).firstMatch.exists, "the bar of an everybody's to-do nobody did is not who · where")
         shot("59g2-todo-everybody-open")
         app.terminate()
         // done

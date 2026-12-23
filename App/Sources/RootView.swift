@@ -725,7 +725,16 @@ struct RootView: View {
             DispatchQueue.main.asyncAfter(deadline: .now() + 2) { path.append(PlaceRoute.channels) }
         case "proposal", "proposalup", "proposalfull": selection = .channel("prop-quiet-hours-after-22-00-7f3a2b")
         case "events": selection = .events
-        case "eventhost", "eventtickets", "eventticket", "eventticketedit", "applications":
+        // the hosts' Asking and Earlier rows: the event once the demo has it (opened too early it
+        // read "There is no such event here", run 51296637495)
+        case "applications":
+            selection = .channel(generalId)
+            Task { @MainActor in
+                for _ in 0..<80 where model.derive.eventByKey("2026-gwday1") == nil { try? await Task.sleep(nanoseconds: 100_000_000) }
+                try? await Task.sleep(nanoseconds: 500_000_000)
+                model.openEvent = "2026-gwday1"
+            }
+        case "eventhost", "eventtickets", "eventticket", "eventticketedit":
             selection = .channel(generalId)
             DispatchQueue.main.asyncAfter(deadline: .now() + 2) { model.openEvent = "2026-gwday1" }
         // discount codes (EV-73): the garden work day Sam hosts; EventScreen and CodesUI open the rest
