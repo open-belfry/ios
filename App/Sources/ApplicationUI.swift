@@ -36,7 +36,9 @@ struct ApplicationRead: Codable, Equatable {
 /// pod-apply-… / pod-hosts-… groups, "Answer in the web chat for now", the Not sent leftovers.
 enum HostApplications {
     #if DEBUG
-    static let on = true
+    /// `-hostapps-off`: a debug build as an uploaded one is (the lead, 23 Dec: a test shows that
+    /// state, testHostScreensOff).
+    static let on = !ProcessInfo.processInfo.arguments.contains("-hostapps-off")
     #else
     static let on = false
     #endif

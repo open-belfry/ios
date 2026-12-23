@@ -7,9 +7,9 @@ import XCTest
 final class MenuShots: XCTestCase {
     override func setUp() { continueAfterFailure = true }
 
-    private func launch(_ screen: String) -> XCUIApplication {
+    private func launch(_ screen: String, _ more: [String] = []) -> XCUIApplication {
         let app = XCUIApplication()
-        app.launchArguments = ["-demo", "-screen", screen]
+        app.launchArguments = ["-demo", "-screen", screen] + more
         app.launch()
         sleep(5)
         return app
@@ -399,6 +399,32 @@ final class MenuShots: XCTestCase {
     /// a link of the site is not it), or the bar's own element.
     private func safariBar(_ app: XCUIApplication) -> XCUIElement {
         app.descendants(matching: .any).matching(NSPredicate(format: "label ==[c] %@ OR value ==[c] %@ OR identifier == %@", "demo.belfry.sh", "demo.belfry.sh", "URL")).firstMatch
+    }
+
+    /// What an uploaded build shows (`HostApplications` off): an event I host keeps its Asking
+    /// section with Approve and Decline, no row opens an application; an application's group and
+    /// a hosts' group are read only, without "View application".
+    func testHostScreensOff() {
+        let app = launch("applications", ["-hostapps-off"])
+        let approve = app.buttons["Approve"].firstMatch
+        for _ in 0..<8 where !(approve.exists && approve.isHittable) { app.swipeUp(); usleep(600_000) }
+        shot("76-host-screens-off")
+        XCTAssertTrue(approve.exists, "no Approve on the waiting request")
+        XCTAssertTrue(app.buttons["Decline"].firstMatch.exists, "no Decline on the waiting request")
+        XCTAssertTrue(app.staticTexts["Emma Lind"].firstMatch.exists, "the waiting request is not there")
+        let rows = app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH %@ OR identifier BEGINSWITH %@", "application-row-", "request-line"))
+        XCTAssertEqual(rows.count, 0, "the switched-off rows show")
+        XCTAssertFalse(app.staticTexts["Lena Fischer"].firstMatch.exists, "an application shows on the event")
+        app.terminate()
+        for screen in ["appthread", "apphosts"] {
+            let g = launch(screen, ["-hostapps-off"])
+            XCTAssertTrue(g.descendants(matching: .any)["appgroup-context"].firstMatch.waitForExistence(timeout: 15), "\(screen): the group did not open")
+            XCTAssertFalse(g.descendants(matching: .any)["appgroup-application"].firstMatch.exists || g.staticTexts["View application"].firstMatch.exists, "\(screen): View application shows")
+            XCTAssertTrue(g.buttons["appgroup-open-web"].firstMatch.exists, "\(screen): no Open button")
+            XCTAssertFalse(g.descendants(matching: .any)["composer-field"].firstMatch.exists, "\(screen): a composer")
+            shot("76b-\(screen)-off")
+            g.terminate()
+        }
     }
 
     /// Apply on a real ticket of the demo, on a belfry with application threads: the event's web
