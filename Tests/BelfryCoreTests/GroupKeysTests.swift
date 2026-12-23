@@ -1,0 +1,195 @@
+import XCTest
+@testable import BelfryCore
+
+// vectors/groupkeys.json and vectors/forms.json = open-belfry/chat faaa1c4, unchanged (sha256
+// 858875d2… and 156ff43e…; the server's tests use the same two files). The reading half only.
+final class GroupKeysTests: XCTestCase {
+    var v: [String: Any] = [:]
+    var belfry = "", relay = "", hosts = "", thread = "", now = 0
+
+    override func setUpWithError() throws {
+        v = try vector("groupkeys")
+        belfry = v.str("belfry") ?? ""; relay = v.str("relay") ?? ""
+        hosts = v.str("hosts_group") ?? ""; thread = v.str("thread_group") ?? ""
+        now = v.int("now") ?? 0
+    }
+
+    func secret(_ n: String) -> Data { Data(hex: (v["secrets"] as? [String: String])?[n] ?? "") ?? Data() }
+    func members(_ which: String, _ group: String) throws -> Set<String> {
+        try XCTUnwrap(Enc.membersOf(try event(v.dict("members")[which]), relay: relay, group: group))
+    }
+    func trust(_ which: String, _ group: String, _ c: [String: Any] = [:]) throws -> Enc.Trust {
+        let fixedN = (c["known_list_n"] as? [String: Any] ?? [:]).compactMapValues { ($0 as? NSNumber)?.intValue }
+        let lists = (c["known_lists"] as? [String: Any] ?? [:]).compactMapValues { ($0 as? [[Any]])?.compactMap { p -> [Int]? in
+            guard p.count == 2, let n = (p[0] as? NSNumber)?.intValue, let at = (p[1] as? NSNumber)?.intValue else { return nil }
+            return [n, at]
+        } }
+        return Enc.Trust(belfry: belfry, members: try members(which, group), knownListN: { account, at in
+            if let n = fixedN[account] { return n }
+            return lists[account]?.filter { $0[1] <= at }.map { $0[0] }.max()
+        })
+    }
+    func announcement(_ n: String) throws -> NostrEvent { try event(v.dict("announcements")[n]) }
+    func envelope(_ n: String) throws -> NostrEvent { try event(v.dict("thread_envelopes")[n]) }
+    func checked(_ n: String) throws -> Enc.Announcement {
+        try Enc.checkAnnouncement(try announcement(n), group: hosts, try trust("hosts", hosts), now: now).get()
+    }
+    func verdict<T>(_ r: Result<T, Enc.Why>) -> String { if case .failure(let w) = r { return w.rawValue }; return "ok" }
+    func groupKey(_ n: String) throws -> Enc.GKey {
+        let gs = try XCTUnwrap((v["group_secrets"] as? [String: String])?[n])
+        let a = try checked(n)
+        return Enc.GKey(gs: gs, gp: a.gp, group: hosts, n: a.n)
+    }
+
+    func testAnnouncementChecks() throws {
+        XCTAssertFalse(v.list("announcement_checks").isEmpty)
+        for c in v.list("announcement_checks") {
+            let name = c.str("name") ?? ""
+            let r = Enc.checkAnnouncement(try announcement(c.str("announcement") ?? ""), group: hosts, try trust("hosts", hosts, c), now: now)
+            XCTAssertEqual(verdict(r), c.str("expect"), name)
+            guard case .success(let a) = r, let p = c["parsed"] as? [String: Any] else { continue }
+            XCTAssertEqual(a.gp, p.str("Gp"), name); XCTAssertEqual(a.n, p.int("n"), name); XCTAssertEqual(a.prev, p.str("prev"), name)
+            XCTAssertEqual(a.maker, p.str("maker"), name); XCTAssertEqual(a.account, p.str("account"), name)
+            XCTAssertEqual(a.at, p.int("at"), name); XCTAssertEqual(a.devices, p.strs("devices"), name)
+        }
+    }
+
+    func testCurrentGroupKey() throws {
+        XCTAssertFalse(v.list("current").isEmpty)
+        for c in v.list("current") {
+            let valid = try c.strs("valid").map { try checked($0) }
+            let held = Set(try c.strs("held").map { try announcement($0).id })
+            XCTAssertEqual(Enc.currentGroupKey(valid, held: held)?.id, try announcement(c.str("expect") ?? "").id, c.str("name") ?? "")
+        }
+        XCTAssertNil(Enc.currentGroupKey([]))
+    }
+
+    func testOpeningAnAnnouncement() throws {
+        XCTAssertFalse(v.list("opens").isEmpty)
+        for c in v.list("opens") {
+            let name = c.str("name") ?? "", n = c.str("announcement") ?? ""
+            let k = try Enc.openAnnouncement(device: secret(c.str("device") ?? ""), try announcement(n), try checked(n))
+            if let x = c["expect"] as? [String: Any] {
+                XCTAssertEqual(k?.gs, x.str("Gs"), name); XCTAssertEqual(k?.gp, x.str("Gp"), name); XCTAssertEqual(k?.n, x.int("n"), name)
+            } else { XCTAssertNil(k, name) }
+        }
+    }
+
+    func testThreadEnvelopeChecks() throws {
+        XCTAssertFalse(v.list("thread_checks").isEmpty)
+        for c in v.list("thread_checks") {
+            let name = c.str("name") ?? ""
+            let r = Enc.checkThreadEnvelope(try envelope(c.str("envelope") ?? ""), thread: thread, try trust("thread", thread, c), now: now)
+            XCTAssertEqual(verdict(r), c.str("expect"), name)
+            guard case .success(let e) = r, let p = c["parsed"] as? [String: Any] else { continue }
+            XCTAssertEqual(e.tp, p.str("Tp"), name); XCTAssertEqual(e.maker, p.str("maker"), name); XCTAssertEqual(e.account, p.str("account"), name)
+            XCTAssertEqual(e.prevThread, p.str("prev_thread"), name); XCTAssertEqual(e.devices, p.strs("devices"), name)
+            if let f = p["for"] as? [String: Any] {
+                XCTAssertEqual(e.to, Enc.ThreadFor(group: f.str("group") ?? "", gp: f.str("Gp") ?? "", n: f.int("n") ?? 0), name)
+            } else { XCTAssertNil(e.to, name) }
+        }
+    }
+
+    func testOpeningAThreadEnvelope() throws {
+        XCTAssertFalse(v.list("thread_opens").isEmpty)
+        let t = try trust("thread", thread)
+        for c in v.list("thread_opens") {
+            let name = c.str("name") ?? ""
+            let ev = try envelope(c.str("envelope") ?? "")
+            let env = try Enc.checkThreadEnvelope(ev, thread: thread, t, now: now).get()
+            let by = c.dict("by")
+            let how: Enc.OpenBy = try by.str("group").map { .group(try groupKey($0)) } ?? .device(secret(by.str("device") ?? ""))
+            let k = try Enc.openThreadEnvelope(ev, env, by: how)
+            if let x = c["expect"] as? [String: Any] {
+                XCTAssertEqual(k?.ts, x.str("Ts"), name); XCTAssertEqual(k?.tp, x.str("Tp"), name)
+            } else { XCTAssertNil(k, name) }
+        }
+    }
+
+    func testCurrentThreadKey() throws {
+        XCTAssertFalse(v.list("thread_current").isEmpty)
+        let t = try trust("thread", thread)
+        for c in v.list("thread_current") {
+            let envs = try c.strs("envelopes").map { try Enc.checkThreadEnvelope(try envelope($0), thread: thread, t, now: now).get() }
+            XCTAssertEqual(Enc.currentThreadKey(envs), c.str("expect"), c.str("name") ?? "")
+        }
+        XCTAssertNil(Enc.currentThreadKey([]))
+    }
+
+    func testReadingThreadMessages() throws {
+        XCTAssertFalse(v.list("thread_reads").isEmpty)
+        let t = try trust("thread", thread)
+        for c in v.list("thread_reads") {
+            let name = c.str("name") ?? ""
+            let r = Enc.readThreadMessage(ts: c.str("thread_key") ?? "", try event(v.dict("thread_messages")[c.str("message") ?? ""]), thread: thread, t)
+            XCTAssertEqual(verdict(r), c.str("expect"), name)
+            guard case .success(let o) = r else { continue }
+            let want = c.dict("rumor")
+            XCTAssertEqual(o.rumor.pubkey, want.str("pubkey"), name); XCTAssertEqual(o.rumor.kind, want.int("kind"), name)
+            XCTAssertEqual(o.rumor.content, want.str("content"), name); XCTAssertEqual(o.seal.pubkey, c.str("seal_signer"), name)
+        }
+    }
+}
+
+final class FormsTests: XCTestCase {
+    var v: [String: Any] = [:]
+    override func setUpWithError() throws { v = try vector("forms") }
+    func rumor(_ n: String) throws -> NostrEvent { try Enc.rumor(v.dict("answer_rumors").dict(n)) }
+
+    private func same(_ f: Forms.Field, _ x: [String: Any], _ name: String) {
+        XCTAssertEqual(f.id, x.str("id"), name); XCTAssertEqual(f.render.rawValue, x.str("render"), name); XCTAssertEqual(f.label, x.str("label"), name)
+        XCTAssertEqual(f.required, x["required"] as? Bool, name)
+        XCTAssertEqual(f.options.map { [$0.id, $0.label] }, x.list("options").map { [$0.str("id") ?? "", $0.str("label") ?? ""] }, name)
+        XCTAssertEqual(f.tickets, x["tickets"] as? [String], name)
+    }
+
+    func testTheCurrentForm() throws {
+        XCTAssertFalse(v.list("form_cases").isEmpty)
+        for c in v.list("form_cases") {
+            let name = c.str("name") ?? ""
+            let evs = try c.strs("events").map { try event(v.dict("form_events")[$0]) }
+            let f = Forms.currentForm(evs, eventId: v.str("event_id") ?? "", hosts: Set(c.strs("hosts")))
+            guard let x = c["expect"] as? [String: Any] else { XCTAssertNil(f, name); continue }
+            XCTAssertEqual(f?.id, x.str("id"), name); XCTAssertEqual(f?.author, x.str("author"), name); XCTAssertEqual(f?.coord, x.str("coord"), name)
+            let want = x.list("fields")
+            XCTAssertEqual(f?.fields.count, want.count, name)
+            for (a, b) in zip(f?.fields ?? [], want) { same(a, b, name) }
+        }
+    }
+
+    func testFieldTags() throws {
+        XCTAssertFalse(v.list("field_tags").isEmpty)
+        for c in v.list("field_tags") {
+            let f = try XCTUnwrap(Forms.parseField(c.strs("tag")))
+            same(f, c.dict("field"), f.id)
+        }
+        XCTAssertNil(Forms.parseField(["field", "ab", "text", "Too short an id", "[]", "{}"]))
+        XCTAssertNil(Forms.parseField(["field", "name1", "text", "Wrong render", "[]", "{\"renderElement\":\"checkboxes\"}"]))
+        XCTAssertNil(Forms.parseField(["field", "diet1", "option", "No options", "[]", "{}"]))
+    }
+
+    func testTheNewestAnswersAndWhatIsUnanswered() throws {
+        let id = v.str("event_id") ?? ""
+        XCTAssertFalse(v.list("current").isEmpty)
+        for c in v.list("current") {
+            let name = c.str("name") ?? ""
+            let a = Forms.currentAnswers(try c.strs("rumors").map { try rumor($0) }, author: c.str("author") ?? "", eventId: id)
+            guard let x = c["expect"] as? [String: Any] else { XCTAssertNil(a, name); continue }
+            XCTAssertEqual(a?.id, x.str("id"), name)
+            XCTAssertEqual(a?.values, x["values"] as? [String: String], name)
+        }
+        let first = v.list("form_cases")[0]
+        let form = try XCTUnwrap(Forms.currentForm(try first.strs("events").map { try event(v.dict("form_events")[$0]) }, eventId: id, hosts: Set(first.strs("hosts"))))
+        XCTAssertFalse(v.list("unanswered").isEmpty)
+        for c in v.list("unanswered") {
+            let r = try c.str("rumor").map { try rumor($0) }
+            let a = r.flatMap { Forms.currentAnswers([$0], author: $0.pubkey, eventId: id) }
+            XCTAssertEqual(Forms.unanswered(form, a), c.strs("expect"), c.str("name") ?? "")
+        }
+        // what a host reads: the option's label, never its id
+        let a = Forms.currentAnswers([try rumor("first")], author: try rumor("first").pubkey, eventId: id)
+        XCTAssertEqual(form.fields.first { $0.id == "diet1" }.flatMap { Forms.shown($0, a) }, "Vegetarian")
+        XCTAssertEqual(form.fields.first { $0.id == "days" }.flatMap { Forms.shown($0, a) }, "Saturday, Sunday")
+        XCTAssertNil(form.fields.first { $0.id == "story" }.flatMap { Forms.shown($0, a) })
+    }
+}
