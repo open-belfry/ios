@@ -760,10 +760,17 @@ struct AppGroupContext: View {
                 .font(.subheadline).foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
             if let link = rec?.link, !link.isEmpty {
+                // CH-129 (Xavier, 22 Dec): one link per line, each with ›
                 Button { hideKeyboard(); model.openEvent = link } label: {
-                    Label("View event", systemImage: "calendar").font(.subheadline.weight(.semibold))
+                    HStack(spacing: 6) {
+                        Text("View event").font(.subheadline.weight(.semibold)).foregroundStyle(.primary)
+                        Spacer(minLength: 0)
+                        Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(.tertiary)
+                    }
+                    .frame(minHeight: 36)
+                    .contentShape(Rectangle())
                 }
-                .buttonStyle(.borderless)
+                .buttonStyle(.plain)
                 .accessibilityIdentifier("appgroup-event")
             }
         }
