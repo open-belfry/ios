@@ -161,6 +161,28 @@ final class EncEngineTests: XCTestCase {
         XCTAssertEqual(enc.devices(v.str("belfry")!), .service, "the belfry key is its own device")
     }
 
+    /// ENC-111 (Xavier: "I don't think that that message should exist"): a device added and removed
+    /// again while this one was away gets no card; one that is still there does.
+    func testNoCardForADeviceThatCameAndWent() throws {
+        let (e, enc) = try samOn("d2", lists: ["L1", "L2"])
+        enc.takeEnvelopes() // this device's first list: L2
+        XCTAssertEqual(enc.addedDevices(), [])
+        // away meanwhile: d4 joins (L4), d3 joins (L5)
+        let l5 = try list("L5")
+        _ = e.add([try list("L3"), try list("L4"), l5], verify: true)
+        let both = Set(enc.addedDevices().filter { !$0.reader }.map(\.device))
+        XCTAssertEqual(both, [K["d3"]!, K["d4"]!], "devices that are there have their card")
+        // and d3 leaves again (L6, the belfry's own list)
+        let belfry = try LocalSigner(secret: sk("belfry"))
+        XCTAssertEqual(belfry.pubkey, v.str("belfry"))
+        let tags = l5.tags.filter { !["n", "prev"].contains($0[0]) && !($0[0] == "device" && $0[1] == K["d3"]!) }
+        let l6 = try belfry.signNow(EventTemplate(kind: l5.kind, content: "", tags: [tags[0], ["n", "6"], ["prev", l5.id]] + tags.dropFirst(), createdAt: 6000))
+        _ = e.add([l6], verify: true)
+        let left = enc.addedDevices()
+        XCTAssertFalse(left.contains { $0.device == K["d3"]! }, "a card for a device that is gone")
+        XCTAssertEqual(Set(left.filter { !$0.reader }.map(\.device)), [K["d4"]!], "the card of the one still there stays")
+    }
+
     /// The screens' snapshot comes later than the log (it is built in the background): "private" and
     /// a removal that arrived meanwhile count at the moment of a send all the same.
     func testASendNeverWaitsForTheScreens() throws {
