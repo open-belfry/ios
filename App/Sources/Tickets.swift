@@ -294,7 +294,7 @@ struct CheckInScreen: View {
             if p.checkedIn != nil { undo = p } else { run(p.pubkey, undo: false) }
         } label: {
             HStack(spacing: 12) {
-                Avatar(pubkey: p.pubkey, size: 36)
+                ApplicantFace(pubkey: p.pubkey, name: displayName(p), size: 36)
                 VStack(alignment: .leading, spacing: 1) {
                     Text(displayName(p)).font(.body).foregroundStyle(.primary)
                     if !p.ticketTitle.isEmpty { Text(p.ticketTitle).font(.subheadline).foregroundStyle(.secondary) }
@@ -545,12 +545,12 @@ struct SignUpFacts: View {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(ask.ticketTitle.isEmpty ? "A ticket" : ask.ticketTitle).font(.headline)
                     Text(from).font(.subheadline).foregroundStyle(.secondary)
-                    if ask.test { Text("A test ticket").font(.subheadline.weight(.semibold)).foregroundStyle(.orange) }
+                    if ask.test { Text("A test ticket").font(.subheadline.weight(.semibold)).foregroundStyle(Color.doorWarning) }
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(12)
-            .background(Color(uiColor: .secondarySystemBackground), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+            .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
             .accessibilityElement(children: .combine)
             .accessibilityIdentifier("signup-ticket")
             if !chips.isEmpty {
@@ -569,11 +569,11 @@ struct SignUpFacts: View {
                     }
                 }
             }
-            Label(state, systemImage: ask.usedUp ? "xmark" : "clock").font(.subheadline).foregroundStyle(.orange)
+            Label(state, systemImage: ask.usedUp ? "xmark" : "clock").font(.subheadline).foregroundStyle(Color.doorWarning)
                 .fixedSize(horizontal: false, vertical: true)
                 .accessibilityIdentifier("signup-state")
             if ask.full && !ask.usedUp {
-                Label("No place left. You can still let them in.", systemImage: "person.2.slash").font(.subheadline).foregroundStyle(.orange)
+                Label("No place left. You can still let them in.", systemImage: "person.2.slash").font(.subheadline).foregroundStyle(Color.doorWarning)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -650,4 +650,9 @@ struct SignUpSheet: View {
             error = x.message
         }
     }
+}
+
+private extension Color {
+    /// The board's brown on a light sheet (orange was hard to read there), orange on a dark one.
+    static let doorWarning = Color(uiColor: UIColor { $0.userInterfaceStyle == .dark ? .systemOrange : UIColor(red: 0.54, green: 0.29, blue: 0, alpha: 1) })
 }

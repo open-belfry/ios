@@ -265,9 +265,10 @@ public struct BelfryAPI: Sendable {
         public var error: String { body?["error"] as? String ?? "" }
         /// The belfry's own sentence beside an error code (the lead, 2026-12-24): shown for a code
         /// this app has no words for, instead of "Try again". Ours come first. Plain text, one
-        /// line, cut short; one that holds an address or markup is not shown at all.
+        /// line, cut short; one that holds an address or markup is not shown at all. Only a refusal
+        /// (4xx) speaks to a person: what a broken server says (5xx) is never shown.
         public var message: String? {
-            guard !ok, !error.isEmpty, let m = body?["message"] as? String else { return nil }
+            guard (400..<500).contains(status), !error.isEmpty, let m = body?["message"] as? String else { return nil }
             let line = m.components(separatedBy: .whitespacesAndNewlines.union(.controlCharacters)).filter { !$0.isEmpty }.joined(separator: " ")
             guard line.contains(" "), !line.contains("://"), !line.contains("<"), !line.contains("npub1") else { return nil }
             return line.sliceUnits(300)

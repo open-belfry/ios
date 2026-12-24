@@ -354,8 +354,8 @@ show the sign-in's code screen / the older-belfry state with made-up values (not
 - Relay events are signature-checked before storage; seals always.
 - Never render text from a URL; server errors are mapped to fixed messages by their `error` code.
   A code this app has no words for: the belfry's own `message` beside it (the lead, 2026-12-24),
-  through `Answer.message` only (plain, one line, cut short, never with an address), instead of
-  "Try again". Show it with `Text(variable)`, never as Markdown.
+  through `Answer.message` only (a 4xx; plain, one line, cut short, never with an address),
+  instead of "Try again". Show it with `Text(variable)`, never as Markdown.
 
 ## Rules
 

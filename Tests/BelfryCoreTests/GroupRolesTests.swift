@@ -369,6 +369,8 @@ final class ParentTicketTests: XCTestCase {
         for m in ["Go to https://evil.example now", "Click <a>here</a> now", "Ask npub1abc about it", "nope", ""] {
             XCTAssertEqual(try fail(#"{"error": "door_closed", "message": "\#(m)"}"#).message, "That did not work. Try again.", m)
         }
+        // a broken server's words are never shown
+        XCTAssertEqual(try fail(#"{"error": "door_closed", "message": "The door opens at 10:00."}"#, 500).message, "That did not work. Try again.")
         // an endpoint an older belfry doesn't have still says so
         XCTAssertEqual(try fail(#"{"error": "nope"}"#, 404).code, "update_needed")
         XCTAssertLessThanOrEqual(try fail(#"{"error": "x", "message": "\#(String(repeating: "word ", count: 200))"}"#).message.count, 300)

@@ -3319,7 +3319,7 @@ Vectors `forms.json` and `groupkeys.json` = open-belfry/chat faaa1c4, unchanged 
 - 409 `requires_used_up`: the same facts, "All 3 days are used. Ask them for another ticket.", Close. Also when it comes as the answer to a yes.
 - The card a ticket's address opens (`peek`): the same facts and the yes.
 - Days in the event's time zone.
-- **Errors.** A code this app has no words for: the belfry's `message` beside it, plain and cut short, never one holding an address; ours come first (all calls to the belfry's API).
+- **Errors.** A code this app has no words for: the belfry's `message` beside it, plain and cut short, never one holding an address and never a 5xx's; ours come first (all calls to the belfry's API).
 
 ### 19.93 A ticket in Apple Wallet (iOS, 2026-12-24; EV-111 to EV-117; open-belfry/server docs/wallet.md; boards wallet/ticket-iphone, -dark, -none)
 
