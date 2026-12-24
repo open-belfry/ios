@@ -71,13 +71,13 @@ final class PriceEndTests: XCTestCase {
         let end = Int(midnight.timeIntervalSince1970)
         let tags: [Tag] = [["price", "60", "EUR"], ["price_at", "45", "EUR", "", String(end)]]
         // its last second still sells at that price
-        let p = TicketPrice.of(tags, now: end - 1)
+        let p = TicketPrice.of(tags: tags, now: end - 1)
         XCTAssertEqual(p.amount, "45")
         XCTAssertEqual(p.until, end, "the wire's own value is untouched")
         let day = cal.dateComponents([.month, .day], from: Date(timeIntervalSince1970: TimeInterval(try XCTUnwrap(p.lastMoment))))
         XCTAssertEqual([day.month, day.day], [12, 31])
         // at midnight it is over
-        let next = TicketPrice.of(tags, now: end)
+        let next = TicketPrice.of(tags: tags, now: end)
         XCTAssertEqual(next.amount, "60")
         XCTAssertNil(next.lastMoment)
     }
