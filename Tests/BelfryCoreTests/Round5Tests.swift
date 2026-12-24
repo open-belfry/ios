@@ -315,7 +315,7 @@ final class WebsiteNameTests: XCTestCase {
             NostrEvent(id: String(format: "%064x", 900 + i), pubkey: relay, createdAt: 100, kind: 39000, tags: [["d", id], ["name", id]], content: "")
         }
         let d = Derive(events: evs, context: ctx)
-        XCTAssertEqual(d.group("general")?.name, "Townsquare")
+        XCTAssertEqual(d.group("general")?.name, "Town square")
         XCTAssertEqual(d.group("website")?.name, "website")
         XCTAssertEqual(d.group("events")?.name, "events")
         XCTAssertEqual(d.group("proposals")?.name, "proposals")

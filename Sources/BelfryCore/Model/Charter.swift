@@ -14,21 +14,28 @@ import Foundation
 
 public enum PlaceNames {
     /// The on-brand name of a default place, by group id. Since 2026-11-17 only #general
-    /// ("Townsquare"; the owner: "Just Townsquare (instead of Square)"): events, proposals and
+    /// ("Town square", two words since 2026-12-25, MOD-1; "Townsquare" before): events, proposals and
     /// website show their own names (they were Fairground, Assembly, Scriptorium, and a new belfry
     /// no longer has them).
-    public static let defaults: [String: String] = [generalId: "Townsquare"]
+    public static let defaults: [String: String] = [generalId: "Town square"]
+    /// What older builds showed (until 2026-12-25), lowercased: a group that carries it as its own
+    /// name still has its default one.
+    static let older: [String: Set<String>] = [generalId: ["townsquare"]]
 
     /// The name to show instead of NAME, or nil to keep it: only while the group's own name is
     /// still its default (empty, its id, or "#" + id, any case).
     public static func display(id: String, name: String) -> String? {
         guard let n = defaults[id] else { return nil }
         let raw = name.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-        return raw.isEmpty || raw == id || raw == "#" + id ? n : nil
+        let bare = raw.hasPrefix("#") ? String(raw.dropFirst()) : raw
+        return raw.isEmpty || bare == id || older[id]?.contains(bare) == true ? n : nil
     }
 
-    /// What to write for a name shown on brand: the id itself (never "Townsquare" on the wire).
-    public static func wire(id: String, name: String) -> String { defaults[id] == name ? id : name }
+    /// What to write for a name shown on brand: the id itself (never "Town square" on the wire,
+    /// nor the older "Townsquare").
+    public static func wire(id: String, name: String) -> String {
+        defaults[id] == name || older[id]?.contains(name.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()) == true ? id : name
+    }
 
     /// Members and requests (the drawer row and its screen). Called "Gates" until 2026-11-17
     /// (the owner: "just rename Gates to Members").

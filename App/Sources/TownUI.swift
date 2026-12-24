@@ -14,12 +14,9 @@ extension AppModel {
         return ([generalId] + d.channelCategories().flatMap(\.channels)).compactMap { known[$0] }
     }
 
-    /// The Town square's name on the panes version (two words). A name the belfry's admins chose stays.
-    static let townSquare = "Town square"
-    func townName(_ g: Channel) -> String {
-        if g.id == generalId, !g.named || g.name == PlaceNames.defaults[generalId] { return AppModel.townSquare }
-        return g.named ? "#" + g.name : BelfryCore.Group.kindTitle(g.id)
-    }
+    static let townSquare = PlaceNames.defaults[generalId] ?? "Town square"
+    /// "Town square", "#garden"; the kind's word while a name has not arrived.
+    func townName(_ g: Channel) -> String { g.named ? g.label : g.id == generalId ? AppModel.townSquare : BelfryCore.Group.kindTitle(g.id) }
 
     /// Messages of CHANNEL up to AT stood on show in the town's feed.
     func markTownRead(_ channel: String, upTo at: Int) {

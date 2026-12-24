@@ -470,17 +470,15 @@ struct ChannelView: View {
         })
     }
 
-    /// "Message the Townsquare" for #general under its default name (as Create's "Post in the
-    /// Townsquare"), "Message #name" for a channel, "Message <name>" for a group.
+    /// "Message Town square" for #general under its default name, "Message #name" for a channel, "Message <name>" for a group.
     func composerPlaceholder(_ g: Channel?) -> String {
         guard let g, g.named else { return "Message " + BelfryCore.Group.neutral(id) }
-        if PlaceNames.defaults[g.id] == g.name { return townPick == nil ? "Message the " + g.name : "Message " + AppModel.townSquare }
+        if PlaceNames.defaults[g.id] == g.name { return "Message " + g.name }
         return "Message " + g.label
     }
 
     func titleText(_ g: Channel?) -> String {
         guard let g, g.named else { return BelfryCore.Group.kindTitle(id) }
-        if townPick != nil, PlaceNames.defaults[g.id] == g.name { return AppModel.townSquare }
         // the town's default places read as places (board iOS-Town: "Townsquare", not "#Townsquare")
         return g.label
     }

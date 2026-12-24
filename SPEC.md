@@ -1755,11 +1755,11 @@ Layout first (each client draws it its own way), then the parts other clients mu
   row **Today** opens Home; Home has the same ☰ and drawer. The drawer's header has a gear for
   Belfry settings (stewards); each category's header a ＋ for a new channel in it.
 - **On-brand names** (display only; ids, mail addresses, links and wire values never change):
-  `general` → "Townsquare", only while the group's own name is still its default (empty, its
+  `general` → "Town square" (two words since 2026-12-25; the older default "Townsquare" as the group's own name counts as the default too), only while the group's own name is still its default (empty, its
   id, or `#` + id, any case: a renamed channel keeps its name; `vectors/placenames.json`). Since
   2026-11-17 that is the only one: `events`, `proposals` and `website` show their own names (they
   read "Fairground", "Assembly", "Scriptorium", and `general` "Square", until then). Fixed rows of
-  the drawer: Townsquare, Members, Charter.
+  the drawer: Town square, Members, Charter.
 - **A belfry may have only `general`** (collective-belfry 784d1a4, 2026-11-17): a new belfry no
   longer gets `events`, `proposals` or `website` (`website` is made by the belfry the first time it
   posts its changelog there). Nothing may assume they exist: Create posts into the channel on
@@ -2593,7 +2593,7 @@ who has no main channel, keeps the channel they were in.
   names), Membership ("Stewards invite · stewards accept" as it is set), Channels each with a
   second line; "In the console": Mail, Website, Plugins and sales, Add people, opened in the
   browser at `belfry.<domain>` (`/plugins/email`, `/website`, `/plugins`, `/members/add`).
-- **Mentions**: titled "Mentions"; "New" then "Earlier"; a channel reads "#Townsquare"; a mention
+- **Mentions**: titled "Mentions"; "New" then "Earlier"; the default place reads "Town square"; a mention
   reads as the person's name, the viewer's own too (never "@You"); none: "Nothing new".
 - **Messages**: "Your address: <address>" on top; times "now", "12 min", "2 h", "Mon", "Nov 6";
   rows without a chevron; none: "No messages. Write to anyone in the town with the pen."
@@ -3316,9 +3316,13 @@ Vectors `forms.json` and `groupkeys.json` = open-belfry/chat faaa1c4, unchanged 
 
 `Derive.townFeed(channels, limit)`: the newest messages of the town's channels, oldest first; e-mails, joins and activity lines stay in their channel. `Derive.townMark`: a channel is read only up to the newest of its messages that stood on show for a second (half of it; a fifth of a long one), with the app in front and the feed still. Never past a message that names me and was not on show. Tests `TownFeedTests`.
 
+### 19.95 No card for a device that came and went (ENC-111, Xavier, 2026-12-25)
+
+A device added and removed again while this one was away gets no card. This app never made one: every card is for a device on the account's CURRENT list (`EncEngine.addedDevices`, `SealedEngine.addedNotices`). The card of a device that is still there and the warning about two different lists stay. Test `testNoCardForADeviceThatCameAndWent`.
+
 ### 19.94 A ticket of the parent event at the door (iOS, 2026-12-24; EV-118; open-belfry/server docs/checkin.md; boards events/checkin-parent, -pass-count, -used-up, -done)
 
-- `POST /events/<d>/checkin {"code"}` → 409 `sign_up` (nothing recorded): a sheet with the person, the ticket they showed and its event, and "Not signed up for <event> today yet."; "Sign up and check in" / Cancel. A pass that opens a number of days: "2 of 3 days used", the days, and "This uses the last day." `full`: "No place left. You can still let them in." A tester's ticket says so. The camera waits while the question stands.
+- `POST /events/<d>/checkin {"code"}` → 409 `sign_up` (nothing recorded): a sheet with the person, the ticket they showed and its event, and "Not signed up for <event> today yet."; "Sign up and check in" / Cancel. A pass that opens a number of days: "2 of 3 days used", the days, and "This uses the last day." `full`: "No places left. You can still let them in." A tester's ticket: "Test ticket" after the person's name (the same words on every app, 2026-12-24). The camera waits while the question stands.
 - The yes: the same call with `sign_up: true` and a `client_id` of its own, the same on every try. Then "<name> · checked in", "Signed up for today · 2-week pass".
 - 409 `requires_used_up`: the same facts, "All 3 days are used. Ask them for another ticket.", Close. Also when it comes as the answer to a yes.
 - The card a ticket's address opens (`peek`): the same facts and the yes.

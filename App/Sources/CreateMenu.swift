@@ -145,7 +145,7 @@ struct CreateMenuSheet: View {
     /// "the Townsquare" for the Townsquare, else "#name".
     private func placeName(_ id: String) -> String {
         let n = model.group(id)?.name ?? ""
-        return id == generalId && n == PlaceNames.defaults[generalId] ? "the Townsquare" : model.derive.label(id)
+        return id == generalId && n == PlaceNames.defaults[generalId] ? "the Town square" : model.derive.label(id)
     }
 
     private func channels() -> [Channel] {

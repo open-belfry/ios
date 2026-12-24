@@ -76,12 +76,16 @@ final class CharterTests: XCTestCase {
     }
 
     func testPlaceNames() {
-        XCTAssertEqual(PlaceNames.display(id: "general", name: "general"), "Townsquare")
-        XCTAssertEqual(PlaceNames.display(id: "general", name: ""), "Townsquare")
+        XCTAssertEqual(PlaceNames.display(id: "general", name: "general"), "Town square")
+        XCTAssertEqual(PlaceNames.display(id: "general", name: ""), "Town square")
         XCTAssertNil(PlaceNames.display(id: "events", name: "#Events")) // own name since 2026-11-17
         XCTAssertNil(PlaceNames.display(id: "proposals", name: "proposals"))
         XCTAssertNil(PlaceNames.display(id: "website", name: ""))
+        XCTAssertEqual(PlaceNames.wire(id: "general", name: "Town square"), "general")
+        // the older default, kept as a name by an older build: still the default (2026-12-25)
         XCTAssertEqual(PlaceNames.wire(id: "general", name: "Townsquare"), "general")
+        XCTAssertEqual(PlaceNames.display(id: "general", name: "Townsquare"), "Town square")
+        XCTAssertNil(PlaceNames.display(id: "garden-3f2a", name: "Townsquare"), "another channel may be called that")
         XCTAssertNil(PlaceNames.display(id: "general", name: "Town square"))
         XCTAssertNil(PlaceNames.display(id: "garden-3f2a", name: "garden-3f2a"))
         XCTAssertEqual(PlaceNames.section("general"), .town)
@@ -92,7 +96,7 @@ final class CharterTests: XCTestCase {
         var ctx = WorldContext(me: String(repeating: "a", count: 64))
         XCTAssertEqual(Derive(events: [meta], context: ctx).group("general")?.name, "general")
         ctx.placeNames = true
-        XCTAssertEqual(Derive(events: [meta], context: ctx).group("general")?.name, "Townsquare")
+        XCTAssertEqual(Derive(events: [meta], context: ctx).group("general")?.name, "Town square")
     }
 
     func testPlaceNamesVectors() throws {

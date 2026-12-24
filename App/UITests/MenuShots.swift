@@ -350,7 +350,7 @@ final class MenuShots: XCTestCase {
         // its close button is the first of its bar, top left ("Done" before iOS 26, ✕ since): tapped by
         // its place (Safari's view is another process; a query for its buttons found another "Close"
         // and what it says of the bar is not reliable after the first read, run 51353246816)
-        let back = app.descendants(matching: .any).matching(NSPredicate(format: "identifier == %@ OR label == %@", "composer-add", "Townsquare")).firstMatch
+        let back = app.descendants(matching: .any).matching(NSPredicate(format: "identifier == %@ OR label == %@", "composer-add", "Town square")).firstMatch
         app.coordinate(withNormalizedOffset: CGVector(dx: 0.093, dy: 0.098)).tap()
         if !back.waitForExistence(timeout: 6) {
             let done = app.buttons.matching(NSPredicate(format: "label IN %@", ["Done", "Close"])).firstMatch
@@ -406,6 +406,8 @@ final class MenuShots: XCTestCase {
         XCTAssertTrue(yes.waitForExistence(timeout: 25), "no question about the ticket")
         XCTAssertTrue(text(app, "2-week pass").exists && text(app, "Mill festival").exists, "which ticket it is isn't said")
         XCTAssertTrue(text(app, "Not signed up for Repair café").exists)
+        XCTAssertTrue(text(app, "No places left. You can still let them in.").exists)
+        XCTAssertTrue(text(app, "Test ticket").exists)
         shot("79a-checkin-parent")
         yes.tap()
         XCTAssertTrue(text(app, "Noor Haddad · checked in").waitForExistence(timeout: 8), "the yes did not check them in")
@@ -1330,7 +1332,7 @@ final class MenuShots: XCTestCase {
         XCTAssertTrue(more.waitForExistence(timeout: 5), "no Show more under the to-do")
         XCTAssertEqual(more.label, "Show more")
         // (the bar's own identifier covers its lines: found by their words)
-        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "in Townsquare")).firstMatch.exists, "the bar does not say where the to-do is")
+        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "in Town square")).firstMatch.exists, "the bar does not say where the to-do is")
         // CH-130: the due date is in the bar ("who · due · where"), no line under the title
         XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", " · due ")).firstMatch.exists, "the bar does not say when the to-do is due")
         XCTAssertFalse(app.descendants(matching: .any)["todo-due"].firstMatch.exists, "a due line is still under the title")

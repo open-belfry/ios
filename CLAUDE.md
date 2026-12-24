@@ -290,7 +290,7 @@ show the sign-in's code screen / the older-belfry state with made-up values (not
   UIScrollView's own offset (`ScrollViewFinder`) after every unanimated `toEnd`.
 - About Belfry (version, build, TestFlight, Diagnostics) is reachable from Me, Belfry settings
   and Accounts. The app has no way to know a newer build exists (no source for it yet).
-- Names (SPEC 19.31): `WorldContext.placeNames` (true in the app) shows general as "Townsquare"
+- Names (SPEC 19.31): `WorldContext.placeNames` (true in the app) shows general as "Town square"
   while its own name is the default (`vectors/placenames.json`); since 2026-11-17 nothing else is
   renamed (Square / Fairground / Assembly / Scriptorium are gone). A belfry may have only #general:
   never assume #events / #proposals / #website exist; members+requests = "Members" (was "Gates" until 2026-11-17); roles Steward (admin) · Member · Guest; the check-in role

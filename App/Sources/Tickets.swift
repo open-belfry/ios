@@ -535,7 +535,10 @@ struct SignUpFacts: View {
             HStack(spacing: 12) {
                 ApplicantFace(pubkey: ask.person.pubkey, name: name, size: 48)
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(name).font(.title3.bold())
+                    HStack(spacing: 8) {
+                        Text(name).font(.title3.bold())
+                        if ask.test { Chip(text: "Test ticket", tint: .orange).accessibilityIdentifier("signup-test") }
+                    }
                     if let scannedAt { Text("Ticket scanned \(Format.time(scannedAt))").font(.subheadline).foregroundStyle(.secondary) }
                 }
             }
@@ -545,7 +548,6 @@ struct SignUpFacts: View {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(ask.ticketTitle.isEmpty ? "A ticket" : ask.ticketTitle).font(.headline)
                     Text(from).font(.subheadline).foregroundStyle(.secondary)
-                    if ask.test { Text("A test ticket").font(.subheadline.weight(.semibold)).foregroundStyle(Color.doorWarning) }
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -573,7 +575,7 @@ struct SignUpFacts: View {
                 .fixedSize(horizontal: false, vertical: true)
                 .accessibilityIdentifier("signup-state")
             if ask.full && !ask.usedUp {
-                Label("No place left. You can still let them in.", systemImage: "person.2.slash").font(.subheadline).foregroundStyle(Color.doorWarning)
+                Label("No places left. You can still let them in.", systemImage: "person.2.slash").font(.subheadline).foregroundStyle(Color.doorWarning)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
