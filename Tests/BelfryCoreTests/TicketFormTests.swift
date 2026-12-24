@@ -279,6 +279,9 @@ final class EventChangesTests: XCTestCase {
         XCTAssertEqual(words.changed, ["title", "description", "website"])
         XCTAssertFalse(words.tell)
         XCTAssertFalse(changes { $0.visibility = .public }.tell)
+        // the canvas's words, the same on every app
+        XCTAssertEqual(changes { $0.visibility = .link }.lines, ["Who sees it: Hidden"])
+        XCTAssertEqual(Visibility.allCases.map(\.label), ["Members", "Public", "Hidden"])
     }
 
     /// Only the last day moved: said (a form that finds nothing to say saves nothing).

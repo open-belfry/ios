@@ -19,9 +19,10 @@ public enum Rsvp: String, Sendable, CaseIterable {
 }
 
 public enum Visibility: String, Sendable, CaseIterable {
-    case members, link, `public`
+    // in the order of the Event form canvas (evform-new): Members · Public · Hidden
+    case members, `public`, link
     public static func of(_ s: String?) -> Visibility { Visibility(rawValue: s ?? "") ?? .members }
-    public var label: String { self == .members ? "Members" : self == .link ? "Link" : "Public" }
+    public var label: String { self == .members ? "Members" : self == .link ? "Hidden" : "Public" }
     public var hint: String { self == .members ? "Only members see it" : self == .link ? "Anyone with the URL" : "Listed on the website" }
 }
 
