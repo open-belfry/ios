@@ -137,3 +137,29 @@ public struct TicketPrice: Hashable, Sendable, Codable {
         return out
     }
 }
+
+/// The dates of a sale (a price's end, a discount code's) are the EVENT's: a sale ends when the
+/// event's day ends, and everyone reads the date its page and the invoice say, wherever their
+/// phone is (the lead, 2026-12-24, all platforms). The phone's zone only when the event has none.
+public enum SaleTime {
+    public static func zone(_ tz: String?, phone: TimeZone = .current) -> TimeZone {
+        tz.flatMap { $0.isEmpty ? nil : TimeZone(identifier: $0) } ?? phone
+    }
+    /// "31 Dec"
+    public static func day(_ at: Int, _ zone: TimeZone, locale: Locale = .current) -> String {
+        var f = Date.FormatStyle.dateTime.day().month(.abbreviated).locale(locale)
+        f.timeZone = zone
+        return Date(timeIntervalSince1970: TimeInterval(at)).formatted(f)
+    }
+    /// "10 Jan, 23:59"
+    public static func dayTime(_ at: Int, _ zone: TimeZone, locale: Locale = .current) -> String {
+        var f = Date.FormatStyle.dateTime.day().month(.abbreviated).hour().minute().locale(locale)
+        f.timeZone = zone
+        return Date(timeIntervalSince1970: TimeInterval(at)).formatted(f)
+    }
+}
+
+public extension CalEvent {
+    /// Where the event is, for the dates of its sales (`SaleTime`).
+    var saleZone: TimeZone { SaleTime.zone(tz) }
+}

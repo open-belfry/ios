@@ -2432,7 +2432,9 @@ seconds, either may be empty) and `["vat", "<rate>"]` / `["vat", "<rate>", "incl
   read from the relay alone (no API answer) always show "Ask".
 - Where the board and the server differ, the server wins: the board draws "€50 + VAT"; the rate
   is always shown ("€50 + 21% VAT"). The day a price ends is its own line, "This price until 31 Dec":
-  `until` is exclusive, so the day shown is that of `until` minus one second (2026-12-24).
+  `until` is exclusive, so the day shown is that of `until` minus one second. That
+  day, and a discount code's day and time, are in the event's time zone (`start_tzid`); the phone's
+  only when it has none. A host sets a code's end in the same zone (2026-12-24, all platforms).
 (iOS: `TicketPrice.of / from(api:) / line`, `Ticket.price(now:)`; tests `TicketPriceTests`.)
 
 ### 19.52 Requests to a closed channel or group, answered through the belfry (iOS, 2026-11-19; board channels/closed-requests; collective-belfry docs/membership.md)

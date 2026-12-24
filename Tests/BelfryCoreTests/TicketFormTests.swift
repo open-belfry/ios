@@ -81,4 +81,23 @@ final class PriceEndTests: XCTestCase {
         XCTAssertEqual(next.amount, "60")
         XCTAssertNil(next.lastMoment)
     }
+
+    /// Someone in Tokyo reads the date of an event in Brussels, not their own: 31 December.
+    func testAPhoneInTokyo() throws {
+        let brussels = try XCTUnwrap(TimeZone(identifier: "Europe/Brussels")), tokyo = try XCTUnwrap(TimeZone(identifier: "Asia/Tokyo"))
+        let gb = Locale(identifier: "en_GB")
+        var cal = Calendar(identifier: .gregorian)
+        cal.timeZone = brussels
+        let end = Int(try XCTUnwrap(cal.date(from: DateComponents(year: 2027, month: 1, day: 1))).timeIntervalSince1970)
+        let last = try XCTUnwrap(TicketPrice.of(tags: [["price", "60", "EUR"], ["price_at", "45", "EUR", "", String(end)]], now: end - 86400).lastMoment)
+        XCTAssertEqual(SaleTime.day(last, SaleTime.zone("Europe/Brussels", phone: tokyo), locale: gb), "31 Dec")
+        XCTAssertEqual(SaleTime.day(last, tokyo, locale: gb), "1 Jan", "what the phone's own zone would say")
+        // no zone on the event, or one nobody knows: the phone's
+        XCTAssertEqual(SaleTime.zone(nil, phone: tokyo), tokyo)
+        XCTAssertEqual(SaleTime.zone("", phone: tokyo), tokyo)
+        XCTAssertEqual(SaleTime.zone("Nowhere/Land", phone: tokyo), tokyo)
+        // a discount code: day and time, on the event's clock
+        let code = SaleTime.dayTime(end - 60, SaleTime.zone("Europe/Brussels", phone: tokyo), locale: gb)
+        XCTAssertTrue(code.contains("31 Dec") && code.contains("23:59"), code)
+    }
 }

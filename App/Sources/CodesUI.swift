@@ -149,7 +149,7 @@ struct CodeRow: View {
                     Chip(text: c.stateWord, tint: CodeWords.tint(c))
                 }
                 Text(CodeWords.off(c, model.derive.tickets(e))).font(.subheadline).foregroundStyle(.secondary)
-                if let limits = CodeWords.limits(c) {
+                if let limits = CodeWords.limits(c, e.saleZone) {
                     Text(limits).font(.footnote).foregroundStyle(.secondary)
                 }
                 if let f = c.limitFraction, !c.ended {
@@ -191,18 +191,14 @@ enum CodeWords {
         Date(timeIntervalSince1970: TimeInterval(at)).formatted(.dateTime.day().month(.abbreviated))
     }
 
-    static func dayTime(_ at: Int) -> String {
-        Date(timeIntervalSince1970: TimeInterval(at)).formatted(.dateTime.day().month(.abbreviated).hour().minute())
-    }
-
     static func money(_ c: EventCode, _ cents: Int) -> String { EventCodeMath.money(cents, c.currency ?? "EUR", short: true) }
 
     /// "7 of 30 tickets · until 10 Jan, 23:59", "€96 of €200 given", "Ended 30 Nov, 23:59".
-    static func limits(_ c: EventCode) -> String? {
+    static func limits(_ c: EventCode, _ zone: TimeZone) -> String? {
         var parts = [String]()
         if let m = c.maxTickets { parts.append("\(c.usedTickets) of \(m) tickets") }
         if let m = c.maxValue { parts.append(money(c, c.usedValue) + " of " + money(c, m) + " given") }
-        if let x = c.expiresAt { parts.append((c.closed == "expired" ? "Ended " : "until ") + dayTime(x)) }
+        if let x = c.expiresAt { parts.append((c.closed == "expired" ? "Ended " : "until ") + SaleTime.dayTime(x, zone)) }
         if parts.isEmpty { parts.append(c.usedTickets == 1 ? "1 ticket so far" : "\(c.usedTickets) tickets so far") }
         return parts.joined(separator: " · ")
     }
@@ -306,7 +302,7 @@ struct EventCodeScreen: View {
             LabeledContent("Tickets", value: c.maxTickets.map { "\(c.usedTickets) of \($0)" } ?? "\(c.usedTickets) · no limit")
             LabeledContent("Given", value: CodeWords.money(c, c.usedValue) + (c.maxValue.map { " of " + CodeWords.money(c, $0) } ?? " · no limit"))
             if let x = c.expiresAt {
-                LabeledContent("Time left", value: CodeWords.timeLeft(x, now: .now) + " · until " + CodeWords.dayTime(x))
+                LabeledContent("Time left", value: CodeWords.timeLeft(x, now: .now) + " · until " + SaleTime.dayTime(x, e.saleZone))
             } else {
                 LabeledContent("Time left", value: "No end")
             }
@@ -390,6 +386,8 @@ struct NewCodeSheet: View {
     @FocusState private var focus: Field?
 
     enum Field: Hashable { case code, value, maxTickets, maxValue }
+    /// The event is on the phone's clock on the day the code ends.
+    private var sameZone: Bool { e.saleZone.secondsFromGMT(for: endDate) == TimeZone.current.secondsFromGMT(for: endDate) }
 
     /// The event's tickets with a price, not by application (the code never applies to those).
     private var tickets: [Ticket] {
@@ -532,7 +530,7 @@ struct NewCodeSheet: View {
             Toggle(isOn: $ends) {
                 VStack(alignment: .leading, spacing: 2) {
                     Text("Ends")
-                    Text("Date and time, your time zone").font(.caption).foregroundStyle(.secondary)
+                    Text(sameZone ? "Date and time, your time zone" : "Date and time, the event’s time zone").font(.caption).foregroundStyle(.secondary)
                 }
             }
             .tint(Theme.toggle)
@@ -540,6 +538,8 @@ struct NewCodeSheet: View {
                 DatePicker("Ends", selection: $endDate, in: Date().addingTimeInterval(60)...Date().addingTimeInterval(5 * 365 * 86400),
                            displayedComponents: [.date, .hourAndMinute])
                     .labelsHidden()
+                    // what is typed is what the code's row then says
+                    .environment(\.timeZone, e.saleZone)
             }
         } header: { Text("Limits · optional") } footer: {
             Text("The first limit reached ends the code. One person may use it as often as they like within them.")
