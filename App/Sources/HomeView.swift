@@ -96,8 +96,7 @@ private struct MemberHome: View {
                     }
                 } header: { title(onToday.isEmpty ? "Next" : "On today") }
             }
-            Section {
-                if news.isEmpty { Text("You have read everything meant for you.").foregroundStyle(.secondary) }
+            if !news.isEmpty { Section {
                 ForEach(news) { n in
                     switch n {
                     case .mention(let e): MentionRow(e: e, fresh: true)
@@ -106,9 +105,16 @@ private struct MemberHome: View {
                     case .group(let g): NavigationLink(value: ChatRoute(id: g.id)) { PlaceLine(group: g) }
                     }
                 }
+            } header: { title("New for you") } }
+            Section {
                 NavigationLink(value: PlaceRoute.mentions) { Text("All mentions").foregroundStyle(.secondary) }
                     .accessibilityIdentifier("home-mentions")
-            } header: { title("New for you") }
+            } header: {
+                if news.isEmpty {
+                    let calm = mine.isEmpty && requests == 0 && toAgree.isEmpty && cohost.isEmpty && next.isEmpty
+                    Text(calm ? "Nothing needs you now." : "You have read everything meant for you.").font(.subheadline).textCase(nil)
+                }
+            }
         }
         .listStyle(.insetGrouped)
         .listSectionSpacing(14)

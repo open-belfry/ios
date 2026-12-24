@@ -715,6 +715,14 @@ struct AccountSheet: View {
                         .buttonStyle(.plain)
                     }
                 }
+                if pushed, model.derive.isCommunityAdmin {
+                    Section {
+                        NavigationLink(value: PlaceRoute.settings) {
+                            ActionRow(icon: "gearshape", title: "Settings of the belfry", detail: "Branding, roles, members, e-mail and more")
+                        }
+                        .accessibilityIdentifier("me-belfry-settings")
+                    }
+                }
                 Section {
                     NavigationLink { NotificationsView() } label: {
                         ActionRow(icon: "bell", title: "Notifications", detail: model.pushState == .on ? "On" : model.pushState == .denied ? "Off in Settings" : "Turn on")

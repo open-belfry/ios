@@ -54,12 +54,21 @@ extension AppModel {
 
     /// The bar's counts: conversations with new messages, my groups with news, invitations not
     /// seen on Calendar (board events/cohost-cal-many).
+    /// Town and Calendar have a dot (the system's badge without a number), the others a number.
+    func tabBadge(_ t: AppTab) -> Text? {
+        let n = tabCount(t)
+        guard n > 0 else { return nil }
+        if t == .town || t == .calendar { return Text(verbatim: " ") }
+        return Text(verbatim: n > 99 ? "99+" : "\(n)")
+    }
+
     func tabCount(_ t: AppTab) -> Int {
         switch t {
         case .home: return derive.amGuest || guestReading ? 0 : todayCount
         // groups are among the conversations (panes): their news counts here
         case .messages: return unreadDMs + groupsUnread
         case .contacts: return requestCount
+        case .town: return channelsUnread
         case .calendar: return derive.amGuest || guestReading ? 0 : newInvitedCount
         default: return 0
         }
@@ -71,7 +80,7 @@ extension View {
     /// finger, are the system's).
     @MainActor func place(_ t: AppTab, _ model: AppModel) -> some View {
         tabItem { Label(t.title, systemImage: t.icon) }
-            .badge(model.tabCount(t))
+            .badge(model.tabBadge(t))
             .tag(t)
     }
     /// A pushed screen covers the bar (chats have their composer there).

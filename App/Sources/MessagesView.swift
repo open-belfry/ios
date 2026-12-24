@@ -42,6 +42,10 @@ struct MessagesView: View {
         let threads = noAgentsShot ? [] : agentsOnly ? everything.filter { withAgents($0.conv) }
             : groupsOnly ? [] : filterKey == "direct" ? everything.filter { !withAgents($0.conv) } : everything
         let groups = filterKey == "all" || groupsOnly ? model.myGroups : []
+        // the chip Groups: mine, then every other one I may see, with Join on the open ones
+        let mineIds = Set(groups.map(\.id))
+        let otherGroups = groupsOnly ? model.derive.groups().filter { $0.isPod && !mineIds.contains($0.id) && !model.derive.isArchived($0.id) }
+            .sorted { $0.lastActivity > $1.lastActivity } : []
         let rows = (threads.map(Row.thread) + groups.map(Row.group)).sorted { $0.at > $1.at }
         // my agents I have not written with yet: a row each, so the filter shows every one of mine
         let quiet = agentsOnly && !noAgentsShot ? model.derive.agentsOf(model.me).filter { a in !everything.contains { $0.conv == "n:" + a } }
@@ -95,8 +99,8 @@ struct MessagesView: View {
                     NoAgentsYet(mayAdd: mayAdd).listRowSeparator(.hidden)
                 }
             } else if groupsOnly {
-                if groups.isEmpty {
-                    Text("You are in no group yet.").font(.subheadline).foregroundStyle(.secondary)
+                if groups.isEmpty && otherGroups.isEmpty {
+                    Text("No groups yet.").font(.subheadline).foregroundStyle(.secondary)
                         .frame(maxWidth: .infinity).padding(.vertical, 24).listRowSeparator(.hidden)
                 }
             } else if rows.isEmpty && !locked && !checking && model.sealed.added.isEmpty {
@@ -116,8 +120,7 @@ struct MessagesView: View {
                 }
             }
             if groupsOnly {
-                // every group of the belfry, its tags, Join, the archived ones
-                NavigationLink(value: PlaceRoute.groups) { Text("All groups") }.accessibilityIdentifier("messages-all-groups")
+                ForEach(otherGroups) { g in GroupRow(group: g) }
             }
             if agentsOnly {
                 ForEach(quiet, id: \.self) { a in

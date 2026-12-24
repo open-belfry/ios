@@ -3,55 +3,28 @@ import SwiftUI
 
 // The panes version (Xavier, 2026-12-24): the app in the web's five places (Today · Calendar ·
 // Messages · Town · Contacts). There is no ☰ any more. What it held is on the places themselves:
-// All channels (from Town: every channel, Mentions, the Charter, Archived, ＋), your face on
-// Today (accounts, belfries, Me, the belfry's settings), Contacts in the bar.
+// All channels (from Town: every channel, the Charter, Archived, ＋), All mentions on Today, your
+// face there (accounts, belfries, Me with the belfry's settings), Contacts in the bar.
 
-/// Every channel of the town, pushed from Town's top left: search on top, my channels first
-/// (pinned, then recent), then the others by name. A row opens the channel right of this list.
+/// Every channel of the town, pushed from Town (web `[all-channels]`): search on top, the Town
+/// square, Contacts and the Charter, then the categories with their channels and a ＋, Archived.
+/// A row opens right of this list.
 struct AllChannelsScreen: View {
     @EnvironmentObject var model: AppModel
+    @Environment(\.openChannel) private var openChannel
     @State private var query = ""
+    /// The category a new channel goes into.
+    @State private var adding: ChannelCategory?
 
     var body: some View {
         let _ = model.version
-        let d = model.derive
-        let guest = d.amGuest || model.guestReading
-        let m = model.menu
-        let all = guest ? model.guestChannels + model.openToEveryone : d.townChannels().filter { !d.isArchived($0.id) }
-        let known = Dictionary(all.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
-        let mineIds = guest ? model.guestChannels.map(\.id) : m.pinned + m.recent
-        let mine = mineIds.compactMap { known[$0] }
-        let inMine = Set(mine.map(\.id))
-        let others = all.filter { !inMine.contains($0.id) }.sorted { title($0).localizedCaseInsensitiveCompare(title($1)) == .orderedAscending }
+        let guest = model.derive.amGuest || model.guestReading
         let q = query.trimmingCharacters(in: .whitespaces)
         List {
             ListSearchField(text: $query, prompt: "Search channels", id: "channels-search")
                 .listRowBackground(Color.clear)
                 .listRowInsets(EdgeInsets())
-            if q.isEmpty {
-                Section {
-                    if !guest {
-                        NavigationLink(value: PlaceRoute.mentions) { place("at", "Mentions", count: model.newMentions) }
-                            .accessibilityIdentifier("channels-mentions")
-                    }
-                    if guest ? !model.charterRules.isEmpty : (d.charterGroup != nil || d.isCommunityAdmin) {
-                        NavigationLink(value: PlaceRoute.charter) { place("doc.text", "Charter", count: guest ? 0 : d.charterToAgree().count) }
-                            .accessibilityIdentifier("channels-charter")
-                    }
-                }
-                if !mine.isEmpty { Section(guest ? "You were invited to" : "Your channels") { ForEach(mine) { row($0) } } }
-                if !others.isEmpty { Section(guest ? "Open to everyone" : mine.isEmpty ? "Channels" : "More channels") { ForEach(others) { row($0) } } }
-                if !guest, !d.myArchived().isEmpty {
-                    Section {
-                        NavigationLink(value: PlaceRoute.archived) { place("archivebox", "Archived", count: 0) }
-                            .accessibilityIdentifier("channels-archived")
-                    }
-                }
-            } else {
-                let hits = (mine + others).filter { title($0).localizedCaseInsensitiveContains(q) || $0.about.localizedCaseInsensitiveContains(q) }
-                if hits.isEmpty { ContentUnavailableView.search(text: q).listRowBackground(Color.clear) }
-                ForEach(hits) { row($0) }
-            }
+            if !q.isEmpty { found(q, guest: guest) } else if guest { guestList } else { memberList }
         }
         .listStyle(.insetGrouped)
         .scrollDismissesKeyboard(.immediately)
@@ -66,7 +39,60 @@ struct AllChannelsScreen: View {
                 }
             }
         }
+        .sheet(item: $adding) { c in NewChannelSheet(category: c.id) { id in openChannel(id, nil) } }
         .refreshable { await model.refresh() }
+    }
+
+    @ViewBuilder private var memberList: some View {
+        let d = model.derive
+        let known = Dictionary(d.townChannels().filter { !d.isArchived($0.id) }.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
+        Section {
+            if let g = known[generalId] { row(g) }
+            NavigationLink(value: PlaceRoute.members) { place("person.2", PlaceNames.members, count: model.requestCount) }
+                .accessibilityIdentifier("channels-contacts")
+            if d.charterGroup != nil || d.isCommunityAdmin {
+                NavigationLink(value: PlaceRoute.charter) { place("doc.text", "Charter", count: d.charterToAgree().count) }
+                    .accessibilityIdentifier("channels-charter")
+            }
+        } header: { Text("The town") }
+        ForEach(d.channelCategories()) { c in
+            let list = c.channels.compactMap { known[$0] }
+            if !list.isEmpty || d.isCommunityAdmin {
+                Section {
+                    ForEach(list) { row($0) }
+                } header: {
+                    HStack {
+                        Text(c.name)
+                        Spacer()
+                        Button { hideKeyboard(); adding = c } label: { Image(systemName: "plus") }
+                            .accessibilityLabel("New channel in \(c.name)")
+                    }
+                }
+            }
+        }
+        if !d.myArchived().isEmpty {
+            Section {
+                NavigationLink(value: PlaceRoute.archived) { place("archivebox", "Archived", count: 0) }
+                    .accessibilityIdentifier("channels-archived")
+            }
+        }
+    }
+
+    @ViewBuilder private var guestList: some View {
+        if !model.charterRules.isEmpty {
+            Section { NavigationLink(value: PlaceRoute.charter) { place("doc.text", "Charter", count: 0) }.accessibilityIdentifier("channels-charter") }
+        }
+        if !model.guestChannels.isEmpty { Section("You were invited to") { ForEach(model.guestChannels) { row($0) } } }
+        if !model.openToEveryone.isEmpty { Section("Open to everyone") { ForEach(model.openToEveryone) { row($0) } } }
+    }
+
+    @ViewBuilder private func found(_ q: String, guest: Bool) -> some View {
+        let d = model.derive
+        let all = guest ? model.guestChannels + model.openToEveryone : d.townChannels().filter { !d.isArchived($0.id) }
+        let hits = all.filter { title($0).localizedCaseInsensitiveContains(q) || $0.about.localizedCaseInsensitiveContains(q) }
+            .sorted { title($0).localizedCaseInsensitiveCompare(title($1)) == .orderedAscending }
+        if hits.isEmpty { ContentUnavailableView.search(text: q).listRowBackground(Color.clear) }
+        ForEach(hits) { row($0) }
     }
 
     private func title(_ g: Channel) -> String { g.named ? g.name : BelfryCore.Group.kindTitle(g.id) }

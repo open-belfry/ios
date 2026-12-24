@@ -32,7 +32,7 @@ public enum PlaceNames {
 
     /// Members and requests (the drawer row and its screen). Called "Gates" until 2026-11-17
     /// (the owner: "just rename Gates to Members").
-    public static let members = "Members"
+    public static let members = "Contacts"
 
     /// The drawer's sections: The town (the Townsquare, Members, the Charter), Community life,
     /// Building together (proposals, the website). Since SPEC 19.34 the last two are the built-in

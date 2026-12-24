@@ -71,7 +71,7 @@ struct GroupsView: View {
     }
 }
 
-private struct GroupRow: View {
+struct GroupRow: View {
     @EnvironmentObject var model: AppModel
     let group: Channel
 

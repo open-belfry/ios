@@ -649,7 +649,7 @@ final class MenuShots: XCTestCase {
         var app = launch("town")
         XCTAssertTrue(any(app, "all-channels").waitForExistence(timeout: 15), "Town has no All channels")
         any(app, "all-channels").tap()
-        for id in ["channels-search", "channels-mentions", "channels-charter", "channels-add", "channels-row-general"] {
+        for id in ["channels-search", "channels-contacts", "channels-charter", "channels-add", "channels-row-general"] {
             XCTAssertTrue(any(app, id).waitForExistence(timeout: 6), "All channels has no \(id)")
         }
         shot("56a-all-channels")
@@ -660,17 +660,20 @@ final class MenuShots: XCTestCase {
         shot("56b-today")
         XCTAssertTrue(reach(app, "home-mentions").exists, "Today has no All mentions")
         any(app, "today-account").tap()
-        XCTAssertTrue(any(app, "accounts-settings").waitForExistence(timeout: 6), "a steward has no way to the belfry's settings")
+        let me = app.staticTexts["Me"].firstMatch
+        XCTAssertTrue(me.waitForExistence(timeout: 6), "Accounts has no Me")
         shot("56c-accounts")
+        me.tap()
+        XCTAssertTrue(any(app, "me-belfry-settings").waitForExistence(timeout: 6), "a steward has no way to the belfry's settings")
         app.terminate()
         app = launch("messagestab")
         app.tabBars.buttons["Messages"].firstMatch.tap()
         XCTAssertTrue(any(app, "messages-group-pod-garden-crew-8a1c").waitForExistence(timeout: 10), "no group among the conversations")
         shot("56d-messages")
         any(app, "messages-filter-groups").tap()
-        any(app, "messages-all-groups").tap()
-        XCTAssertTrue(app.navigationBars["Groups"].waitForExistence(timeout: 6), "All groups did not open")
-        shot("56e-all-groups")
+        XCTAssertTrue(any(app, "messages-group-pod-garden-crew-8a1c").waitForExistence(timeout: 6), "the chip Groups has no group")
+        XCTAssertFalse(any(app, "notes-row").exists, "the chip Groups shows Notes to myself")
+        shot("56e-groups-chip")
     }
 
     /// A guest has three places: Today, Calendar, Town.
