@@ -190,6 +190,8 @@ extension AppModel {
         var a = SignUpAsk(person: Attendee(pubkey: DemoApplication.noor, name: "Noor Haddad", ticket: "", ticketTitle: "", rsvp: nil, checkedIn: nil, role: "member"))
         a.eventTitle = "Mill festival"
         a.ticketTitle = screen == "eventsignup" ? "2-week pass" : "3-day pass"
+        // as on the board: both extra lines
+        a.full = screen == "eventsignup"; a.test = screen == "eventsignup"
         if screen != "eventsignup" {
             let day = 86400
             a.limit = 3

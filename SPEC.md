@@ -3314,7 +3314,7 @@ Vectors `forms.json` and `groupkeys.json` = open-belfry/chat faaa1c4, unchanged 
 
 ### 19.94 A ticket of the parent event at the door (iOS, 2026-12-24; EV-118; open-belfry/server docs/checkin.md; boards events/checkin-parent, -pass-count, -used-up, -done)
 
-- `POST /events/<d>/checkin {"code"}` → 409 `sign_up` (nothing recorded): a sheet with the person, the ticket they showed and its event, and "Not signed up for <event> today yet."; "Sign up and check in" / Cancel. A pass that opens a number of days: "2 of 3 days used", the days, and "This uses the last day." `full`: "No place left. You can still let them in." A tester's ticket says so. The camera waits while the question stands.
+- `POST /events/<d>/checkin {"code"}` → 409 `sign_up` (nothing recorded): a sheet with the person, the ticket they showed and its event, and "Not signed up for <event> today yet."; "Sign up and check in" / Cancel. A pass that opens a number of days: "2 of 3 days used", the days, and "This uses the last day." `full`: "No places left. You can still let them in." A tester's ticket: "Test ticket" after the person's name (the same words on every app, 2026-12-24). The camera waits while the question stands.
 - The yes: the same call with `sign_up: true` and a `client_id` of its own, the same on every try. Then "<name> · checked in", "Signed up for today · 2-week pass".
 - 409 `requires_used_up`: the same facts, "All 3 days are used. Ask them for another ticket.", Close. Also when it comes as the answer to a yes.
 - The card a ticket's address opens (`peek`): the same facts and the yes.

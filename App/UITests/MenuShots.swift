@@ -438,6 +438,8 @@ final class MenuShots: XCTestCase {
         XCTAssertTrue(yes.waitForExistence(timeout: 25), "no question about the ticket")
         XCTAssertTrue(text(app, "2-week pass").exists && text(app, "Mill festival").exists, "which ticket it is isn't said")
         XCTAssertTrue(text(app, "Not signed up for Repair café").exists)
+        XCTAssertTrue(text(app, "No places left. You can still let them in.").exists)
+        XCTAssertTrue(text(app, "Test ticket").exists)
         shot("79a-checkin-parent")
         yes.tap()
         XCTAssertTrue(text(app, "Noor Haddad · checked in").waitForExistence(timeout: 8), "the yes did not check them in")
