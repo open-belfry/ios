@@ -558,6 +558,7 @@ struct EventScreenBody: View {
             case "checkin": checkingIn = true
             case "eventtickets", "eventticket", "eventticketedit": ticketsSheet = true
             case "eventapplyticket": getTickets = true
+            case "eventsave": editing = true
             case "eventrole": openProfile(Demo.signer("ana").pubkey)
             default: break
             }

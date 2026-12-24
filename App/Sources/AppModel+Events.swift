@@ -16,12 +16,15 @@ extension AppModel {
     }
 
     /// A host's new version, its group's name / picture when they changed, and its URL.
-    func editEvent(_ e: CalEvent, _ form: EventForm) async -> String? {
+    /// TELL: the people going are told (EV-63): a line in the event's chat, and the tags for which
+    /// the belfry mails them, on this version only.
+    func editEvent(_ e: CalEvent, _ form: EventForm, tell: EventChanges? = nil) async -> String? {
         // the group's name / picture go through editGroupMeta (keeps its access; a co-host by role
         // can't publish a 9002 on the relay)
-        for dr in EventActions.edit(e, form, group: group(e.groupId), groupsRelay: config.groupsRelay) {
+        for dr in EventActions.edit(e, form, group: group(e.groupId), groupsRelay: config.groupsRelay, more: tell?.notifyTags ?? []) {
             if dr.kind == 9002 { editGroupMeta(e.groupId, name: dr.tags.first { $0.first == "name" }?.last, picture: form.cover) } else { engine?.enqueue(dr) }
         }
+        if let tell, !tell.lines.isEmpty { engine?.enqueue(Actions.postMessage(e.groupId, text: tell.chatLine)) }
         if form.slug != (e.slug ?? ""), !form.slug.isEmpty, engine?.localOnly == false {
             do { try await api.claimSlug(d: e.d, slug: form.slug) } catch let x as ApiError { return x.message } catch {}
         }

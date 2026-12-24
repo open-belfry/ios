@@ -427,6 +427,26 @@ final class MenuShots: XCTestCase {
         }
     }
 
+    /// EV-65: Save asks first, says what changed and offers to tell the people going: on, because
+    /// the place changed. Then the event's chat has the line.
+    func testTellThePeopleGoing() {
+        let app = launch("eventsave")
+        let bar = app.navigationBars["Save changes?"].firstMatch
+        XCTAssertTrue(bar.waitForExistence(timeout: 25), "Save did not ask")
+        XCTAssertTrue(app.staticTexts["Place: The big hall"].firstMatch.exists, "what changed is not said")
+        let times = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Ends at' OR label BEGINSWITH 'Until' OR label BEGINSWITH 'Starts at' OR label BEGINSWITH 'Now on'"))
+        XCTAssertEqual(times.count, 0, "opening the form moved the event's times")
+        let tell = app.switches["event-tell"].firstMatch
+        XCTAssertTrue(tell.exists, "no switch to tell the people going")
+        XCTAssertTrue(tell.label.contains("Tell the 1 person going"), tell.label)
+        XCTAssertEqual(tell.value as? String, "1", "off, though the place changed")
+        shot("77-save-changes")
+        app.buttons["event-save-changes"].firstMatch.tap()
+        XCTAssertTrue(app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", "📅 Place: The big hall")).firstMatch.waitForExistence(timeout: 12), "no line in the event's chat")
+        XCTAssertFalse(bar.exists)
+        shot("77b-told-in-the-chat")
+    }
+
     /// Apply on a real ticket of the demo, on a belfry with application threads: the event's web
     /// page comes up in Safari's view, inside the app, and no Apply sheet opens.
     func testApplyButtonOpensTheWebPage() {

@@ -195,7 +195,22 @@ struct EventFormSheet: View {
     @State private var error: String?
     @State private var loaded = false
     @State private var done = false
+    /// The event as the form first showed it, and what would change (Save asks first: EV-65).
+    @State private var before: EventForm?
+    @State private var asking: EventSaveQuestion?
     @FocusState private var titleFocused: Bool
+
+    init(editing: CalEvent?, channel: String?) {
+        self.editing = editing; self.channel = channel
+        // an event's times from the first frame: filled in later, its start read as moved by the
+        // host and took the end with it ("the end follows the start" below)
+        guard let e = editing else { return }
+        let from = Date(timeIntervalSince1970: TimeInterval(e.start))
+        _allDay = State(initialValue: e.allDay)
+        _start = State(initialValue: from)
+        _end = State(initialValue: e.end.map { Date(timeIntervalSince1970: TimeInterval($0)) } ?? from.addingTimeInterval(3600))
+        _hasEnd = State(initialValue: e.end != nil)
+    }
 
     var body: some View {
         let places = model.derive.eventPlaces(channel ?? generalId).filter { location.isEmpty || $0.lowercased().hasPrefix(location.lowercased()) && $0 != location }.prefix(4)
@@ -282,6 +297,14 @@ struct EventFormSheet: View {
                 }
             }
             .onAppear(perform: load)
+            .sheet(item: $asking) { q in
+                SaveEventChanges(question: q, going: editing?.going ?? 0) { tell in
+                    guard let e = editing else { return nil }
+                    let x = await model.editEvent(e, q.form, tell: tell ? q.changes : nil)
+                    if x == nil { done = true; asking = nil; dismiss() }
+                    return x
+                }
+            }
         }
     }
 
@@ -294,9 +317,6 @@ struct EventFormSheet: View {
         }
         title = e.title
         description = e.description
-        allDay = e.allDay
-        start = Date(timeIntervalSince1970: TimeInterval(e.start))
-        if let x = e.end { end = Date(timeIntervalSince1970: TimeInterval(x)) } else { hasEnd = false }
         location = e.location ?? ""
         online = e.links.first ?? ""
         website = e.website ?? ""
@@ -304,10 +324,16 @@ struct EventFormSheet: View {
         slug = e.slug ?? ""
         slugEdited = true
         cover = e.cover
+        before = made()
+        // screenshots and tests: another place typed, and Save tapped
+        if model.launch.screen == "eventsave" {
+            location = "The big hall"
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { Task { await save() } }
+        }
     }
 
-    func save() async {
-        error = nil
+    /// The form as it would be saved.
+    private func made() -> EventForm {
         var f = EventForm(title: title.jsTrim())
         f.description = description.jsTrim()
         f.allDay = allDay
@@ -326,10 +352,18 @@ struct EventFormSheet: View {
         f.slug = slug
         f.cover = cover
         if editing == nil && byApplication { f.applicationPrompt = prompt.jsTrim() }
+        return f
+    }
+
+    func save() async {
+        error = nil
+        let f = made()
         if let e = editing {
-            if let x = await model.editEvent(e, f) { error = x; return }
-            done = true
-            dismiss()
+            let changes = EventChanges(from: before ?? f, to: f, zone: e.saleZone, page: EventLinks.url(domain: model.config.domain, link: "").replacingOccurrences(of: "https://", with: ""))
+            // nothing changed: nothing is written, nobody is told
+            if changes.isEmpty { done = true; dismiss(); return }
+            hideKeyboard()
+            asking = EventSaveQuestion(form: f, changes: changes, zone: e.allDay && f.allDay ? nil : e.saleZone)
         } else {
             let (d, x) = await model.createEvent(f)
             done = true
@@ -661,5 +695,68 @@ struct EventRow: View {
             }
             Spacer(minLength: 0)
         }
+    }
+}
+
+struct EventSaveQuestion: Identifiable {
+    let id = UUID()
+    let form: EventForm
+    let changes: EventChanges
+    /// The zone the hours are in; nil: no hours.
+    let zone: TimeZone?
+}
+
+/// "Save changes?" (EV-65, Event form canvas evform-edit-confirm; the web's words): what changed,
+/// and "Tell the N people going" when there are any: on when the date, the time, the place or the
+/// Join online link changed, off for the rest.
+struct SaveEventChanges: View {
+    @Environment(\.dismiss) private var dismiss
+    let question: EventSaveQuestion
+    let going: Int
+    /// Saves; TELL: the people going are told. What went wrong, or nil.
+    let save: (Bool) async -> String?
+    @State private var tell: Bool
+    @State private var error: String?
+
+    init(question: EventSaveQuestion, going: Int, save: @escaping (Bool) async -> String?) {
+        self.question = question; self.going = going; self.save = save
+        _tell = State(initialValue: question.changes.tell)
+    }
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section {
+                    ForEach(Array(question.changes.lines.enumerated()), id: \.offset) { _, l in Text(l) }
+                } footer: {
+                    if let z = question.zone, question.changes.changed.contains("time"), z.secondsFromGMT(for: Date()) != TimeZone.current.secondsFromGMT(for: Date()) {
+                        Text("Hours are in the event’s time zone (\(z.identifier.split(separator: "/").last.map { $0.replacingOccurrences(of: "_", with: " ") } ?? z.identifier)).")
+                    }
+                }
+                if going > 0 {
+                    Section {
+                        Toggle(isOn: $tell) {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text("Tell the \(going) \(going == 1 ? "person" : "people") going")
+                                Text("A line in the event’s chat and an e-mail.").font(.footnote).foregroundStyle(.secondary)
+                            }
+                        }
+                        .tint(Theme.toggle)
+                        .accessibilityIdentifier("event-tell")
+                    }
+                }
+                if let error { Section { Label(error, systemImage: "exclamationmark.circle").foregroundStyle(.red) } }
+            }
+            .navigationTitle("Save changes?")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
+                ToolbarItem(placement: .confirmationAction) {
+                    BusyButton("Save changes") { error = await save(tell && going > 0) }
+                        .accessibilityIdentifier("event-save-changes")
+                }
+            }
+        }
+        .presentationDetents([.medium, .large])
     }
 }

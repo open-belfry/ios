@@ -241,3 +241,67 @@ final class KeepsUnknownTagsTests: XCTestCase {
         XCTAssertEqual(save(TicketForm(id: "x", title: "New")).tags.map { $0[0] }, ["d", "a", "h", "title", "t", "position"])
     }
 }
+
+/// EV-63 / EV-65, in the web's words.
+final class EventChangesTests: XCTestCase {
+    private let brussels = TimeZone(identifier: "Europe/Brussels")!, gb = Locale(identifier: "en_GB")
+    private func at(_ d: Int, _ h: Int, _ m: Int = 0) -> Int {
+        var c = Calendar(identifier: .gregorian); c.timeZone = brussels
+        return Int(c.date(from: DateComponents(year: 2027, month: 1, day: d, hour: h, minute: m))!.timeIntervalSince1970)
+    }
+    private func base() -> EventForm {
+        var f = EventForm(title: "Garden day")
+        f.start = at(4, 10); f.end = at(4, 12); f.location = "The hall"; f.online = "https://meet.example/a"
+        return f
+    }
+    private func changes(_ change: (inout EventForm) -> Void) -> EventChanges {
+        var b = base(); change(&b)
+        return EventChanges(from: base(), to: b, zone: brussels, page: "belfry.sh/events/", locale: gb)
+    }
+
+    func testWhatStartsOn() {
+        let time = changes { $0.start = self.at(4, 11) }
+        XCTAssertEqual(time.lines, ["Starts at 11:00 (was 10:00)"])
+        XCTAssertEqual(time.changed, ["time"]); XCTAssertTrue(time.tell)
+        let day = changes { $0.start = self.at(5, 10); $0.end = self.at(5, 12) }
+        XCTAssertEqual(day.lines, ["Now on Tue 5 Jan (was Mon 4 Jan)"]); XCTAssertTrue(day.tell)
+        let place = changes { $0.location = "The big hall" }
+        XCTAssertEqual(place.lines, ["Place: The big hall"]); XCTAssertTrue(place.tell)
+        XCTAssertEqual(place.notifyTags, [["notify", "1"], ["changed", "place"]])
+        XCTAssertEqual(place.chatLine, "📅 Place: The big hall")
+        let online = changes { $0.online = "" }
+        XCTAssertEqual(online.lines, ["No Join online link any more"]); XCTAssertTrue(online.tell)
+    }
+
+    func testWhatStartsOff() {
+        let words = changes { $0.title = "Garden day 2"; $0.description = "New words"; $0.website = "https://www.garden.example/x" }
+        XCTAssertEqual(words.lines, ["Title: Garden day 2", "New description", "Event website: garden.example"])
+        XCTAssertEqual(words.changed, ["title", "description", "website"])
+        XCTAssertFalse(words.tell)
+        XCTAssertFalse(changes { $0.visibility = .public }.tell)
+    }
+
+    /// Only the last day moved: said (a form that finds nothing to say saves nothing).
+    func testOnlyTheEndMoved() {
+        let last = changes { $0.end = self.at(6, 12) }
+        XCTAssertEqual(last.lines, ["Until Wed 6 Jan (was Mon 4 Jan)"]); XCTAssertTrue(last.tell)
+        XCTAssertEqual(changes { $0.end = nil }.lines, ["No end any more"])
+        // an all-day event over one more day
+        var a = EventForm(title: "Camp"), b = a
+        a.allDay = true; a.startDate = "2027-01-04"; a.endDate = "2027-01-05"
+        b.allDay = true; b.startDate = "2027-01-04"; b.endDate = "2027-01-06"
+        XCTAssertEqual(EventChanges(from: a, to: b, zone: brussels, page: "", locale: gb).lines, ["Until Wed 6 Jan (was Tue 5 Jan)"])
+    }
+
+    func testNothingChanged() {
+        let c = changes { $0.title = " Garden day " }
+        XCTAssertTrue(c.isEmpty); XCTAssertFalse(c.tell)
+    }
+
+    /// The hours are the event's for everyone, whatever phone the host holds.
+    func testTheEventsOwnHours() {
+        var b = base(); b.start = at(4, 11)
+        XCTAssertEqual(EventChanges(from: base(), to: b, zone: TimeZone(identifier: "Asia/Tokyo")!, page: "", locale: gb).lines, ["Starts at 19:00 (was 18:00)"])
+        XCTAssertEqual(EventChanges(from: base(), to: b, zone: brussels, page: "", locale: gb).lines, ["Starts at 11:00 (was 10:00)"])
+    }
+}

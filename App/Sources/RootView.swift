@@ -710,6 +710,14 @@ struct RootView: View {
                 try? await Task.sleep(nanoseconds: 500_000_000)
                 model.openEvent = "2026-gwday1"
             }
+        // the garden work day, its place changed and Save tapped: "Save changes?" (testTellThePeopleGoing)
+        case "eventsave":
+            selection = .channel(generalId)
+            Task { @MainActor in
+                for _ in 0..<80 where model.derive.eventByKey("2026-gwday1") == nil { try? await Task.sleep(nanoseconds: 100_000_000) }
+                try? await Task.sleep(nanoseconds: 500_000_000)
+                model.openEvent = "2026-gwday1"
+            }
         case "eventhost", "eventtickets", "eventticket", "eventticketedit":
             selection = .channel(generalId)
             DispatchQueue.main.asyncAfter(deadline: .now() + 2) { model.openEvent = "2026-gwday1" }
