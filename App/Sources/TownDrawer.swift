@@ -64,9 +64,9 @@ struct TownDrawer: View {
             Spacer(minLength: 8)
             if !guest && model.derive.isCommunityAdmin {
                 Button { select(.settings) } label: {
-                    Image(systemName: "gearshape").font(.body.weight(.semibold)).frame(width: 36, height: 36).glass(in: Circle(), interactive: true)
+                    Image(systemName: "gearshape").font(.body.weight(.semibold)).frame(width: 24, height: 24)
                 }
-                .buttonStyle(.plain)
+                .glassButton()
                 .accessibilityLabel("Belfry settings")
                 .accessibilityIdentifier("drawer-settings")
             }

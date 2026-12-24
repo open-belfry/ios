@@ -1209,9 +1209,9 @@ struct ChannelDrawer: View {
             }
             Spacer(minLength: 8)
             Button(action: newChannel) {
-                Image(systemName: "plus").font(.body.weight(.semibold)).frame(width: 36, height: 36).glass(in: Circle(), interactive: true)
+                Image(systemName: "plus").font(.body.weight(.semibold)).frame(width: 24, height: 24)
             }
-            .buttonStyle(.plain)
+            .glassButton()
             .accessibilityLabel("New channel")
         }
         .padding(.horizontal, 16)

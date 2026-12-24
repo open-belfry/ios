@@ -336,17 +336,14 @@ struct FilterChip: View {
     let id: String
     let pick: () -> Void
     var body: some View {
-        Button(action: pick) {
-            Text(title).font(.subheadline.weight(on ? .semibold : .regular))
-                .foregroundStyle(on ? Color(.systemBackground) : Color.primary)
-                .lineLimit(1)
-                .padding(.horizontal, 14).frame(height: 32)
-                .background(on ? Color.primary : Color(.tertiarySystemFill), in: Capsule())
-                .contentShape(Capsule())
-        }
-        .buttonStyle(.plain)
+        chip
         .accessibilityAddTraits(on ? .isSelected : [])
         .accessibilityIdentifier(id)
+    }
+    /// The system's bordered button, filled when picked.
+    @ViewBuilder private var chip: some View {
+        let b = Button(action: pick) { Text(title).font(.subheadline).lineLimit(1) }
+        if on { b.buttonStyle(.brand) } else { b.buttonStyle(.bordered).buttonBorderShape(.capsule).tint(.primary) }
     }
 }
 

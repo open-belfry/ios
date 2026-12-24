@@ -54,9 +54,9 @@ struct PictureViewerFrame<Page: View, Foot: View>: View {
                     }
                     HStack {
                         Button { dismiss() } label: {
-                            Image(systemName: "xmark").font(.body.weight(.semibold)).foregroundStyle(.white)
-                                .frame(width: 44, height: 44).glass(in: Circle(), interactive: true)
+                            Image(systemName: "xmark").font(.body.weight(.semibold)).frame(width: 30, height: 30)
                         }
+                        .glassButton().tint(.white)
                         .accessibilityLabel("Close")
                         .accessibilityIdentifier("lightbox-close")
                         Spacer()
@@ -68,9 +68,9 @@ struct PictureViewerFrame<Page: View, Foot: View>: View {
                                 UINotificationFeedbackGenerator().notificationOccurred(.success)
                                 saved.insert(page)
                             } label: {
-                                Image(systemName: done ? "checkmark" : "square.and.arrow.down").font(.body.weight(.semibold)).foregroundStyle(.white)
-                                    .frame(width: 44, height: 44).glass(in: Circle(), interactive: true)
+                                Image(systemName: done ? "checkmark" : "square.and.arrow.down").font(.body.weight(.semibold)).frame(width: 30, height: 30)
                             }
+                            .glassButton().tint(.white)
                             .disabled(done || current() == nil)
                             .accessibilityLabel(done ? "Saved to Photos" : "Save the picture")
                             .accessibilityIdentifier("lightbox-save")
@@ -86,6 +86,8 @@ struct PictureViewerFrame<Page: View, Foot: View>: View {
             .offset(y: drag)
         }
         .statusBarHidden()
+        // over black: the glass and what is on it read light, whatever the phone's appearance
+        .environment(\.colorScheme, .dark)
     }
 }
 

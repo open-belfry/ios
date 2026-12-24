@@ -176,28 +176,34 @@ extension View {
     }
 }
 
-/// The filled button in the belfry's colour (borderedProminent's shape, with text that reads on
-/// a neutral or branded tint in light and dark mode).
-struct BrandButtonStyle: ButtonStyle {
+/// The filled button in the belfry's colour: the system's prominent button (Xavier, 2026-12-23:
+/// "use as much as possible the native components"), with its own press, sizes and disabled look;
+/// only the colours are ours (text that reads on a neutral or branded tint, light and dark).
+struct BrandButtonStyle: PrimitiveButtonStyle {
     @Environment(\.isEnabled) private var enabled
-    @Environment(\.controlSize) private var size
-
     func makeBody(configuration: Configuration) -> some View {
-        let small = size == .small || size == .mini
-        configuration.label
-            .font(small ? .subheadline.weight(.semibold) : .body.weight(.semibold))
-            .padding(.horizontal, small ? 12 : 18)
-            .padding(.vertical, small ? 6 : size == .large ? 14 : 10)
+        Button(configuration)
+            .buttonStyle(.borderedProminent)
+            .buttonBorderShape(.capsule)
+            .tint(Theme.accent)
             .foregroundStyle(enabled ? Theme.onAccent : Color.secondary)
-            .background(enabled ? Theme.accent : Color.secondary.opacity(0.18), in: Capsule())
-            .opacity(configuration.isPressed ? 0.75 : 1)
-            .contentShape(Capsule())
-            .animation(.easeOut(duration: 0.12), value: configuration.isPressed)
+            .fontWeight(.semibold)
     }
 }
 
-extension ButtonStyle where Self == BrandButtonStyle {
+extension PrimitiveButtonStyle where Self == BrandButtonStyle {
     static var brand: BrandButtonStyle { BrandButtonStyle() }
+}
+
+extension View {
+    /// A round button over a picture or a menu: the system's glass button (iOS 26), a bordered one before.
+    @ViewBuilder func glassButton() -> some View {
+        #if compiler(>=6.2)
+        if #available(iOS 26, *) { buttonStyle(.glass).buttonBorderShape(.circle) } else { buttonStyle(.bordered).buttonBorderShape(.circle) }
+        #else
+        buttonStyle(.bordered).buttonBorderShape(.circle)
+        #endif
+    }
 }
 
 /// Hides the keyboard (before a sheet opens, so it never stands over it).

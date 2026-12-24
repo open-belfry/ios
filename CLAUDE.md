@@ -366,6 +366,11 @@ show the sign-in's code screen / the older-belfry state with made-up values (not
 - NSLock is used from async functions in `Net/` and `DM/` (warnings "unavailable from asynchronous
   contexts" in Swift 5 mode, errors in Swift 6). Move SyncEngine / DirectMessages / Relay state
   into actors before switching the package to Swift 6 language mode.
+- Native first (Xavier, 2026-12-23). The filled button is `.buttonStyle(.brand)` = the system's
+  borderedProminent with our colours; a round button over a picture or the menu is `.glassButton()`;
+  a filter is a `FilterChip` (bordered, filled when picked). Never draw a button's shape by hand.
+  Left ours on purpose: the Members search field (the system's stayed over the page under a back
+  swipe, Xavier 2026-12-07), the composer, the pull-down.
 - A feed is "at its end" (`FeedPosition.atBottom`) until the PERSON leaves it (a finger, the status
   bar) or a jump does (`leaveEnd()`: call it before any `scrollTo` a message). Never read it from
   the offset: with several rows at once SwiftUI lost its place and showed the oldest ones.
