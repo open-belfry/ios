@@ -27,6 +27,14 @@ extension AppModel {
 
     func ticketURL(_ e: CalEvent, code: String) -> String { "https://chat.\(config.domain)/events/\(e.link)/t/\(code)" }
 
+    /// The pass of my ticket at E for Apple Wallet: at this belfry's own address, on a device that
+    /// has Wallet; else nil, and no button.
+    func walletURL(_ e: CalEvent) -> URL? {
+        guard WalletPass.available, let u = viewer(e)?.walletURL.flatMap(URL.init(string:)), u.scheme == "https",
+              let host = u.host, host == URL(string: config.apiBase)?.host else { return nil }
+        return u
+    }
+
     /// What I know of myself at E: the stored answer, or (demo) worked out on the device.
     func viewer(_ e: CalEvent) -> EventViewer? { eventViewers[e.d] }
 
@@ -101,9 +109,14 @@ extension AppModel {
         let roles = role == .attendee ? [] : [role.rawValue]
         // screenshots: the event's host invited me to co-host (cohostbanner, cohostaccepted)
         let invited = ["cohostbanner", "cohostaccepted", "cohostopen"].contains(launch.screen ?? "") && !e.hosts.contains(me)
-        return EventViewer(ticket: ticket, ticketCode: code, ticketURL: code.map { ticketURL(e, code: $0) },
+        var v = EventViewer(ticket: ticket, ticketCode: code, ticketURL: code.map { ticketURL(e, code: $0) },
                            checkedIn: d.checkIns(e.groupId)[me], roles: roles, mayCheckIn: d.mayCheckIn(e), at: .now,
                            cohostInvite: invited ? CohostInvite(id: "demo-" + e.d, by: d.displayName(e.creator), at: .now) : nil)
+        // the button on the ticket's own screens; there is no belfry behind it, so a tap says so
+        if launch.screen == "ticket" {
+            v.walletURL = code.map { config.apiBase + "/events/\(e.d)/t/\($0)/ticket.pkpass" }
+        }
+        return v
     }
 
     /// The check-in list: the last answer with the relay's newer check-ins laid over it, else the

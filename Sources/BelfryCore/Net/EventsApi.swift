@@ -31,6 +31,9 @@ public struct ApiMe: Hashable, Sendable {
     public var ticketCode: String? = nil
     /// What my ticket's QR holds: https://chat.<domain>/events/<link>/t/<code> (never shown as text).
     public var ticketURL: String? = nil
+    /// The signed pass for Apple Wallet (docs/wallet.md); nil: this belfry can't make one, there is
+    /// no ticket, or the event is over. It holds the ticket's SECRET code: never shown, never logged.
+    public var walletURL: String? = nil
     public var checkedIn: Int? = nil
     /// Subset of host, cohost, steward.
     public var roles: [String] = []
@@ -120,12 +123,15 @@ public struct EventViewer: Codable, Hashable, Sendable {
     public var at: Int
     /// My pending co-host invitation (absent in what an older app stored: nil).
     public var cohostInvite: CohostInvite? = nil
+    /// `ApiMe.walletURL` (absent in what an older app stored: nil).
+    public var walletURL: String? = nil
     public init(ticket: String?, ticketCode: String?, ticketURL: String?, checkedIn: Int?, roles: [String], mayCheckIn: Bool, at: Int, cohostInvite: CohostInvite? = nil) {
         self.ticket = ticket; self.ticketCode = ticketCode; self.ticketURL = ticketURL; self.checkedIn = checkedIn
         self.roles = roles; self.mayCheckIn = mayCheckIn; self.at = at; self.cohostInvite = cohostInvite
     }
     public init(_ m: ApiMe, at: Int) {
         self.init(ticket: m.ticket, ticketCode: m.ticketCode, ticketURL: m.ticketURL, checkedIn: m.checkedIn, roles: m.roles, mayCheckIn: m.mayCheckIn, at: at, cohostInvite: m.cohostInvite)
+        walletURL = m.walletURL
     }
 }
 
@@ -326,6 +332,9 @@ public extension BelfryAPI {
                 x.ticketCode = c
                 let u = m["ticket_url"] as? String ?? ""
                 x.ticketURL = u.hasPrefix("https://") && u.hasSuffix("/t/" + c) && (u as NSString).length <= 400 ? u : nil
+                // only the pass of this very ticket
+                let w = (m["wallet"] as? [String: Any])?["apple"] as? String ?? ""
+                x.walletURL = w.hasPrefix("https://") && w.hasSuffix("/t/" + c + "/ticket.pkpass") && (w as NSString).length <= 500 ? w : nil
             }
             x.checkedIn = int(m["checked_in"])
             x.roles = (m["roles"] as? [Any] ?? []).compactMap { $0 as? String }.filter { ["host", "cohost", "steward"].contains($0) }

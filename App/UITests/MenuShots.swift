@@ -427,6 +427,24 @@ final class MenuShots: XCTestCase {
         }
     }
 
+    /// EV-111: the system's "Add to Apple Wallet" under the ticket's QR code. The demo has no belfry
+    /// behind it: a tap says so in one line, the QR code stays, and no address is ever shown.
+    func testAddToWallet() {
+        let app = launch("ticket")
+        let qr = app.descendants(matching: .any)["ticket-qr"].firstMatch
+        XCTAssertTrue(qr.waitForExistence(timeout: 20), "no ticket")
+        let add = app.descendants(matching: .any)["ticket-wallet"].firstMatch
+        XCTAssertTrue(add.waitForExistence(timeout: 5), "no Wallet button under the QR code")
+        XCTAssertGreaterThan(add.frame.minY, qr.frame.minY, "the button is not under the QR code")
+        shot("78-ticket-wallet")
+        add.tap()
+        let said = app.staticTexts["ticket-wallet-error"].firstMatch
+        XCTAssertTrue(said.waitForExistence(timeout: 30), "a tap that can't work says nothing")
+        XCTAssertFalse(said.label.contains("http") || said.label.contains("pkpass"), "an address is shown: \(said.label)")
+        XCTAssertTrue(qr.exists)
+        shot("78b-ticket-wallet-offline")
+    }
+
     /// EV-65: Save asks first, says what changed and offers to tell the people going: on, because
     /// the place changed. Then the event's chat has the line.
     func testTellThePeopleGoing() {

@@ -3312,6 +3312,14 @@ Vectors `forms.json` and `groupkeys.json` = open-belfry/chat faaa1c4, unchanged 
   - What an older build left queued there, settled when the app starts: a message with words (kinds 9, 10, 11, 12, 1111) stays as **Not sent** above that line with its text, "Copy text" and Discard, and is never tried again; everything else (seen marks, receipts, reactions) is dropped.
 - NOT yet: Approve / Decline / Mark paid from this screen (step 2); the hosts' key from an iPhone and writing in a thread or a hosts' group (step 3); reading a thread's sealed messages in the chat itself; `POST /events/<d>/apply` for a ticket that asks nothing; the check that an announcement's entries are exactly the members' devices (§5 check 3, members only).
 
+### 19.93 A ticket in Apple Wallet (iOS, 2026-12-24; EV-111 to EV-117; open-belfry/server docs/wallet.md; boards wallet/ticket-iphone, -dark, -none)
+
+- `GET /events/<link>` gives `wallet.apple` in `me` / `viewer`: the address of a signed `.pkpass`, or null. Taken only when it is https, ends in `/t/<my code>/ticket.pkpass` and is on this belfry's own API host; kept with the ticket.
+- "Your ticket", under the QR code: the system's own `PKAddPassButton` (black; outlined in dark mode). A tap fetches the file (no cookies, no cache) and opens the system's `PKAddPassesViewController`. No address, or a device without Wallet: no button.
+- What goes wrong is one fixed line under the button; without a connection: "Adding to Wallet needs a connection. The QR code above works without one."
+- The address holds the ticket's secret code: never in a log, Diagnostics or an error.
+- NOT here: "View in Wallet" for a pass already added (`PKPassLibrary.containsPass` answers only with the Wallet capability on the app id).
+
 ### 19.92 Saving a form keeps what it does not show (iOS, 2026-12-24; the lead)
 
 - Editing an event (31922 / 31923) or a ticket (30402) writes the fields of the form and puts back EVERY other tag as it was, in order: the event it is part of (`a`), further `r` links, a second `location`, `requires` (all its elements), `price_at`, anything unknown. A value the form could not read and left empty stays too. Three tags are about ONE save and are never carried to the next version, in every path that makes one (edit, cancel, reopen, invite to a meeting, take someone off it): `notify`, `changed` (they would mail the people going again) and `client`. 

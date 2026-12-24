@@ -8,14 +8,20 @@ import UIKit
 /// universal link goes to Safari).
 @MainActor func openWebPage(_ url: URL) {
     guard url.scheme == "https" else { return }
-    let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
-    let scene = scenes.first { $0.activationState == .foregroundActive } ?? scenes.first
-    guard var top = scene?.keyWindow?.rootViewController ?? scene?.windows.first?.rootViewController else {
+    guard let top = topController() else {
         UIApplication.shared.open(url)
         return
     }
-    while let next = top.presentedViewController { top = next }
     let page = SFSafariViewController(url: url)
     page.view.accessibilityIdentifier = "web-page"
     top.present(page, animated: true)
+}
+
+/// The screen on top, to present a system sheet on (Safari's view, Wallet's).
+@MainActor func topController() -> UIViewController? {
+    let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+    let scene = scenes.first { $0.activationState == .foregroundActive } ?? scenes.first
+    var top = scene?.keyWindow?.rootViewController ?? scene?.windows.first?.rootViewController
+    while let next = top?.presentedViewController { top = next }
+    return top
 }

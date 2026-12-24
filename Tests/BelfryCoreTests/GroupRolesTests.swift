@@ -286,3 +286,41 @@ final class GroupRolesTests: XCTestCase {
         XCTAssertEqual(try XCTUnwrap(StubBelfry.take()).url, "https://belfry.example.org/api/v1/group-roles")
     }
 }
+
+/// `wallet.apple` (the server's docs/wallet.md): the pass of my own ticket, or no button.
+final class WalletTests: XCTestCase {
+    private let code = "k3Jq8ZpLw2Xn5RtY7VbA9c"
+    private func me(_ viewer: String) throws -> ApiMe? {
+        let json = """
+        {"d":"picnic","coord":"31923:\(String(repeating: "a", count: 64)):picnic","group":"ev-picnic","title":"Picnic","me":{"member":true},"viewer":\(viewer)}
+        """
+        return BelfryAPI.parseEvent(try XCTUnwrap(JSON.parse(json) as? [String: Any]))?.me
+    }
+    private func viewer(_ wallet: String) -> String {
+        "{\"ticket\":\"picnic:free\",\"ticket_code\":\"\(code)\",\"ticket_url\":\"https://chat.x.org/events/picnic/t/\(code)\",\"wallet\":\(wallet)}"
+    }
+
+    func testTheAddressOfMyPass() throws {
+        XCTAssertTrue(TicketScan.isCode(code), "a ticket code's shape changed")
+        let url = "https://belfry.x.org/api/v1/events/picnic/t/\(code)/ticket.pkpass"
+        let m = try XCTUnwrap(try me(viewer("{\"apple\":\"\(url)\",\"google\":null}")))
+        XCTAssertEqual(m.walletURL, url)
+        // kept with the ticket on the phone; what an older app stored still reads
+        let v = EventViewer(m, at: 1)
+        XCTAssertEqual(v.walletURL, url)
+        XCTAssertEqual(try JSONDecoder().decode(EventViewer.self, from: JSONEncoder().encode(v)).walletURL, url)
+        let old = "{\"roles\":[],\"mayCheckIn\":false,\"at\":1,\"ticketCode\":\"\(code)\"}"
+        XCTAssertNil(try JSONDecoder().decode(EventViewer.self, from: Data(old.utf8)).walletURL)
+    }
+
+    func testNoButton() throws {
+        for w in ["null", "{\"apple\":null,\"google\":null}", "{}", "\"x\"",
+                  // another ticket's, not https, another file
+                  "{\"apple\":\"https://belfry.x.org/api/v1/events/picnic/t/another/ticket.pkpass\"}",
+                  "{\"apple\":\"http://belfry.x.org/api/v1/events/picnic/t/\(code)/ticket.pkpass\"}",
+                  "{\"apple\":\"https://belfry.x.org/api/v1/events/picnic/t/\(code)/google\"}"] {
+            XCTAssertNil(try XCTUnwrap(try me(viewer(w))).walletURL, w)
+        }
+        XCTAssertNil(try XCTUnwrap(try me("{\"ticket\":null,\"wallet\":{\"apple\":\"https://belfry.x.org/t/x/ticket.pkpass\"}}")).walletURL, "no ticket, no pass")
+    }
+}

@@ -38,6 +38,7 @@ struct MyTicketView: View {
                         QRCodeImage(text: url, size: nil, maxWidth: 280, padding: 28, cornerRadius: 22, accessibilityLabel: "Your ticket's QR code")
                             .accessibilityIdentifier("ticket-qr")
                     }
+                    if url != nil, let pass = model.walletURL(e) { AddToWallet(url: pass) }
                     VStack(spacing: 4) {
                         Text(myName).font(.title2.bold())
                         Text(ticketTitle(d, v)).font(.headline).foregroundStyle(.secondary)
