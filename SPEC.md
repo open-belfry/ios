@@ -3312,6 +3312,15 @@ Vectors `forms.json` and `groupkeys.json` = open-belfry/chat faaa1c4, unchanged 
   - What an older build left queued there, settled when the app starts: a message with words (kinds 9, 10, 11, 12, 1111) stays as **Not sent** above that line with its text, "Copy text" and Discard, and is never tried again; everything else (seen marks, receipts, reactions) is dropped.
 - NOT yet: Approve / Decline / Mark paid from this screen (step 2); the hosts' key from an iPhone and writing in a thread or a hosts' group (step 3); reading a thread's sealed messages in the chat itself; `POST /events/<d>/apply` for a ticket that asks nothing; the check that an announcement's entries are exactly the members' devices (§5 check 3, members only).
 
+### 19.94 A ticket of the parent event at the door (iOS, 2026-12-24; EV-118; open-belfry/server docs/checkin.md; boards events/checkin-parent, -pass-count, -used-up, -done)
+
+- `POST /events/<d>/checkin {"code"}` → 409 `sign_up` (nothing recorded): a sheet with the person, the ticket they showed and its event, and "Not signed up for <event> today yet."; "Sign up and check in" / Cancel. A pass that opens a number of days: "2 of 3 days used", the days, and "This uses the last day." `full`: "No place left. You can still let them in." A tester's ticket says so. The camera waits while the question stands.
+- The yes: the same call with `sign_up: true` and a `client_id` of its own, the same on every try. Then "<name> · checked in", "Signed up for today · 2-week pass".
+- 409 `requires_used_up`: the same facts, "All 3 days are used. Ask them for another ticket.", Close. Also when it comes as the answer to a yes.
+- The card a ticket's address opens (`peek`): the same facts and the yes.
+- Days in the event's time zone.
+- **Errors.** A code this app has no words for: the belfry's `message` beside it, plain and cut short, never one holding an address; ours come first (all calls to the belfry's API).
+
 ### 19.93 A ticket in Apple Wallet (iOS, 2026-12-24; EV-111 to EV-117; open-belfry/server docs/wallet.md; boards wallet/ticket-iphone, -dark, -none)
 
 - `GET /events/<link>` gives `wallet.apple` in `me` / `viewer`: the address of a signed `.pkpass`, or null. Taken only when it is https, ends in `/t/<my code>/ticket.pkpass` and is on this belfry's own API host; kept with the ticket.

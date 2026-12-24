@@ -161,7 +161,66 @@ public struct AttendeeList: Codable, Hashable, Sendable {
 public struct CheckInResult: Hashable, Sendable {
     public let person: Attendee
     public let already: Bool
-    public init(person: Attendee, already: Bool) { self.person = person; self.already = already }
+    /// They were signed up for this event just now, with a ticket of its parent (EV-118).
+    public var signedUp = false
+    /// Nothing was recorded: the ticket they showed is of the parent event, and the person at the
+    /// door decides (or it has no day left).
+    public var ask: SignUpAsk? = nil
+    public init(person: Attendee, already: Bool, signedUp: Bool = false, ask: SignUpAsk? = nil) {
+        self.person = person; self.already = already; self.signedUp = signedUp; self.ask = ask
+    }
+}
+
+/// A ticket of the parent event shown at the door (EV-118; docs/checkin.md "A ticket of the parent
+/// event"): what ticket it is, and what is left of it. Texts are plain and cut short.
+public struct SignUpAsk: Hashable, Sendable {
+    public struct Day: Hashable, Sendable {
+        public let title: String
+        /// unix seconds; nil when the answer had none
+        public let start: Int?
+        public init(title: String, start: Int?) { self.title = title; self.start = start }
+    }
+    public var person: Attendee
+    public var eventLink = ""
+    public var eventTitle = ""
+    public var ticketTitle = ""
+    /// "2 of 3 days used": only for a pass that opens a number of days.
+    public var limit: Int? = nil
+    public var used: Int? = nil
+    /// The days it was used for.
+    public var days = [Day]()
+    /// The ticket they would get has no place left: the host decides.
+    public var full = false
+    /// A tester's test ticket.
+    public var test = false
+    /// No day left: nothing to sign up with.
+    public var usedUp = false
+    public init(person: Attendee) { self.person = person }
+
+    /// Saying yes takes its last day.
+    public var lastDay: Bool { !usedUp && limit != nil && (used ?? 0) + 1 >= limit! }
+
+    /// `sign_up` / `requires_used_up` (409), or a peek's 200 with `sign_up`; nil: not one of them.
+    static func parse(_ b: [String: Any], usedUp: Bool) -> SignUpAsk? {
+        guard let p = (b["person"] as? [String: Any]).flatMap(BelfryAPI.parseAttendee) else { return nil }
+        // the facts are in `from` for the question, beside it for a pass with nothing left
+        let f = usedUp ? b : b["from"] as? [String: Any] ?? [:]
+        func text(_ k: String, _ n: Int) -> String { (f[k] as? String ?? "").sliceUnits(n) }
+        var a = SignUpAsk(person: p)
+        a.eventLink = text("event_link", 200); a.eventTitle = text("event_title", 200); a.ticketTitle = text("ticket_title", 120)
+        a.limit = BelfryAPI.int(f["limit"]).flatMap { $0 > 0 ? $0 : nil }
+        a.used = BelfryAPI.int(f["used"]).map { max(0, $0) }
+        let iso = ISO8601DateFormatter(), fine = ISO8601DateFormatter()
+        fine.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        a.days = (f["days"] as? [[String: Any]] ?? []).prefix(60).map { d in
+            let s = d["start"] as? String ?? ""
+            return Day(title: (d["event_title"] as? String ?? "").sliceUnits(120), start: (iso.date(from: s) ?? fine.date(from: s)).map { Int($0.timeIntervalSince1970) })
+        }
+        a.full = b["full"] as? Bool ?? false
+        a.test = f["test"] as? Bool ?? false
+        a.usedUp = usedUp
+        return a
+    }
 }
 
 public struct ApiEvent: Hashable, Sendable {
@@ -246,7 +305,7 @@ public extension BelfryAPI {
 
     internal static func eventFail(_ a: Answer, _ fallback: String, _ own: [String: String] = [:]) -> ApiError {
         let code = a.error.isEmpty ? (a.status == 0 ? "network" : "http") : a.error
-        return ApiError(code, a.status, own[code] ?? eventErrors[code] ?? fallback)
+        return ApiError(code, a.status, own[code] ?? eventErrors[code] ?? a.message ?? fallback)
     }
 
     /// The event as the belfry tells it to me. Codes: `not_found`, `members_only`.
@@ -374,7 +433,7 @@ public extension BelfryAPI {
     static let updateNeeded = "This belfry needs an update."
 
     static func checkinFail(_ a: Answer, _ fallback: String, known: Set<String>) -> ApiError {
-        if a.status == 404 && !known.contains(a.error) { return ApiError("update_needed", 404, updateNeeded) }
+        if a.status == 404 && !known.contains(a.error) && a.message == nil { return ApiError("update_needed", 404, updateNeeded) }
         if a.status == 405 { return ApiError("update_needed", 405, updateNeeded) }
         return eventFail(a, fallback, checkinErrors)
     }
@@ -396,16 +455,24 @@ public extension BelfryAPI {
 
     /// Check someone in (by their ticket's CODE or their PUBKEY), or UNDO it. Codes: `no_ticket`, `not_allowed`.
     /// PEEK: who it is and whether they are in, nothing recorded (the card a ticket link opens).
-    func checkIn(d: String, code: String? = nil, pubkey: String? = nil, undo: Bool = false, peek: Bool = false) async throws -> CheckInResult {
+    func checkIn(d: String, code: String? = nil, pubkey: String? = nil, undo: Bool = false, peek: Bool = false,
+                 signUp clientId: String? = nil) async throws -> CheckInResult {
         var body: [String: Any] = [:]
+        // the yes at the door: its own client_id, the same on every try of the same yes
+        if let clientId { body["sign_up"] = true; body["client_id"] = clientId }
         if let code { body["code"] = code } else if let pubkey { body["pubkey"] = pubkey }
         if undo { body["undo"] = true }
         if peek { body["peek"] = true }
         let a = try await signed(eventsBase + "/" + d + "/checkin", method: "POST", json: body)
+        // a ticket of the parent event: a question, not an error (nothing was recorded)
+        if a.status == 409 || a.ok, let b = a.body, a.error == "sign_up" || a.error == "requires_used_up" || (a.ok && b["sign_up"] as? Bool == true),
+           let ask = SignUpAsk.parse(b, usedUp: a.error == "requires_used_up") {
+            return CheckInResult(person: ask.person, already: false, ask: ask)
+        }
         guard a.ok, let b = a.body, let p = (b["person"] as? [String: Any]).flatMap(BelfryAPI.parseAttendee) else {
             throw BelfryAPI.checkinFail(a, "That did not work. Try again.", known: ["no_ticket", "not_allowed"])
         }
-        return CheckInResult(person: p, already: b["already"] as? Bool ?? false)
+        return CheckInResult(person: p, already: b["already"] as? Bool ?? false, signedUp: b["signed_up"] as? Bool ?? false)
     }
 
     /// Change PUBKEY's role in a channel, group or event. Codes: `not_allowed`, `not_in_group`,

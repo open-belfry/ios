@@ -34,7 +34,7 @@ MAP = [
     (r"App/Sources/(ChannelDetails|MailForwardScreen)", "chsettings", "testGroupTags testReachableByEmail"),
     (r"App/Sources/ApplicationUI", "application", "testApplicationAnswers testApplicationRows testHostScreensOff"),
     (r"(App/Sources/EventsUI|Sources/BelfryCore/Model/EventChanges)", "", "testTellThePeopleGoing"),
-    (r"App/Sources/(WalletUI|Tickets|SafariView)", "ticket", "testAddToWallet"),
+    (r"App/Sources/(WalletUI|Tickets|SafariView)", "ticket", "testAddToWallet testATicketOfTheParentEvent"),
     (r"(Sources/BelfryCore/Model/AppGroups|App/Sources/AppModel\+AppGroups)", "", "testEveryKindOfConversationOpens testApplyButtonOpensTheWebPage"),
     (r"App/Sources/SafariView", "", "testApplyOpensTheWebPageInsideTheApp"),
     (r"App/Sources/MeetingUI", "meeting.*", "testMeetingLink"),

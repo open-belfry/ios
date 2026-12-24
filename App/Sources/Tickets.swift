@@ -124,6 +124,7 @@ struct ScanCard: Equatable, Identifiable {
         let who = p.name.isEmpty ? "Someone" : p.name
         if undo { return ScanCard(kind: .already, title: "\(who) · not checked in any more") }
         if r.already, let at = p.checkedIn { return ScanCard(kind: .already, title: "Already checked in at \(Format.time(at))", detail: who + (p.ticketTitle.isEmpty ? "" : " · " + p.ticketTitle)) }
+        if r.signedUp { return ScanCard(kind: .ok, title: "\(who) · checked in", detail: "Signed up" + (p.ticketTitle.isEmpty ? "" : " · " + p.ticketTitle)) }
         let ticket = p.ticketTitle.isEmpty ? "" : " · " + p.ticketTitle
         return ScanCard(kind: .ok, title: "\(who)\(ticket) · checked in")
     }
@@ -161,6 +162,8 @@ struct CheckInScreen: View {
     @State private var undo: Attendee?
     @State private var loadError: String?
     @State private var hideTask: Task<Void, Never>?
+    /// A ticket of the parent event was shown: the question stands until it is answered.
+    @State private var question: SignUpQuestion?
 
     var body: some View {
         let _ = model.version
@@ -196,6 +199,13 @@ struct CheckInScreen: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
             .searchable(text: $query, prompt: "Search ticket holders")
+            .sheet(item: $question) { q in
+                SignUpSheet(e: e, question: q) { x in
+                    question = nil
+                    UINotificationFeedbackGenerator().notificationOccurred(.success)
+                    show(.signedUp(x, with: q.ask, model.lineDay(of: e)))
+                }
+            }
             .confirmationDialog("Undo check-in?", isPresented: Binding(get: { undo != nil }, set: { if !$0 { undo = nil } }), titleVisibility: .visible, presenting: undo) { p in
                 Button("Undo check-in", role: .destructive) { run(p.pubkey, undo: true) }
             } message: { p in Text("\(displayName(p)) shows as not checked in.") }
@@ -209,6 +219,9 @@ struct CheckInScreen: View {
             loadError = await model.loadAttendees(e)
         }
         .onAppear {
+            if let a = model.demoAsk(model.launch.screen ?? "", e), model.isDemo {
+                DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) { question = SignUpQuestion(ask: a, code: "demo") }
+            }
             if model.launch.screen == "checkin" {
                 let first = model.attendees(e).people.first { $0.checkedIn == nil } ?? model.attendees(e).people.first
                 if let p = first { DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) { run(p.pubkey, undo: false, keepCard: true) } }
@@ -320,6 +333,8 @@ struct CheckInScreen: View {
     // ---- checking in ---------------------------------------------------------------------------
 
     private func scanned(_ text: String) {
+        // the question about a ticket stands: the camera waits for its answer
+        guard question == nil else { return }
         let now = Date()
         if text == lastText && now.timeIntervalSince(lastAt) < 3 { return }
         lastText = text
@@ -331,6 +346,11 @@ struct CheckInScreen: View {
         }
         Task {
             let r = await model.checkIn(e, code: code)
+            if case .success(let x) = r, let ask = x.ask {
+                UINotificationFeedbackGenerator().notificationOccurred(.warning)
+                if question == nil { question = SignUpQuestion(ask: ask, code: code) }
+                return
+            }
             finish(r, undo: false)
         }
     }
@@ -378,6 +398,8 @@ struct CheckInCard: View {
     @State private var error: String?
     /// The answer to the peek: who and whether they are in, before anything is recorded.
     @State private var peeked = false
+    /// The yes to signing up: one id for every try of it, never the peek's.
+    @State private var yesId = UUID().uuidString.lowercased()
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -389,7 +411,15 @@ struct CheckInCard: View {
                     .foregroundStyle(.secondary)
                     .accessibilityLabel("Close")
             }
-            if let r = result {
+            if let ask = result?.ask {
+                // a ticket of the parent event: which one, and the yes (EV-118)
+                SignUpFacts(e: e, ask: ask, scannedAt: nil)
+                if !ask.usedUp {
+                    BusyButton { await signUp() } label: { Text("Sign up and check in").frame(maxWidth: .infinity) }
+                        .buttonStyle(.brand).controlSize(.large)
+                        .accessibilityIdentifier("signup-yes")
+                }
+            } else if let r = result {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(r.person.name.isEmpty ? model.name(r.person.pubkey) : r.person.name).font(.title3.bold())
                     if !r.person.ticketTitle.isEmpty { Text(r.person.ticketTitle).font(.subheadline).foregroundStyle(.secondary) }
@@ -427,6 +457,18 @@ struct CheckInCard: View {
         }
     }
 
+    private func signUp() async {
+        error = nil
+        switch await model.checkIn(e, code: code, signUp: yesId) {
+        case .success(let x):
+            result = x
+            UINotificationFeedbackGenerator().notificationOccurred(x.ask == nil ? .success : .warning)
+        case .failure(let x):
+            UINotificationFeedbackGenerator().notificationOccurred(.error)
+            error = x.message
+        }
+    }
+
     private func go(undo: Bool) async {
         error = nil
         let r: Result<CheckInResult, ApiError>
@@ -439,6 +481,170 @@ struct CheckInCard: View {
         case .success(let x):
             UINotificationFeedbackGenerator().notificationOccurred(x.already || undo ? .warning : .success)
             result = x
+        case .failure(let x):
+            UINotificationFeedbackGenerator().notificationOccurred(.error)
+            error = x.message
+        }
+    }
+}
+
+// ---- a ticket of the parent event at the door (EV-118; boards events/checkin-parent, -pass-count,
+// -used-up, -done; docs/checkin.md) ----------------------------------------------------------------
+
+struct SignUpQuestion: Identifiable {
+    let id = UUID()
+    let ask: SignUpAsk
+    let code: String
+    let at = Int.now
+    /// The yes: one id for every try of it.
+    let yesId = UUID().uuidString.lowercased()
+}
+
+extension AppModel {
+    /// "today", or the event's day, in the event's time zone.
+    func lineDay(of e: CalEvent) -> String {
+        var c = Calendar.current
+        c.timeZone = e.saleZone
+        let at = Date(timeIntervalSince1970: TimeInterval(e.start))
+        if c.isDate(at, inSameDayAs: Date()) { return "today" }
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "en_GB"); f.timeZone = e.saleZone; f.dateFormat = "EEE d MMM"
+        return f.string(from: at)
+    }
+}
+
+extension ScanCard {
+    /// "Noor Haddad · checked in", "Signed up for today · 2-week pass"
+    static func signedUp(_ r: CheckInResult, with ask: SignUpAsk, _ day: String) -> ScanCard {
+        let who = r.person.name.isEmpty ? ask.person.name.isEmpty ? "Someone" : ask.person.name : r.person.name
+        return ScanCard(kind: .ok, title: "\(who) · checked in", detail: "Signed up for \(day)" + (ask.ticketTitle.isEmpty ? "" : " · " + ask.ticketTitle))
+    }
+}
+
+/// Who it is, which ticket they showed, what is left of it, and that they are not signed up here.
+struct SignUpFacts: View {
+    @EnvironmentObject var model: AppModel
+    let e: CalEvent
+    let ask: SignUpAsk
+    /// When it was scanned; nil: opened from a link.
+    let scannedAt: Int?
+
+    var body: some View {
+        let name = ask.person.name.isEmpty ? model.name(ask.person.pubkey) : ask.person.name
+        VStack(alignment: .leading, spacing: 14) {
+            HStack(spacing: 12) {
+                ApplicantFace(pubkey: ask.person.pubkey, name: name, size: 48)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(name).font(.title3.bold())
+                    if let scannedAt { Text("Ticket scanned \(Format.time(scannedAt))").font(.subheadline).foregroundStyle(.secondary) }
+                }
+            }
+            .accessibilityElement(children: .combine)
+            HStack(alignment: .top, spacing: 10) {
+                Image(systemName: "ticket").font(.title3)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(ask.ticketTitle.isEmpty ? "A ticket" : ask.ticketTitle).font(.headline)
+                    Text(from).font(.subheadline).foregroundStyle(.secondary)
+                    if ask.test { Text("A test ticket").font(.subheadline.weight(.semibold)).foregroundStyle(.orange) }
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(12)
+            .background(Color(uiColor: .secondarySystemBackground), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+            .accessibilityElement(children: .combine)
+            .accessibilityIdentifier("signup-ticket")
+            if !chips.isEmpty {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 6) {
+                        ForEach(Array(chips.enumerated()), id: \.offset) { _, c in
+                            HStack(spacing: 4) {
+                                if c.used { Image(systemName: "checkmark").font(.caption.weight(.bold)) }
+                                Text(c.day).font(.subheadline.weight(.semibold))
+                            }
+                            .padding(.horizontal, 10).frame(height: 30)
+                            .foregroundStyle(c.used ? Color(uiColor: .systemBackground) : Color.primary)
+                            .background(c.used ? Color.primary : Color(uiColor: .tertiarySystemFill), in: Capsule())
+                            .accessibilityLabel(c.day + (c.used ? ", used" : ", this event"))
+                        }
+                    }
+                }
+            }
+            Label(state, systemImage: ask.usedUp ? "xmark" : "clock").font(.subheadline).foregroundStyle(.orange)
+                .fixedSize(horizontal: false, vertical: true)
+                .accessibilityIdentifier("signup-state")
+            if ask.full && !ask.usedUp {
+                Label("No place left. You can still let them in.", systemImage: "person.2.slash").font(.subheadline).foregroundStyle(.orange)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    /// "Mill festival 2027 · 2 of 3 days used"
+    private var from: String {
+        [ask.eventTitle, ask.limit.map { "\(min(ask.used ?? 0, $0)) of \($0) \($0 == 1 ? "day" : "days") used" } ?? ""].filter { !$0.isEmpty }.joined(separator: " · ")
+    }
+
+    private var state: String {
+        if ask.usedUp {
+            guard let n = ask.limit else { return "Nothing is left on this ticket. Ask them for another one." }
+            return n == 1 ? "Its day is used. Ask them for another ticket." : "All \(n) days are used. Ask them for another ticket."
+        }
+        let day = model.lineDay(of: e)
+        guard ask.limit != nil else { return "Not signed up for \(e.title) \(day == "today" ? "today" : "on " + day) yet." }
+        return "Not signed up for \(day) yet." + (ask.lastDay ? " This uses the last day." : "")
+    }
+
+    /// The days it was used for, then this one.
+    private var chips: [(day: String, used: Bool)] {
+        guard ask.limit != nil else { return [] }
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "en_GB"); f.timeZone = e.saleZone; f.dateFormat = "EEE d"
+        func day(_ at: Int) -> String { f.string(from: Date(timeIntervalSince1970: TimeInterval(at))) }
+        let used = ask.days.compactMap(\.start).sorted().map { (day($0), true) }
+        return used + (ask.usedUp ? [] : [(day(e.start), false)])
+    }
+}
+
+/// The question at the door: "Sign up and check in" or Cancel. Nothing is recorded before the yes.
+struct SignUpSheet: View {
+    @EnvironmentObject var model: AppModel
+    @Environment(\.dismiss) private var dismiss
+    let e: CalEvent
+    let question: SignUpQuestion
+    let done: (CheckInResult) -> Void
+    /// The belfry's newer word, when the last day went meanwhile.
+    @State private var newer: SignUpAsk?
+    @State private var error: String?
+
+    var body: some View {
+        let ask = newer ?? question.ask
+        ScrollView {
+            VStack(alignment: .leading, spacing: 16) {
+                SignUpFacts(e: e, ask: ask, scannedAt: question.at)
+                if let error { Label(error, systemImage: "exclamationmark.circle").font(.subheadline).foregroundStyle(.red).accessibilityIdentifier("signup-error") }
+                VStack(spacing: 10) {
+                    if !ask.usedUp {
+                        BusyButton { await yes() } label: { Text("Sign up and check in").frame(maxWidth: .infinity) }
+                            .buttonStyle(.brand).controlSize(.large)
+                            .accessibilityIdentifier("signup-yes")
+                    }
+                    Button { dismiss() } label: { Text(ask.usedUp ? "Close" : "Cancel").frame(maxWidth: .infinity) }
+                        .buttonStyle(.bordered).buttonBorderShape(.capsule).controlSize(.large).tint(.secondary).foregroundStyle(.primary)
+                        .accessibilityIdentifier("signup-cancel")
+                }
+            }
+            .padding(20).padding(.top, 12)
+        }
+        .presentationDetents([.medium, .large])
+        .presentationDragIndicator(.visible)
+        .solidSheet()
+    }
+
+    private func yes() async {
+        error = nil
+        switch await model.checkIn(e, code: question.code, signUp: question.yesId) {
+        case .success(let x):
+            if let a = x.ask { newer = a; UINotificationFeedbackGenerator().notificationOccurred(.warning) } else { done(x) }
         case .failure(let x):
             UINotificationFeedbackGenerator().notificationOccurred(.error)
             error = x.message

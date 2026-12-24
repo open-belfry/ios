@@ -427,6 +427,34 @@ final class MenuShots: XCTestCase {
         }
     }
 
+    /// EV-118: a ticket of the parent event at the door. The question says which ticket it is; the
+    /// yes signs them up and checks them in; a pass with nothing left offers no yes.
+    func testATicketOfTheParentEvent() {
+        func text(_ app: XCUIApplication, _ words: String) -> XCUIElement {
+            app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", words)).firstMatch
+        }
+        let app = launch("eventsignup")
+        let yes = app.buttons["signup-yes"].firstMatch
+        XCTAssertTrue(yes.waitForExistence(timeout: 25), "no question about the ticket")
+        XCTAssertTrue(text(app, "2-week pass").exists && text(app, "Mill festival").exists, "which ticket it is isn't said")
+        XCTAssertTrue(text(app, "Not signed up for Repair café").exists)
+        shot("79a-checkin-parent")
+        yes.tap()
+        XCTAssertTrue(text(app, "Noor Haddad · checked in").waitForExistence(timeout: 8), "the yes did not check them in")
+        shot("79b-checkin-done")
+        app.terminate()
+        let pass = launch("eventsignuppass")
+        XCTAssertTrue(pass.buttons["signup-yes"].firstMatch.waitForExistence(timeout: 25))
+        XCTAssertTrue(text(pass, "2 of 3 days used").exists)
+        XCTAssertTrue(text(pass, "This uses the last day").exists)
+        shot("79c-checkin-pass-count")
+        pass.terminate()
+        let used = launch("eventsignupused")
+        XCTAssertTrue(text(used, "All 3 days are used").waitForExistence(timeout: 25))
+        XCTAssertFalse(used.buttons["signup-yes"].firstMatch.exists, "a used up pass offers a yes")
+        shot("79d-checkin-used-up")
+    }
+
     /// EV-111: the system's "Add to Apple Wallet" under the ticket's QR code. The demo has no belfry
     /// behind it: a tap says so in one line, the QR code stays, and no address is ever shown.
     func testAddToWallet() {

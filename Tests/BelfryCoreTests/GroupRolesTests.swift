@@ -324,3 +324,53 @@ final class WalletTests: XCTestCase {
         XCTAssertNil(try XCTUnwrap(try me("{\"ticket\":null,\"wallet\":{\"apple\":\"https://belfry.x.org/t/x/ticket.pkpass\"}}")).walletURL, "no ticket, no pass")
     }
 }
+
+/// EV-118: a ticket of the parent event at the door, from the contract's own examples.
+final class ParentTicketTests: XCTestCase {
+    private let lina = String(repeating: "c", count: 64)
+    private func body(_ s: String) throws -> [String: Any] { try XCTUnwrap(JSON.parse(s.replacingOccurrences(of: "<hex>", with: lina)) as? [String: Any]) }
+    private let person = #""person": {"pubkey": "<hex>", "name": "Lina Moreau", "ticket": "", "ticket_title": "", "rsvp": null, "checked_in": null, "role": "member"}"#
+
+    func testTheQuestion() throws {
+        let b = try body(#"{"error": "sign_up", "message": "Lina Moreau has a 3-day pass…", \#(person), "from": {"event_link": "osv2027", "event_title": "Open Source Village 2027", "ticket_title": "3-day pass", "limit": 3, "used": 1, "days": [{"event_link": "2027-day001", "event_title": "Day 1", "start": "2027-01-25T09:00:00Z"}]}, "full": false}"#)
+        var a = try XCTUnwrap(SignUpAsk.parse(b, usedUp: false))
+        XCTAssertEqual(a.person.name, "Lina Moreau")
+        XCTAssertEqual([a.eventTitle, a.ticketTitle], ["Open Source Village 2027", "3-day pass"])
+        XCTAssertEqual(a.limit, 3); XCTAssertEqual(a.used, 1)
+        XCTAssertEqual(a.days, [SignUpAsk.Day(title: "Day 1", start: 1_800_867_600)])
+        XCTAssertFalse(a.full); XCTAssertFalse(a.test); XCTAssertFalse(a.usedUp)
+        XCTAssertFalse(a.lastDay)
+        a.used = 2
+        XCTAssertTrue(a.lastDay, "a yes takes the last of its three days")
+        // a pass for the whole event: nothing is counted
+        let whole = try XCTUnwrap(SignUpAsk.parse(try body(#"{\#(person), "from": {"event_title": "Mill festival", "ticket_title": "2-week pass", "test": true}, "full": true}"#), usedUp: false))
+        XCTAssertNil(whole.limit); XCTAssertFalse(whole.lastDay); XCTAssertTrue(whole.full); XCTAssertTrue(whole.test)
+        // nobody named: not a question
+        XCTAssertNil(SignUpAsk.parse(["from": [String: Any]()], usedUp: false))
+    }
+
+    func testNothingLeft() throws {
+        let b = try body(#"{"error": "requires_used_up", \#(person), "event_title": "Open Source Village 2027", "ticket_title": "3-day pass", "limit": 3, "used": 3, "days": [{"start": "2027-01-25T09:00:00Z"}, {"start": "x"}]}"#)
+        let a = try XCTUnwrap(SignUpAsk.parse(b, usedUp: true))
+        XCTAssertTrue(a.usedUp); XCTAssertFalse(a.lastDay)
+        XCTAssertEqual(a.ticketTitle, "3-day pass")
+        XCTAssertEqual(a.days.map(\.start), [1_800_867_600, nil])
+    }
+
+    /// A code this app has no words for: the belfry's own sentence, never an address or markup.
+    func testTheBelfrysOwnWords() throws {
+        func fail(_ json: String, _ status: Int = 409) throws -> ApiError {
+            BelfryAPI.checkinFail(BelfryAPI.Answer(status: status, body: try body(json)), "That did not work. Try again.", known: ["no_ticket"])
+        }
+        XCTAssertEqual(try fail(#"{"error": "door_closed", "message": "The door opens\n at 10:00."}"#).message, "The door opens at 10:00.")
+        // ours come first for a code we know
+        XCTAssertEqual(try fail(#"{"error": "no_ticket", "message": "Something else entirely."}"#, 404).message, "Not a ticket for this event")
+        // an address, markup, a key, one word, or nothing: our own fallback
+        for m in ["Go to https://evil.example now", "Click <a>here</a> now", "Ask npub1abc about it", "nope", ""] {
+            XCTAssertEqual(try fail(#"{"error": "door_closed", "message": "\#(m)"}"#).message, "That did not work. Try again.", m)
+        }
+        // an endpoint an older belfry doesn't have still says so
+        XCTAssertEqual(try fail(#"{"error": "nope"}"#, 404).code, "update_needed")
+        XCTAssertLessThanOrEqual(try fail(#"{"error": "x", "message": "\#(String(repeating: "word ", count: 200))"}"#).message.count, 300)
+    }
+}

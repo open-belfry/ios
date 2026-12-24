@@ -555,7 +555,7 @@ struct EventScreenBody: View {
             case "eventphotos": sub = .photos
             case "eventpeople", "meetingpeople": sub = .people
             case "ticket": showTicket = true
-            case "checkin": checkingIn = true
+            case "checkin", "eventsignup", "eventsignuppass", "eventsignupused": checkingIn = true
             case "eventtickets", "eventticket", "eventticketedit": ticketsSheet = true
             case "eventapplyticket": getTickets = true
             case "eventsave": editing = true

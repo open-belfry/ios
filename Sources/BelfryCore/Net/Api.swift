@@ -263,6 +263,15 @@ public struct BelfryAPI: Sendable {
         public let body: [String: Any]?
         public var ok: Bool { (200...299).contains(status) }
         public var error: String { body?["error"] as? String ?? "" }
+        /// The belfry's own sentence beside an error code (the lead, 2026-12-24): shown for a code
+        /// this app has no words for, instead of "Try again". Ours come first. Plain text, one
+        /// line, cut short; one that holds an address or markup is not shown at all.
+        public var message: String? {
+            guard !ok, !error.isEmpty, let m = body?["message"] as? String else { return nil }
+            let line = m.components(separatedBy: .whitespacesAndNewlines.union(.controlCharacters)).filter { !$0.isEmpty }.joined(separator: " ")
+            guard line.contains(" "), !line.contains("://"), !line.contains("<"), !line.contains("npub1") else { return nil }
+            return line.sliceUnits(300)
+        }
     }
 
     // ---- plumbing -------------------------------------------------------------------------------
@@ -317,7 +326,7 @@ public struct BelfryAPI: Sendable {
 
     static func fail(_ a: Answer, _ messages: [String: String], _ fallback: String) -> ApiError {
         let code = a.error.isEmpty ? "http" : a.error
-        return ApiError(code, a.status, messages[code] ?? common[code] ?? fallback)
+        return ApiError(code, a.status, messages[code] ?? common[code] ?? a.message ?? fallback)
     }
 
     static func int(_ v: Any?) -> Int? { (v as? NSNumber)?.intValue }

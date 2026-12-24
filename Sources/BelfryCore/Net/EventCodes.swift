@@ -424,7 +424,7 @@ public extension BelfryAPI {
         let code = a.error.isEmpty ? (a.status == 0 ? "network" : "http") : a.error
         if code == "invalid", let f = a.body?["field"] as? String { return ApiError("invalid:" + f, a.status, EventCodes.fieldMessage(f)) }
         if a.status == 404 && a.error.isEmpty { return ApiError("update_needed", 404, BelfryAPI.updateNeeded) }
-        return ApiError(code, a.status, EventCodes.hostErrors[code] ?? eventErrors[code] ?? BelfryAPI.generic)
+        return ApiError(code, a.status, EventCodes.hostErrors[code] ?? eventErrors[code] ?? a.message ?? BelfryAPI.generic)
     }
 
     /// The event's codes, newest first (hosts only).

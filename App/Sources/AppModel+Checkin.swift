@@ -165,11 +165,15 @@ extension AppModel {
     }
 
     /// Check someone in by their ticket's CODE or their PUBKEY, or UNDO it.
-    func checkIn(_ e: CalEvent, code: String? = nil, pubkey: String? = nil, undo: Bool = false, peek: Bool = false) async -> Result<CheckInResult, ApiError> {
-        if isDemo || engine?.localOnly == true { return demoCheckIn(e, code: code, pubkey: pubkey, undo: undo, peek: peek) }
+    func checkIn(_ e: CalEvent, code: String? = nil, pubkey: String? = nil, undo: Bool = false, peek: Bool = false, signUp: String? = nil) async -> Result<CheckInResult, ApiError> {
+        if isDemo || engine?.localOnly == true {
+            if signUp != nil { return demoSignUp(e) }
+            return demoCheckIn(e, code: code, pubkey: pubkey, undo: undo, peek: peek)
+        }
         do {
-            let r = try await api.checkIn(d: e.d, code: code, pubkey: pubkey, undo: undo, peek: peek)
-            if peek { return .success(r) }
+            let r = try await api.checkIn(d: e.d, code: code, pubkey: pubkey, undo: undo, peek: peek, signUp: signUp)
+            // a question about a ticket of the parent event: nothing was recorded
+            if peek || r.ask != nil { return .success(r) }
             var list = attendeeLists[e.d] ?? attendees(e)
             if let i = list.people.firstIndex(where: { $0.pubkey == r.person.pubkey }) { list.people[i] = r.person } else { list.people.append(r.person) }
             list.checkedIn = list.people.filter { $0.checkedIn != nil }.count
@@ -178,6 +182,30 @@ extension AppModel {
             if r.person.pubkey == me, var v = eventViewers[e.d] { v.checkedIn = r.person.checkedIn; eventViewers[e.d] = v }
             return .success(r)
         } catch let x as ApiError { return .failure(x) } catch { return .failure(ApiError("network", 0, BelfryAPI.network)) }
+    }
+
+    /// The demo's ticket of the parent event (boards events/checkin-parent, -pass-count, -used-up).
+    func demoAsk(_ screen: String, _ e: CalEvent) -> SignUpAsk? {
+        guard ["eventsignup", "eventsignuppass", "eventsignupused"].contains(screen) else { return nil }
+        var a = SignUpAsk(person: Attendee(pubkey: DemoApplication.noor, name: "Noor Haddad", ticket: "", ticketTitle: "", rsvp: nil, checkedIn: nil, role: "member"))
+        a.eventTitle = "Mill festival"
+        a.ticketTitle = screen == "eventsignup" ? "2-week pass" : "3-day pass"
+        if screen != "eventsignup" {
+            let day = 86400
+            a.limit = 3
+            a.days = [7, 6].map { SignUpAsk.Day(title: "Day", start: e.start - $0 * day) }
+            if screen == "eventsignupused" { a.days.append(SignUpAsk.Day(title: "Day", start: e.start - 3 * day)); a.usedUp = true }
+            a.used = a.days.count
+        }
+        return a
+    }
+
+    private func demoSignUp(_ e: CalEvent) -> Result<CheckInResult, ApiError> {
+        let p = Attendee(pubkey: DemoApplication.noor, name: "Noor Haddad", ticket: e.d + ":volunteer", ticketTitle: "Volunteer", rsvp: "accepted", checkedIn: .now, role: "member")
+        var list = attendees(e)
+        list.people.append(p)
+        attendeeLists[e.d] = list
+        return .success(CheckInResult(person: p, already: false, signedUp: true))
     }
 
     private func demoCheckIn(_ e: CalEvent, code: String?, pubkey: String?, undo: Bool, peek: Bool) -> Result<CheckInResult, ApiError> {
