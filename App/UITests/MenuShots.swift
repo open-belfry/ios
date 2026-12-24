@@ -599,6 +599,23 @@ final class MenuShots: XCTestCase {
         XCTAssertFalse(last.exists && last.isHittable, "the feed moved under someone reading older messages")
     }
 
+    /// A screen opened from a channel stays open: nothing in the tab bar rebuilds the place under it
+    /// while the first messages come in.
+    func testAnOpenedPlaceStays() {
+        let app = launch("filesimages")
+        let files = app.navigationBars["Files"].firstMatch
+        XCTAssertTrue(files.waitForExistence(timeout: 20), "Files did not open")
+        for _ in 0..<8 { sleep(1); XCTAssertTrue(files.exists, "Files closed by itself") }
+        shot("75j-files-stays")
+        app.terminate()
+        // and the channel under it opens on its newest message
+        let web = launch("website")
+        sleep(6)
+        shot("75k-website-at-its-end")
+        let last = web.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", "the map works again")).firstMatch
+        XCTAssertTrue(last.exists && last.isHittable, "the channel did not open on its newest message")
+    }
+
     /// A guest has three places: Today, Calendar, Town.
     func testGuestTabBar() {
         let app = XCUIApplication()

@@ -343,7 +343,7 @@ struct FilterChip: View {
     /// The system's bordered button, filled when picked.
     @ViewBuilder private var chip: some View {
         let b = Button(action: pick) { Text(title).font(.subheadline).lineLimit(1) }
-        if on { b.buttonStyle(.brand) } else { b.buttonStyle(.bordered).buttonBorderShape(.capsule).tint(.primary) }
+        if on { b.buttonStyle(.brand) } else { b.buttonStyle(.bordered).buttonBorderShape(.capsule).tint(.secondary).foregroundStyle(.primary) }
     }
 }
 

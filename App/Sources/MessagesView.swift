@@ -273,17 +273,7 @@ extension MessagesView {
     }
 
     private func chip(_ title: String, _ key: String) -> some View {
-        let on = filterKey == key
-        return Button { filterKey = key } label: {
-            Text(title).font(.subheadline.weight(on ? .semibold : .regular))
-                .foregroundStyle(on ? Color(.systemBackground) : Color.primary)
-                .padding(.horizontal, 14).frame(height: 32)
-                .background(on ? Color.primary : Color(.tertiarySystemFill), in: Capsule())
-                .contentShape(Capsule())
-        }
-        .buttonStyle(.plain)
-        .accessibilityAddTraits(on ? .isSelected : [])
-        .accessibilityIdentifier("messages-filter-" + key)
+        FilterChip(title: title, on: filterKey == key, id: "messages-filter-" + key) { filterKey = key }
     }
 }
 
