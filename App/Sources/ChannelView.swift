@@ -390,7 +390,7 @@ struct ChannelView: View {
                 }
                 }
             }
-            if !pushed { ToolbarItem(placement: .topBarLeading) { DrawerButton() } }
+            if !pushed { ToolbarItem(placement: .topBarLeading) { AllChannelsButton() } }
             ToolbarItemGroup(placement: .topBarTrailing) {
                 // the bell (one-shape/anatomy, Xavier 2026-11-22): off by default; on = every message
                 if let g, g.type == .channel || g.isPod, !locked, !model.guestReading, !model.derive.amGuest { BellButton(id: id) }

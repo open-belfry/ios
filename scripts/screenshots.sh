@@ -79,10 +79,7 @@ shot 209b-card-guest-topic-dark card-TPCHAT dark
 shot 143b-member-invite-dark join-member dark
 shot 130-home home light
 shot 130b-home-dark home dark
-shot 131-home-drawer homedrawer light
-shot 131b-home-drawer-dark homedrawer dark
 shot 131c-home-messages homemessages light
-shot 131c-calendar-drawer calendardrawer light
 shot 133-messages-tab messagestab light
 shot 133b-messages-tab-dark messagestab dark
 shot 134-add-channel addchannel light
@@ -91,9 +88,6 @@ shot 134c-add-channel-typing-dark addchanneltyping dark
 shot 135-channel-preview channelpreview light
 shot 135b-channel-pin channelpin light
 shot 135c-channel-pin-member member-channelpin light
-shot 132-drawer-admin towndrawer light
-shot 132b-drawer-member member-towndrawer light
-shot 132c-drawer-member-dark member-towndrawer dark
 shot 133-settings-channels settingschannels light
 shot 133b-settings-channels-dark settingschannels dark
 shot 133c-channel-delete channelend light
@@ -266,8 +260,6 @@ shot 103-create create light
 shot 103b-create-dark create dark
 shot 104-town town light
 shot 104b-town-dark town dark
-shot 105-town-drawer towndrawer light
-shot 105b-town-drawer-dark towndrawer dark
 shot 106-my-todos mytodos light
 # CH-102 (boards todos/my-todos-justme): a personal to-do, "Just me"; the ＋ with the place picker
 shot 106b-my-todos-dark mytodos dark
@@ -299,8 +291,6 @@ shot 113-guest-drawer guest-drawer light
 shot 114-guest-apply guest-apply light
 shot 42-composer composer light
 shot 43-composer-dark composer dark
-shot 44-drawer drawer light
-shot 45-drawer-dark drawer dark
 shot 46-pulldown-dark pulldown dark
 shot 47-pulldown-full pullfull light
 shot 47b-pulldown-full-dark pullfull dark

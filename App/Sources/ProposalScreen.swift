@@ -354,7 +354,7 @@ struct ProposalScreenBody: View {
     // ---- toolbar -------------------------------------------------------------------------------
 
     @ToolbarContentBuilder private var toolbar: some ToolbarContent {
-        if !pushed { ToolbarItem(placement: .topBarLeading) { DrawerButton() } }
+        if !pushed { ToolbarItem(placement: .topBarLeading) { AllChannelsButton() } }
         ToolbarItem(placement: .principal) { Color.clear.frame(width: 1, height: 1).accessibilityHidden(true) }
         ToolbarItemGroup(placement: .topBarTrailing) {
             Button { search = true } label: { Image(systemName: "magnifyingglass") }.accessibilityLabel("Search")

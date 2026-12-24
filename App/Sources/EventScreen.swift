@@ -52,7 +52,7 @@ struct EventScreen: View {
                 EventScreenBody(e: r.calEvent(timeZone: .current, me: model.me), api: r, ticket: nil, root: root)
             } else if let error {
                 ContentUnavailableView(error, systemImage: "calendar.badge.exclamationmark")
-                    .toolbar { if root { ToolbarItem(placement: .topBarLeading) { DrawerButton() } } }
+                    .toolbar { if root { ToolbarItem(placement: .topBarLeading) { AllChannelsButton() } } }
             } else {
                 ProgressView()
             }
@@ -462,7 +462,7 @@ struct EventScreenBody: View {
     // ---- toolbar -------------------------------------------------------------------------------
 
     @ToolbarContentBuilder private func toolbar(_ d: Derive) -> some ToolbarContent {
-        if root { ToolbarItem(placement: .topBarLeading) { DrawerButton() } }
+        if root { ToolbarItem(placement: .topBarLeading) { AllChannelsButton() } }
         ToolbarItem(placement: .principal) {
             // tiny (board one-shape/event-tiny): the title, then my answer, the date in the
             // accent colour, 👥 going, open to-dos, files

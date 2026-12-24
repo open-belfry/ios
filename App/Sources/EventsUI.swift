@@ -643,7 +643,7 @@ struct EventsScreen: View {
         .navigationTitle(channel.flatMap { model.group($0)?.name }.map { "Events in \($0)" } ?? "Events")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
-            if !sheet { ToolbarItem(placement: .topBarLeading) { DrawerButton() } }
+            if !sheet { ToolbarItem(placement: .topBarLeading) { AllChannelsButton() } }
             if !d.amGuest {
                 ToolbarItem(placement: .topBarTrailing) { Button { make = true } label: { Image(systemName: "plus") }.accessibilityLabel("New event") }
             }

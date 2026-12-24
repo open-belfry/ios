@@ -11,6 +11,14 @@ don't guess. The Android app (opencollective/belfry-android) is a second reading
 edit one side). SPEC.md differs from Android's only in the paragraph that opens section 19 and the (iOS) notes
 that end 19.19, 19.20 and 19.26, the iOS-only 19.28 and 19.29, 19.30 (deleted and archived groups, written here 2026-11-16: Android has not got it yet), 19.34 / 19.35 (categories; deleting an empty channel, 2026-11-17), and 19.31 / 19.32 / 19.33 (five places, names, roles; the charter; e-mail threads in a channel, written here 2026-11-16; `vectors/charter.json` and `vectors/mailthreads.json` are ours: copy them to Android) (Android's 19.21 to 19.25 and 19.27 copied 2026-11-15; what the iPhone app does of them is in PARITY.md). `vectors/guestmode.json` and `vectors/readstate.json` are Android's.
 
+## The panes version (branch `panes`, Xavier, 2026-12-24)
+The app in the web's shape (`docs/panes.md` in open-belfry/chat): five places in the system's tab bar
+(Today, Calendar, Messages, Town, Contacts), each its own NavigationStack; a row with › pushes,
+a sheet is only for something short. There is no ☰, no drawer and no Groups tab: what older notes
+below say about them is history. All channels (`PanesUI.swift`) is pushed from Town's top left;
+groups are among the conversations in Messages; accounts, Me and the belfry's settings are behind
+the face on Today. A list's search field is its first row (`ListSearchField`), never the bar's.
+
 ## Layout
 
 - `SPEC.md`: what a correct Belfry chat client does. Update it when behaviour changes; mark

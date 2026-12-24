@@ -1,11 +1,8 @@
 import BelfryCore
 import SwiftUI
 
-// Home (2026-11-16, board iOS-Home; 2026-11-17 the owner: "show the current date instead of
-// Today… remove the you are all caught up… keep the hamburger menu top left"): the date as the
-// big title, ☰ (the Town drawer) top left. One layout always: To-dos · Mentions · Messages tiles
-// (a calm "Nothing new" when empty, still a shortcut), then what waits for me when there is
-// something (requests, a new agreement, unread channels and groups), then the coming events.
+// Today (panes version, 2026-12-24; web Today.tsx): what waits for me, my to-dos, what is on
+// today (else what comes next), then everything new that is meant for me in one line of time.
 // No buttons on event rows: the state in words; the event screen holds the actions.
 // A guest's Home (board Join-Guest 4): Apply to become a member first, the channels they were
 // invited to, then the belfry's places open to everyone.
@@ -26,61 +23,126 @@ struct HomeView: View {
 
 private struct MemberHome: View {
     @EnvironmentObject var model: AppModel
+    @Environment(\.openConversation) private var openConversation
+    @State private var allTodos = false
+    @State private var adding = false
+    @State private var giving: TodoRef?
+    @State private var deleting: TodoRef?
 
     var body: some View {
         let d = model.derive
-        let todos = model.myTodos
+        let mine = model.myTodos.onMe
+        let shown = allTodos ? mine : Array(mine.prefix(5))
         let requests = model.requestCount
         let toAgree = d.charterToAgree()
-        let coming = Array(model.comingUp().prefix(3))
-        let recent = Array(model.unreadPlaces().prefix(6))
-        let next = coming.isEmpty ? model.calendar(.mine).first : nil
+        let cohost = model.pendingCohostInvites
+        let today = d.startOfDay(.now)
+        let coming = model.comingUp()
+        let onToday = coming.filter { d.startOfDay($0.start) <= today }
+        let next = onToday.isEmpty ? Array((coming.first ?? model.calendar(.mine).first).map { [$0] } ?? []) : onToday
+        let news = model.newForMe()
         List {
             HomeDateTitle()
+            if model.access == .denied {
+                Section {
+                    Label("You’re logged in, but not a member of \(model.config.name) yet.", systemImage: "lock").font(.callout)
+                    Button("Apply to join") { model.showAlmostIn = true }.accessibilityIdentifier("almost-in")
+                }
+            }
+            if requests > 0 || !toAgree.isEmpty || !cohost.isEmpty {
+                Section {
+                    if requests > 0 {
+                        NavigationLink(value: PlaceRoute.requests) {
+                            HomeRow(icon: "person.2", title: requests == 1 ? "1 asking to join" : "\(requests) asking to join",
+                                    detail: requestNames(), badge: requests)
+                        }
+                        .accessibilityIdentifier("home-requests")
+                    }
+                    if !toAgree.isEmpty {
+                        NavigationLink(value: PlaceRoute.charter) {
+                            HomeRow(icon: "checkmark.seal", title: toAgree.count == 1 ? "1 new agreement to read" : "\(toAgree.count) new agreements to read",
+                                    detail: Self.agreementLine(toAgree[0]), badge: toAgree.count, detailLines: 2)
+                        }
+                        .accessibilityIdentifier("home-charter")
+                    }
+                    ForEach(cohost) { i in
+                        NavigationLink(value: EventRoute(key: i.link)) {
+                            HomeRow(icon: "person.badge.plus", title: "Host an event together?", detail: "\(i.by) asks you · \(i.title)")
+                        }
+                    }
+                } header: { title("Waiting for you") }
+            }
             Section {
-                HomeTiles(todos: todos)
-                    .listRowBackground(Color.clear)
-                    .listRowInsets(EdgeInsets())
-            }
-            if requests > 0 {
-                Section {
-                    NavigationLink(value: PlaceRoute.members) {
-                        HomeRow(icon: "person.2", title: requests == 1 ? "1 asking to join" : "\(requests) asking to join",
-                                detail: requestNames(), badge: requests)
-                    }
-                    .accessibilityIdentifier("home-requests")
+                if mine.isEmpty { Text("Nothing on you.").foregroundStyle(.secondary) }
+                ForEach(shown) { r in todo(r) }
+                if mine.count > shown.count {
+                    Button("\(mine.count - shown.count) more") { withAnimation { allTodos = true } }
+                        .accessibilityIdentifier("home-todos-more")
+                }
+                NavigationLink(value: PlaceRoute.todos) { Text("All open to-dos").foregroundStyle(.secondary) }
+                    .accessibilityIdentifier("home-todos")
+            } header: {
+                HStack {
+                    title("Your to-dos")
+                    Spacer()
+                    Button { hideKeyboard(); adding = true } label: { Image(systemName: "plus").font(.body.weight(.semibold)) }
+                        .accessibilityLabel("Add a to-do").accessibilityIdentifier("home-todo-add")
                 }
             }
-            if !toAgree.isEmpty {
+            if !next.isEmpty {
                 Section {
-                    NavigationLink(value: PlaceRoute.charter) {
-                        HomeRow(icon: "checkmark.seal", title: toAgree.count == 1 ? "1 new agreement to read" : "\(toAgree.count) new agreements to read",
-                                detail: Self.agreementLine(toAgree[0]), badge: toAgree.count, detailLines: 2)
-                    }
-                    .accessibilityIdentifier("home-charter")
-                }
-            }
-            if !recent.isEmpty {
-                Section {
-                    ForEach(recent) { g in
-                        NavigationLink(value: ChatRoute(id: g.id)) { PlaceLine(group: g) }
-                    }
-                } header: { sectionHeader("Recent activity", link: "Town") { model.tab = .town } }
-            }
-            if !coming.isEmpty {
-                Section {
-                    ForEach(coming) { e in
+                    ForEach(next) { e in
                         NavigationLink(value: EventRoute(key: e.coord, ticket: nil)) { HomeEventLine(e: e) }
                     }
-                } header: { sectionHeader("Coming up", link: "Calendar") { model.tab = .calendar } }
-            } else if let next {
-                Section {
-                    NavigationLink(value: EventRoute(key: next.coord, ticket: nil)) { HomeEventLine(e: next) }
-                } header: { sectionHeader("Next on your calendar", link: "Calendar") { model.tab = .calendar } }
+                } header: { title(onToday.isEmpty ? "Next" : "On today") }
             }
+            Section {
+                if news.isEmpty { Text("You have read everything meant for you.").foregroundStyle(.secondary) }
+                ForEach(news) { n in
+                    switch n {
+                    case .mention(let e): MentionRow(e: e, fresh: true)
+                    case .thread(let t):
+                        Button { openConversation(t.conv) } label: { ThreadRow(thread: t).contentShape(Rectangle()) }.buttonStyle(.plain)
+                    case .group(let g): NavigationLink(value: ChatRoute(id: g.id)) { PlaceLine(group: g) }
+                    }
+                }
+                NavigationLink(value: PlaceRoute.mentions) { Text("All mentions").foregroundStyle(.secondary) }
+                    .accessibilityIdentifier("home-mentions")
+            } header: { title("New for you") }
         }
         .listStyle(.insetGrouped)
         .listSectionSpacing(14)
+        .sheet(isPresented: $adding) { CreateSheet(kind: .todo, parent: PersonalTodos.place, choosePlace: true) }
+        .sheet(item: $giving) { r in TodoAssignSheet(group: r.group, t: r.task) }
+        .confirmationDialog("Delete this to-do?", isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } }),
+                            titleVisibility: .visible, presenting: deleting) { r in
+            Button("Delete", role: .destructive) { model.deleteTodo(r.task, in: r.group) }
+        }
+        .task { await model.loadCohostInvites() }
+    }
+
+    /// The ring ticks it off, the row opens it. To the right: give it to someone; to the left: not
+    /// me, or delete it when I wrote it. A personal one ("Just me") has nobody to go to.
+    @ViewBuilder private func todo(_ r: TodoRef) -> some View {
+        let personal = PersonalTodos.isPlace(r.group)
+        let line = TodoLine(ref: r) {
+            if personal { openConversation(Notes.conv(model.me)) } else { model.openTodo = TodoKey(group: r.group, task: r.task.id) }
+        }
+        if personal || !model.mayEditTodo(in: r.group) {
+            line
+        } else {
+            line
+                .swipeActions(edge: .leading) {
+                    Button { hideKeyboard(); giving = r } label: { Label("Give to…", systemImage: "person.badge.plus") }.tint(.blue)
+                }
+                .swipeActions(edge: .trailing, allowsFullSwipe: false) {
+                    if r.task.author == model.me {
+                        Button { deleting = r } label: { Label("Delete", systemImage: "trash") }.tint(.red)
+                    } else {
+                        Button { model.assignTodo(r.task, in: r.group, to: nil) } label: { Label("Not me", systemImage: "person.slash") }.tint(.gray)
+                    }
+                }
+        }
     }
 
     /// The Home reminder's line (board home/home): the first new agreement, its title and explanation.
@@ -90,86 +152,37 @@ private struct MemberHome: View {
 
     private func requestNames() -> String {
         let names = model.agentRequests.map { $0.name + ", an agent" } + model.belfryRequests.map(\.name)
-        if names.isEmpty { return "Waiting for you in Members" }
+        if names.isEmpty { return "Waiting for you" }
         return names.prefix(2).joined(separator: " · ")
     }
 
-    private func sectionHeader(_ title: String, link: String, go: @escaping () -> Void) -> some View {
-        HStack {
-            Text(title).font(.title3.bold()).foregroundStyle(.primary)
-            Spacer()
-            Button(link, action: go).font(.subheadline).foregroundStyle(Color.brand)
-        }
-        .textCase(nil)
-        .padding(.horizontal, -4)
+    private func title(_ t: String) -> some View {
+        Text(t).font(.title3.bold()).foregroundStyle(.primary).textCase(nil)
     }
 }
 
-/// To-dos · Mentions · Messages: three tiles, each pushes its list.
-private struct HomeTiles: View {
-    @EnvironmentObject var model: AppModel
-    let todos: (onMe: [TodoRef], open: [TodoRef], doneToday: [TodoRef])
-
-    var body: some View {
-        HStack(spacing: 10) {
-            Button { model.pushRoute = .todos } label: {
-                Tile(icon: "checkmark.circle", tint: .green, count: todos.onMe.count, title: "To-dos", line: todoLine())
-            }
-            .accessibilityIdentifier("home-todos")
-            Button { model.pushRoute = .mentions } label: {
-                Tile(icon: "at", tint: .orange, count: model.newMentions, title: "Mentions", line: mentionLine())
-            }
-            .accessibilityIdentifier("home-mentions")
-            Button { model.pushRoute = .messages } label: {
-                Tile(icon: "message", tint: .blue, count: model.unreadDMs, title: "Messages", line: messageLine())
-            }
-            .accessibilityIdentifier("home-messages")
+/// Something new that is meant for me (Today's last part).
+enum NewForMe: Identifiable {
+    case mention(NostrEvent), thread(DmThread), group(Channel)
+    var id: String {
+        switch self {
+        case .mention(let e): return "m:" + e.id
+        case .thread(let t): return "t:" + t.conv
+        case .group(let g): return "g:" + g.id
         }
-        .buttonStyle(.plain)
-    }
-
-    private func todoLine() -> String {
-        if todos.onMe.isEmpty { return todos.open.isEmpty ? "Nothing new" : "\(todos.open.count) open" }
-        return "on you · \(todos.open.count) open"
-    }
-
-    private func mentionLine() -> String {
-        guard model.newMentions > 0, let m = model.mentions.first else { return "Nothing new" }
-        let g = m.tag("h").flatMap { model.group($0)?.name }
-        return [model.name(m.pubkey).components(separatedBy: " ").first, g].compactMap { $0 }.joined(separator: ", ")
-    }
-
-    private func messageLine() -> String {
-        let unread = (model.dms?.threads() ?? []).filter { $0.unread > 0 }
-        if unread.isEmpty { return "Nothing new" }
-        let names = unread.prefix(2).map { convName(model, $0.conv).components(separatedBy: " ").first ?? "" }
-        return names.joined(separator: ", ") + (unread.count > 2 ? " +\(unread.count - 2)" : "")
     }
 }
 
-private struct Tile: View {
-    let icon: String
-    let tint: Color
-    let count: Int
-    let title: String
-    let line: String
-    var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            HStack {
-                Image(systemName: icon).font(.system(size: 15, weight: .semibold)).foregroundStyle(.white)
-                    .frame(width: 30, height: 30).background(tint, in: Circle())
-                Spacer()
-                // a count only when something is new: the calm state has no number
-                if count > 0 { Text("\(count)").font(.title2.bold()).monospacedDigit() }
-            }
-            Text(title).font(.subheadline.weight(.semibold)).foregroundStyle(.primary).lineLimit(1).minimumScaleFactor(0.75)
-            Text(line).font(.caption).foregroundStyle(.secondary).lineLimit(1).minimumScaleFactor(0.85)
-        }
-        .padding(12)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-        .contentShape(RoundedRectangle(cornerRadius: 14))
-        .accessibilityElement(children: .combine)
+extension AppModel {
+    /// New mentions, conversations and my groups with news, newest first (web Today.tsx). A group
+    /// whose mention is in the list is not in it twice.
+    func newForMe() -> [NewForMe] {
+        let fresh = freshMentions
+        let named = Set(fresh.compactMap { $0.tag("h") })
+        var out: [(at: Int, item: NewForMe)] = fresh.map { ($0.createdAt, .mention($0)) }
+        out += (dms?.threads() ?? []).filter { $0.unread > 0 }.map { ($0.last.at, .thread($0)) }
+        out += myGroups.filter { !named.contains($0.id) && unread($0.id) > 0 }.map { ($0.lastActivity, .group($0)) }
+        return out.sorted { $0.at > $1.at }.map(\.item)
     }
 }
 

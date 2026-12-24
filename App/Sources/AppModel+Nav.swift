@@ -91,14 +91,15 @@ extension AppModel {
     /// The bar's Groups count: my groups with new messages.
     var groupsUnread: Int { myGroups.filter { unread($0.id) > 0 }.count }
 
-    /// ☰: the new items across the menu's rows (channels, messages); Today and Mentions
-    /// are not added (a mention is counted in its row).
-    var menuUnread: Int {
+    /// Town's All channels button: my channels with something new.
+    var channelsUnread: Int {
         let m = menu
-        let chans = (m.pinned + m.recent).reduce(0) { $0 + unread($1) }
-        // groups left the menu (CH-124): their news is the bar's Groups count
-        return chans + unreadDMs
+        return (m.pinned + m.recent).filter { unread($0) > 0 }.count
     }
+
+    /// Today's count (web homeCount): who asks to join, new agreements, my to-dos, new mentions.
+    /// New messages are Messages' own.
+    var todayCount: Int { requestCount + derive.charterToAgree().count + myTodos.onMe.count + newMentions }
 
     /// A channel opened in preview gets into the menu (written, reacted, mentioned, pinned): the
     /// bar goes and a toast says so.

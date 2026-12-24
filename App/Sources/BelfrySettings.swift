@@ -50,7 +50,7 @@ struct BelfrySettings: View {
             .navigationTitle("Belfry settings")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                if screen { ToolbarItem(placement: .topBarLeading) { DrawerButton() } }
+                if screen { ToolbarItem(placement: .topBarLeading) { AllChannelsButton() } }
                 else { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
             }
     }

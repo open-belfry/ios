@@ -359,7 +359,7 @@ struct MyTodosView: View {
     }
 }
 
-private struct TodoLine: View {
+struct TodoLine: View {
     @EnvironmentObject var model: AppModel
     let ref: TodoRef
     let open: () -> Void

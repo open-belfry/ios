@@ -13,15 +13,20 @@ import SwiftUI
 
 enum AppTab: String, CaseIterable, Hashable {
     // "home" stays the stored name of Today (belfry-last-tab)
-    case home, calendar, messages, groups, town
+    case home, calendar, messages, town, contacts
+
+    /// The stored tab (belfry-last-tab); Groups went into Messages with the panes version.
+    init?(stored: String) {
+        if stored == "groups" { self = .messages } else { self.init(rawValue: stored) }
+    }
 
     var title: String {
         switch self {
         case .home: return "Today"
         case .calendar: return "Calendar"
         case .messages: return "Messages"
-        case .groups: return "Groups"
         case .town: return "Town"
+        case .contacts: return PlaceNames.members
         }
     }
 
@@ -30,8 +35,8 @@ enum AppTab: String, CaseIterable, Hashable {
         case .home: return "sun.max"
         case .calendar: return "calendar"
         case .messages: return "bubble.left.and.bubble.right"
-        case .groups: return "person.2"
         case .town: return "building.columns"
+        case .contacts: return "person.2"
         }
     }
 }
@@ -51,8 +56,10 @@ extension AppModel {
     /// seen on Calendar (board events/cohost-cal-many).
     func tabCount(_ t: AppTab) -> Int {
         switch t {
-        case .messages: return unreadDMs
-        case .groups: return groupsUnread
+        case .home: return derive.amGuest || guestReading ? 0 : todayCount
+        // groups are among the conversations (panes): their news counts here
+        case .messages: return unreadDMs + groupsUnread
+        case .contacts: return requestCount
         case .calendar: return derive.amGuest || guestReading ? 0 : newInvitedCount
         default: return 0
         }
@@ -86,30 +93,36 @@ struct BelfryLogo: View {
     }
 }
 
-/// A place's large title screen with ☰ top left (Calendar, Groups): the same Town drawer as Home
-/// (2026-11-17, for consistency with Home; it replaced the belfry's name with ⌄). Switching
-/// belfry or account is on the person row at the drawer's bottom.
+/// A place's large title screen (Calendar, Groups).
 struct PlaceChrome: ViewModifier {
     let title: String
     func body(content: Content) -> some View {
         content
             .navigationTitle(title)
             .navigationBarTitleDisplayMode(.large)
-            .drawerItem()
+            .allChannelsItem()
     }
 }
 
 extension View {
     func placeChrome(_ title: String) -> some View { modifier(PlaceChrome(title: title)) }
-    /// Home (2026-11-17): ☰ top left (the Town drawer), the date as the list's first row instead
-    /// of a navigation title ("Home" stays for the back buttons of pushed screens, not shown).
-    func homeChrome() -> some View {
-        navigationTitle("Today")
+    /// Today: which belfry in the middle, Search and your account top right (panes version).
+    func homeChrome() -> some View { modifier(HomeChrome()) }
+}
+
+private struct HomeChrome: ViewModifier {
+    @EnvironmentObject var model: AppModel
+    func body(content: Content) -> some View {
+        content.navigationTitle("Today")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 // which belfry, and who you are there (canvas Home, home/today-belfry): tap for the accounts menu
                 ToolbarItem(placement: .principal) { TodayBelfryHeader() }
-                ToolbarItem(placement: .topBarLeading) { DrawerButton() }
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button { hideKeyboard(); model.pushRoute = .search } label: { Image(systemName: "magnifyingglass") }
+                        .accessibilityLabel("Search").accessibilityIdentifier("today-search")
+                }
+                ToolbarItem(placement: .topBarTrailing) { AccountButton() }
             }
     }
 }
@@ -147,7 +160,7 @@ struct PlaceDestinations: ViewModifier {
 
 /// Screens a place pushes by name (the Home tiles, the drawer's town rows, the person row).
 enum PlaceRoute: Hashable {
-    case messages, mentions, todos, members, charter, me, settings, archived, events, channels, accounts, about, almostIn, devices, linked, addChannel, newGroup, mailClient
+    case messages, mentions, todos, members, charter, me, settings, archived, events, channels, accounts, about, almostIn, devices, allChannels, search, requests, groups, linked, addChannel, newGroup, mailClient
 
     @MainActor @ViewBuilder var view: some View {
         switch self {
@@ -166,6 +179,10 @@ enum PlaceRoute: Hashable {
         case .about: AboutScreen(close: {})
         case .almostIn: AlmostInScreen()
         case .settings: BelfrySettings(screen: true)
+        case .allChannels: AllChannelsScreen()
+        case .search: SearchScreen()
+        case .requests: PendingRequestsScreen()
+        case .groups: GroupsView()
         case .archived: ArchivedScreen()
         case .events: EventsScreen()
         case .channels: ChannelsSettings()

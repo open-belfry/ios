@@ -16,6 +16,15 @@ struct MessagesView: View {
     @State private var noAgentsShot = false
 
     private var agentsOnly: Bool { filterKey == "agents" }
+    private var groupsOnly: Bool { filterKey == "groups" }
+    @Environment(\.openChannel) private var openChannel
+
+    /// A row of the list: a conversation, or a group I'm in.
+    private enum Row: Identifiable {
+        case thread(DmThread), group(Channel)
+        var id: String { switch self { case .thread(let t): return "t:" + t.conv; case .group(let g): return "g:" + g.id } }
+        var at: Int { switch self { case .thread(let t): return t.last.at; case .group(let g): return g.lastActivity } }
+    }
 
     /// A conversation with agents only (the community's too, as the board shows Scout).
     private func withAgents(_ conv: String) -> Bool {
@@ -30,13 +39,16 @@ struct MessagesView: View {
         let all = model.dms?.threads() ?? []
         let notes = Notes.conv(model.me)
         let everything = all.filter { $0.conv != notes }
-        let threads = noAgentsShot ? [] : agentsOnly ? everything.filter { withAgents($0.conv) } : everything
+        let threads = noAgentsShot ? [] : agentsOnly ? everything.filter { withAgents($0.conv) }
+            : groupsOnly ? [] : filterKey == "direct" ? everything.filter { !withAgents($0.conv) } : everything
+        let groups = filterKey == "all" || groupsOnly ? model.myGroups : []
+        let rows = (threads.map(Row.thread) + groups.map(Row.group)).sorted { $0.at > $1.at }
         // my agents I have not written with yet: a row each, so the filter shows every one of mine
         let quiet = agentsOnly && !noAgentsShot ? model.derive.agentsOf(model.me).filter { a in !everything.contains { $0.conv == "n:" + a } }
             // the demo's agent is a channel's guest, not listed as mine: shown for the board's screenshot
             + (model.isDemo && model.launch.screen == "messagesagents" ? [Demo.signer("helper").pubkey] : []) : []
         let mayAdd = !model.derive.amGuest && !model.derive.isAgent(model.me)
-        let reqs = model.outsideHere && !agentsOnly ? (model.dms?.requests() ?? []) : []
+        let reqs = model.outsideHere && !agentsOnly && !groupsOnly ? (model.dms?.requests() ?? []) : []
         List {
             filterChips
                 .listRowSeparator(.hidden)
@@ -73,7 +85,7 @@ struct MessagesView: View {
                 Button { navigate(OutsideRequestsScreen.route) } label: { OutsideRequestsRow(list: reqs).contentShape(Rectangle()) }
                     .buttonStyle(.plain)
             }
-            if !model.me.isEmpty, !agentsOnly {
+            if !model.me.isEmpty, !agentsOnly, !groupsOnly {
                 Button { navigate(notes) } label: { NotesRow(last: all.first { $0.conv == notes }?.last).contentShape(Rectangle()) }
                     .buttonStyle(.plain)
                     .accessibilityIdentifier("notes-row")
@@ -82,16 +94,30 @@ struct MessagesView: View {
                 if threads.isEmpty && quiet.isEmpty {
                     NoAgentsYet(mayAdd: mayAdd).listRowSeparator(.hidden)
                 }
-            } else if threads.isEmpty && !locked && !checking && model.sealed.added.isEmpty {
+            } else if groupsOnly {
+                if groups.isEmpty {
+                    Text("You are in no group yet.").font(.subheadline).foregroundStyle(.secondary)
+                        .frame(maxWidth: .infinity).padding(.vertical, 24).listRowSeparator(.hidden)
+                }
+            } else if rows.isEmpty && !locked && !checking && model.sealed.added.isEmpty {
                 Text("No other messages yet. Write to anyone in the town with the pen.")
                     .font(.subheadline).foregroundStyle(.secondary).multilineTextAlignment(.center)
                     .frame(maxWidth: .infinity).padding(.vertical, 24)
                     .listRowSeparator(.hidden)
             }
-            ForEach(threads) { t in
-                // a row opens its conversation; no chevron (the board has none)
-                Button { navigate(t.conv) } label: { ThreadRow(thread: t).contentShape(Rectangle()) }
-                    .buttonStyle(.plain)
+            ForEach(rows) { r in
+                // a row opens its conversation or its group; no chevron (the board has none)
+                switch r {
+                case .thread(let t):
+                    Button { navigate(t.conv) } label: { ThreadRow(thread: t).contentShape(Rectangle()) }.buttonStyle(.plain)
+                case .group(let g):
+                    Button { openChannel(g.id, nil) } label: { PlaceLine(group: g).contentShape(Rectangle()) }.buttonStyle(.plain)
+                        .accessibilityIdentifier("messages-group-" + g.id)
+                }
+            }
+            if groupsOnly {
+                // every group of the belfry, its tags, Join, the archived ones
+                NavigationLink(value: PlaceRoute.groups) { Text("All groups") }.accessibilityIdentifier("messages-all-groups")
             }
             if agentsOnly {
                 ForEach(quiet, id: \.self) { a in
@@ -105,7 +131,7 @@ struct MessagesView: View {
                 }
             }
             // format 3: where the earlier messages are, at the bottom with the oldest (encrypted/new-list)
-            if !agentsOnly, model.sealed.format3, model.sealed.earlier > 0 {
+            if !agentsOnly, !groupsOnly, model.sealed.format3, model.sealed.earlier > 0 {
                 Enc3EarlierLine(list: true).listRowSeparator(.hidden)
             }
         }
@@ -134,10 +160,14 @@ struct MessagesView: View {
                 }
             }
             ToolbarItem(placement: .topBarTrailing) {
-                Button { hideKeyboard(); newOne = true } label: { Image(systemName: "square.and.pencil") }.accessibilityLabel("New message")
+                if groupsOnly {
+                    Button { hideKeyboard(); model.pushRoute = .newGroup } label: { Image(systemName: "plus") }.accessibilityLabel("New group")
+                } else {
+                    Button { hideKeyboard(); newOne = true } label: { Image(systemName: "square.and.pencil") }.accessibilityLabel("New message")
+                }
             }
         }
-        .drawerItem()
+        .allChannelsItem()
         .sheet(isPresented: $newOne) { NewConversation() }
         .navigationDestination(isPresented: $how) { UnlockHowScreen() }
         .onDisappear { model.messagesOpen = false }
@@ -263,10 +293,12 @@ struct NotesRow: View {
 }
 
 extension MessagesView {
-    /// All · Agents: chips, so a chip per hashtag can join them later without a redesign.
+    /// All · Direct · Groups · Agents (web Messages.tsx, panes version).
     var filterChips: some View {
         HStack(spacing: 8) {
             chip("All", "all")
+            chip("Direct", "direct")
+            chip("Groups", "groups")
             chip("Agents", "agents")
             Spacer(minLength: 0)
         }

@@ -79,6 +79,10 @@ struct AccountsSheet: View {
             }
             Section {
                 if pushed {
+                    if model.derive.isCommunityAdmin {
+                        NavigationLink(value: PlaceRoute.settings) { twoLines("gearshape", "Settings of the belfry", "Branding, roles, members, e-mail and more") }
+                            .accessibilityIdentifier("accounts-settings")
+                    }
                     NavigationLink(value: PlaceRoute.me) { twoLines("person.crop.circle", "Me", "Profile, notifications, devices, sign out") }
                     NavigationLink(value: PlaceRoute.about) { twoLines("info.circle", "About Belfry", "Version \(AboutScreen.version)") }
                         .accessibilityIdentifier("about-row")

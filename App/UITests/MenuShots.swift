@@ -104,15 +104,6 @@ final class MenuShots: XCTestCase {
         shot("51-message-menu")
     }
 
-    func testDrawerSwipe() {
-        let app = launch("feed")
-        let start = app.coordinate(withNormalizedOffset: CGVector(dx: 0.01, dy: 0.5))
-        let end = app.coordinate(withNormalizedOffset: CGVector(dx: 0.8, dy: 0.5))
-        start.press(forDuration: 0.05, thenDragTo: end)
-        sleep(2)
-        shot("52-drawer-swipe")
-    }
-
     func testKeyboardComposer() {
         let app = launch("composer")
         let field = app.descendants(matching: .any).matching(identifier: "composer-field").firstMatch
@@ -267,29 +258,6 @@ final class MenuShots: XCTestCase {
             sleep(1)
             answers(app, after: "dismissing the keyboard (round \(round))")
         }
-    }
-
-    /// Navigation v2 (boards nav2/drawer, 2026-11-22): the menu has Today, Messages, Mentions,
-    /// Calendar, GROUPS and CHANNELS (the main channel first, then the pinned ones), and its ＋ on
-    /// CHANNELS pushes Add a channel. (Categories and dragging channels left the menu.)
-    func testMenuRows() {
-        let app = launch("towndrawer")
-        sleep(2)
-        for id in ["drawer-today", "drawer-messages", "drawer-mentions", "drawer-calendar", "drawer-add-channel"] {
-            XCTAssertTrue(app.descendants(matching: .any)[id].firstMatch.waitForExistence(timeout: 10), "the menu has no \(id)")
-        }
-        // CH-124: no group in the menu (no section, no row)
-        XCTAssertFalse(app.descendants(matching: .any)["drawer-new-group"].firstMatch.exists, "the menu still has a Groups section")
-        XCTAssertFalse(app.descendants(matching: .any)["drawer-channel-pod-garden-crew-8a1c"].firstMatch.exists, "a group is in the menu")
-        shot("26b-menu-no-groups")
-        let general = app.descendants(matching: .any)["drawer-channel-general"].firstMatch
-        let kitchen = app.descendants(matching: .any)["drawer-channel-kitchen-7d10"].firstMatch
-        XCTAssertTrue(general.waitForExistence(timeout: 5), "the main channel is not in the menu")
-        XCTAssertTrue(kitchen.exists, "the channel pinned for everyone is not in the menu")
-        XCTAssertLessThan(general.frame.minY, kitchen.frame.minY, "the main channel is not first")
-        shot("54-menu")
-        app.descendants(matching: .any)["drawer-add-channel"].firstMatch.tap()
-        XCTAssertTrue(app.descendants(matching: .any)["add-channel-name"].firstMatch.waitForExistence(timeout: 6), "＋ on CHANNELS did not open Add a channel")
     }
 
     /// UI-99 (Xavier, 21 Dec): a screen opened from a channel's pull-down, then back: the same
@@ -590,17 +558,6 @@ final class MenuShots: XCTestCase {
         XCTAssertTrue(((field.value as? String) ?? "").contains("x"), "the link cannot be edited")
     }
 
-    /// Home's ☰ opens the Town drawer, Today selected.
-    func testHomeDrawer() {
-        let app = launch("home")
-        let button = app.buttons["drawer-button"].firstMatch
-        XCTAssertTrue(button.waitForExistence(timeout: 10), "Home has no ☰")
-        button.tap()
-        sleep(1)
-        XCTAssertTrue(app.descendants(matching: .any)["drawer-today"].firstMatch.waitForExistence(timeout: 5), "the drawer has no Today row")
-        shot("55-home-drawer-tap")
-    }
-
     /// Today's header opens the accounts menu (Home canvas, home/today-belfry-tap): one row per
     /// account with "address · role", the open one checked, then Add an account and Accounts.
     func testTodayMenu() {
@@ -637,7 +594,7 @@ final class MenuShots: XCTestCase {
         XCTAssertTrue(app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", "Burst 49")).firstMatch.exists, "the last message is not on screen")
     }
 
-    /// The counts: Messages and Groups (news in one conversation, one group), never Town, which
+    /// The counts: Messages (news in one conversation and one group), never Town, which
     /// has news too.
     func testTabBarCounts() {
         let app = launch("barcounts")
@@ -646,9 +603,8 @@ final class MenuShots: XCTestCase {
         sleep(3)
         shot("75g-bar-counts")
         func said(_ t: String) -> String { let b = bar.buttons[t].firstMatch; return "\(b.label) \(b.value as? String ?? "")" }
-        print("bar: [\(said("Messages"))] [\(said("Groups"))] [\(said("Calendar"))] [\(said("Town"))]")
-        XCTAssertTrue(said("Messages").contains("1"), "no count on Messages: \(said("Messages"))")
-        XCTAssertTrue(said("Groups").contains("1"), "no count on Groups: \(said("Groups"))")
+        print("bar: [\(said("Messages"))] [\(said("Calendar"))] [\(said("Town"))]")
+        XCTAssertTrue(said("Messages").contains("2"), "Messages does not count the conversation and the group: \(said("Messages"))")
         XCTAssertNil(said("Town").rangeOfCharacter(from: .decimalDigits), "a count on Town: \(said("Town"))")
     }
 
@@ -682,6 +638,41 @@ final class MenuShots: XCTestCase {
         XCTAssertTrue(last.exists && last.isHittable, "the channel did not open on its newest message")
     }
 
+    /// Every row of the old ☰ has another way in that is always there (panes version).
+    func testEveryPlaceWithoutTheMenu() {
+        func any(_ app: XCUIApplication, _ id: String) -> XCUIElement { app.descendants(matching: .any)[id].firstMatch }
+        func reach(_ app: XCUIApplication, _ id: String) -> XCUIElement {
+            let e = any(app, id)
+            for _ in 0..<6 where !(e.exists && e.isHittable) { app.swipeUp() }
+            return e
+        }
+        var app = launch("town")
+        XCTAssertTrue(any(app, "all-channels").waitForExistence(timeout: 15), "Town has no All channels")
+        any(app, "all-channels").tap()
+        for id in ["channels-search", "channels-mentions", "channels-charter", "channels-add", "channels-row-general"] {
+            XCTAssertTrue(any(app, id).waitForExistence(timeout: 6), "All channels has no \(id)")
+        }
+        shot("56a-all-channels")
+        XCTAssertTrue(reach(app, "channels-archived").exists, "All channels has no Archived")
+        app.terminate()
+        app = launch("home")
+        XCTAssertTrue(any(app, "today-search").waitForExistence(timeout: 15), "Today has no Search")
+        shot("56b-today")
+        XCTAssertTrue(reach(app, "home-mentions").exists, "Today has no All mentions")
+        any(app, "today-account").tap()
+        XCTAssertTrue(any(app, "accounts-settings").waitForExistence(timeout: 6), "a steward has no way to the belfry's settings")
+        shot("56c-accounts")
+        app.terminate()
+        app = launch("messagestab")
+        app.tabBars.buttons["Messages"].firstMatch.tap()
+        XCTAssertTrue(any(app, "messages-group-pod-garden-crew-8a1c").waitForExistence(timeout: 10), "no group among the conversations")
+        shot("56d-messages")
+        any(app, "messages-filter-groups").tap()
+        any(app, "messages-all-groups").tap()
+        XCTAssertTrue(app.navigationBars["Groups"].waitForExistence(timeout: 6), "All groups did not open")
+        shot("56e-all-groups")
+    }
+
     /// A guest has three places: Today, Calendar, Town.
     func testGuestTabBar() {
         let app = XCUIApplication()
@@ -692,7 +683,7 @@ final class MenuShots: XCTestCase {
         sleep(3)
         shot("75e-guest-bar")
         for t in ["Today", "Calendar", "Town"] { XCTAssertTrue(bar.buttons[t].firstMatch.exists, "a guest has no \(t)") }
-        for t in ["Messages", "Groups"] { XCTAssertFalse(bar.buttons[t].firstMatch.exists, "a guest has \(t)") }
+        for t in ["Messages", "Contacts"] { XCTAssertFalse(bar.buttons[t].firstMatch.exists, "a guest has \(t)") }
     }
 
     /// The bar is the system's: every place opens by its tab, comes back as it was left, a pushed
@@ -701,21 +692,19 @@ final class MenuShots: XCTestCase {
         let app = launch("home")
         let bar = app.tabBars.firstMatch
         XCTAssertTrue(bar.waitForExistence(timeout: 15), "no system tab bar")
-        for t in ["Calendar", "Messages", "Groups", "Town", "Today"] {
+        for t in ["Calendar", "Messages", "Town", "Contacts", "Today"] {
             bar.buttons[t].firstMatch.tap()
             sleep(1)
             XCTAssertTrue(bar.buttons[t].firstMatch.isSelected, "\(t) is not the selected place")
             shot("75-tab-\(t.lowercased())")
         }
-        // the menu, then closed again: the bar answers
-        app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Menu")).firstMatch.tap()
-        sleep(1)
-        shot("75b-menu-open")
-        app.coordinate(withNormalizedOffset: CGVector(dx: 0.96, dy: 0.5)).tap()
+        XCTAssertFalse(bar.buttons["Groups"].exists, "Groups still has a tab")
+        // nothing slides in from the left edge any more
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.01, dy: 0.5)).press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.8, dy: 0.5)))
         sleep(1)
         bar.buttons["Messages"].firstMatch.tap()
         sleep(1)
-        XCTAssertTrue(bar.buttons["Messages"].firstMatch.isSelected, "the bar does not answer after the menu closed")
+        XCTAssertTrue(bar.buttons["Messages"].firstMatch.isSelected, "the bar does not answer after a swipe from the edge")
         // a conversation covers the bar
         let row = app.staticTexts["Lina Moreau"].firstMatch
         XCTAssertTrue(row.waitForExistence(timeout: 6), "no conversation to open")
@@ -911,7 +900,7 @@ final class MenuShots: XCTestCase {
         let app = launch("homemessages")
         XCTAssertTrue(app.buttons["New message"].firstMatch.waitForExistence(timeout: 10), "Messages was not pushed on Home")
         sleep(1)
-        XCTAssertFalse(app.buttons["drawer-button"].exists, "Messages pushed on Home still shows ☰")
+        XCTAssertFalse(app.buttons["all-channels"].exists, "Messages pushed on Home still shows ☰")
         XCTAssertTrue(app.navigationBars.buttons.element(boundBy: 0).exists, "Messages pushed on Home has no ‹")
         shot("57-home-messages-pushed")
     }
@@ -943,21 +932,6 @@ final class MenuShots: XCTestCase {
         XCTAssertTrue(app.descendants(matching: .any)["dm-thread-field"].firstMatch.waitForExistence(timeout: 8), "Reply did not open the thread")
         sleep(1)
         shot("59-dm-thread-new")
-    }
-
-    /// Calendar and Groups have the same ☰ and drawer as Home (2026-11-17); no belfry switcher.
-    func testCalendarAndGroupsDrawer() {
-        for screen in ["calendar", "groups"] {
-            let app = launch(screen)
-            XCTAssertFalse(app.buttons["belfry-switch"].exists, "\(screen) still has the belfry switcher")
-            let button = app.buttons["drawer-button"].firstMatch
-            XCTAssertTrue(button.waitForExistence(timeout: 10), "\(screen) has no ☰")
-            button.tap()
-            sleep(1)
-            XCTAssertTrue(app.descendants(matching: .any)["drawer-today"].firstMatch.waitForExistence(timeout: 5), "\(screen): the drawer has no Today row")
-            shot("56-\(screen)-drawer")
-            app.terminate()
-        }
     }
 
     /// Settings → Channels: the empty Tool library offers Delete, confirmed in the app; it leaves

@@ -44,7 +44,7 @@ struct GroupGone: View {
         }
         .navigationTitle("Deleted")
         .navigationBarTitleDisplayMode(.inline)
-        .toolbar { if root { ToolbarItem(placement: .topBarLeading) { DrawerButton() } } }
+        .toolbar { if root { ToolbarItem(placement: .topBarLeading) { AllChannelsButton() } } }
         .accessibilityIdentifier("group-gone")
     }
 }
@@ -182,7 +182,7 @@ struct ArchivedScreen: View {
         }
         .navigationTitle("Archived")
         .navigationBarTitleDisplayMode(.inline)
-        .drawerItem()
+        .allChannelsItem()
     }
 
     private func line(_ g: Channel) -> String {

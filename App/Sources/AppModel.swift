@@ -234,10 +234,13 @@ final class AppModel: ObservableObject {
         cachedMentions = (version, ev, m)
         return m
     }
-    var newMentions: Int {
-        guard let r = readSync?.state else { return mentions.prefix(99).filter { $0.createdAt > mentionsSeenAt }.count }
+    var newMentions: Int { freshMentions.count }
+    /// The mentions not seen yet, on any of my devices.
+    var freshMentions: [NostrEvent] {
+        let since = mentionsSeenAt
+        guard let r = readSync?.state else { return mentions.prefix(99).filter { $0.createdAt > since } }
         let now = Int.now
-        return mentions.prefix(99).filter { $0.createdAt > mentionsSeenAt && Derive.mentionIsNew(r, $0, now: now) }.count
+        return mentions.prefix(99).filter { $0.createdAt > since && Derive.mentionIsNew(r, $0, now: now) }
     }
 
     /// The shared read state (SPEC 19.27), per session.

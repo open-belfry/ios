@@ -24,7 +24,7 @@ struct MembersDirectory: View {
         List {
             // the search field is the list's first row, not the navigation bar's drawer: the bar's
             // field stayed in place over the page underneath during a back swipe (Xavier, 2026-12-07)
-            searchField
+            ListSearchField(text: $query, id: "members-search")
                 .listRowSeparator(.hidden)
                 .listRowInsets(EdgeInsets(top: 4, leading: 16, bottom: 4, trailing: 16))
             if query.isEmpty {
@@ -45,7 +45,7 @@ struct MembersDirectory: View {
         .navigationTitle(PlaceNames.members)
         .navigationBarTitleDisplayMode(.large)
         .scrollDismissesKeyboard(.immediately)
-        .drawerItem()
+        .allChannelsItem()
         // "add one" is an icon top right, never a first row (Xavier, 2026-11-22: "adding a new
         // member should be top right like creating a new group"); only for who may invite
         .toolbar {
@@ -72,22 +72,6 @@ struct MembersDirectory: View {
         .task { await demoRequestScreen() }
         .task { await load() }
         .refreshable { await load() }
-    }
-
-    private var searchField: some View {
-        HStack(spacing: 6) {
-            Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
-            TextField("Search", text: $query).font(.body)
-                .textInputAutocapitalization(.never).autocorrectionDisabled()
-                .submitLabel(.search)
-                .accessibilityIdentifier("members-search")
-            if !query.isEmpty {
-                Button { query = "" } label: { Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary) }
-                    .buttonStyle(.plain).accessibilityLabel("Clear the search")
-            }
-        }
-        .padding(.horizontal, 12).frame(height: 40)
-        .background(Color(uiColor: .tertiarySystemFill), in: Capsule())
     }
 
     @ViewBuilder private func letterSection(_ l: String, _ people: [DirMember]) -> some View {

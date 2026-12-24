@@ -1,10 +1,9 @@
 import BelfryCore
 import SwiftUI
 
-// iPhone: the web's phone layout. The open channel (or Messages, @Mentions) fills the screen; ☰
-// (or a swipe from the left edge) slides it to the right and shows the channel drawer under it:
-// the belfry's name, Upcoming events, @Mentions, Direct messages, Public channels and Members
-// only in the admins' order, and you at the bottom. iPad: the same list as a split view's sidebar.
+// iPhone: five places in the system's tab bar (Tabs.swift), each with its own stack; everything
+// else is pushed on the place on screen (panes version, 2026-12-24: no drawer; PanesUI.swift).
+// iPad: the channel list as a split view's sidebar.
 
 enum SidebarItem: Hashable {
     case channel(String)
@@ -56,12 +55,12 @@ extension SidebarItem {
 struct SearchTarget: Hashable { let channel: String; let message: String }
 struct EventKey: Identifiable { let key: String; var id: String { key } }
 
-/// Opens the channel drawer (iPhone); nil where there is none (iPad's sidebar is always there).
-struct OpenDrawerKey: EnvironmentKey { static let defaultValue: (() -> Void)? = nil }
+/// Pushes All channels (Town on iPhone); nil elsewhere (iPad's sidebar is always there).
+struct OpenChannelListKey: EnvironmentKey { static let defaultValue: (() -> Void)? = nil }
 extension EnvironmentValues {
-    var openDrawer: (() -> Void)? {
-        get { self[OpenDrawerKey.self] }
-        set { self[OpenDrawerKey.self] = newValue }
+    var openChannelList: (() -> Void)? {
+        get { self[OpenChannelListKey.self] }
+        set { self[OpenChannelListKey.self] = newValue }
     }
 }
 
@@ -83,9 +82,8 @@ struct RootView: View {
     @State private var path = NavigationPath()
     @State private var homePath = NavigationPath()
     @State private var calendarPath = NavigationPath()
-    @State private var groupsPath = NavigationPath()
     @State private var messagesPath = NavigationPath()
-    @State private var drawer = false
+    @State private var contactsPath = NavigationPath()
 
     private var phone: Bool { hSize != .regular }
     /// The stack of the place on screen (Town's on iPad).
@@ -94,7 +92,7 @@ struct RootView: View {
         switch model.tab {
         case .home: return $homePath
         case .calendar: return $calendarPath
-        case .groups: return $groupsPath
+        case .contacts: return $contactsPath
         case .messages: return $messagesPath
         case .town: return $path
         }
@@ -132,8 +130,8 @@ struct RootView: View {
                 AccountsSheet { switcher = false; DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { openMe() } }
             }
             .onChange(of: model.showAccounts) { _, on in if on { model.showAccounts = false; openAccounts() } }
-            .onChange(of: model.sealed.openDevices) { _, on in if on { model.sealed.openDevices = false; closeDrawer(); push(PlaceRoute.devices) } }
-            .onChange(of: model.showAlmostIn) { _, on in if on { model.showAlmostIn = false; closeDrawer(); push(PlaceRoute.almostIn) } }
+            .onChange(of: model.sealed.openDevices) { _, on in if on { model.sealed.openDevices = false; push(PlaceRoute.devices) } }
+            .onChange(of: model.showAlmostIn) { _, on in if on { model.showAlmostIn = false; push(PlaceRoute.almostIn) } }
             .sheet(isPresented: $model.showCreate) {
                 CreateMenuSheet(start: model.tab == .town ? model.townChannel : generalId, first: model.createFirst) { id in
                     DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { openFromCreate(id) }
@@ -156,7 +154,6 @@ struct RootView: View {
     }
 
     private func openChat(_ id: String, _ linked: String?) {
-        closeDrawer()
         // a message link (board channels/message-link): a message of the feed is scrolled to; a
         // thread reply opens its thread; anything else says "This message isn't available"
         var message = linked
@@ -202,9 +199,8 @@ struct RootView: View {
             model.pushRoute = nil
             push(r)
         }
-        .onChange(of: model.tabReselected) { _, _ in current.wrappedValue = NavigationPath(); closeDrawer() }
+        .onChange(of: model.tabReselected) { _, _ in current.wrappedValue = NavigationPath() }
         .onChange(of: model.townTapped) { _, _ in
-            closeDrawer()
             if model.townTapOnTown, selection == .channel(generalId), path.isEmpty {
                 model.feedToEnd += 1
             } else {
@@ -214,7 +210,6 @@ struct RootView: View {
             }
         }
         .onChange(of: model.tab) { _, t in
-            closeDrawer()
             if !model.isDemo { UserDefaults.standard.set(t.rawValue, forKey: AppModel.perAccount("belfry-last-tab")) }
         }
         .onChange(of: selection) { _, v in
@@ -250,7 +245,6 @@ struct RootView: View {
             model.openEvent = nil
             let ticket = model.openEventTicket
             model.openEventTicket = nil
-            closeDrawer()
             push(EventRoute(key: k, ticket: ticket))
         }
         .sheet(item: Binding(get: { model.showEvents.map { EventKey(key: $0) } }, set: { model.showEvents = $0?.key })) { k in
@@ -262,14 +256,12 @@ struct RootView: View {
             guard let id else { return }
             model.openGroup = nil
             hideKeyboard()
-            closeDrawer()
             if model.derive.isArchived(id) { push(ChannelRoute(id: id)) } else { push(GroupRoute(id: id)) }
         }
         // a profile slides in on the main screen's stack (Contacts), never a bottom sheet
         .onChange(of: model.openProfile) { _, pk in
             guard let pk else { return }
             model.openProfile = nil
-            closeDrawer()
             push(ProfileKey(pubkey: pk))
         }
         // a to-do named in a message opens its own screen
@@ -277,7 +269,6 @@ struct RootView: View {
             guard let k else { return }
             model.openTodo = nil
             hideKeyboard()
-            closeDrawer()
             push(k)
         }
         .sheet(item: Binding(get: { model.guestReading || model.pendingCard != nil ? nil : model.pendingInvite }, set: { if $0 == nil { model.pendingInvite = nil } })) { inv in
@@ -290,7 +281,6 @@ struct RootView: View {
     }
 
     private func applyPush(_ p: PushOpen) {
-        closeDrawer()
         if let id = p.channel {
             if phone { model.tab = .town }
             focus = p.message.map { SearchTarget(channel: id, message: $0) }
@@ -350,12 +340,14 @@ struct RootView: View {
         .onAppear {
             if selection == nil, !model.isDemo, let k = UserDefaults.standard.string(forKey: AppModel.perAccount("belfry-last-screen")) {
                 selection = SidebarItem(key: k, groups: model.groups)
+                // iPhone: Town is a channel; the other screens of the old menu are pushed now
+                if phone, case .channel = selection {} else if phone { selection = nil }
             }
             if selection == nil { selection = firstChannel() }
-            if !model.isDemo, let t = UserDefaults.standard.string(forKey: AppModel.perAccount("belfry-last-tab")).flatMap(AppTab.init(rawValue:)) {
+            if !model.isDemo, let t = UserDefaults.standard.string(forKey: AppModel.perAccount("belfry-last-tab")).flatMap(AppTab.init(stored:)) {
                 model.tab = t
             }
-            if model.guestReading || model.derive.amGuest, model.tab == .groups || model.tab == .messages { model.tab = .home }
+            if model.guestReading || model.derive.amGuest, model.tab == .contacts || model.tab == .messages { model.tab = .home }
             applyLaunchScreen()
             // a guest link's channel, set while the loading screen stood here
             if let id = model.joinedChannel {
@@ -376,29 +368,28 @@ struct RootView: View {
     @ViewBuilder private var layout: some View {
         if hSize == .regular {
             NavigationSplitView(columnVisibility: $visibility) {
-                drawerList(inDrawer: false)
+                sidebar
             } detail: {
                 detail
             }
         } else {
-            // one menu around the system's tab bar; a place is built when first opened and stays
-            DrawerContainer(open: $drawer, edgeSwipe: current.wrappedValue.isEmpty && model.pushedOverRoot == 0) {
-                drawerList(inDrawer: true)
-            } main: {
-                let guest = model.derive.amGuest || model.guestReading
-                TabView(selection: Binding(get: { model.tab }, set: { model.tabTapped($0) })) {
-                    NavigationStack(path: $homePath) { HomeView().placeDestinations() }.place(.home, model)
-                    NavigationStack(path: $calendarPath) { CalendarView().placeDestinations() }.place(.calendar, model)
-                    if !guest {
-                        NavigationStack(path: $messagesPath) { MessagesView().placeDestinations() }.place(.messages, model)
-                        NavigationStack(path: $groupsPath) { GroupsView().placeDestinations() }.place(.groups, model)
-                    }
-                    detail.place(.town, model)
+            // the system's tab bar; a place is built when first opened and stays
+            let guest = model.derive.amGuest || model.guestReading
+            TabView(selection: Binding(get: { model.tab }, set: { model.tabTapped($0) })) {
+                NavigationStack(path: $homePath) { HomeView().placeDestinations() }.place(.home, model)
+                NavigationStack(path: $calendarPath) { CalendarView().placeDestinations() }.place(.calendar, model)
+                if !guest {
+                    NavigationStack(path: $messagesPath) { MessagesView().placeDestinations() }.place(.messages, model)
                 }
-                .environment(\.openDrawer) { openDrawer() }
-                // co-host invitations for Calendar's count, before Calendar is ever opened (not for guests)
-                .task { if !guest { await model.loadCohostInvites() } }
+                detail
+                    .environment(\.openChannelList) { openAllChannels() }
+                    .place(.town, model)
+                if !guest {
+                    NavigationStack(path: $contactsPath) { MembersDirectory().placeDestinations() }.place(.contacts, model)
+                }
             }
+            // before Calendar and Contacts are ever opened: their counts, and Today's lines (not for guests)
+            .task { if !guest { await model.loadCohostInvites(); await model.loadRequests() } }
             .environment(\.openConversation) { conv in push(ConvRoute(conv: conv)) }
         }
     }
@@ -426,13 +417,11 @@ struct RootView: View {
     /// Accounts: a screen pushed on the place on screen (iPhone; rows open screens, never sheets),
     /// the sheet on iPad.
     private func openAccounts() {
-        closeDrawer()
         if phone { push(PlaceRoute.accounts) } else { switcher = true }
     }
 
     /// Me: pushed on the place on screen (phone), the sheet on iPad.
     private func openMe() {
-        closeDrawer()
         if phone { push(PlaceRoute.me) } else { account = true }
     }
 
@@ -455,9 +444,9 @@ struct RootView: View {
             case .events: EventsScreen()
             case .settings: BelfrySettings(screen: true)
             case .archived: ArchivedScreen()
-            case .charter: CharterView().toolbar { ToolbarItem(placement: .topBarLeading) { DrawerButton() } }
+            case .charter: CharterView().toolbar { ToolbarItem(placement: .topBarLeading) { AllChannelsButton() } }
             case nil: ContentUnavailableView("Pick a channel", systemImage: "number", description: Text("Your community's channels are in the list."))
-                    .toolbar { ToolbarItem(placement: .topBarLeading) { DrawerButton() } }
+                    .toolbar { ToolbarItem(placement: .topBarLeading) { AllChannelsButton() } }
             }
             }
             .placeDestinations()
@@ -470,50 +459,22 @@ struct RootView: View {
         }
     }
 
-    private func drawerList(inDrawer: Bool) -> some View {
-        ChannelDrawer(current: model.tab != .town && phone ? nil : selection, inDrawer: inDrawer,
-                      onHome: phone && model.tab == .home,
-                      select: { item in
-                          // from the drawer of Home, Calendar or Groups: the row opens in Town
-                          if phone && model.tab != .town {
-                              path = NavigationPath()
-                              selection = item
-                              model.tab = .town
-                              return
-                          }
-                          if selection == item { path = NavigationPath() } else { selection = item }
-                          closeDrawer()
-                      },
-                      today: {
-                          homePath = NavigationPath()
-                          if model.tab == .home { closeDrawer() } else { model.tab = .home }
-                      },
+    /// iPad's channel list.
+    private var sidebar: some View {
+        ChannelSidebar(current: selection,
+                      select: { item in if selection == item { path = NavigationPath() } else { selection = item } },
                       newChannel: { hideKeyboard(); newChannelCategory = nil; newChannel = true },
-                      newChannelIn: { c in hideKeyboard(); newChannelCategory = c; newChannel = true },
                       account: { hideKeyboard(); openAccounts() },
-                      openMe: { hideKeyboard(); openMe() },
-                      apply: { hideKeyboard(); applying = true },
                       open: { target in
                           focus = target
                           selection = .channel(target.channel)
-                          closeDrawer()
-                      },
-                      go: { t in
-                          closeDrawer()
-                          if model.tab == t { current.wrappedValue = NavigationPath() } else { model.tab = t }
-                      },
-                      push: { r in closeDrawer(); push(r) },
-                      newGroup: { hideKeyboard(); closeDrawer(); push(PlaceRoute.newGroup) })
+                      })
     }
 
-    private func openDrawer() {
+    /// Town's top left: every channel, pushed.
+    private func openAllChannels() {
         hideKeyboard()
-        withAnimation(.snappy(duration: 0.25)) { drawer = true }
-    }
-
-    private func closeDrawer() {
-        guard drawer else { return }
-        withAnimation(.snappy(duration: 0.2)) { drawer = false }
+        path.append(PlaceRoute.allChannels)
     }
 
     /// Where the app opens: #general, else the first channel.
@@ -539,7 +500,7 @@ struct RootView: View {
             DispatchQueue.main.asyncAfter(deadline: .now() + 2) { applying = true }
         case "drawer":
             model.tab = .town
-            DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { openDrawer() }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { openAllChannels() }
         case .some: model.tab = .town
         case nil: break
         }
@@ -548,27 +509,31 @@ struct RootView: View {
         case "calendar", "cohostcalmany", "cohostlist", "cohostundo": model.tab = .calendar
         // board events/cohost-list-open: Invited, then its first co-host row's event (demo invitations)
         case "cohostopen": model.tab = .calendar   // CalendarView opens the event once the demo has it
-        case "groups": model.tab = .groups
+        case "groups":
+            model.tab = .messages
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) { messagesPath.append(PlaceRoute.groups) }
         // boards groups/new, groups/new-pick (canvas v183)
         case "groupnew":
-            model.tab = .groups
-            DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { groupsPath.append(PlaceRoute.newGroup) }
+            model.tab = .messages
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { messagesPath.append(PlaceRoute.newGroup) }
         case "groupnewpick":
-            model.tab = .groups
-            DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { groupsPath.append(GroupPick(id: "pod-seed-swap-5e1d")) }
+            model.tab = .messages
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { messagesPath.append(GroupPick(id: "pod-seed-swap-5e1d")) }
         case "grouptags", "grouptagstyping":
             // a group's Settings with its tags (boards groups/settings-tags, -tags-typing)
-            model.tab = .groups
-            DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) { groupsPath.append(ChatRoute(id: "pod-garden-crew-8a1c")) }
+            model.tab = .messages
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) { messagesPath.append(ChatRoute(id: "pod-garden-crew-8a1c")) }
         case "groupsall", "groupstag":
-            model.tab = .groups // groupstag: GroupsView picks the #garden chip
+            // groupstag: GroupsView picks the #garden chip
+            model.tab = .messages
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) { messagesPath.append(PlaceRoute.groups) }
         case "create":
             model.tab = .home
             DispatchQueue.main.asyncAfter(deadline: .now() + 2) { model.createFirst = .message; model.showCreate = true }
         case "town": selection = .channel(generalId)
         case "towndrawer":
             selection = .channel(generalId)
-            DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { openDrawer() }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { openAllChannels() }
         case "mytodos", "mytodosadd":
             model.tab = .home
             DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { homePath.append(PlaceRoute.todos) }
@@ -601,7 +566,7 @@ struct RootView: View {
         case "composerattach", "feed", "bellsheet", "belleverything", "activityfolded", "activityopen", "reactors", "thread", "details", "invite", "invitesearch", "inviteexternal", "actions", "pulldown", "pullfull", "menu", "delete", "edit", "threadscreen", "threadlong", "reflink", "chsearch", "add", "composer", "composermention", "encelsewhere", "encelsewheredone", "typing", "typingtwo", "typingmany": selection = .channel(generalId)
         case "drawer", "channels":
             selection = .channel(generalId)
-            DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { openDrawer() }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { openAllChannels() }
         // a branded belfry: the channel (title, +, a mention), the New channel sheet (Cancel, Create off)
         case "brandfeed": selection = .channel(generalId)
         case "brandnewchannel":
@@ -692,10 +657,10 @@ struct RootView: View {
             DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { homePath.append(PlaceRoute.messages) }
         case "homedrawer":
             model.tab = .home
-            DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { openDrawer() }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { openAllChannels() }
         case "calendardrawer":
             model.tab = .calendar
-            DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { openDrawer() }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { openAllChannels() }
         case "settingschannels", "channelend", "channelendconfirm", "channelarchive":
             selection = .settings
             DispatchQueue.main.asyncAfter(deadline: .now() + 2) { path.append(PlaceRoute.channels) }
@@ -891,30 +856,26 @@ struct RootView: View {
         case "directory", "membersagents", "memberssearch": selection = .members
         case "settings":
             selection = .channel(generalId)
-            DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { openDrawer() }
-            DispatchQueue.main.asyncAfter(deadline: .now() + 2.5) { selection = .settings; closeDrawer() }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { push(PlaceRoute.settings) }
         case "search":
             selection = .channel(generalId)
-            model.drawerQuery = "ladder"
-            DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { openDrawer() }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { push(PlaceRoute.search) }
         default: break
         }
     }
 }
 
-/// ☰ at the top left of the screen under the drawer, with the count of what waits for me.
-struct DrawerButton: View {
+/// Town's top left: All channels, with how many of my channels have something new.
+struct AllChannelsButton: View {
     @EnvironmentObject var model: AppModel
-    @Environment(\.openDrawer) private var openDrawer
+    @Environment(\.openChannelList) private var openChannelList
     var body: some View {
-        if let openDrawer {
-            // Navigation v2 (board nav2/drawer): the new items across the menu's rows (channels,
-            // groups, messages), a black total; the red count is on Mentions
-            let n = model.menuUnread
-            Button(action: openDrawer) {
+        if let openChannelList {
+            let n = model.channelsUnread
+            Button(action: openChannelList) {
                 // the count stays inside the label's own frame: drawn outside it, the bar's glass
                 // circle cut it for a second while a screen came in (Xavier, 20 Dec)
-                Image(systemName: "line.3.horizontal")
+                Image(systemName: "list.bullet")
                     .frame(width: 40, height: 36)
                     .overlay(alignment: .topTrailing) {
                         if n > 0 {
@@ -927,169 +888,39 @@ struct DrawerButton: View {
                         }
                     }
             }
-            .accessibilityLabel(n > 0 ? "Menu, \(n) new" : "Menu")
-            .accessibilityIdentifier("drawer-button")
+            .accessibilityLabel(n > 0 ? "All channels, \(n) with news" : "All channels")
+            .accessibilityIdentifier("all-channels")
         }
     }
 }
 
-/// ☰ top left only at the root of a stack: a screen pushed on a place (Home → Messages,
-/// Mentions, Members, Archived) shows only ‹, never both (Xavier, 2026-11-22).
-struct DrawerItem: ViewModifier {
+/// All channels top left only at the root of Town: a pushed screen shows only ‹, never both
+/// (Xavier, 2026-11-22).
+struct AllChannelsItem: ViewModifier {
     @Environment(\.isPresented) private var pushed
     func body(content: Content) -> some View {
-        content.toolbar { if !pushed { ToolbarItem(placement: .topBarLeading) { DrawerButton() } } }
+        content.toolbar { if !pushed { ToolbarItem(placement: .topBarLeading) { AllChannelsButton() } } }
     }
 }
 
 extension View {
-    func drawerItem() -> some View { modifier(DrawerItem()) }
+    func allChannelsItem() -> some View { modifier(AllChannelsItem()) }
 }
 
-/// The phone's drawer: under the page, which slides right (250 ms) to show it; follows a finger
-/// from the left edge (at the root of the stack) and back; a tap on the page's visible strip,
-/// or a drag to the left, closes it (web Phone.tsx / drawer.ts).
-struct DrawerContainer<Drawer: View, Main: View>: View {
-    @Binding var open: Bool
-    var edgeSwipe: Bool
-    @ViewBuilder var drawer: () -> Drawer
-    @ViewBuilder var main: () -> Main
-    @State private var drag: CGFloat = 0
-    @State private var dragging = false
-    /// The menu is still under the page sliding back over it.
-    @State private var lingers = false
-    /// False again by itself when an edge or shade drag ends or is CANCELLED (no `onEnded` then:
-    /// `dragging` stayed true and the page under it took no touch at all).
-    @GestureState private var fingerDown = false
-
-    var body: some View {
-        page
-        .onChange(of: open || dragging) { _, on in
-            if on { lingers = true; return }
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) { if !open, !dragging { lingers = false } }
-        }
-        .onChange(of: fingerDown) { _, on in
-            guard !on else { return }
-            // after `onEnded`, when there is one; a cancelled drag: back to where the drawer was
-            DispatchQueue.main.async { if !fingerDown, dragging { finish(open) } }
-        }
-    }
-
-    private var page: some View {
-        GeometryReader { geo in
-            let width = min(geo.size.width * 0.86, 360)
-            let x = max(0, min(width, (open ? width : 0) + drag))
-            let p = x / width
-            ZStack(alignment: .leading) {
-                // built only while it shows (2026-12-23: closed, it was worked out again with every
-                // message); it stays until the page has slid back over it
-                if open || dragging || drag != 0 || lingers {
-                    drawer()
-                        .frame(width: width)
-                        .offset(x: (p - 1) * width * 0.25)
-                        .allowsHitTesting(open)
-                        .accessibilityHidden(!open)
-                        .transition(.identity)
-                }
-                main()
-                    .frame(width: geo.size.width)
-                    .allowsHitTesting(!open && !dragging)
-                    .accessibilityHidden(open)
-                    .overlay {
-                        // always in the tree: a shade put in mid-animation appears at the page's
-                        // final place (a grey strip) instead of riding with it
-                        Color.black.opacity(0.28 * p)
-                            .ignoresSafeArea()
-                            .contentShape(Rectangle())
-                            .onTapGesture { setOpen(false) }
-                            .gesture(closeDrag(width))
-                            .allowsHitTesting(p > 0)
-                            .accessibilityHidden(p == 0)
-                            .accessibilityAddTraits(.isButton)
-                            .accessibilityLabel("Close the channels")
-                    }
-                    .shadow(color: .black.opacity(0.18 * p), radius: 16)
-                    .offset(x: x)
-                if !open && edgeSwipe {
-                    // a thin strip on the left edge, clear of the top bar (☰) and the composer (＋)
-                    Color.clear
-                        .frame(width: 14)
-                        .frame(maxHeight: .infinity)
-                        .contentShape(Rectangle())
-                        .gesture(openDrag(width))
-                        .padding(.top, 110)
-                        .padding(.bottom, 130)
-                        .accessibilityHidden(true)
-                }
-            }
-        }
-    }
-
-    private func openDrag(_ width: CGFloat) -> some Gesture {
-        DragGesture(minimumDistance: 8, coordinateSpace: .global)
-            .updating($fingerDown) { _, on, _ in on = true }
-            .onChanged { v in
-                guard v.translation.width > 0 else { return }
-                if !dragging { dragging = true; hideKeyboard() }
-                drag = v.translation.width
-            }
-            .onEnded { v in
-                let go = v.translation.width > width / 3 || v.predictedEndTranslation.width > width / 2
-                finish(go)
-            }
-    }
-
-    private func closeDrag(_ width: CGFloat) -> some Gesture {
-        DragGesture(minimumDistance: 8, coordinateSpace: .global)
-            .updating($fingerDown) { _, on, _ in on = true }
-            .onChanged { v in
-                dragging = true
-                drag = min(0, v.translation.width)
-            }
-            .onEnded { v in
-                let close = v.translation.width < -width / 3 || v.predictedEndTranslation.width < -width / 2
-                finish(!close)
-            }
-    }
-
-    private func finish(_ isOpen: Bool) {
-        withAnimation(.snappy(duration: isOpen ? 0.25 : 0.2)) {
-            open = isOpen
-            drag = 0
-        }
-        dragging = false
-    }
-
-    private func setOpen(_ v: Bool) { finish(v) }
-}
-
-/// The channel list: the drawer on iPhone, the sidebar on iPad.
-struct ChannelDrawer: View {
+/// iPad's sidebar: the channel list.
+struct ChannelSidebar: View {
     @EnvironmentObject var model: AppModel
     let current: SidebarItem?
-    let inDrawer: Bool
-    var onHome = false
     let select: (SidebarItem) -> Void
-    var today: () -> Void = {}
     let newChannel: () -> Void
-    var newChannelIn: (String) -> Void = { _ in }
     let account: () -> Void
-    var openMe: () -> Void = {}
-    var apply: () -> Void = {}
     let open: (SearchTarget) -> Void
-    var go: (AppTab) -> Void = { _ in }
-    var push: (PlaceRoute) -> Void = { _ in }
-    var newGroup: () -> Void = {}
     @FocusState private var searching: Bool
     @State private var settings = false
 
-    var body: some View {
-        if inDrawer { TownDrawer(current: current, onHome: onHome, select: select, today: today, newChannel: newChannelIn, account: account, me: openMe, apply: apply, open: open, go: go, push: push, newGroup: newGroup) } else { sidebar }
-    }
-
     /// iPad's sidebar: the list as it was before the bottom bar (Members, events, mentions,
     /// messages, the channels).
-    @ViewBuilder private var sidebar: some View {
+    var body: some View {
         let _ = model.version
         let d = model.derive
         let s = d.channelSections()
@@ -1187,7 +1018,7 @@ struct ChannelDrawer: View {
             Divider()
             me
         }
-        .background(Color(uiColor: inDrawer ? .secondarySystemBackground : .systemBackground).ignoresSafeArea())
+        .background(Color(uiColor: .systemBackground).ignoresSafeArea())
         .sheet(isPresented: $settings) { BelfrySettings() }
         .onChange(of: model.launchSettings) { _, on in if on { model.launchSettings = false; settings = true } }
         .toolbar(.hidden, for: .navigationBar)

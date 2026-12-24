@@ -7,7 +7,6 @@ import SwiftUI
 
 struct MentionsView: View {
     @EnvironmentObject var model: AppModel
-    @Environment(\.openChannel) private var openChannel
     @State private var seenBefore = 0
 
     var body: some View {
@@ -23,19 +22,19 @@ struct MentionsView: View {
             }
             if !fresh.isEmpty {
                 Section("New") {
-                    ForEach(fresh, id: \.id) { e in Button { open(e) } label: { row(e, fresh: true) }.buttonStyle(.plain) }
+                    ForEach(fresh, id: \.id) { e in MentionRow(e: e, fresh: true) }
                 }
             }
             if !earlier.isEmpty {
                 Section(fresh.isEmpty ? "" : "Earlier") {
-                    ForEach(earlier, id: \.id) { e in Button { open(e) } label: { row(e, fresh: false) }.buttonStyle(.plain) }
+                    ForEach(earlier, id: \.id) { e in MentionRow(e: e, fresh: false) }
                 }
             }
         }
         .listStyle(.plain)
         .navigationTitle("Mentions")
         .navigationBarTitleDisplayMode(.inline)
-        .drawerItem()
+        .allChannelsItem()
         .refreshable { await model.refresh() }
         .onAppear {
             seenBefore = model.mentionsSeenAt
@@ -43,7 +42,18 @@ struct MentionsView: View {
         }
     }
 
-    private func row(_ e: NostrEvent, fresh: Bool) -> some View {
+}
+
+/// One mention: who, where, the words; a tap opens the message where it is. In Mentions and Today.
+struct MentionRow: View {
+    @EnvironmentObject var model: AppModel
+    @Environment(\.openChannel) private var openChannel
+    let e: NostrEvent
+    let fresh: Bool
+
+    var body: some View { Button { open(e) } label: { line }.buttonStyle(.plain) }
+
+    private var line: some View {
         let h = e.tag("h") ?? ""
         let g = model.group(h)
         return HStack(alignment: .top, spacing: 12) {

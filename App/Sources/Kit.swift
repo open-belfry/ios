@@ -362,3 +362,35 @@ struct FilterChipRow<Key: Hashable>: View {
         }
     }
 }
+
+/// A list's own search field, its first row. Not the navigation bar's: that one stayed in place
+/// over the page underneath during a back swipe (Xavier, 2026-12-07).
+struct ListSearchField: View {
+    @Binding var text: String
+    var prompt = "Search"
+    let id: String
+    /// Asks for the keyboard when the screen has come in.
+    var focusOnOpen = false
+    @FocusState private var focused: Bool
+    var body: some View {
+        HStack(spacing: 6) {
+            Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
+            TextField(prompt, text: $text).font(.body)
+                .textInputAutocapitalization(.never).autocorrectionDisabled()
+                .submitLabel(.search)
+                .focused($focused)
+                .accessibilityIdentifier(id)
+            if !text.isEmpty {
+                Button { text = "" } label: { Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary) }
+                    .buttonStyle(.plain).accessibilityLabel("Clear the search")
+            }
+        }
+        .padding(.horizontal, 12).frame(height: 40)
+        .background(Color(uiColor: .tertiarySystemFill), in: Capsule())
+        .task {
+            guard focusOnOpen, text.isEmpty else { return }
+            try? await Task.sleep(nanoseconds: 500_000_000)
+            focused = true
+        }
+    }
+}
