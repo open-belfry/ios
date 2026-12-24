@@ -758,5 +758,6 @@ struct SaveEventChanges: View {
             }
         }
         .presentationDetents([.medium, .large])
+        .solidSheet() // over the form: its rows showed through
     }
 }
