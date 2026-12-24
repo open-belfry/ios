@@ -289,7 +289,7 @@ final class GroupRolesTests: XCTestCase {
 
 /// `wallet.apple` (the server's docs/wallet.md): the pass of my own ticket, or no button.
 final class WalletTests: XCTestCase {
-    private let code = "k3Jq8ZpLw2Xn5RtY7VbA9c"
+    private let code = "abcdefghijklmn23"
     private func me(_ viewer: String) throws -> ApiMe? {
         let json = """
         {"d":"picnic","coord":"31923:\(String(repeating: "a", count: 64)):picnic","group":"ev-picnic","title":"Picnic","me":{"member":true},"viewer":\(viewer)}
