@@ -191,7 +191,7 @@ final class KeepsUnknownTagsTests: XCTestCase {
     }
 
     func testReopeningMailsNobodyAgain() throws {
-        let v = EventActions.setStatus(try event(once + [part, ["status", "cancelled"]]), .active).last
+        let v = EventActions.setStatus(try event(once + [part, ["status", "cancelled"]]), .scheduled).last
         saysNothing(v, "reopening")
         XCTAssertEqual(v?.tags.contains { $0[0] == "status" }, false)
     }
