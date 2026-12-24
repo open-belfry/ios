@@ -102,7 +102,7 @@ private struct MemberHome: View {
                     case .mention(let e): MentionRow(e: e, fresh: true)
                     case .thread(let t):
                         Button { openConversation(t.conv) } label: { ThreadRow(thread: t).contentShape(Rectangle()) }.buttonStyle(.plain)
-                    case .group(let g): NavigationLink(value: ChatRoute(id: g.id)) { PlaceLine(group: g) }
+                    case .group(let g): NavigationLink(value: ChatRoute(id: g.id)) { PlaceLine(group: g, subtitle: model.derive.appGroupEvent(g.id).map { "in " + $0.title }) }
                     }
                 }
             } header: { title("New for you") } }

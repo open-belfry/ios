@@ -115,7 +115,7 @@ struct MessagesView: View {
                 case .thread(let t):
                     Button { navigate(t.conv) } label: { ThreadRow(thread: t).contentShape(Rectangle()) }.buttonStyle(.plain)
                 case .group(let g):
-                    Button { openChannel(g.id, nil) } label: { PlaceLine(group: g).contentShape(Rectangle()) }.buttonStyle(.plain)
+                    Button { openChannel(g.id, nil) } label: { PlaceLine(group: g, subtitle: model.derive.appGroupEvent(g.id).map { "in " + $0.title }).contentShape(Rectangle()) }.buttonStyle(.plain)
                         .accessibilityIdentifier("messages-group-" + g.id)
                 }
             }

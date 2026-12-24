@@ -389,7 +389,9 @@ struct RootView: View {
                 }
             }
             // before Calendar and Contacts are ever opened: their counts, and Today's lines (not for guests)
-            .task { if !guest { await model.loadCohostInvites(); await model.loadRequests() } }
+            .task { if !guest { await model.loadCohostInvites(); await model.loadRequests(); await model.loadDirectoryCount() } }
+            // which event an application's or a hosts' group belongs to: their rows in Messages and Today
+            .task(id: model.myGroups.count) { if !guest { await model.refreshAppGroups() } }
             .environment(\.openConversation) { conv in push(ConvRoute(conv: conv)) }
         }
     }
@@ -853,7 +855,7 @@ struct RootView: View {
             DispatchQueue.main.asyncAfter(deadline: .now() + 2) { push(PlaceRoute.linked) }
         case "mentions": selection = .mentions
         case "requests", "requestopen", "requestundo", "requestaccepted", "requestfailed", "vouchwho", "requestthread", "requestlist": selection = .requests
-        case "directory", "membersagents", "memberssearch": selection = .members
+        case "directory", "membersagents", "memberssearch": if phone { model.tab = .contacts } else { selection = .members }
         case "settings":
             selection = .channel(generalId)
             DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { push(PlaceRoute.settings) }
