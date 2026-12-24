@@ -31,7 +31,7 @@ struct TicketRow: View {
                                 left.map { $0 == 0 ? "Full" : "\($0) left" }, t.members ? "Members only" : nil,
                                 t.closed && !price.priced ? "By application" : nil].compactMap { $0 }
                     if !bits.isEmpty { Text(bits.joined(separator: " · ")).font(.caption).foregroundStyle(.secondary) }
-                    if price.priced, price.onSale, let until = price.until {
+                    if price.priced, price.onSale, let until = price.lastMoment {
                         Text("This price until " + Date(timeIntervalSince1970: TimeInterval(until)).formatted(.dateTime.day().month(.abbreviated)))
                             .font(.caption).foregroundStyle(.secondary)
                     }

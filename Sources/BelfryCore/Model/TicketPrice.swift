@@ -16,6 +16,10 @@ public struct TicketPrice: Hashable, Sendable, Codable {
     public var vatIncluded = false
     /// When the current price ends, or the next one starts.
     public var until: Int?
+    /// A moment of the last day people pay this price. `until` is exclusive (now < until): a price
+    /// that ends on 1 January at 00:00 is on sale until 31 December, and says so (the lead,
+    /// 2026-12-24: the web said 1 January and a pass lost a day of sale). For every "until" shown.
+    public var lastMoment: Int? { until.map { $0 - 1 } }
     /// False: it has dated prices and none of them is now.
     public var onSale = true
     /// `can_pay` + `checkout_url` of `GET /events/<link>` (docs/sales.md §10): the page where this

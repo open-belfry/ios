@@ -60,3 +60,25 @@ final class TicketFormTests: XCTestCase {
         XCTAssertTrue(out.contains(["vat", "21"]))
     }
 }
+
+final class PriceEndTests: XCTestCase {
+    /// A price's end is exclusive: one that ends on 1 January at 00:00 is sold until 31 December,
+    /// and that is the day people read.
+    func testTheLastDayOfAPrice() throws {
+        var cal = Calendar(identifier: .gregorian)
+        cal.timeZone = try XCTUnwrap(TimeZone(identifier: "Europe/Brussels"))
+        let midnight = try XCTUnwrap(cal.date(from: DateComponents(year: 2027, month: 1, day: 1)))
+        let end = Int(midnight.timeIntervalSince1970)
+        let tags: [Tag] = [["price", "60", "EUR"], ["price_at", "45", "EUR", "", String(end)]]
+        // its last second still sells at that price
+        let p = TicketPrice.of(tags, now: end - 1)
+        XCTAssertEqual(p.amount, "45")
+        XCTAssertEqual(p.until, end, "the wire's own value is untouched")
+        let day = cal.dateComponents([.month, .day], from: Date(timeIntervalSince1970: TimeInterval(try XCTUnwrap(p.lastMoment))))
+        XCTAssertEqual([day.month, day.day], [12, 31])
+        // at midnight it is over
+        let next = TicketPrice.of(tags, now: end)
+        XCTAssertEqual(next.amount, "60")
+        XCTAssertNil(next.lastMoment)
+    }
+}
