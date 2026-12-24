@@ -87,13 +87,6 @@ public enum Meetings {
         m < 60 ? "\(m) min" : "\(m / 60) h" + (m % 60 == 0 ? "" : " \(m % 60)")
     }
 
-    /// The tags a meeting keeps on every version.
-    public static func keptTags(_ ev: NostrEvent) -> [Tag] {
-        ev.tags.filter { t in
-            (t.count >= 2 && t[0] == "t" && t[1] == "meeting") || t.first == "channel" || (t.count >= 4 && t[0] == "p" && t[3] == "invited")
-        }
-    }
-
     /// A new meeting from CHANNEL: its closed chat (ev-<d>, me as creator), the event, and the
     /// members invited put in the chat. Returns the drafts in order.
     public static func create(_ m: MeetingForm, channel: String, d: String, me: String, groupsRelay: String) -> [Draft] {

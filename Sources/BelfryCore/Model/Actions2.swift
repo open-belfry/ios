@@ -74,8 +74,9 @@ public struct TicketForm: Hashable, Sendable {
     /// A VAT rate in percent, "" = none stated (only written on a 3-letter currency).
     public var vat = ""
     public var vatIncluded = false
-    /// Tags this form does not edit, kept as they were (`price_at`).
-    public var kept: [Tag] = []
+    /// The ticket as it was: every tag this form does not show goes back as it is (`KeptTags`).
+    public var source: [Tag] = []
+    public var sourceContent: String?
     public init(id: String? = nil, title: String) { self.id = id; self.title = title }
 
     /// The form to edit an existing ticket type.
@@ -83,13 +84,20 @@ public struct TicketForm: Hashable, Sendable {
         self.init(id: t.id, title: t.title)
         summary = t.summary; quantity = t.quantity.map(String.init) ?? ""; closed = t.closed; prompt = t.prompt
         members = t.members; position = t.position
-        let tags = t.ev?.tags ?? []
+        readPrice(t.ev?.tags ?? [])
+        source = t.ev?.tags ?? []
+        sourceContent = t.ev?.content
+    }
+
+    /// Only the price as the form would show it (to see what changed).
+    init(source tags: [Tag]) { self.init(title: ""); readPrice(tags) }
+
+    private mutating func readPrice(_ tags: [Tag]) {
         if let p = tags.first(where: { $0.first == "price" }) {
             if p.count > 1 { price = p[1] }
             if p.count > 2, !p[2].isEmpty { currency = p[2] }
         }
         if let v = tags.first(where: { $0.first == "vat" }), v.count > 1 { vat = v[1]; vatIncluded = v.count > 2 && v[2] == "included" }
-        kept = tags.filter { $0.first == "price_at" }
     }
 
     /// The price as typed: nil = free; an amount that can't be read is `.invalid`.
@@ -438,6 +446,33 @@ public extension Actions {
     }
 }
 
+/// Saving a form over an event that exists (the lead, 2026-12-24: an editor that wrote only the tags
+/// it knew cut two events off the one they are part of, and off its discount codes). The form writes
+/// what it shows; every other tag goes back exactly as it was, in its order.
+enum KeptTags {
+    /// The tags of WAS the form does not write. MINE: one more it does write (by its value).
+    static func rest(_ was: [Tag], owned: Set<String>, mine: (Tag) -> Bool = { _ in false }) -> [Tag] {
+        var firsts = Set<String>()
+        return was.filter { t in
+            guard let name = t.first, name != "client" else { return false } // the outbox writes its own
+            if mine(t) { return false }
+            guard owned.contains(name) else { return true }
+            // a second place or picture: the form shows the first one only
+            if ["location", "image"].contains(name) { return !firsts.insert(name).inserted }
+            return false
+        }
+    }
+    /// NEW with KEPT after it, none twice. A tag whose value did not change is the old one, with the
+    /// parts after its value.
+    static func merge(_ new: [Tag], was: [Tag], kept: [Tag]) -> [Tag] {
+        var out = new.map { t in
+            was.first { $0.count > t.count && Array($0.prefix(t.count)) == t } ?? t
+        }
+        for t in kept where !out.contains(t) { out.append(t) }
+        return out
+    }
+}
+
 /// Belfry events (SPEC 19.18).
 public enum EventActions {
     static func versionTags(_ d: String, _ n: EventForm, groupsRelay: String, extra: [Tag] = []) -> (Int, [Tag]) {
@@ -485,11 +520,40 @@ public enum EventActions {
         return out
     }
 
-    /// A host's new version (rule B), and the group's name / picture when they changed.
+    /// A host's new version (rule B), and the group's name / picture when they changed. It changes
+    /// what the form shows and NOTHING else (`KeptTags`): the event it is part of (`a`), more links,
+    /// a meeting's own tags, whatever another client or a later version wrote.
     public static func edit(_ e: CalEvent, _ n: EventForm, group g: Group?, groupsRelay: String, more: [Tag] = []) -> [Draft] {
-        // a meeting's own tags stay on every version: what it is, where it was made, who is invited
-        let keep = Meetings.keptTags(e.ev)
-        let (kind, tags) = versionTags(e.d, n, groupsRelay: groupsRelay, extra: (e.status == .cancelled ? [["status", "cancelled"]] : []) + keep + more)
+        let was = e.ev.tags
+        var form = n
+        // the event stays in its own time zone: the form's is only the phone's (a host abroad)
+        if let tz = e.tz, !tz.isEmpty { form.tz = tz }
+        let (kind, written) = versionTags(e.d, form, groupsRelay: groupsRelay)
+        var tags = written
+        if let t = was.first(where: { $0.first == "end_tzid" }), let i = tags.firstIndex(where: { $0.first == "end_tzid" }) { tags[i] = t }
+        if e.status == .cancelled { tags.append(["status", "cancelled"]) }
+        var owned: Set<String> = ["d", "title", "h", "visibility", "start", "end", "D"]
+        if !n.allDay { owned.formUnion(["start_tzid", "end_tzid"]) }
+        // a value the form could not read (it showed an empty field) is not one the host removed
+        if e.location != nil || !n.location.jsTrim().isEmpty { owned.insert("location") }
+        if e.website != nil || !n.website.jsTrim().isEmpty { owned.insert("website") }
+        if e.cover != nil || !(n.cover ?? "").isEmpty { owned.insert("image") }
+        if e.slug != nil || !n.slug.isEmpty { owned.insert("slug") }
+        if n.visibility == e.visibility, let t = was.first(where: { $0.first == "visibility" }), let i = tags.firstIndex(where: { $0.first == "visibility" }) { tags[i] = t }
+        // the form shows one online link, the first: the others stay
+        let online = e.links.first
+        var linkSeen = false
+        let kept = KeptTags.rest(was, owned: owned) { t in
+            if t.first == "status" { return e.status == .cancelled || (t.count > 1 && t[1] == "cancelled") }
+            if t.first == "r", let online, t.count > 1, t[1] == online, !linkSeen { linkSeen = true; return true }
+            return false
+        }
+        // NIP-52's day tags follow the times, when the event had them
+        if !n.allDay, was.contains(where: { $0.first == "D" }) {
+            let first = n.start / 86400, last = max(first, (n.end ?? n.start) / 86400)
+            tags += (first...min(last, first + 60)).map { ["D", String($0)] }
+        }
+        tags = KeptTags.merge(tags, was: was, kept: kept + more)
         var out = [Draft(.main, kind: kind, content: n.description, tags: tags)]
         if let g, g.name != n.title.jsTrim() || (!(n.cover ?? "").isEmpty && g.picture != n.cover) {
             out.append(Draft(kind: 9002, tags: [["h", e.groupId], ["name", n.title.jsTrim()], ["about", g.about]] + ((n.cover ?? "").isEmpty ? [] : [["picture", n.cover!]])))
@@ -524,8 +588,29 @@ public enum EventActions {
                 tags.append(t.vatIncluded ? ["vat", v, "included"] : ["vat", v])
             }
         }
-        tags += t.kept.filter { $0.first == "price_at" }
-        return Draft(.main, kind: 30402, content: summary, tags: tags)
+        guard !t.source.isEmpty else { return Draft(.main, kind: 30402, content: summary, tags: tags) }
+        // an existing ticket: what the form does not show stays as it was (`requires`, `price_at`,
+        // anything newer), and so does a value it could not read
+        let was = t.source
+        func old(_ name: String) -> Tag? { was.first { $0.first == name } }
+        let before = TicketForm(source: was)
+        var owned: Set<String> = ["d", "h", "title", "position", "summary", "members", "closed"]
+        if t.closed || old("closed") != nil { owned.insert("prompt") }
+        if !q.isEmpty || Int(old("quantity")?.dropFirst().first ?? "").map({ $0 >= 0 }) == true { owned.insert("quantity") }
+        // the same price and VAT: the tags themselves, with any part this app does not know
+        if t.price == before.price, t.currency == before.currency, t.vat == before.vat, t.vatIncluded == before.vatIncluded {
+            tags.removeAll { $0.first == "price" || $0.first == "vat" }
+        } else {
+            owned.formUnion(["price", "vat"])
+        }
+        var eventSeen = false
+        let kept = KeptTags.rest(was, owned: owned) { x in
+            if x.first == "t" { return x.count > 1 && x[1] == "ticket" }
+            if x.first == "a", !eventSeen { eventSeen = true; return true } // its event, written above
+            return false
+        }
+        let same = summary == (old("summary")?.dropFirst().first ?? "").jsTrim()
+        return Draft(.main, kind: 30402, content: same ? t.sourceContent ?? summary : summary, tags: KeptTags.merge(tags, was: was, kept: kept))
     }
 
     /// Save a ticket type; a ticket that takes applications closes the event's group.

@@ -101,3 +101,94 @@ final class PriceEndTests: XCTestCase {
         XCTAssertTrue(code.contains("31 Dec") && code.contains("23:59"), code)
     }
 }
+
+/// The lead, 2026-12-24: the web's editor dropped the tag that says which event a day is part of,
+/// and with it the discount codes that cover it. Saving a form changes what it shows, nothing else.
+final class KeepsUnknownTagsTests: XCTestCase {
+    let me = String(repeating: "a", count: 64)
+    let start = 1_800_000_000
+
+    private func event(_ more: [Tag], drop: Set<String> = []) throws -> CalEvent {
+        let tags: [Tag] = [["d", "2027-day1"], ["title", "Day one"], ["h", "ev-2027-day1", "wss://g"], ["visibility", "public"],
+                           ["start", String(start)], ["start_tzid", "Europe/Brussels"], ["end", String(start + 3600)], ["end_tzid", "Europe/Brussels"],
+                           ["location", "The hall"], ["r", "https://meet.example/one"], ["website", "https://day.example"], ["slug", "day-one"]]
+        let ev = NostrEvent(id: String(repeating: "1", count: 64), pubkey: me, createdAt: 100, kind: 31923,
+                            tags: tags.filter { !drop.contains($0[0]) } + more, content: "About day one")
+        return try XCTUnwrap(Derive(events: [ev], me: me).calendar.first)
+    }
+    /// The form as the app fills it in from E.
+    private func form(_ e: CalEvent) -> EventForm {
+        var f = EventForm(title: e.title)
+        f.description = e.description; f.allDay = e.allDay; f.start = e.start; f.end = e.end
+        f.tz = "Asia/Tokyo" // the phone's, abroad
+        f.location = e.location ?? ""; f.online = e.links.first ?? ""; f.website = e.website ?? ""
+        f.visibility = e.visibility; f.slug = e.slug ?? ""; f.cover = e.cover
+        return f
+    }
+
+    func testAnEventKeepsWhatTheFormDoesNotShow() throws {
+        let unknown: [Tag] = [["a", "31923:\(me):2027-main", "wss://m", "part"], ["r", "https://second.example"], ["t", "kids"],
+                              ["ticket_note", "bring", "a", "cup"], ["website_page", "yes"], ["p", String(repeating: "b", count: 64), "", "speaker"], ["location", "Second hall"]]
+        let e = try event(unknown)
+        var f = form(e)
+        f.title = "Day one, renamed"
+        let v = try XCTUnwrap(EventActions.edit(e, f, group: nil, groupsRelay: "wss://g").first)
+        for t in unknown { XCTAssertTrue(v.tags.contains(t), "dropped: \(t)") }
+        XCTAssertTrue(v.tags.contains(["title", "Day one, renamed"]))
+        XCTAssertEqual(v.tags.filter { $0[0] == "title" }.count, 1)
+        // nothing twice, and nothing lost: the same tags but the title
+        XCTAssertEqual(Set(v.tags), Set(e.ev.tags.filter { $0[0] != "title" } + [["title", "Day one, renamed"]]))
+        XCTAssertEqual(v.tags.count, e.ev.tags.count)
+        // a second save, from the first one's result, changes nothing more
+        let again = NostrEvent(id: String(repeating: "2", count: 64), pubkey: me, createdAt: 200, kind: 31923, tags: v.tags, content: v.content)
+        let e2 = try XCTUnwrap(Derive(events: [again], me: me).calendar.first)
+        XCTAssertEqual(Set(try XCTUnwrap(EventActions.edit(e2, form(e2), group: nil, groupsRelay: "wss://g").first).tags), Set(v.tags))
+    }
+
+    func testAnEventStaysInItsTimeZone() throws {
+        let e = try event([])
+        let v = try XCTUnwrap(EventActions.edit(e, form(e), group: nil, groupsRelay: "wss://g").first)
+        XCTAssertTrue(v.tags.contains(["start_tzid", "Europe/Brussels"]), "moved to the phone's zone")
+        XCTAssertTrue(v.tags.contains(["end_tzid", "Europe/Brussels"]))
+        // one without a zone takes the phone's
+        let none = try event([], drop: ["start_tzid", "end_tzid"])
+        XCTAssertTrue(try XCTUnwrap(EventActions.edit(none, form(none), group: nil, groupsRelay: "wss://g").first).tags.contains(["start_tzid", "Asia/Tokyo"]))
+    }
+
+    func testWhatTheHostRemovesIsRemoved() throws {
+        let e = try event([["r", "https://second.example"], ["a", "31923:\(me):2027-main"]])
+        var f = form(e)
+        f.online = ""; f.location = ""; f.website = ""; f.end = nil
+        let v = try XCTUnwrap(EventActions.edit(e, f, group: nil, groupsRelay: "wss://g").first)
+        for name in ["location", "website", "end", "end_tzid"] { XCTAssertFalse(v.tags.contains { $0[0] == name }, "\(name) came back") }
+        XCTAssertEqual(v.tags.filter { $0[0] == "r" }, [["r", "https://second.example"]], "only the link it showed goes")
+        XCTAssertTrue(v.tags.contains(["a", "31923:\(me):2027-main"]))
+    }
+
+    func testATicketKeepsWhatTheFormDoesNotShow() {
+        let coord = "31923:\(me):2027-day1"
+        let tags: [Tag] = [["d", "2027-day1:pass"], ["a", coord, "wss://r"], ["h", "ev-2027-day1"], ["title", "Pass"], ["t", "ticket"], ["position", "1"],
+                           ["summary", "One day"], ["price", "60", "EUR", "week"], ["vat", "21", "included", "x"],
+                           ["price_at", "45", "EUR", "", "1800000000"], ["requires", "2027-main:pass", "any", "wss://m"], ["a", "31923:\(me):2027-main"], ["t", "kids"], ["later", "1", "2"]]
+        let ev = NostrEvent(pubkey: me, createdAt: 1, kind: 30402, tags: tags, content: "A longer text than the summary")
+        let t = Ticket(d: "2027-day1:pass", id: "pass", title: "Pass", summary: "One day", position: 1, ev: ev)
+        func save(_ f: TicketForm) -> Draft { EventActions.ticketDraft("2027-day1", coord: coord, group: "ev-2027-day1", f, mainRelay: "wss://r") }
+        var f = TicketForm(t)
+        f.title = "Day pass"
+        let out = save(f)
+        XCTAssertEqual(Set(out.tags), Set(tags.filter { $0[0] != "title" } + [["title", "Day pass"]]))
+        XCTAssertEqual(out.tags.count, tags.count)
+        XCTAssertEqual(out.content, "A longer text than the summary")
+        // a new price replaces the old one; the rest stays
+        f.price = "70"
+        let dearer = save(f).tags
+        XCTAssertEqual(dearer.filter { $0[0] == "price" }, [["price", "70", "EUR"]])
+        XCTAssertTrue(dearer.contains(["requires", "2027-main:pass", "any", "wss://m"]))
+        XCTAssertTrue(dearer.contains(["price_at", "45", "EUR", "", "1800000000"]))
+        // made free: no price, no VAT
+        f.price = ""
+        XCTAssertFalse(save(f).tags.contains { $0[0] == "price" || $0[0] == "vat" })
+        // a new ticket is written as before
+        XCTAssertEqual(save(TicketForm(id: "x", title: "New")).tags.map { $0[0] }, ["d", "a", "h", "title", "t", "position"])
+    }
+}

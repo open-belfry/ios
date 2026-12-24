@@ -366,6 +366,9 @@ show the sign-in's code screen / the older-belfry state with made-up values (not
 - NSLock is used from async functions in `Net/` and `DM/` (warnings "unavailable from asynchronous
   contexts" in Swift 5 mode, errors in Swift 6). Move SyncEngine / DirectMessages / Relay state
   into actors before switching the package to Swift 6 language mode.
+- A form over an event that exists writes only what it shows; every other tag goes back as it was
+  (`KeptTags`, SPEC 19.92). A new field in a form: add its tag to `owned`, and a case to
+  `KeepsUnknownTagsTests`. Never rebuild an event's tags from the ones this app knows.
 - Native first (Xavier, 2026-12-23). The filled button is `.buttonStyle(.brand)` = the system's
   borderedProminent with our colours; a round button over a picture or the menu is `.glassButton()`;
   a filter is a `FilterChip` (bordered, filled when picked). Never draw a button's shape by hand.

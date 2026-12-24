@@ -3312,6 +3312,12 @@ Vectors `forms.json` and `groupkeys.json` = open-belfry/chat faaa1c4, unchanged 
   - What an older build left queued there, settled when the app starts: a message with words (kinds 9, 10, 11, 12, 1111) stays as **Not sent** above that line with its text, "Copy text" and Discard, and is never tried again; everything else (seen marks, receipts, reactions) is dropped.
 - NOT yet: Approve / Decline / Mark paid from this screen (step 2); the hosts' key from an iPhone and writing in a thread or a hosts' group (step 3); reading a thread's sealed messages in the chat itself; `POST /events/<d>/apply` for a ticket that asks nothing; the check that an announcement's entries are exactly the members' devices (§5 check 3, members only).
 
+### 19.92 Saving a form keeps what it does not show (iOS, 2026-12-24; the lead)
+
+- Editing an event (31922 / 31923) or a ticket (30402) writes the fields of the form and puts back EVERY other tag as it was, in order: the event it is part of (`a`), further `r` links, a second `location`, `requires` (all its elements), `price_at`, anything unknown. A value the form could not read and left empty stays too. Only `client` is written anew. Before: an event lost everything but a meeting's own tags, a ticket everything but `price_at`.
+- The event keeps its own time zone; a host's phone abroad no longer replaces it. NIP-52's `D` tags follow the new times when the event had them.
+- Tests: `KeepsUnknownTagsTests`.
+
 ### 19.91 The system's tab bar, background snapshots, encryption at the moment of a send (iOS, 2026-12-23)
 
 - **Bar.** The system's `TabView`: Today · Calendar · Messages · Groups · Town (guests: Today, Calendar, Town). Counts: Messages (conversations with news), Groups (my groups with news), Calendar (invitations not seen); none on Town. A pushed screen covers it.
