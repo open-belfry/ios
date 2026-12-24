@@ -174,7 +174,7 @@ struct ProfileView: View {
 
     private func guestWords(_ g: Channel?, unsaved: Bool) -> String {
         var s = "Guest"
-        if let g, g.named { s += " in " + (g.isPod || g.isEvent || g.isProposal ? g.name : "#" + g.name) }
+        if let g, g.named { s += " in " + g.label }
         return s + (unsaved ? " (not saved)" : "")
     }
 
@@ -907,7 +907,7 @@ struct ActivityRow: View {
     }
     private var where_: String {
         guard !a.group.isEmpty, let g = model.group(a.group), g.named else { return "a group" }
-        return g.isPod || g.isEvent || g.isProposal ? g.name : "#" + g.name
+        return g.label
     }
     private var sub: String {
         let when = ReactorsWhen.text(a.at)

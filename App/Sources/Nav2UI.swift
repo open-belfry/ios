@@ -176,7 +176,7 @@ struct PinSection: View {
         // belfry's admins for everyone. The main channel says one line, with no control.
         Section {
             if id == generalId {
-                Text("Townsquare is always first in everyone's menu.").foregroundStyle(.secondary)
+                Text("Town square is always first in everyone's menu.").foregroundStyle(.secondary)
                     .accessibilityIdentifier("pin-always")
             } else {
                 Toggle(isOn: Binding(get: { mine }, set: { _ in toggleMine() })) {

@@ -65,9 +65,9 @@ struct MentionsView: View {
     }
 
     private func place(_ g: Channel?, _ h: String) -> String {
-        // a channel reads "#Townsquare"; a group, an event or a proposal by its name; never an id
+        // a channel reads "#garden", the default place "Town square"; a group, an event or a proposal by its name; never an id
         guard let g, g.named else { return BelfryCore.Group.neutral(h) }
-        return g.isPod || g.isEvent || g.isProposal ? g.name : "#" + g.name
+        return g.label
     }
 
     /// nostr:npub… as @Name, channel addresses as #name, no Markdown marks, one line.

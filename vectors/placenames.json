@@ -1,34 +1,49 @@
 {
- "about": "SPEC 19.31 on-brand names (display only; ids, mail aliases, links and wire values never change). display(id, name) = the name to show instead of the group's own NAME, or null to keep it. Since 2026-11-17 only general -> \"Townsquare\" (it was Square; events/proposals/website read Fairground/Assembly/Scriptorium until then and now show their own names). Shown only while the group's own name is still its default: empty, its id, or \"#\" + id, trimmed, any case. wire: what to write back for a shown name (the id; never the on-brand name). fixed_rows: the drawer's fixed rows of The town.",
+ "about": "SPEC 19.31 on-brand names (display only; ids, mail aliases, links and wire values never change). display(id, name) = the name to show instead of the group's own NAME, or null to keep it. Only general -> \"Town square\" (two words, MOD-1, since 2026-12-25; \"Townsquare\" before, \"Square\" before that). Shown only while the group's own name is still its default: empty, its id, \"#\" + id, or the older default \"Townsquare\" (with or without \"#\"), trimmed, any case. Any other name a community chose stays. wire: what to write back for a shown name (the id; never the on-brand name, nor the older one). fixed_rows: the fixed rows of The town.",
  "generated_by": "belfry-ios (hand-written from web places.ts PLACE_NAMES, 44df470, 2026-11-17)",
  "names": {
-  "general": "Townsquare"
+  "general": "Town square"
  },
  "display": [
   {
    "id": "general",
    "name": "general",
-   "expected": "Townsquare"
+   "expected": "Town square"
   },
   {
    "id": "general",
    "name": "",
-   "expected": "Townsquare"
+   "expected": "Town square"
   },
   {
    "id": "general",
    "name": "#general",
-   "expected": "Townsquare"
+   "expected": "Town square"
   },
   {
    "id": "general",
    "name": "  GENERAL ",
-   "expected": "Townsquare"
+   "expected": "Town square"
   },
   {
    "id": "general",
    "name": "#General",
-   "expected": "Townsquare"
+   "expected": "Town square"
+  },
+  {
+   "id": "general",
+   "name": "Townsquare",
+   "expected": "Town square"
+  },
+  {
+   "id": "general",
+   "name": "#townsquare",
+   "expected": "Town square"
+  },
+  {
+   "id": "general",
+   "name": " TOWNSQUARE ",
+   "expected": "Town square"
   },
   {
    "id": "general",
@@ -67,6 +82,11 @@
   },
   {
    "id": "garden-3f2a",
+   "name": "Townsquare",
+   "expected": null
+  },
+  {
+   "id": "garden-3f2a",
    "name": "garden-3f2a",
    "expected": null
   },
@@ -85,16 +105,21 @@
   {
    "id": "general",
    "name": "Town square",
-   "expected": "Town square"
+   "expected": "general"
   },
   {
    "id": "events",
    "name": "Fairground",
    "expected": "Fairground"
+  },
+  {
+   "id": "garden-3f2a",
+   "name": "Town square",
+   "expected": "Town square"
   }
  ],
  "fixed_rows": [
-  "Townsquare",
+  "Town square",
   "Members",
   "Charter"
  ]

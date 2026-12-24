@@ -224,7 +224,7 @@ struct TownDrawer: View {
                 }
             }
             Section {
-                Text("Read-only for guests. Members also have the Townsquare, every channel and Members.")
+                Text("Read-only for guests. Members also have the Town square, every channel and Members.")
                     .font(.footnote).foregroundStyle(.secondary)
                     .listRowBackground(Color.clear)
             }

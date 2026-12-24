@@ -1755,11 +1755,11 @@ Layout first (each client draws it its own way), then the parts other clients mu
   row **Today** opens Home; Home has the same ☰ and drawer. The drawer's header has a gear for
   Belfry settings (stewards); each category's header a ＋ for a new channel in it.
 - **On-brand names** (display only; ids, mail addresses, links and wire values never change):
-  `general` → "Townsquare", only while the group's own name is still its default (empty, its
+  `general` → "Town square" (two words since 2026-12-25; the older default "Townsquare" as the group's own name counts as the default too), only while the group's own name is still its default (empty, its
   id, or `#` + id, any case: a renamed channel keeps its name; `vectors/placenames.json`). Since
   2026-11-17 that is the only one: `events`, `proposals` and `website` show their own names (they
   read "Fairground", "Assembly", "Scriptorium", and `general` "Square", until then). Fixed rows of
-  the drawer: Townsquare, Members, Charter.
+  the drawer: Town square, Members, Charter.
 - **A belfry may have only `general`** (collective-belfry 784d1a4, 2026-11-17): a new belfry no
   longer gets `events`, `proposals` or `website` (`website` is made by the belfry the first time it
   posts its changelog there). Nothing may assume they exist: Create posts into the channel on
@@ -2593,7 +2593,7 @@ who has no main channel, keeps the channel they were in.
   names), Membership ("Stewards invite · stewards accept" as it is set), Channels each with a
   second line; "In the console": Mail, Website, Plugins and sales, Add people, opened in the
   browser at `belfry.<domain>` (`/plugins/email`, `/website`, `/plugins`, `/members/add`).
-- **Mentions**: titled "Mentions"; "New" then "Earlier"; a channel reads "#Townsquare"; a mention
+- **Mentions**: titled "Mentions"; "New" then "Earlier"; the default place reads "Town square"; a mention
   reads as the person's name, the viewer's own too (never "@You"); none: "Nothing new".
 - **Messages**: "Your address: <address>" on top; times "now", "12 min", "2 h", "Mon", "Nov 6";
   rows without a chevron; none: "No messages. Write to anyone in the town with the pen."

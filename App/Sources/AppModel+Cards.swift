@@ -75,7 +75,7 @@ extension AppModel {
         if let g = demoCards[id] { return .claimed(kind, group: g, title: derive.label(g), invite: AppModel.demoCardInvite(id)) }
         switch id {
         case "K7Q2MX", "T9PC4H": return .unclaimed(kind)
-        case "CXAWMS", "TPCHAT": return .claimed(kind, group: generalId, title: "Townsquare", invite: AppModel.demoCardInvite(id))
+        case "CXAWMS", "TPCHAT": return .claimed(kind, group: generalId, title: "Town square", invite: AppModel.demoCardInvite(id))
         case "RETRDX": return .retired(kind, title: "Sourdough starters")
         case "ARCH9V": return .archived(kind, title: "Book club")
         default: return .unknown
