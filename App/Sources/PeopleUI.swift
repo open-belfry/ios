@@ -680,6 +680,12 @@ struct AccountSheet: View {
         }
     }
 
+    private var connection: String {
+        if model.isDemo { return "Demo: nothing leaves this phone" }
+        if !model.online { return "Offline. What you write waits on this phone and goes out by itself." }
+        return model.engine?.relaysUp == true ? "Connected to \(model.config.name)" : "Connecting to \(model.config.name)…"
+    }
+
     private var content: some View {
         let _ = model.version
         let queued = (model.engine?.outboxItems() ?? []).shown
@@ -754,6 +760,10 @@ struct AccountSheet: View {
                         ActionRow(icon: "info.circle", title: "About Belfry", detail: "Version \(AboutScreen.version)")
                     }
                     .accessibilityIdentifier("me-about")
+                    // why a message stays on the clock (it was a mark in the old menu)
+                    ActionRow(icon: model.online ? "wifi" : "wifi.slash", title: "Connection", detail: connection)
+                        .accessibilityElement(children: .combine)
+                        .accessibilityIdentifier("me-connection")
                 }
                 Section {
                     Button(model.isDemo ? "Leave the demo" : "Sign out", role: .destructive) {

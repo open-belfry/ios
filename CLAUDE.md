@@ -18,6 +18,9 @@ a sheet is only for something short. There is no ☰, no drawer and no Groups ta
 below say about them is history. All channels (`PanesUI.swift`) is pushed from Town's top left;
 groups are among the conversations in Messages; accounts, Me and the belfry's settings are behind
 the face on Today. A list's search field is its first row (`ListSearchField`), never the bar's.
+Town (`TownUI.swift`): no chip picked (`selection == nil` on the phone) = `TownFeed`, every channel as
+one conversation, its field writes in the Town square; a chip = that channel's own `ChannelView` under
+`TownChips`. Only town channels are Town's root: groups and events are pushed or open in their place.
 
 ## Layout
 

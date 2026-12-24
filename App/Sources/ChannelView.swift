@@ -30,6 +30,8 @@ struct ChannelView: View {
     /// Pushed on the main stack (an archived group opened from its card or the Archived list):
     /// the back button instead of ☰.
     var pushed = false
+    /// In Town: the chips over the feed (no button top left then).
+    var townPick: ((String?) -> Void)? = nil
     @State private var openThreads = Set<String>()
     @State private var pull: PullLevel = .closed
     /// A screen of the channel pushed from its pull-down (Members, To-dos, Settings…).
@@ -290,6 +292,7 @@ struct ChannelView: View {
             .topBar {
                 if !embedded {
                 VStack(spacing: 0) {
+                    if let townPick { TownChips(on: id, pick: townPick) }
                     if locked { ArchivedBanner(id: id) }
                     // a message link whose message is deleted, unknown or not readable: until the feed is scrolled
                     if model.missingMessage == id { MissingMessageLine().onTapGesture { withAnimation { model.missingMessage = nil } } }
@@ -356,7 +359,7 @@ struct ChannelView: View {
                         if g != nil {
                             // who writes here, in place of the icon row (board messages/writing-channel)
                             WritingSwitch(center: model.typing, place: Typing.place(group: id, root: nil)) {
-                                ChannelHeaderLine(id: id, group: g, line: OneHeader.gap(leading: 1, trailing: 2) - 24 - (failedSettings.isEmpty ? 0 : 30))
+                                ChannelHeaderLine(id: id, group: g, line: OneHeader.gap(leading: townPick == nil ? 1 : 0, trailing: 2) - 24 - (failedSettings.isEmpty ? 0 : 30))
                             }
                         }
                     }
@@ -370,7 +373,7 @@ struct ChannelView: View {
                     .contentShape(Rectangle())
                     .onTapGesture { togglePull() }
                 }
-                .frame(width: OneHeader.gap(leading: 1, trailing: 2) - (failedSettings.isEmpty ? 0 : 30), alignment: .leading)
+                .frame(width: OneHeader.gap(leading: townPick == nil ? 1 : 0, trailing: 2) - (failedSettings.isEmpty ? 0 : 30), alignment: .leading)
                 .accessibilityElement(children: .combine)
                 .accessibilityAddTraits(.isButton)
                 .accessibilityIdentifier("channel-header")
@@ -390,7 +393,7 @@ struct ChannelView: View {
                 }
                 }
             }
-            if !pushed { ToolbarItem(placement: .topBarLeading) { AllChannelsButton() } }
+            if !pushed, townPick == nil { ToolbarItem(placement: .topBarLeading) { AllChannelsButton() } }
             ToolbarItemGroup(placement: .topBarTrailing) {
                 // the bell (one-shape/anatomy, Xavier 2026-11-22): off by default; on = every message
                 if let g, g.type == .channel || g.isPod, !locked, !model.guestReading, !model.derive.amGuest { BellButton(id: id) }
@@ -471,12 +474,13 @@ struct ChannelView: View {
     /// Townsquare"), "Message #name" for a channel, "Message <name>" for a group.
     func composerPlaceholder(_ g: Channel?) -> String {
         guard let g, g.named else { return "Message " + BelfryCore.Group.neutral(id) }
-        if PlaceNames.defaults[g.id] == g.name { return "Message the " + g.name }
+        if PlaceNames.defaults[g.id] == g.name { return townPick == nil ? "Message the " + g.name : "Message " + AppModel.townSquare }
         return "Message " + g.label
     }
 
     func titleText(_ g: Channel?) -> String {
         guard let g, g.named else { return BelfryCore.Group.kindTitle(id) }
+        if townPick != nil, PlaceNames.defaults[g.id] == g.name { return AppModel.townSquare }
         // the town's default places read as places (board iOS-Town: "Townsquare", not "#Townsquare")
         return g.label
     }

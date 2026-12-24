@@ -22,6 +22,9 @@ struct MessageRow: View {
     /// The message opened on its own screen (its thread): its action buttons show there, and a tap
     /// on it opens nothing (MSG-113).
     var opened = false
+    /// Its channel after the time (the town's feed, where every channel is); a tap picks it.
+    var place: String?
+    var onPlace: () -> Void = {}
     let onThread: () -> Void
     let onOpenThread: () -> Void
     let onReply: () -> Void
@@ -82,6 +85,10 @@ struct MessageRow: View {
                         Text(d.nameOver(m)).font(.subheadline.weight(.semibold)).lineLimit(1).onTapGesture { model.openProfile = m.pubkey }
                         AgentTag(pubkey: m.pubkey)
                         Text(Format.time(m.ev.createdAt)).font(.caption).foregroundStyle(.secondary)
+                        if let place {
+                            Button(action: onPlace) { Text(place).font(.caption).foregroundStyle(.secondary).lineLimit(1) }
+                                .buttonStyle(.plain).accessibilityHint("Shows this channel")
+                        }
                         // the ticks: the time and one mark on my own messages (no mark on activity lines)
                         if m.ev.pubkey == model.me, m.special == .none { ownMark(pending) }
                         if case .memberMail = m.special { Text("via e-mail").font(.caption2).foregroundStyle(.secondary) }

@@ -70,6 +70,9 @@ final class AppModel: ObservableObject {
     /// What is on screen (foreground notifications stay quiet for it).
     var visibleConversation: String?
     var visibleChannel: String?
+    /// The channels Town's feed shows now (empty: it isn't on screen): their rows are prepared off
+    /// the main thread too. Kept, not asked for: asking would build a snapshot on the main thread.
+    var townFeedChannels: [String] = []
     var messagesOpen = false
     /// A thread to open in its channel (a tapped thread-reply notification).
     @Published var openThread: ThreadRoute?
@@ -557,7 +560,7 @@ final class AppModel: ObservableObject {
     private func prepareNext() {
         guard let engine else { bumped(); return }
         let ev = engine.outboxVersion, data = engine.dataVersion, ctx = worldContext()
-        let channels = [visibleChannel].compactMap { $0 }, pins = myPins
+        let channels = townFeedChannels + [visibleChannel].compactMap { $0 }, pins = myPins
         // a frozen copy, and only when a job really starts
         let prev = line.building ? nil : cachedDerive.map { Derive(frozen: $0.2) }
         line.run({ Derive.prepared(events: engine.snapshot(), context: ctx, after: prev, channels: channels, pinsMine: pins) }, done: { [weak self] d in

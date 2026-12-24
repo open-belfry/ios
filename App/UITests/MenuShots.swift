@@ -638,6 +638,78 @@ final class MenuShots: XCTestCase {
         XCTAssertTrue(last.exists && last.isHittable, "the channel did not open on its newest message")
     }
 
+    /// Town's chips scroll sideways: until the one asked for can be tapped.
+    private func reachChip(_ app: XCUIApplication, _ id: String) {
+        let chip = app.descendants(matching: .any)[id].firstMatch
+        _ = chip.waitForExistence(timeout: 15)
+        let y = chip.frame.midY / app.frame.height
+        for _ in 0..<8 where !(chip.isHittable && chip.frame.maxX <= app.frame.width + 1) {
+            app.coordinate(withNormalizedOffset: CGVector(dx: 0.85, dy: y)).press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.25, dy: y)))
+            usleep(600_000)
+        }
+    }
+
+    /// Town: every channel as one conversation, its newest message and the field at the bottom; a
+    /// chip is that channel, tapped again it is All; the field says where it writes.
+    func testTownIsOneConversation() {
+        let app = launch("townall")
+        func any(_ id: String) -> XCUIElement { app.descendants(matching: .any)[id].firstMatch }
+        func field(_ words: String) -> XCUIElement { app.descendants(matching: .any).matching(NSPredicate(format: "placeholderValue == %@ OR label == %@", words, words)).firstMatch }
+        XCTAssertTrue(any("town-title").waitForExistence(timeout: 20), "Town has no title")
+        sleep(4)
+        shot("57a-town-all")
+        XCTAssertTrue(field("Message Town square").waitForExistence(timeout: 5), "the field does not say where it writes")
+        XCTAssertTrue(app.descendants(matching: .any).matching(identifier: "message-row").firstMatch.exists, "no message in Town")
+        reachChip(app, "town-chip-garden-3f2a")
+        any("town-chip-garden-3f2a").tap()
+        XCTAssertTrue(any("channel-header").waitForExistence(timeout: 8), "the chip did not show the channel")
+        sleep(1)
+        shot("57b-town-garden")
+        XCTAssertTrue(any("town-chip-garden-3f2a").exists, "the chips are gone")
+        reachChip(app, "town-chip-garden-3f2a")
+        any("town-chip-garden-3f2a").tap()
+        XCTAssertTrue(any("town-title").waitForExistence(timeout: 8), "the picked chip tapped again did not go back to All")
+        // a message opens its thread, and back is All again
+        let rows = app.descendants(matching: .any).matching(identifier: "message-row")
+        guard let row = hittable(rows, timeout: 10) else { return XCTFail("no message to open") }
+        row.coordinate(withNormalizedOffset: CGVector(dx: 0.6, dy: 0.8)).tap()
+        sleep(2)
+        shot("57c-town-thread")
+        XCTAssertFalse(any("town-title").exists && any("town-title").isHittable, "a tap on a message opened nothing")
+        app.navigationBars.buttons.firstMatch.tap()
+        XCTAssertTrue(any("town-title").waitForExistence(timeout: 8), "back did not return to Town")
+    }
+
+    /// The ways in that had no test: a guest's, someone logged in but no member yet, a category's ＋.
+    func testWaysInForGuestsAndNewcomers() {
+        var app = XCUIApplication()
+        app.launchArguments = ["-demo", "-guest", "home"]
+        app.launch()
+        XCTAssertTrue(app.buttons["guest-apply"].firstMatch.waitForExistence(timeout: 20), "a guest cannot apply")
+        app.buttons["guest-apply"].firstMatch.tap()
+        XCTAssertTrue(app.navigationBars["Become a member"].firstMatch.waitForExistence(timeout: 8), "Apply opened no form")
+        app.buttons["Cancel"].firstMatch.tap()
+        sleep(1)
+        shot("57d-guest-today")
+        app.tabBars.buttons["Town"].firstMatch.tap()
+        sleep(1)
+        shot("57e-guest-town")
+        reachChip(app, "all-channels")
+        app.descendants(matching: .any)["all-channels"].firstMatch.tap()
+        XCTAssertTrue(app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH %@", "channels-row-")).firstMatch.waitForExistence(timeout: 8), "a guest has no channel in All channels")
+        app.terminate()
+        app = launch("homedenied")
+        XCTAssertTrue(app.descendants(matching: .any)["almost-in"].firstMatch.waitForExistence(timeout: 15), "no Apply to join for someone who is not a member yet")
+        app.terminate()
+        app = launch("townall")
+        reachChip(app, "all-channels")
+        app.descendants(matching: .any)["all-channels"].firstMatch.tap()
+        let add = app.descendants(matching: .any)["channels-new-life"].firstMatch
+        XCTAssertTrue(add.waitForExistence(timeout: 8), "a category has no ＋")
+        add.tap()
+        XCTAssertTrue(app.navigationBars["New channel"].firstMatch.waitForExistence(timeout: 8), "a category's ＋ opened nothing")
+    }
+
     /// Every row of the old ☰ has another way in that is always there (panes version).
     func testEveryPlaceWithoutTheMenu() {
         func any(_ app: XCUIApplication, _ id: String) -> XCUIElement { app.descendants(matching: .any)[id].firstMatch }
@@ -648,6 +720,7 @@ final class MenuShots: XCTestCase {
         }
         var app = launch("town")
         XCTAssertTrue(any(app, "all-channels").waitForExistence(timeout: 15), "Town has no All channels")
+        reachChip(app, "all-channels")
         any(app, "all-channels").tap()
         for id in ["channels-search", "channels-contacts", "channels-charter", "channels-add", "channels-row-general"] {
             XCTAssertTrue(any(app, id).waitForExistence(timeout: 6), "All channels has no \(id)")

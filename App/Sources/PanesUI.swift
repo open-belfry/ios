@@ -66,6 +66,7 @@ struct AllChannelsScreen: View {
                         Spacer()
                         Button { hideKeyboard(); adding = c } label: { Image(systemName: "plus") }
                             .accessibilityLabel("New channel in \(c.name)")
+                            .accessibilityIdentifier("channels-new-" + c.id)
                     }
                 }
             }

@@ -43,7 +43,7 @@ private struct MemberHome: View {
         let news = model.newForMe()
         List {
             HomeDateTitle()
-            if model.access == .denied {
+            if model.access == .denied || model.launch.screen == "homedenied" {
                 Section {
                     Label("You’re logged in, but not a member of \(model.config.name) yet.", systemImage: "lock").font(.callout)
                     Button("Apply to join") { model.showAlmostIn = true }.accessibilityIdentifier("almost-in")

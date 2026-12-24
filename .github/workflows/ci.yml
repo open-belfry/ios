@@ -96,7 +96,7 @@ jobs:
         run: |
           set -o pipefail
           for try in 1 2 3; do
-            swift test -c release --filter "PerformanceTests|CarryTests|BurstTests" 2>&1 | tee speed.log | { grep -E "perf:|passed|failed|error" || true; } | tail -20 && exit 0
+            swift test -c release --filter "PerformanceTests|CarryTests|BurstTests|TownFeedTests" 2>&1 | tee speed.log | { grep -E "perf:|passed|failed|error" || true; } | tail -20 && exit 0
             echo "::warning::speed budgets missed on try $try"
           done
           exit 1

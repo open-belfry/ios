@@ -169,12 +169,30 @@ struct RootView: View {
             }
         }
         // a chat pushes over the place it was opened from (Home, Calendar, Groups)
-        if phone && model.tab != .town {
+        // a chat pushes over the place it was opened from; in Town a channel is its chip
+        if phone && (model.tab != .town || !isTownChannel(id)) {
             pushChat(id, message)
             return
         }
         focus = message.map { SearchTarget(channel: id, message: $0) }
         if selection == .channel(id) { path = NavigationPath() } else { selection = .channel(id) }
+    }
+
+    private func isTownChannel(_ id: String) -> Bool { Channel.typeOf(id) == .channel && !Derive.hiddenPlace(id) }
+
+    /// A channel or group from outside the app (a notification, a link, a group just joined): in
+    /// its own place. A channel is Town's chip, an event is in Calendar, a group in Messages.
+    private func showPlace(_ id: String, _ message: String? = nil) {
+        guard phone, !isTownChannel(id), !model.derive.amGuest, !model.guestReading else {
+            if phone { model.tab = .town }
+            focus = message.map { SearchTarget(channel: id, message: $0) }
+            if selection == .channel(id) { path = NavigationPath() } else { selection = .channel(id) }
+            return
+        }
+        let event = Channel.typeOf(id) == .event
+        if event { calendarPath = NavigationPath() } else { messagesPath = NavigationPath() }
+        model.tab = event ? .calendar : .messages
+        pushChat(id, message)
     }
 
     private var routed: some View {
@@ -201,22 +219,17 @@ struct RootView: View {
         }
         .onChange(of: model.tabReselected) { _, _ in current.wrappedValue = NavigationPath() }
         .onChange(of: model.townTapped) { _, _ in
-            if model.townTapOnTown, selection == .channel(generalId), path.isEmpty {
-                model.feedToEnd += 1
-            } else {
-                // Town stays built behind the other places: it still opens on the newest message
-                if selection != .channel(generalId) { selection = .channel(generalId) } else if path.isEmpty { model.feedToEnd += 1 }
-                path = NavigationPath()
-            }
+            // the place's root, on its newest message; the chip stays picked
+            if path.isEmpty { model.feedToEnd += 1 } else { path = NavigationPath() }
         }
         .onChange(of: model.tab) { _, t in
             if !model.isDemo { UserDefaults.standard.set(t.rawValue, forKey: AppModel.perAccount("belfry-last-tab")) }
         }
         .onChange(of: selection) { _, v in
-            if case .channel(let id) = v { model.townChannel = id }
+            if case .channel(let id) = v { model.townChannel = id } else if v == nil { model.townChannel = generalId }
             path = NavigationPath()
             // offline first: the next start opens here, from disk, before any network work
-            if let v, !model.isDemo { UserDefaults.standard.set(v.key, forKey: AppModel.perAccount("belfry-last-screen")) }
+            if v != nil || phone, !model.isDemo { UserDefaults.standard.set(v?.key ?? "", forKey: AppModel.perAccount("belfry-last-screen")) }
         }
         .onChange(of: model.messageAuthor) { _, pk in
             guard let pk else { return }
@@ -282,10 +295,8 @@ struct RootView: View {
 
     private func applyPush(_ p: PushOpen) {
         if let id = p.channel {
-            if phone { model.tab = .town }
-            focus = p.message.map { SearchTarget(channel: id, message: $0) }
             if let root = p.thread { model.openThread = ThreadRoute(group: id, root: root) }
-            if selection == .channel(id) { path = NavigationPath() } else { selection = .channel(id) }
+            showPlace(id, p.message)
         } else if let from = p.dmFrom {
             let conv = MailThreads.nostrConv(author: from, pTags: [], me: model.me)
             if phone {
@@ -320,8 +331,7 @@ struct RootView: View {
         .onChange(of: model.joinedChannel) { _, id in
             guard let id else { return }
             model.joinedChannel = nil
-            if phone { model.tab = .town }
-            selection = .channel(id)
+            showPlace(id)
         }
     }
 
@@ -343,7 +353,8 @@ struct RootView: View {
                 // iPhone: Town is a channel; the other screens of the old menu are pushed now
                 if phone, case .channel = selection {} else if phone { selection = nil }
             }
-            if selection == nil { selection = firstChannel() }
+            // iPhone: nothing picked = Town's All
+            if selection == nil, !phone { selection = firstChannel() }
             if !model.isDemo, let t = UserDefaults.standard.string(forKey: AppModel.perAccount("belfry-last-tab")).flatMap(AppTab.init(stored:)) {
                 model.tab = t
             }
@@ -362,7 +373,7 @@ struct RootView: View {
                 applyPush(p)
             }
         }
-        .onChange(of: model.version) { _, _ in if selection == nil { selection = firstChannel() } }
+        .onChange(of: model.version) { _, _ in if selection == nil, !phone { selection = firstChannel() } }
     }
 
     @ViewBuilder private var layout: some View {
@@ -408,7 +419,7 @@ struct RootView: View {
     /// Create → Message: the channel with the keyboard up.
     private func openFromCreate(_ id: String) {
         model.focusComposer = id
-        if phone && model.tab != .town { pushChat(id, nil) } else { selection = .channel(id) }
+        if phone && (model.tab != .town || !isTownChannel(id)) { pushChat(id, nil) } else { selection = .channel(id) }
     }
 
     private func checkWelcome() {
@@ -435,6 +446,8 @@ struct RootView: View {
                 // an event's group opens as the event (Your events in the drawer)
                 if Channel.typeOf(id) == .event, let e = model.derive.eventOfGroup(id), e.isNew {
                     EventScreen(key: e.coord, focus: focus?.channel == id ? focus?.message : nil, root: true).id(id + (focus?.channel == id ? focus?.message ?? "" : ""))
+                } else if phone, isTownChannel(id) {
+                    ChannelScreen(id: id, focus: focus?.channel == id ? focus?.message : nil, townPick: pickTown)
                 } else {
                     // the channel, or "This group has been deleted"
                     ChannelScreen(id: id, focus: focus?.channel == id ? focus?.message : nil)
@@ -447,6 +460,7 @@ struct RootView: View {
             case .settings: BelfrySettings(screen: true)
             case .archived: ArchivedScreen()
             case .charter: CharterView().toolbar { ToolbarItem(placement: .topBarLeading) { AllChannelsButton() } }
+            case nil where phone: TownFeed(pick: pickTown)
             case nil: ContentUnavailableView("Pick a channel", systemImage: "number", description: Text("Your community's channels are in the list."))
                     .toolbar { ToolbarItem(placement: .topBarLeading) { AllChannelsButton() } }
             }
@@ -473,7 +487,14 @@ struct RootView: View {
                       })
     }
 
-    /// Town's top left: every channel, pushed.
+    /// A chip of Town: a channel, or nil for All.
+    private func pickTown(_ id: String?) {
+        hideKeyboard()
+        focus = nil
+        selection = id.map { .channel($0) }
+    }
+
+    /// Every channel, pushed.
     private func openAllChannels() {
         hideKeyboard()
         path.append(PlaceRoute.allChannels)
@@ -488,7 +509,10 @@ struct RootView: View {
 
     private func applyLaunchScreen() {
         // screenshots: the earlier screens are Town's; the places of the bottom bar have their own
-        if model.launch.screen != nil { model.tab = .town }
+        if model.launch.screen != nil {
+            model.tab = .town
+            if phone, selection == nil { selection = .channel(generalId) }
+        }
         switch model.launch.guest {
         case "home": model.tab = .home
         case "calendar": model.tab = .calendar
@@ -533,6 +557,8 @@ struct RootView: View {
             model.tab = .home
             DispatchQueue.main.asyncAfter(deadline: .now() + 2) { model.createFirst = .message; model.showCreate = true }
         case "town": selection = .channel(generalId)
+        case "townall", "longfeedtown": selection = nil
+        case "homedenied": model.tab = .home
         case "towndrawer":
             selection = .channel(generalId)
             DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { openAllChannels() }

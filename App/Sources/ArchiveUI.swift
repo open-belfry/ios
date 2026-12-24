@@ -16,6 +16,8 @@ struct ChannelScreen: View {
     let id: String
     var focus: String?
     var pushed = false
+    /// Town's chips over the channel; nil elsewhere.
+    var townPick: ((String?) -> Void)? = nil
     var body: some View {
         let _ = model.version
         if model.derive.isDeleted(id) {
@@ -24,7 +26,7 @@ struct ChannelScreen: View {
             // a proposal's chat with the proposal at its top (round 6)
             ProposalScreen(id: id, focus: focus, pushed: pushed).id(id)
         } else {
-            ChannelView(id: id, focus: focus, pushed: pushed).id(id)
+            ChannelView(id: id, focus: focus, pushed: pushed, townPick: townPick).id(id)
         }
     }
 }
