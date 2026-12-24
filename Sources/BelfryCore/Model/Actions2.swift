@@ -450,11 +450,18 @@ public extension Actions {
 /// it knew cut two events off the one they are part of, and off its discount codes). The form writes
 /// what it shows; every other tag goes back exactly as it was, in its order.
 enum KeptTags {
+    /// About ONE save, never carried to the next version: `notify` (mail the people going) and
+    /// `changed` (what is new) would mail them again at every later edit (the lead, 2026-12-24);
+    /// `client` is written by the outbox.
+    static let thisSave: Set<String> = ["client", "notify", "changed"]
+    /// An existing event's tags for a new version of it. Every path that copies them starts here.
+    static func carried(_ was: [Tag]) -> [Tag] { was.filter { !thisSave.contains($0.first ?? "") } }
+
     /// The tags of WAS the form does not write. MINE: one more it does write (by its value).
     static func rest(_ was: [Tag], owned: Set<String>, mine: (Tag) -> Bool = { _ in false }) -> [Tag] {
         var firsts = Set<String>()
-        return was.filter { t in
-            guard let name = t.first, name != "client" else { return false } // the outbox writes its own
+        return carried(was).filter { t in
+            guard let name = t.first else { return false }
             if mine(t) { return false }
             guard owned.contains(name) else { return true }
             // a second place or picture: the form shows the first one only
@@ -563,7 +570,7 @@ public enum EventActions {
 
     /// Cancel (with a line to the guests) or reopen: a label in the group and a new version.
     public static func setStatus(_ e: CalEvent, _ status: EventStatus, reason: String = "") -> [Draft] {
-        let tags = e.ev.tags.filter { $0.first != "status" && $0.first != "client" }
+        let tags = KeptTags.carried(e.ev.tags).filter { $0.first != "status" }
         return [Draft(kind: 1985, content: reason.sliceUnits(500), tags: [["h", e.groupId], ["L", EventLinks.statusNS], ["l", status.rawValue, EventLinks.statusNS], ["a", e.coord]]),
                 Draft(.main, kind: e.ev.kind, content: e.ev.content, tags: status == .cancelled ? tags + [["status", "cancelled"]] : tags)]
     }

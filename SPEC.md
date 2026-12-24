@@ -3314,7 +3314,7 @@ Vectors `forms.json` and `groupkeys.json` = open-belfry/chat faaa1c4, unchanged 
 
 ### 19.92 Saving a form keeps what it does not show (iOS, 2026-12-24; the lead)
 
-- Editing an event (31922 / 31923) or a ticket (30402) writes the fields of the form and puts back EVERY other tag as it was, in order: the event it is part of (`a`), further `r` links, a second `location`, `requires` (all its elements), `price_at`, anything unknown. A value the form could not read and left empty stays too. Only `client` is written anew. Before: an event lost everything but a meeting's own tags, a ticket everything but `price_at`.
+- Editing an event (31922 / 31923) or a ticket (30402) writes the fields of the form and puts back EVERY other tag as it was, in order: the event it is part of (`a`), further `r` links, a second `location`, `requires` (all its elements), `price_at`, anything unknown. A value the form could not read and left empty stays too. Three tags are about ONE save and are never carried to the next version, in every path that makes one (edit, cancel, reopen, invite to a meeting, take someone off it): `notify`, `changed` (they would mail the people going again) and `client`. This app has no "Tell the N people going" yet, so it writes neither. Before: an event lost everything but a meeting's own tags, a ticket everything but `price_at`.
 - The event keeps its own time zone; a host's phone abroad no longer replaces it. NIP-52's `D` tags follow the new times when the event had them.
 - Tests: `KeepsUnknownTagsTests`.
 

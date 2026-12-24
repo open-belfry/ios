@@ -368,7 +368,7 @@ show the sign-in's code screen / the older-belfry state with made-up values (not
   into actors before switching the package to Swift 6 language mode.
 - A form over an event that exists writes only what it shows; every other tag goes back as it was
   (`KeptTags`, SPEC 19.92). A new field in a form: add its tag to `owned`, and a case to
-  `KeepsUnknownTagsTests`. Never rebuild an event's tags from the ones this app knows.
+  `KeepsUnknownTagsTests`. Never rebuild an event's tags from the ones this app knows, and never copy them raw: `KeptTags.carried` first (`notify` / `changed` belong to one save).
 - Native first (Xavier, 2026-12-23). The filled button is `.buttonStyle(.brand)` = the system's
   borderedProminent with our colours; a round button over a picture or the menu is `.glassButton()`;
   a filter is a `FilterChip` (bordered, filled when picked). Never draw a button's shape by hand.

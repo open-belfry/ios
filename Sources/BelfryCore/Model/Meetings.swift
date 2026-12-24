@@ -117,9 +117,9 @@ public enum Meetings {
         return out
     }
 
-    /// A new version of E with MORE tags (its other tags as they are; no client tag).
+    /// A new version of E with MORE tags (its other tags as they are, but those of one save: `KeptTags.carried`).
     public static func newVersion(_ e: CalEvent, more: [Tag]) -> Draft {
-        Draft(.main, kind: e.ev.kind, content: e.ev.content, tags: e.ev.tags.filter { $0.first != "client" } + more)
+        Draft(.main, kind: e.ev.kind, content: e.ev.content, tags: KeptTags.carried(e.ev.tags) + more)
     }
 
     /// How long before its start a meeting's check-in opens: at the start (Xavier's words, the
@@ -148,7 +148,7 @@ public enum Meetings {
         guard pubkey != e.creator, isHex64(pubkey) else { return [] }
         var out = [Draft(kind: 9001, tags: [["h", e.groupId], ["p", pubkey]])]
         if e.invited.contains(pubkey) {
-            let tags = e.ev.tags.filter { t in t.first != "client" && !(t.count >= 4 && t[0] == "p" && t[1] == pubkey && t[3] == "invited") }
+            let tags = KeptTags.carried(e.ev.tags).filter { t in !(t.count >= 4 && t[0] == "p" && t[1] == pubkey && t[3] == "invited") }
             out.append(Draft(.main, kind: e.ev.kind, content: e.ev.content, tags: tags))
         }
         return out

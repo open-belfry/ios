@@ -165,6 +165,55 @@ final class KeepsUnknownTagsTests: XCTestCase {
         XCTAssertTrue(v.tags.contains(["a", "31923:\(me):2027-main"]))
     }
 
+    /// `notify` and `changed` are about one save: carried over, every later version would mail the
+    /// people going again. One test per path that copies an event's tags.
+    private let once: [Tag] = [["notify", "1"], ["changed", "start"], ["changed", "location"], ["client", "web"]]
+    private let part: Tag = ["a", "31923:x:2027-main"]
+    private func saysNothing(_ d: Draft?, _ what: String, file: StaticString = #filePath, line: UInt = #line) {
+        guard let d else { return XCTFail("\(what): no new version", file: file, line: line) }
+        for t in d.tags { XCTAssertFalse(["notify", "changed", "client"].contains(t[0]), "\(what) carries \(t)", file: file, line: line) }
+        XCTAssertTrue(d.tags.contains(part), "\(what) dropped the main event", file: file, line: line)
+    }
+
+    func testAnEditMailsNobodyAgain() throws {
+        let e = try event(once + [part])
+        saysNothing(EventActions.edit(e, form(e), group: nil, groupsRelay: "wss://g").first, "an edit")
+        // said for this save: written once
+        let told = try XCTUnwrap(EventActions.edit(e, form(e), group: nil, groupsRelay: "wss://g", more: [["notify", "1"]]).first)
+        XCTAssertEqual(told.tags.filter { $0[0] == "notify" }, [["notify", "1"]])
+        XCTAssertFalse(told.tags.contains { $0[0] == "changed" })
+    }
+
+    func testCancellingMailsNobodyAgain() throws {
+        let v = EventActions.setStatus(try event(once + [part]), .cancelled).last
+        saysNothing(v, "cancelling")
+        XCTAssertEqual(v?.tags.contains(["status", "cancelled"]), true)
+    }
+
+    func testReopeningMailsNobodyAgain() throws {
+        let v = EventActions.setStatus(try event(once + [part, ["status", "cancelled"]]), .active).last
+        saysNothing(v, "reopening")
+        XCTAssertEqual(v?.tags.contains { $0[0] == "status" }, false)
+    }
+
+    func testInvitingToAMeetingMailsNobodyAgain() throws {
+        let ben = String(repeating: "b", count: 64), ana = String(repeating: "c", count: 64)
+        let e = try event(once + [part, ["t", "meeting"], ["p", ana, "", "invited"]])
+        let v = Meetings.invite(e, [ben]).last
+        saysNothing(v, "inviting")
+        XCTAssertEqual(v?.tags.contains(["p", ben, "", "invited"]), true)
+        XCTAssertEqual(v?.tags.contains(["p", ana, "", "invited"]), true)
+    }
+
+    func testTakingSomeoneOffAMeetingMailsNobodyAgain() throws {
+        let ben = String(repeating: "b", count: 64)
+        let e = try event(once + [part, ["t", "meeting"], ["p", ben, "", "invited"]])
+        let out = Meetings.remove(e, pubkey: ben)
+        XCTAssertEqual(out.map(\.kind), [9001, 31923])
+        saysNothing(out.last, "taking someone off")
+        XCTAssertEqual(out.last?.tags.contains(["p", ben, "", "invited"]), false)
+    }
+
     func testATicketKeepsWhatTheFormDoesNotShow() {
         let coord = "31923:\(me):2027-day1"
         let tags: [Tag] = [["d", "2027-day1:pass"], ["a", coord, "wss://r"], ["h", "ev-2027-day1"], ["title", "Pass"], ["t", "ticket"], ["position", "1"],
