@@ -48,7 +48,7 @@ struct AllChannelsScreen: View {
         let known = Dictionary(d.townChannels().filter { !d.isArchived($0.id) }.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
         Section {
             if let g = known[generalId] { row(g) }
-            NavigationLink(value: PlaceRoute.members) { place("person.2", PlaceNames.members, count: model.requestCount) }
+            NavigationLink(value: PlaceRoute.members) { place("person.2", PlaceNames.contacts, count: model.requestCount) }
                 .accessibilityIdentifier("channels-contacts")
             if d.charterGroup != nil || d.isCommunityAdmin {
                 NavigationLink(value: PlaceRoute.charter) { place("doc.text", "Charter", count: d.charterToAgree().count) }

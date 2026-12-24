@@ -42,7 +42,7 @@ struct MembersDirectory: View {
         .listStyle(.plain)
         .sectionIndex()
         .navigationDestination(isPresented: $pendingList) { PendingRequestsScreen() }
-        .navigationTitle(PlaceNames.members)
+        .navigationTitle(PlaceNames.contacts)
         .navigationBarTitleDisplayMode(.large)
         .scrollDismissesKeyboard(.immediately)
         .allChannelsItem()

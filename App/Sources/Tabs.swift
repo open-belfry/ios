@@ -26,7 +26,7 @@ enum AppTab: String, CaseIterable, Hashable {
         case .calendar: return "Calendar"
         case .messages: return "Messages"
         case .town: return "Town"
-        case .contacts: return PlaceNames.members
+        case .contacts: return PlaceNames.contacts
         }
     }
 
