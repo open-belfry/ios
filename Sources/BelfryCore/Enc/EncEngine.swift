@@ -414,6 +414,11 @@ public final class EncEngine: @unchecked Sendable {
         guard let c = engine.connection(.main) else { return false }
         return lock.withLock { listsRead[account].map { $0.conn == c && $0.at > first } ?? false }
     }
+    /// My lists read again: is DEVICE still on the current one? nil: they could not be read whole.
+    public func stillListed(_ device: String) async -> Bool? {
+        guard await readLists([me], timeout: 5), let c = chain(me), !c.gaps else { return nil }
+        return c.current.devices.contains(device)
+    }
     /// Read ACCOUNTS' lists whole on this connection; true when the read completed (after AUTH only).
     func readLists(_ accounts: [String], timeout: TimeInterval) async -> Bool {
         guard let b = belfry, !accounts.isEmpty, let conn = engine.connection(.main) else { return false }

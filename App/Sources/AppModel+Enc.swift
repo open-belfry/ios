@@ -243,9 +243,12 @@ extension AppModel {
                 do { try await api.revokeSession(s.bunkerPubkey) } catch { return "It could not be removed. Try again." }
             } else {
                 // a sign-in on the website, or one no list names: by its key; the belfry says when it knows none
-                do { try await api.revokeWebsite(a.id) } catch {
+                do { try await api.revokeWebsite(a.id) } catch let e as ApiError where e.status == 404 {
+                    // no session any more: the belfry takes such a key off the list by itself
+                    // (within 10 minutes); gone already, the card goes without a word
+                    if await enc.stillListed(a.id) == false { refreshSealed(); return nil }
                     return "It could not be removed: its session wasn’t found. Try again, or remove it in Me › Devices."
-                }
+                } catch { return "It could not be removed. Try again." }
             }
         }
         do { try enc.answer(d, "removed") } catch { return "It could not be removed. Try again." }

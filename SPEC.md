@@ -3319,7 +3319,7 @@ belfry.json `agents_run` (+ `agents_run_models`): the belfry holds these agents'
 ### 19.101 The card about a new device says what it is (ENC-112, Xavier, 2026-12-25)
 
 - `GET /me/sessions` also gives `website`: `[{client_pubkey, website, device, created_at, last_activity}]`, my sign-ins on the community's website. Such a key can stand on my encryption list: no card, no Share, never a key pack (`EncEngine.setWebsites`), and it is not named among the devices that can share. Devices and Who can read this show it as "Chrome on Mac, on example.org"; its trash is `POST /me/sessions/revoke {"client_pubkey"}`.
-- A key in neither list: nothing is shown until the belfry answered; then "A device this app can't name was added" with Remove only. It is asked for again after 1, 5 and then every 30 minutes, while something changes (`DeviceCard`).
+- A key in neither list: nothing is shown until the belfry answered; then "A device this app can't name was added" with Remove only. It is asked for again after 1, 5 and then every 30 minutes, while something changes (`DeviceCard`). Remove answered with 404: my lists are read again; the key gone from them, the card goes without an error, else "its session wasn't found" (the belfry takes a key without a session off within 10 minutes).
 - **An answered card goes.** Another device's answer (8575) takes the card away when it arrives. This device's own answer counts at once, also while it waits in the outbox: before, the card of a device that had asked stayed until the answer was out (`enc-answered-at`). Still as §7.7 is written: an answer counts only while the device that gave it is on the list.
 - Tests: `testAnAnsweredCardGoes`, `testNoPackForAWebsiteSignIn`, `testWebsiteSignIns`.
 

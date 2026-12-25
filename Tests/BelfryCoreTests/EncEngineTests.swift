@@ -219,6 +219,9 @@ final class EncEngineTests: XCTestCase {
         enc.takeEnvelopes()
         _ = e.add([try list("L3"), try list("L4"), try list("L5")], verify: true)
         let d3 = try XCTUnwrap(enc.addedDevices().first { $0.device == K["d3"]! })
+        // Remove on a key without a session: a read of the lists that fails is no "gone"
+        let listed = await enc.stillListed(d3.device)
+        XCTAssertNil(listed)
         enc.setWebsites([d3.device])
         do { try await enc.share(with: d3); XCTFail("shared with a website sign-in") } catch let h as EncEngine.Held { XCTAssertEqual(h, .noList(K["sam"]!)) }
         XCTAssertFalse(e.outboxItems().contains { $0.kind == Enc.pack || $0.kind == Enc.answer })
