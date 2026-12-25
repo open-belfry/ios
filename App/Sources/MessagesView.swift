@@ -469,6 +469,15 @@ struct ConversationView: View {
         }
     }
 
+    /// An empty conversation's line: a promise only when it holds.
+    static func emptyLine(_ r: BelfryConfig.Reads) -> String {
+        switch r {
+        case .theyAlone: return "No messages yet. Only you two can read them."
+        case .belfry: return "No messages yet. Your belfry can read what is written here."
+        case .unknown: return "No messages yet."
+        }
+    }
+
     /// The first message of each block of shared history (a block = one sharer's run of messages).
     static func blockStarts(_ list: [Dm]) -> Set<String> {
         var out = Set<String>()
@@ -575,7 +584,7 @@ struct ConversationView: View {
                         .accessibilityIdentifier("notes-hint")
                 } else if list.isEmpty, !locked {
                     Text(mail ? "A new e-mail to \(MailThreads.address(conv)): its subject names the thread. It goes out from \(model.dms?.myAddress ?? "your address here"); answers land in the thread."
-                         : outside ? "No messages yet. They travel through your belfry." : model.belfryReads(conv) != nil ? "No messages yet. Your belfry can read what you write here." : "No messages yet. Only you two can read them.")
+                         : outside ? "No messages yet. They travel through your belfry." : ConversationView.emptyLine(model.reads(conv)))
                         .font(.callout).foregroundStyle(.secondary).padding()
                 }
                 // format 3: where the messages from before encryption end (encrypted/not-before)

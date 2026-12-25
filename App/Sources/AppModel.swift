@@ -1127,6 +1127,7 @@ final class AppModel: ObservableObject {
                               reading: reader ? true : nil, guestChannel: reader ? generalId : nil)
         var cfg = BelfryConfig.defaults(domain: "demo.belfry.sh")
         cfg.name = "Riverside Commons"
+        cfg.reading = BelfryConfig.reading // as if read: who runs which agent is known
         // Sam administers the demo belfry (settings, roles, requests, the charter show); the reader is a guest
         // `-member`: the same demo as a plain member (no Belfry settings, no dragging)
         cfg.admins = launch.member ? [Demo.signer("ana").pubkey] : [(try! LocalSigner(secret: Demo.meSecret)).pubkey]

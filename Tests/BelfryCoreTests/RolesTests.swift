@@ -451,10 +451,18 @@ final class DirectoryTests: XCTestCase {
         ]])
         XCTAssertEqual(cfg.agentsRun, [a, b])
         XCTAssertEqual(cfg.agentsRunModels, [a: "Claude Haiku through OpenRouter"])
-        XCTAssertEqual(cfg.runs(among: [c, b]), b, "one of them is enough")
-        XCTAssertNil(cfg.runs(among: [c]))
+        let agent: (String) -> Bool = { $0 != c } // a and b are agents, c is a person
+        XCTAssertEqual(cfg.reads([c, b], isAgent: agent), .belfry(agent: b), "one of them is enough: a group too")
+        XCTAssertEqual(cfg.reads([c], isAgent: agent), .theyAlone)
         let none = BelfryConfig.from(domain: "example.org", document: ["agents": [a: c]])
         XCTAssertNil(none.agentsRun)
-        XCTAssertNil(none.runs(among: [a]), "a member's own agent is not run by the belfry")
+        XCTAssertEqual(none.reads([a], isAgent: agent), .theyAlone, "a member's own agent is not run by the belfry")
+        // belfry.json never read here, or read by a build that did not look: no promise with an agent
+        let never = BelfryConfig.defaults(domain: "example.org")
+        XCTAssertEqual(never.reads([a], isAgent: agent), .unknown)
+        XCTAssertEqual(never.reads([c], isAgent: agent), .theyAlone, "between people nothing changes")
+        var old = none
+        old.reading = 6
+        XCTAssertEqual(old.reads([c, a], isAgent: agent), .unknown)
     }
 }
