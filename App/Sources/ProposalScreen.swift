@@ -127,7 +127,7 @@ struct ProposalScreenBody: View {
                 }
             }
             .onChange(of: drag) { _, v in if v != 0 { folded = false } }
-            .onChange(of: revise || notify || search || place != nil) { _, open in if open { hideKeyboard() } }
+            .onChange(of: revise || notify || place != nil) { _, open in if open { hideKeyboard() } }
             .onAppear(perform: applyLaunch)
     }
 
