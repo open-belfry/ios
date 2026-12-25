@@ -76,7 +76,7 @@ public final class Relay: NSObject, @unchecked Sendable, URLSessionWebSocketDele
         cfg.timeoutIntervalForRequest = 86400
         let s = URLSession(configuration: cfg, delegate: self, delegateQueue: nil)
         let t = s.webSocketTask(with: u)
-        lock.lock(); session = s; task = t; opened = false; authEventId = nil; challengedFlag = false; waitsForChallenge = false; lastHeard = Date(); lock.unlock()
+        lock.lock(); session = s; task = t; opened = false; authEventId = nil; challengedFlag = false; waitsForChallenge = false; signIns = 0; lastHeard = Date(); lock.unlock()
         t.resume()
         receive(t)
         let key = UUID().uuidString
@@ -183,28 +183,42 @@ public final class Relay: NSObject, @unchecked Sendable, URLSessionWebSocketDele
         t?.send(.string(text)) { _ in }
     }
 
+    /// How often this connection was signed in: part of a subscription's id on the wire ("live-main~1"),
+    /// so an end that belongs to the question asked before the sign-in is never taken for the one
+    /// asked again after it (MSG-115). The owner sees only its own ids.
+    private var signIns = 0
+    private func wire(_ id: String, _ n: Int) -> String { n == 0 ? id : "\(id)~\(n)" }
+    private func wire(_ id: String) -> String { lock.lock(); defer { lock.unlock() }; return wire(id, signIns) }
+    /// The owner's id of WIRE, and whether it belongs to the newest question.
+    private func owner(_ wire: String) -> (id: String, current: Bool) {
+        let p = wire.split(separator: "~", maxSplits: 1).map(String.init)
+        let n = p.count == 2 ? Int(p[1]) ?? -1 : 0
+        lock.lock(); defer { lock.unlock() }
+        return (p.first ?? wire, n == signIns)
+    }
+
     public func subscribe(_ id: String, filters: [[String: Any]]) {
         lock.lock(); subs[id] = filters; lock.unlock()
-        send(["REQ", id] + filters)
+        send(["REQ", wire(id)] + filters)
     }
 
     public func unsubscribe(_ id: String) {
         lock.lock(); subs[id] = nil; lock.unlock()
-        send(["CLOSE", id])
+        send(["CLOSE", wire(id)])
     }
 
     private func resubscribe() {
-        lock.lock(); let all = subs; lock.unlock()
+        lock.lock(); let all = subs; let before = signIns; signIns += 1; lock.unlock()
         for id in all.keys.sorted() {
             guard let old = all[id] else { continue }
+            send(["CLOSE", wire(id, before)])
             let f = refilter?(id) ?? old
             if f.isEmpty {
                 lock.lock(); subs[id] = nil; lock.unlock()
-                send(["CLOSE", id])
                 continue
             }
             lock.lock(); if subs[id] != nil { subs[id] = f }; lock.unlock()
-            send(["REQ", id] + f)
+            send(["REQ", wire(id)] + f)
         }
     }
 
@@ -338,11 +352,13 @@ public final class Relay: NSObject, @unchecked Sendable, URLSessionWebSocketDele
             guard arr.count >= 3, let sub = arr[1] as? String, let obj = arr[2] as? [String: Any],
                   let ev = NostrEvent.from(object: obj) else { return }
             lock.lock(); let q = queries[sub]; lock.unlock()
-            if let q { q.add(ev) } else { onEvent?(sub, ev) }
+            if let q { q.add(ev) } else { onEvent?(owner(sub).id, ev) }
         case "EOSE":
             guard arr.count >= 2, let sub = arr[1] as? String else { return }
             lock.lock(); let q = queries[sub]; lock.unlock()
-            if let q { q.finish(eose: true) } else { onEOSE?(sub) }
+            if let q { q.finish(eose: true); return }
+            let o = owner(sub)
+            if o.current { onEOSE?(o.id) } // the end of a question asked before the sign-in ends nothing
         case "OK":
             guard arr.count >= 3, let id = arr[1] as? String else { return }
             let ok = (arr[2] as? Bool) ?? ((arr[2] as? NSNumber)?.boolValue ?? false)
@@ -374,8 +390,10 @@ public final class Relay: NSObject, @unchecked Sendable, URLSessionWebSocketDele
                 lock.lock(); let q = queries[sub]; lock.unlock()
                 q?.finish()
                 let reason = arr.count > 2 ? (arr[2] as? String ?? "") : ""
+                let o = q != nil ? (id: sub, current: true) : owner(sub)
+                guard o.current else { return } // one asked before the sign-in: it was asked again since
                 signInFirst(reason)
-                onClosed?(sub, reason)
+                onClosed?(o.id, reason)
             }
         case "AUTH":
             guard arr.count >= 2, let challenge = arr[1] as? String, let signer = authSigner else { return }

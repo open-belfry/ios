@@ -370,12 +370,17 @@ public final class EncEngine: @unchecked Sendable {
         let since = max(0, (engine.db.get("enc-caught-up", as: Int.self) ?? 0) - 3600)
         let started = Int(Date().timeIntervalSince1970), began = EncEngine.clock()
         let ps = lock.withLock { Array(Set([me] + partners + wanted)) }
-        guard let got = await engine.queryPaged(.main, [
-            ["kinds": [Enc.list], "authors": [b], "#p": ps],
-            ["kinds": [Enc.key, Enc.msg, Enc.pack, Enc.ask, Enc.answer], "#p": [me], "since": since],
-        ], timeout: 8, maxPages: 1000, total: 60) else { lock.withLock { caughtUpOn = nil }; return }
+        guard let got = await engine.queryPaged(.main, [["kinds": [Enc.list], "authors": [b], "#p": ps]], timeout: 8, maxPages: 1000, total: 60) else { lock.withLock { caughtUpOn = nil }; return }
         _ = engine.add(got)
         lock.withLock { for a in ps { listsRead[a] = (conn, began) } }
+        // a long one that breaks off goes on where it was (MSG-115)
+        let mine = me
+        guard await engine.readStream(.main, "enc", since: since, filters: { [["kinds": [Enc.key, Enc.msg, Enc.pack, Enc.ask, Enc.answer], "#p": [mine], "since": $0]] }) else {
+            lock.withLock { caughtUpOn = nil }
+            takeEnvelopes() // what did come is used
+            onKeys?()
+            return
+        }
         engine.db.set("enc-caught-up", started)
         takeEnvelopes()
         onKeys?()

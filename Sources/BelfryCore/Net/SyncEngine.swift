@@ -1243,12 +1243,12 @@ public final class SyncEngine: @unchecked Sendable {
 
     /// A read paged past the relay's cap (300 per answer; the web's queryPaged): each filter from the
     /// newest back, on an authenticated socket. Nil: any page failed, or past MAXPAGES / TOTAL.
-    public func queryPaged(_ t: Target, _ filters: [[String: Any]], timeout: TimeInterval = 8, maxPages: Int = 100, total: TimeInterval? = nil, each: (([NostrEvent]) -> Void)? = nil) async -> [NostrEvent]? {
+    public func queryPaged(_ t: Target, _ filters: [[String: Any]], timeout: TimeInterval = 8, maxPages: Int = 100, total: TimeInterval? = nil, from start: Int? = nil, each: (([NostrEvent]) -> Void)? = nil) async -> [NostrEvent]? {
         let page = 300
         let deadline = total.map { Date().addingTimeInterval($0) }
         var out = [String: NostrEvent]()
         for f in filters {
-            var until: Int?
+            var until = start
             var complete = false
             for _ in 0..<maxPages {
                 let left = deadline.map { $0.timeIntervalSinceNow } ?? timeout
@@ -1261,12 +1261,10 @@ public final class SyncEngine: @unchecked Sendable {
                 for e in fresh { out[e.id] = e }
                 if !fresh.isEmpty { each?(fresh) }
                 let oldest = got.map(\.createdAt).min() ?? 0
-                if fresh.isEmpty {
-                    if got.count >= page, oldest > 0, got.allSatisfy({ $0.createdAt == oldest }) { until = oldest - 1; continue }
-                    complete = true
-                    break
-                }
-                until = oldest
+                if got.isEmpty { complete = true; break }
+                // the same second is asked once more (several events can share it), then stepped over
+                until = fresh.isEmpty ? oldest - 1 : oldest
+                if let u = until, u < (f["since"] as? Int ?? 0) { complete = true; break } // nothing left to ask
             }
             if !complete { return nil }
         }
@@ -1486,10 +1484,39 @@ public final class SyncEngine: @unchecked Sendable {
     static let catchUpPages = 2000
     private static let privateMarks = "caught-up-private"
 
-    /// The channels, or the community relay's events, profiles and old-format messages. No mark: from the
-    /// beginning, once (MSG-115).
-    func catchUpFilters(_ t: Target, mark: Int?) -> [[String: Any]] {
-        let since = mark.map { max(0, $0 - 3600) } ?? 0
+    /// A long read that broke off: what it covers down from (TOP), and per filter how far down it came
+    /// (-1: to its end). Kept over restarts.
+    private struct Rest: Codable { var top: Int; var down: [Int: Int] }
+
+    /// Reads the stream KEY whole from SINCE to now: the newest page first, each page stored as it comes.
+    /// One that breaks off goes on where it was; first comes what is new since it began. True when every
+    /// part ended with the relay's own end: only then may the caller move the stream's mark.
+    func readStream(_ t: Target, _ key: String, since: Int, filters: (_ since: Int) -> [[String: Any]]) async -> Bool {
+        let restKey = "catch-up-rest-" + key, started = Int.now
+        var rest = db.get(restKey, as: Rest.self) ?? Rest(top: started, down: [:])
+        if !rest.down.isEmpty {
+            guard await queryPaged(t, filters(max(0, rest.top - 3600)), timeout: 15, maxPages: SyncEngine.catchUpPages, each: { [weak self] in _ = self?.add($0) }) != nil else { return false }
+            rest.top = started
+            db.set(restKey, rest)
+        }
+        for (i, f) in filters(since).enumerated() where rest.down[i] != -1 {
+            var down = rest.down
+            let got = await queryPaged(t, [f], timeout: 15, maxPages: SyncEngine.catchUpPages, from: rest.down[i]) { [weak self] page in
+                guard let self else { return }
+                self.add(page)
+                if let oldest = page.map(\.createdAt).min() { down[i] = min(down[i] ?? Int.max, oldest) }
+                self.db.set(restKey, Rest(top: rest.top, down: down))
+            }
+            guard got != nil else { return false }
+            rest.down[i] = -1
+            db.set(restKey, rest)
+        }
+        db.remove(restKey)
+        return true
+    }
+
+    /// The channels, or the community relay's events, profiles and old-format messages.
+    func catchUpFilters(_ t: Target, since: Int) -> [[String: Any]] {
         if t == .groups { return [["kinds": SyncEngine.kindsGroups, "since": since]] }
         return [
             ["kinds": SyncEngine.kindsMain, "since": since],
@@ -1506,9 +1533,9 @@ public final class SyncEngine: @unchecked Sendable {
               lock.withLock({ () -> Bool in if caughtUpOn[t] == conn { return false }; caughtUpOn[t] = conn; return true }) else { return }
         let started = Int.now
         let mark = db.get(SyncEngine.caughtUpKey(t), as: Int.self)
-        let got = await queryPaged(t, catchUpFilters(t, mark: mark), timeout: 15, maxPages: SyncEngine.catchUpPages) { [weak self] page in _ = self?.add(page) }
-        if got != nil { setMark(t, mark, started: started) }
-        var whole = got != nil
+        // no mark: from the beginning, once (MSG-115)
+        var whole = await readStream(t, t.rawValue, since: mark.map { max(0, $0 - 3600) } ?? 0) { self.catchUpFilters(t, since: $0) }
+        if whole { setMark(t, mark, started: started) }
         if t == .groups {
             let history = await payHistory(), secret = await catchUpPrivate()
             whole = whole && history && secret
@@ -1544,20 +1571,21 @@ public final class SyncEngine: @unchecked Sendable {
         if todo.isEmpty { return true }
         let started = Int.now
         let marks = db.get(SyncEngine.privateMarks, as: [String: Int].self) ?? [:]
-        let known = todo.filter { marks[$0] != nil }, new = todo.filter { marks[$0] == nil }
-        var fs = [[String: Any]]()
-        if let from = known.compactMap({ marks[$0] }).min() { fs.append(["kinds": kinds, "#h": known, "since": max(0, from - 3600)]) }
-        if !new.isEmpty { fs.append(["kinds": kinds, "#h": new]) }
-        guard await queryPaged(.groups, fs, timeout: 15, maxPages: SyncEngine.catchUpPages, each: { [weak self] page in _ = self?.add(page) }) != nil else {
-            lock.withLock { for id in todo where privateDone[id] == conn { privateDone[id] = nil } }
-            return false
-        }
-        // the newest one held of these kinds, or the start: never past either
-        let held = latestEncForGroups()
-        marksLock.withLock {
-            var now = db.get(SyncEngine.privateMarks, as: [String: Int].self) ?? [:]
-            for id in todo { now[id] = max(now[id] ?? 0, held > 0 ? min(started, held) : 0) }
-            db.set(SyncEngine.privateMarks, now)
+        // each group is a stream of its own, so one that breaks off costs the others nothing
+        for id in todo {
+            let mark = marks[id]
+            let whole = await readStream(.groups, "private-" + id, since: mark.map { max(0, $0 - 3600) } ?? 0) { [["kinds": kinds, "#h": [id], "since": $0]] }
+            guard whole else {
+                lock.withLock { for id in todo where privateDone[id] == conn { privateDone[id] = nil } }
+                return false
+            }
+            // the newest one held of these kinds, or the start: never past either
+            let held = latestEncForGroups()
+            marksLock.withLock {
+                var now = db.get(SyncEngine.privateMarks, as: [String: Int].self) ?? [:]
+                now[id] = max(now[id] ?? 0, held > 0 ? min(started, held) : 0)
+                db.set(SyncEngine.privateMarks, now)
+            }
         }
         return true
     }

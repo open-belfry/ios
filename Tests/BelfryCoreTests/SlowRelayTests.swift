@@ -14,6 +14,8 @@ final class SlowRelayTests: XCTestCase {
         /// Paged questions ("until" in them) after which the connection breaks (nil: never).
         var breakAtPage: Int?
         private var pages = 0
+        /// The "until" of every question that had one and no older than an hour's `since`.
+        private(set) var untils = [Int]()
         init(_ events: [NostrEvent]) { self.events = events.sorted { $0.createdAt > $1.createdAt } }
 
         func relay() -> Relay {
@@ -28,7 +30,7 @@ final class SlowRelayTests: XCTestCase {
                     guard let sub = a[1] as? String else { return }
                     let fs = a.dropFirst(2).compactMap { $0 as? [String: Any] }
                     if fs.contains(where: { $0["until"] != nil }) {
-                        let breaks = self.lock.withLock { () -> Bool in self.pages += 1; return self.breakAtPage.map { self.pages >= $0 } ?? false }
+                        let breaks = self.lock.withLock { () -> Bool in self.pages += 1; for f in fs { if let u = f["until"] as? Int, (f["since"] as? Int ?? 0) == 0 { self.untils.append(u) } }; return self.breakAtPage.map { self.pages >= $0 } ?? false }
                         if breaks { self.later(0) { r.dropForTest() }; return }
                     }
                     self.later(self.delay) {
@@ -124,6 +126,26 @@ final class SlowRelayTests: XCTestCase {
         let moved = try await until(5) { (db.get(SyncEngine.caughtUpKey(.groups), as: Int.self) ?? 0) > old }
         XCTAssertTrue(moved)
         XCTAssertLessThanOrEqual(db.get(SyncEngine.caughtUpKey(.groups), as: Int.self) ?? 0, now, "past what is held")
+    }
+
+    /// The first read from the beginning goes on where it broke off: the newest first, and no page twice.
+    func testALongFirstReadGoesOnWhereItBrokeOff() async throws {
+        let me = try LocalSigner(secret: Keys.generateSecret()), db = try Database.memory()
+        let all = try messages(40, by: me, every: 86400)
+        let cut = FakeRelay(all), whole = FakeRelay(all)
+        cut.cap = 5; whole.cap = 5
+        cut.breakAtPage = 5
+        final class Turn: @unchecked Sendable { let lock = NSLock(); var n = 0; func next() -> Int { lock.withLock { n += 1; return n } } }
+        let turn = Turn()
+        let e = engine({ _ in turn.next() == 1 ? cut : whole }, db: db, me)
+        defer { e.stop() }
+        await e.connect(.groups)
+        let got = try await until(20) { db.get(SyncEngine.caughtUpKey(.groups), as: Int.self) != nil }
+        XCTAssertTrue(got, "never finished")
+        XCTAssertEqual(e.snapshot().filter { $0.kind == 9 && $0.content.hasPrefix("m") }.count, all.count)
+        // below where the first connection came to, never above it again (but for what is new since)
+        let first = whole.lock.withLock { whole.untils }.first ?? Int.max
+        XCTAssertLessThan(first, all[10].createdAt, "it started over")
     }
 
     /// A private group known only after the channels' catch-up has its own mark: read from the beginning,

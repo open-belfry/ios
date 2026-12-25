@@ -36,7 +36,7 @@ final class LateAuthTests: XCTestCase {
         r.receiveForTest("[\"OK\",\"\(id)\",true,\"\"]")
         XCTAssertTrue(r.authed)
         // the subscription is sent again, from 0: older members-only events come too
-        let reqs = frames.all.filter { $0.hasPrefix("[\"REQ\",\"live-groups\"") }
+        let reqs = frames.all.filter { $0.hasPrefix("[\"REQ\",\"live-groups") }
         XCTAssertEqual(reqs.count, 2)
         XCTAssertTrue(reqs[0].contains("\"since\""))
         XCTAssertFalse(reqs[1].contains("\"since\""), "after AUTH: no since")
@@ -109,12 +109,14 @@ final class LateAuthTests: XCTestCase {
             else { try await Task.sleep(nanoseconds: 20_000_000) }
         }
         r.receiveForTest("[\"OK\",\"\(try XCTUnwrap(authId))\",true,\"\"]")
-        let reqs = frames.all.filter { $0.hasPrefix("[\"REQ\",\"live-groups\"") }
+        let reqs = frames.all.filter { $0.hasPrefix("[\"REQ\",\"live-groups") }
         XCTAssertEqual(reqs.count, 2)
         // the main filter of the REQ after AUTH asks from 0
         let again = try XCTUnwrap(JSON.parse(reqs[1]) as? [Any])
         XCTAssertEqual((again[2] as? [String: Any])?["since"] as? Int, 0)
         r.receiveForTest(#"["EOSE","live-groups"]"#)
+        XCTAssertEqual(answers, 0, "the end of the question asked before the sign-in, come late")
+        r.receiveForTest(#"["EOSE","live-groups~1"]"#)
         XCTAssertEqual(answers, 1, "the answer after AUTH is the relay's")
         // a reconnect later in the same run: that answer made `since` safe, nothing is replayed from 0
         let r2 = Relay(url: "wss://groups-relay.example.org")
