@@ -29,6 +29,9 @@ struct MessageRow: View {
     var onTopic: (String) -> Void = { _ in }
     @Environment(\.messageMenu) private var menu
     @State private var tapped = 0
+    /// Where the face and the name are in the row (a reference: writing it
+    /// never redraws).
+    @State private var zones = TapZones()
 
     /// My message's mark after its time: clock / ! while it is not out, else ✓ (the receipts come next).
     @ViewBuilder private func ownMark(_ p: OutboxItem?) -> some View {
@@ -74,12 +77,12 @@ struct MessageRow: View {
         let pending = model.pending(m.id)
         return HStack(alignment: .top, spacing: 10) {
             if first {
-                Avatar(pubkey: m.pubkey, size: 36).onTapGesture { model.openProfile = m.pubkey }
+                Avatar(pubkey: m.pubkey, size: 36).tapZone(.person, zones)
             } else { Color.clear.frame(width: 36, height: 1) }
             VStack(alignment: .leading, spacing: 4) {
                 if first {
                     HStack(alignment: .firstTextBaseline, spacing: 6) {
-                        Text(d.nameOver(m)).font(.subheadline.weight(.semibold)).lineLimit(1).onTapGesture { model.openProfile = m.pubkey }
+                        Text(d.nameOver(m)).font(.subheadline.weight(.semibold)).lineLimit(1).tapZone(.person, zones)
                         AgentTag(pubkey: m.pubkey)
                         Text(Format.time(m.ev.createdAt)).font(.caption).foregroundStyle(.secondary)
                         // the ticks: the time and one mark on my own messages (no mark on activity lines)
@@ -160,13 +163,46 @@ struct MessageRow: View {
         // MSG-113: a tap anywhere on a message opens it, to answer or to act. Links, mentions,
         // pictures, cards, reactions and Show more are controls of their own and keep their tap;
         // the system tells a tap from the end of a scroll and from the long press (the menu).
-        .onTapGesture { if !opened, pending == nil { onOpenThread() } }
+        // ONE gesture for the row, by where the finger was: with a gesture of their own the small
+        // name took taps meant for the words under them (a profile opened instead
+        // of the thread, 2026-12-25; a hold near the name did it on 19 Nov).
+        .coordinateSpace(name: TapZones.space)
+        .gesture(SpatialTapGesture(coordinateSpace: .named(TapZones.space)).onEnded { tap in
+            switch first ? zones.at(tap.location) : nil {
+            case .person?: model.openProfile = m.pubkey
+            case nil: if !opened, pending == nil { onOpenThread() }
+            }
+        })
         .accessibilityElement(children: .combine)
+        .accessibilityAction(named: "Open the profile") { model.openProfile = m.pubkey }
         .accessibilityAction(named: "Open") { if !opened, pending == nil { onOpenThread() } }
         .messageMenu(m, group: group, handlers: menu, guest: model.guestReading || model.locked(group), hold: onHold)
         .accessibilityIdentifier("message-row")
         .accessibilityHint("Touch and hold for actions")
     }
+}
+
+/// The parts of a message's row that do something else than open it, by their exact frames.
+@MainActor final class TapZones {
+    enum Zone { case person }
+    static let space = "message-row"
+    private var frames = [String: (zone: Zone, frame: CGRect)]()
+    func set(_ key: String, _ zone: Zone, _ frame: CGRect) { frames[key] = (zone, frame) }
+    /// The zone P is in, no wider than what is drawn.
+    func at(_ p: CGPoint) -> Zone? { frames.values.first { $0.frame.contains(p) }?.zone }
+}
+
+private struct TapZoneFrame: ViewModifier {
+    let zone: TapZones.Zone
+    let zones: TapZones
+    @State private var key = UUID().uuidString
+    func body(content: Content) -> some View {
+        content.onGeometryChange(for: CGRect.self) { $0.frame(in: .named(TapZones.space)) } action: { zones.set(key, zone, $0) }
+    }
+}
+
+private extension View {
+    func tapZone(_ zone: TapZones.Zone, _ zones: TapZones) -> some View { modifier(TapZoneFrame(zone: zone, zones: zones)) }
 }
 
 /// Next to an agent's name wherever it writes (web 683c974): "<member>'s agent" or "Agent".
