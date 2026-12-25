@@ -118,7 +118,7 @@ struct ConvWhoScreen: View {
     var body: some View {
         SwiftUI.Group {
             switch model.reads(conv) {
-            case .belfry(let agent): LockPathSheet(kind: model.agentLock(agent), pushed: true)
+            case .belfry(let agent): LockPathSheet(kind: model.agentLock(agent, others: MailThreads.peers(conv).filter { $0 != model.me }.count), pushed: true)
             case .theyAlone: LockPathSheet(kind: .e2e, who: conv, pushed: true)
             case .unknown: EncryptionScreen(conv: conv)
             }
@@ -271,7 +271,7 @@ struct ChannelWhoScreen: View {
         let r = model.channelRead(id)
         SwiftUI.Group {
             switch r?.reads {
-            case .belfry(let agent)?: LockPathSheet(kind: model.agentLock(agent), pushed: true)
+            case .belfry(let agent)?: LockPathSheet(kind: model.agentLock(agent, others: max(2, (model.group(id)?.members.count ?? 1) - 1)), pushed: true)
             case .theyAlone?: LockPathSheet(kind: .e2e, pushed: true)
             default: lines(r)
             }

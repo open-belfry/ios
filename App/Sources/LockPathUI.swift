@@ -16,7 +16,7 @@ enum LockPath {
         /// An e-mail thread in a channel (#contact…): the team's devices.
         case channelMail(channel: String)
         /// With an agent the belfry runs (docs/belfry-agents.md §13): it reads the conversation.
-        case agent(name: String, model: String?)
+        case agent(name: String, model: String?, many: Bool)
         /// Between members (end-to-end).
         case e2e
     }
@@ -28,7 +28,7 @@ enum LockPath {
         return n.lowercased().hasSuffix("belfry") ? n : n + " Belfry"
     }
 
-    enum Reads { case cannot, can, passes }
+    enum Reads { case cannot, can, passes, toAnswer }
 
     struct Stop: Identifiable {
         let id: String
@@ -76,15 +76,17 @@ enum LockPath {
                 Stop(id: "team", icon: "laptopcomputer.and.iphone", title: "Your team’s devices"),
             ], stretches: ["Usually encrypted", "Encrypted"],
             line: "Like any e-mail, it’s not end-to-end encrypted.", second: "Comments for the team never leave the belfry.")
-        case .agent(let name, let model):
-            // the readers: me, the agent by its own name (its model under it), the belfry
-            return Drawing(title: "Through your belfry", e2e: false, stops: [
-                Stop(id: "mine", icon: "laptopcomputer.and.iphone", title: "Your devices"),
-                Stop(id: "belfry", icon: "bell", title: belfry, key: "Holds the agent’s key.",
-                     sub: "Opens it and sends it to the agent’s model.", reads: .can, lit: true),
-                Stop(id: "agent", icon: "sparkles", title: name, sub: model, reads: .can),
-            ], stretches: ["Encrypted", "Sent over HTTPS"],
-            line: "A conversation with an agent your belfry runs isn’t end-to-end encrypted.", second: "Messages between members are.")
+        case .agent(let name, let model, let many):
+            // the readers: the people, the belfry, the agent by its own name (its model under it),
+            // never the provider (docs/panes.md, MSG-110); MANY: a group
+            return Drawing(title: "Your belfry can read this", e2e: false, stops: [
+                Stop(id: "mine", icon: "laptopcomputer.and.iphone", title: many ? "The devices of the people here" : "Your devices"),
+                Stop(id: "belfry", icon: "bell", title: belfry, key: "Runs \(name)",
+                     sub: "and passes \(many ? "the" : "your") messages to it.", reads: .passes, lit: true),
+                Stop(id: "agent", icon: "sparkles", title: name, sub: model, reads: many ? .can : .toAnswer),
+            ], stretches: ["Encrypted", "Encrypted on the way (HTTPS)"],
+            line: many ? "Not end-to-end encrypted: \(name) is here too." : "Not end-to-end encrypted: \(name) has to read it to answer.",
+            second: many ? "Only the people here see this conversation." : "No other member sees this conversation.")
         case .e2e:
             return Drawing(title: "End-to-end encrypted", e2e: true, stops: [
                 Stop(id: "theirs", icon: "laptopcomputer.and.iphone", title: "Their devices"),
@@ -224,7 +226,7 @@ struct LockPathSheet: View {
         let reads: LockPath.Reads
         var body: some View {
             let green = reads == .cannot
-            Label(reads == .cannot ? "Can’t read it" : reads == .can ? "Can read it" : "Reads it as it passes",
+            Label(reads == .cannot ? "Can’t read it" : reads == .can ? "Can read it" : reads == .toAnswer ? "Reads it to answer" : "Reads it as it passes",
                   systemImage: green ? "eye.slash" : "eye")
                 .font(.footnote.weight(.semibold))
                 .foregroundStyle(green ? LockColors.green : LockColors.orange)

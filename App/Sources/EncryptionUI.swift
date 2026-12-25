@@ -27,8 +27,9 @@ extension AppModel {
         if MailThreads.isMail(conv) || Outside.isOutside(conv) { return .theyAlone } // their own locks
         return config.reads(MailThreads.peers(conv).filter { $0 != me }) { derive.isAgent($0) }
     }
-    func agentLock(_ agent: String) -> LockPath.Kind {
-        .agent(name: realName(agent).isEmpty ? name(agent) : realName(agent), model: config.agentsRunModels?[agent])
+    /// OTHERS: how many people are in it besides me.
+    func agentLock(_ agent: String, others: Int) -> LockPath.Kind {
+        .agent(name: shortName(agent), model: config.agentsRunModels?[agent], many: others > 1)
     }
 }
 
@@ -40,7 +41,7 @@ struct ConvLock: View {
     let action: () -> Void
     var body: some View {
         switch model.reads(conv) {
-        case .belfry(let agent): BelfryLockButton(kind: model.agentLock(agent), size: 12, openAtStart: model.launch.screen == "agentlock")
+        case .belfry(let agent): BelfryLockButton(kind: model.agentLock(agent, others: MailThreads.peers(conv).filter { $0 != model.me }.count), size: 12, openAtStart: model.launch.screen == "agentlock")
         case .unknown: EmptyView()
         case .theyAlone: SealedLock(action: action)
         }

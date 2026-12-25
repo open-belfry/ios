@@ -1043,7 +1043,7 @@ final class MenuShots: XCTestCase {
         let lock = app.descendants(matching: .any)["belfry-lock"].firstMatch
         XCTAssertTrue(lock.waitForExistence(timeout: 25), "no single lock by the agent's name")
         XCTAssertFalse(app.descendants(matching: .any)["sealed-lock"].firstMatch.exists, "the end-to-end lock shows for an agent the belfry runs")
-        let line = app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "isn’t end-to-end encrypted")).firstMatch
+        let line = app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "ot end-to-end encrypted")).firstMatch
         if !line.waitForExistence(timeout: 6) { lock.tap() }
         XCTAssertTrue(line.waitForExistence(timeout: 6), "the sheet does not say it")
         sleep(1)
