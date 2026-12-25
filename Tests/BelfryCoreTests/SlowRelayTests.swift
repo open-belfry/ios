@@ -148,6 +148,33 @@ final class SlowRelayTests: XCTestCase {
         XCTAssertLessThan(first, all[10].createdAt, "it started over")
     }
 
+    /// The groups relay cuts every answer at 1000, newest first, and still ends it as if it were whole
+    /// (Open Source Village: 4662 events). A new install gets everything; so does somebody who becomes a
+    /// member, whose marks were made as a guest. A relay that gives less than the page asked for, too.
+    func testARelayThatCutsAtAThousand() async throws {
+        let me = try LocalSigner(secret: Keys.generateSecret()), db = try Database.memory()
+        let all = try messages(1300, by: me, every: 600)
+        let fake = FakeRelay(all)
+        fake.cap = 1000
+        let e = engine({ _ in fake }, db: db, me)
+        defer { e.stop() }
+        func held() -> Int { e.snapshot().filter { $0.kind == 9 && $0.content.hasPrefix("m") }.count }
+        await e.connect(.groups)
+        let got = try await until(60) { held() == all.count && db.get(SyncEngine.caughtUpKey(.groups), as: Int.self) != nil }
+        XCTAssertTrue(got, "\(held()) of \(all.count)")
+        // exactly the relay's limit, and a limit below the page: never taken for the end
+        fake.cap = 100
+        let low = await e.queryPaged(.groups, [["kinds": [9], "since": all[499].createdAt]], timeout: 10)
+        XCTAssertEqual(low?.filter { $0.content.hasPrefix("m") }.count, 500)
+        // a guest becomes a member: from the beginning again
+        let before = fake.lock.withLock { fake.untils.count }
+        e.catchUpFromStart()
+        XCTAssertNil(db.get(SyncEngine.caughtUpKey(.groups), as: Int.self), "the guest's mark stayed")
+        let again = try await until(60) { db.get(SyncEngine.caughtUpKey(.groups), as: Int.self) != nil }
+        XCTAssertTrue(again)
+        XCTAssertTrue(fake.lock.withLock { fake.untils }.dropFirst(before).contains { $0 <= all[1200].createdAt }, "not read down to the beginning")
+    }
+
     /// More events in one second than a page holds: the paging ends, says so, and what is older still comes.
     func testASecondLargerThanAPageEnds() async throws {
         let me = try LocalSigner(secret: Keys.generateSecret())

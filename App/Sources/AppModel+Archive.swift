@@ -30,7 +30,7 @@ extension AppModel {
         for id in ids { presenceAsked[id] = .now }
         var now = groupsAbsent
         for q in GroupPresence.questions(ids) {
-            let answer = await engine.queryAuthed(.groups, GroupPresence.filters(q), timeout: 8) // signed in: else a private group looks gone
+            let answer = await engine.queryPaged(.groups, GroupPresence.filters(q), timeout: 8) // signed in and whole: a cut answer makes a group look gone
             guard self.engine === engine else { return } // signed out or switched meanwhile
             if let answer, !answer.isEmpty { engine.add(answer) }
             if let next = derive.presenceAfter(asked: q, answer: answer, was: now) { now = next }

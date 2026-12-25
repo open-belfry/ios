@@ -1043,6 +1043,7 @@ public final class SyncEngine: @unchecked Sendable {
         lock.lock(); fullSync = [.groups, .main]; lock.unlock()
         db.set("full-sync", [Target.groups.rawValue, Target.main.rawValue])
         db.set("member-view", true)
+        forgetMarks()
         dropSockets()
         wake()
     }
@@ -1053,6 +1054,15 @@ public final class SyncEngine: @unchecked Sendable {
         db.set("member-view", true)
         lock.lock(); fullSync = [.groups, .main]; lock.unlock()
         db.set("full-sync", [Target.groups.rawValue, Target.main.rawValue])
+        forgetMarks()
+    }
+    /// What this key may read has changed: what was read whole as a guest is not whole for a member. The
+    /// live subscription alone brings the newest 1000 (the groups relay cuts every answer there).
+    private func forgetMarks() {
+        for t in [Target.groups, .main] {
+            db.remove(SyncEngine.caughtUpKey(t))
+            db.remove("catch-up-rest-" + t.rawValue)
+        }
     }
 
     private lazy var fullSync: Set<Target> = Set((db.get("full-sync", as: [String].self) ?? []).compactMap { Target(rawValue: $0) })
@@ -1520,7 +1530,7 @@ public final class SyncEngine: @unchecked Sendable {
 
     /// The channels, or the community relay's events, profiles and old-format messages.
     func catchUpFilters(_ t: Target, since: Int) -> [[String: Any]] {
-        if t == .groups { return [["kinds": SyncEngine.kindsGroups, "since": since]] }
+        if t == .groups { return [["kinds": SyncEngine.kindsGroups + [39003], "since": since]] }
         return [
             ["kinds": SyncEngine.kindsMain, "since": since],
             ["kinds": [30078], "#d": [Derive.profileD], "since": since],
