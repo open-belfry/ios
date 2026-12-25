@@ -212,6 +212,7 @@ public final class SyncEngine: @unchecked Sendable {
         let me = signer.pubkey
         for e in unseen {
             events[e.id] = e
+            unwritten[e.id] = e
             if e.createdAt > (maxAtByKind[e.kind] ?? 0) { maxAtByKind[e.kind] = e.createdAt }
             if e.kind == 30078 && e.createdAt > maxProfileExtrasAt && e.hasTag("d", Derive.profileD) { maxProfileExtrasAt = e.createdAt }
             if (e.kind == Enc.key || e.kind == Enc.msg || e.kind == Enc.pack), e.createdAt > maxEncForMeAt, e.hasTag("p", me), e.tag("h") == nil { maxEncForMeAt = e.createdAt }
@@ -240,7 +241,7 @@ public final class SyncEngine: @unchecked Sendable {
         if let newest = unseen.filter({ $0.pubkey == me }).map(\.createdAt).max(), newest > lastCreatedAt { lastCreatedAt = newest }
         lock.unlock()
         guard !unseen.isEmpty else { return [] }
-        db.add(unseen)
+        writeOwed()
         if verify { log.received(unseen) }
         receipts.take(unseen)
         changed()
@@ -249,6 +250,23 @@ public final class SyncEngine: @unchecked Sendable {
         // (the first read from the beginning brings every old 9000: it reads those groups anyway)
         if !back.isEmpty, !localOnly, db.get(SyncEngine.caughtUpKey(.groups), as: Int.self) != nil || unseen.contains(where: { $0.createdAt > madeAt - 300 }) { cameBack(Set(back)) }
         return unseen
+    }
+
+    /// Held in memory and not on the disk yet: a write that failed (the disk was full) is tried again with
+    /// the next events, every 15 s, and before a mark moves. Known ids are skipped when they come again,
+    /// so without this they were gone after a restart, with the mark past them.
+    private var unwritten = [String: NostrEvent]()
+    /// Everything held is on the disk now. False: it is not, and no mark or position may move.
+    @discardableResult
+    func writeOwed() -> Bool {
+        let list = lock.withLock { () -> [NostrEvent] in
+            unwritten = unwritten.filter { events[$0.key] != nil } // refused or deleted meanwhile
+            return Array(unwritten.values)
+        }
+        if list.isEmpty { return true }
+        guard db.write(list) else { arrivals.note("not written to this phone: \(list.count) events, tried again"); return false }
+        lock.withLock { for e in list { unwritten[e.id] = nil } }
+        return true
     }
 
     /// The newest member profile extras (kind 30078, d = belfry:profile) held (SPEC 19.9).
@@ -509,13 +527,13 @@ public final class SyncEngine: @unchecked Sendable {
     /// (`init`: an item the log already holds as sent is not queued again).
     private func settle(_ item: OutboxItem, as ev: NostrEvent?) {
         lock.lock()
-        if let ev { events[ev.id] = ev }
+        if let ev { events[ev.id] = ev; unwritten[ev.id] = ev }
         let gone = outbox.removeValue(forKey: item.localId)
         outboxVersion += 1
         version += 1
         let others = gone?.dm.map { dm in outbox.values.contains { $0.dm == dm } } ?? false
         lock.unlock()
-        if let ev { db.add([ev]) }
+        if ev != nil { writeOwed() }
         if let gone, !others { trace.forget(gone.dm ?? gone.localId) }
         db.dropOutbox(item.localId)
         onChange?()
@@ -1532,7 +1550,7 @@ public final class SyncEngine: @unchecked Sendable {
         }
         var rest = db.get(restKey, as: Rest.self) ?? Rest(top: started, down: [:])
         if !rest.down.isEmpty {
-            guard await queryPaged(t, filters(max(0, rest.top - 3600)), timeout: 15, maxPages: SyncEngine.catchUpPages, each: { [weak self] in _ = self?.add($0) }) != nil else { return false }
+            guard await queryPaged(t, filters(max(0, rest.top - 3600)), timeout: 15, maxPages: SyncEngine.catchUpPages, each: { [weak self] in _ = self?.add($0) }) != nil, writeOwed() else { return false }
             rest.top = started
             keep(rest)
         }
@@ -1542,9 +1560,9 @@ public final class SyncEngine: @unchecked Sendable {
                 guard let self else { return }
                 self.add(page)
                 if let oldest = page.map(\.createdAt).min() { down[i] = min(down[i] ?? Int.max, oldest) }
-                keep(Rest(top: rest.top, down: down))
+                if self.writeOwed() { keep(Rest(top: rest.top, down: down)) } // only past what is on the disk
             }
-            guard got != nil else { return false }
+            guard got != nil, writeOwed() else { return false }
             rest.down[i] = -1
             keep(rest)
         }
@@ -1570,9 +1588,13 @@ public final class SyncEngine: @unchecked Sendable {
               lock.withLock({ () -> Bool in if caughtUpOn[t] == conn { return false }; caughtUpOn[t] = conn; return true }) else { return }
         let started = Int.now
         let mark = db.get(SyncEngine.caughtUpKey(t), as: Int.self)
+        if t == .groups, mark != nil { oweWhatIsNew() }
         // no mark: from the beginning, once (MSG-115)
         var whole = await readStream(t, t.rawValue, since: mark.map { max(0, $0 - 3600) } ?? 0) { self.catchUpFilters(t, since: $0) }
-        if whole { setMark(t, mark, started: started) }
+        if whole {
+            if t == .groups, mark == nil { noteGroups() } // read from the beginning: all of them
+            setMark(t, mark, started: started)
+        }
         if t == .groups {
             let history = await payHistory(), secret = await catchUpPrivate()
             whole = whole && history && secret
@@ -1630,20 +1652,48 @@ public final class SyncEngine: @unchecked Sendable {
     }
     private let marksLock = NSLock()
 
+    /// The times I was put in a group (event ids) and the groups known, whose history was read or is owed.
+    /// Kept beside the marks: an older build of the app on the same store takes such events in and does
+    /// not know the marks, and a crash can come between an event and what it asks for.
+    private static let joinsKey = "joins-seen", groupsKey = "groups-seen"
+    private func heldJoins() -> [String: String] {
+        lock.withLock {
+            var out = [String: String]()
+            for e in events.values where (e.kind == 9000 && e.hasTag("p", me)) || (e.kind == 9021 && e.pubkey == me) { out[e.id] = e.tag("h") }
+            return out
+        }
+    }
+    private func noteGroups() {
+        db.set(SyncEngine.joinsKey, heldJoins().keys.sorted())
+        db.set(SyncEngine.groupsKey, lock.withLock { knownGroups.sorted() })
+    }
+    private func oweWhatIsNew() {
+        let seen = Set(db.get(SyncEngine.joinsKey, as: [String].self) ?? []), groups = Set(db.get(SyncEngine.groupsKey, as: [String].self) ?? [])
+        let back = Set(heldJoins().filter { !seen.contains($0.key) }.values)
+        let new = lock.withLock { knownGroups.subtracting(groups) }
+        forget(back)
+        owe(back.union(new))
+        noteGroups()
+    }
+
     /// Read these groups from their beginning, whatever their marks say.
     private func cameBack(_ groups: Set<String>) {
+        forget(groups)
+        historyOf(Array(groups))
+        guard let conn = connection(.groups) else { return } // the next connection does it
+        Task { [weak self] in
+            guard let self, await !self.catchUpPrivate() else { return }
+            self.catchUpLater(.groups, conn)
+        }
+    }
+    private func forget(_ groups: Set<String>) {
+        if groups.isEmpty { return }
         marksLock.withLock {
             // in one step: from here on an older read saves neither its position nor the mark
             lock.withLock { for id in groups { privateDone[id] = nil; privateTurn[id, default: 0] += 1 } }
             var now = db.get(SyncEngine.privateMarks, as: [String: Int].self) ?? [:]
             for id in groups { now[id] = nil; db.remove("catch-up-rest-private-" + id) }
             db.set(SyncEngine.privateMarks, now)
-        }
-        historyOf(Array(groups))
-        guard let conn = connection(.groups) else { return } // the next connection does it
-        Task { [weak self] in
-            guard let self, await !self.catchUpPrivate() else { return }
-            self.catchUpLater(.groups, conn)
         }
     }
     /// Counts the times a group's mark was forgotten: a read begun before must not set it again.
@@ -1655,18 +1705,25 @@ public final class SyncEngine: @unchecked Sendable {
     private func payHistory() async -> Bool {
         let ids = lock.withLock { historyOwed.sorted() }
         if ids.isEmpty { return true }
-        guard await queryPaged(.groups, SyncEngine.historyFilters(ids), timeout: 15, maxPages: SyncEngine.catchUpPages, each: { [weak self] page in _ = self?.add(page) }) != nil else { return false }
+        guard await queryPaged(.groups, SyncEngine.historyFilters(ids), timeout: 15, maxPages: SyncEngine.catchUpPages, each: { [weak self] page in _ = self?.add(page) }) != nil, writeOwed() else { return false }
         let left = lock.withLock { () -> [String] in historyOwed.subtract(ids); return historyOwed.sorted() }
         db.set("history-owed", left)
         return true
+    }
+
+    private func owe(_ groups: Set<String>) {
+        if groups.isEmpty { return }
+        let owed = lock.withLock { () -> [String] in historyOwed.formUnion(groups); return historyOwed.sorted() }
+        db.set("history-owed", owed)
     }
 
     /// A group first learned from the metadata after this run's from-0 answer: its own history
     /// is asked from 0 (the live subscription asks from `since`, which is past it).
     func historyOf(_ groups: [String]) {
         if localOnly { return }
-        let owed = lock.withLock { () -> [String] in historyOwed.formUnion(groups); return historyOwed.sorted() }
-        db.set("history-owed", owed)
+        owe(Set(groups))
+        // owed is written first: noted as seen only then
+        if db.get(SyncEngine.caughtUpKey(.groups), as: Int.self) != nil { noteGroups() }
         Task { [weak self] in _ = await self?.payHistory() } // no answer: with the next catch-up
     }
 
@@ -1930,6 +1987,7 @@ public final class SyncEngine: @unchecked Sendable {
         let down = [Target.groups, .main].filter { relays[$0]?.isUp != true }
         lock.unlock()
         guard !isStopped else { return }
+        writeOwed()
         if isOnline { for t in down where mayConnect(t) { Task { await connect(t) } } }
         checkSockets()
         if outboxItems().contains(where: { $0.status != .failed }) { flushSoon() }

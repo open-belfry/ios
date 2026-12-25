@@ -208,6 +208,49 @@ final class SlowRelayTests: XCTestCase {
     }
     private struct JSONAny: Decodable { init(from decoder: Decoder) throws {} }
 
+    /// The disk is full while the history comes: it is shown from memory, but no mark moves past what is
+    /// not written; with room again everything is written, though the relay's copies are known already.
+    func testAFullDiskMovesNoMark() async throws {
+        let was = SyncEngine.catchUpAgain
+        SyncEngine.catchUpAgain = 1
+        defer { SyncEngine.catchUpAgain = was }
+        let me = try LocalSigner(secret: Keys.generateSecret()), db = try Database.memory()
+        let long = String(repeating: "x", count: 2000)
+        let all = try (0..<400).map { try me.signNow(EventTemplate(kind: 9, content: "m\($0) " + long, tags: [["h", "general"]], createdAt: now - 60 - $0 * 600)) }
+        let fake = FakeRelay(all)
+        let e = engine({ _ in fake }, db: db, me)
+        defer { e.stop() }
+        func stored() -> Int { db.allEvents().filter { $0.kind == 9 && $0.content.hasPrefix("m") }.count }
+        db.full(true)
+        await e.connect(.groups)
+        let shown = try await until(10) { e.snapshot().filter { $0.kind == 9 && $0.content.hasPrefix("m") }.count == all.count }
+        XCTAssertTrue(shown)
+        try await Task.sleep(nanoseconds: 1_500_000_000)
+        XCTAssertLessThan(stored(), all.count, "the disk was not full: this test says nothing")
+        XCTAssertNil(db.get(SyncEngine.caughtUpKey(.groups), as: Int.self), "the mark moved past what is not written")
+        db.full(false)
+        let marked = try await until(20) { db.get(SyncEngine.caughtUpKey(.groups), as: Int.self) != nil }
+        XCTAssertTrue(marked)
+        XCTAssertEqual(stored(), all.count, "gone after a restart")
+    }
+
+    /// An older build on the same store took in that I was put in a group, and knows no marks: the next
+    /// build with marks still reads that group from its beginning.
+    func testWhatAnOlderBuildTookInIsCaughtUp() async throws {
+        let me = try LocalSigner(secret: Keys.generateSecret()), relayKey = try LocalSigner(secret: Keys.generateSecret()), db = try Database.memory()
+        let old = try (1...6).map { try me.signNow(EventTemplate(kind: 9, content: "before\($0)", tags: [["h", "g"]], createdAt: now - 86400 - $0 * 60)) }
+        let fake = FakeRelay(try messages(3, by: me, every: 60) + old)
+        fake.cap = 2 // the live answer alone does not bring them
+        db.set(SyncEngine.caughtUpKey(.groups), now - 7200)
+        db.add([try relayKey.signNow(EventTemplate(kind: 9000, content: "", tags: [["h", "g"], ["p", me.pubkey]], createdAt: now - 600))])
+        let e = engine({ _ in fake }, db: db, me)
+        defer { e.stop() }
+        await e.connect(.groups)
+        func held() -> Int { e.snapshot().filter { $0.content.hasPrefix("before") }.count }
+        let got = try await until(10) { held() == 6 }
+        XCTAssertTrue(got, "\(held()) of 6")
+    }
+
     /// By the member list alone: out of it, then in it again. In it all along: nothing is read again.
     func testComingBackIsSeenInTheMemberList() async throws {
         let me = try LocalSigner(secret: Keys.generateSecret()), relayKey = try LocalSigner(secret: Keys.generateSecret()), db = try Database.memory()
