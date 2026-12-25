@@ -37,7 +37,8 @@ enum Enc3Words {
 }
 
 /// "Chrome on Android was added · Today 9:40": Share earlier messages, or Remove this device
-/// (asks first). Answered once for every conversation and every device.
+/// (asks first). Answered once for every conversation and every device. One that no list of mine
+/// names: Remove only (ENC-112).
 struct Enc3DeviceCard: View {
     @EnvironmentObject var model: AppModel
     let added: Enc3Added
@@ -53,7 +54,7 @@ struct Enc3DeviceCard: View {
                     Text(Enc3Words.when(added.at)).font(.footnote).foregroundStyle(.secondary)
                 }
             }
-            Text(added.reader ? "It can read your new messages. If this wasn't you, remove it."
+            Text(!added.known ? "If this wasn't you, remove it." : added.reader ? "It can read your new messages. If this wasn't you, remove it."
                  : "Share your earlier messages with it? If this wasn't you, remove it.")
                 .font(.subheadline)
             if let error { Text(error).font(.footnote).foregroundStyle(.red) }
@@ -61,7 +62,7 @@ struct Enc3DeviceCard: View {
                 Button("OK") { model.enc3Ok(added) }
                     .buttonStyle(.brand).frame(maxWidth: .infinity)
                     .accessibilityIdentifier("enc3-ok")
-            } else {
+            } else if added.known {
                 BusyButton("Share earlier messages") { error = await model.enc3Share(added) }
                     .buttonStyle(.brand).frame(maxWidth: .infinity)
                     .accessibilityIdentifier("enc3-share")
@@ -76,7 +77,7 @@ struct Enc3DeviceCard: View {
         .background(Color.secondary.opacity(0.12), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("enc3-card")
-        .alert("Remove \(added.name)?", isPresented: $removing) {
+        .alert(added.known ? "Remove \(added.name)?" : "Remove this device?", isPresented: $removing) {
             Button("Remove", role: .destructive) { Task { error = await model.enc3Remove(added) } }
             Button("Cancel", role: .cancel) {}
         } message: {

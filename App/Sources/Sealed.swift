@@ -145,6 +145,8 @@ struct Enc3Added: Identifiable, Hashable {
     var at: Int
     var reader = false
     var ask: String?
+    /// Named by my sessions; else Remove is all it offers (ENC-112).
+    var known = true
 }
 
 struct FreshElsewhere: Equatable {
@@ -321,14 +323,16 @@ extension AppModel {
             return MyDevice(id: d, name: names[d]?.name ?? (this ? AppModel.deviceModel : DeviceRows.signedOut), kind: kind(d) ?? .computer,
                             added: j?.at ?? 0, from: j?.from.flatMap { names[$0]?.name }, this: this)
         }
-        st.added = se.addedNotices().map { n in
-            AddedNotice(id: n.device, name: names[n.device]?.name ?? freshDeviceNames[n.device] ?? "A new device", kind: kind(n.device) ?? .phone, at: n.at)
+        st.added = se.addedNotices().filter { !websiteKeys.contains($0.device) }.map { n in
+            AddedNotice(id: n.device, name: names[n.device]?.name ?? freshDeviceNames[n.device] ?? DeviceCard.noName, kind: kind(n.device) ?? .phone, at: n.at)
         }
         // a device just added has no name record this device can read yet: its session's name
         for n in st.added where names[n.id] == nil && freshDeviceNames[n.id] == nil && !freshNameAsked.contains(n.id) {
             freshNameAsked.insert(n.id)
             Task { @MainActor in
-                if case .success(let list) = await sessions(),
+                let read = await sessions()
+                if websiteKeys.contains(n.id) { refreshSealed(); return }
+                if case .success(let list) = read,
                    let s = list.first(where: { $0.clientPubkey == n.id }), case let name = s.displayName, name != DeviceNames.unknown {
                     freshDeviceNames[n.id] = name
                     refreshSealed()
@@ -497,6 +501,7 @@ extension Demo {
             s.convs[lina] = SealedConv(others: [SealedPerson(id: pk("lina"), devices: 2)])
             s.otherDevices = ["Safari on Mac"]
             switch screen {
+            case "e3cardunnamed": s.enc3Added = [Enc3Added(id: "unnamed", name: DeviceCard.noName, kind: .computer, at: now - 300, known: false)]
             case "e3card", "e3cardremove": s.enc3Added = [Enc3Added(id: "android", name: "Chrome on Android", kind: .phone, at: now - 300)]
             case "e3earlier", "e3earlierthread": s.earlier = 12
             case "e3asked": s.earlier = 12; s.enc3Asked = now - 60

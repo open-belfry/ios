@@ -183,6 +183,48 @@ final class EncEngineTests: XCTestCase {
         XCTAssertEqual(Set(left.filter { !$0.reader }.map(\.device)), [K["d4"]!], "the card of the one still there stays")
     }
 
+    /// §7.4, §7.7: the card goes on every device as soon as one answered: another of mine (its
+    /// answer arrives), or this one (its own answer still waits to go out, and the device had asked).
+    func testAnAnsweredCardGoes() throws {
+        let (e, enc) = try samOn("d2", lists: ["L1", "L2"])
+        let sam = K["sam"]!, d3 = K["d3"]!, d4 = K["d4"]!
+        enc.takeEnvelopes()
+        _ = e.add([try list("L3"), try list("L4"), try list("L5")], verify: true)
+        func cards() -> Set<String> { Set(enc.addedDevices().filter { !$0.reader }.map(\.device)) }
+        XCTAssertEqual(cards(), [d3, d4])
+        let t = Int.now
+        // d3 asks; d4, on the list before it, answers the ask
+        let ask = try Enc.askEvent(device: sk("d3"), account: sam, at: t - 60)
+        _ = e.add([ask], verify: true)
+        XCTAssertEqual(cards(), [d3, d4])
+        _ = e.add([try Enc.answerEvent(device: sk("d4"), account: sam, to: .ask(ask.id), what: "shared", at: t - 30)], verify: true)
+        XCTAssertEqual(cards(), [d4], "answered on another device: the card goes here too")
+        // it asks again later: the card is back
+        _ = e.add([try Enc.askEvent(device: sk("d3"), account: sam, at: t - 10)], verify: true)
+        XCTAssertEqual(cards(), [d3, d4])
+        // d4 asked too, and this device answers without a connection
+        _ = e.add([try Enc.askEvent(device: sk("d4"), account: sam, at: t - 20)], verify: true)
+        e.localHold = true
+        try enc.answer(try XCTUnwrap(enc.addedDevices().first { $0.device == d4 }), "shared")
+        XCTAssertEqual(cards(), [d3], "my own answer counts while it waits to go out")
+        // the same after a restart
+        let again = EncEngine(engine: e, deviceSecret: sk("d2"))
+        again.assumeRead = true
+        XCTAssertFalse(again.addedDevices().contains { $0.device == d4 }, "the card came back with the app")
+    }
+
+    /// ENC-112: a sign-in on the community's website never gets a key pack.
+    func testNoPackForAWebsiteSignIn() async throws {
+        let (e, enc) = try samOn("d2", lists: ["L1", "L2"])
+        enc.takeEnvelopes()
+        _ = e.add([try list("L3"), try list("L4"), try list("L5")], verify: true)
+        let d3 = try XCTUnwrap(enc.addedDevices().first { $0.device == K["d3"]! })
+        enc.setWebsites([d3.device])
+        do { try await enc.share(with: d3); XCTFail("shared with a website sign-in") } catch let h as EncEngine.Held { XCTAssertEqual(h, .noList(K["sam"]!)) }
+        XCTAssertFalse(e.outboxItems().contains { $0.kind == Enc.pack || $0.kind == Enc.answer })
+        XCTAssertFalse(e.snapshot().contains { $0.kind == Enc.pack })
+    }
+
     /// The screens' snapshot comes later than the log (it is built in the background): "private" and
     /// a removal that arrived meanwhile count at the moment of a send all the same.
     func testASendNeverWaitsForTheScreens() throws {

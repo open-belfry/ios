@@ -210,6 +210,7 @@ public final class EncEngine: @unchecked Sendable {
         for (c, at) in engine.db.get("enc-convs", as: [String: Int].self) ?? [:] { noteConv(c, at) }
         firstN = engine.db.get("enc-first-n", as: Int.self) ?? 0
         answeredHere = engine.db.get("enc-answered", as: [String: String].self) ?? [:]
+        answeredAt = engine.db.get("enc-answered-at", as: [String: Int].self) ?? [:]
         asked = engine.db.get("enc-asked", as: AskedRec.self)
         if engine.config.encryptedFormat == 3 { engine.db.set("enc-format3", true) }
     }
@@ -990,6 +991,12 @@ public final class EncEngine: @unchecked Sendable {
     private var asked: AskedRec?
     private var firstN = 0
     private var answeredHere = [String: String]()
+    /// When this device answered: its answer counts at once, also while it waits in the outbox
+    /// (the log doesn't hold it yet, and an ask looked newer than no answer: the card came back).
+    private var answeredAt = [String: Int]()
+    /// My sign-ins on the community's website (ENC-112): never a key pack to one.
+    private var websites = Set<String>()
+    public func setWebsites(_ keys: Set<String>) { lock.withLock { websites = keys } }
 
     /// How many messages for me this device can't open (format-3 copies whose key it has no copy of),
     /// including unreadable private-group messages.
@@ -1085,7 +1092,7 @@ public final class EncEngine: @unchecked Sendable {
                 latestAsk[a.device] = (a.id, e.createdAt)
             }
         }
-        var latestAnswerAt = [String: Int]()
+        var latestAnswerAt = lock.withLock { answeredAt }
         for e in snap where e.kind == Enc.answer {
             let askId = e.tag("e")
             let about = askId.flatMap { asksById[$0]?.device }
@@ -1126,7 +1133,8 @@ public final class EncEngine: @unchecked Sendable {
     /// §7.5 Share: every key this device can open and its version-1 secrets, in packs; then the answer.
     public func share(with to: AddedDevice) async throws {
         // §17.9: only to a device still on my current list, and never to a reader
-        guard await readLists([me], timeout: 5), let c = chain(me), c.current.devices.contains(to.device), !to.reader, !c.current.readers.contains(to.device) else {
+        guard await readLists([me], timeout: 5), let c = chain(me), c.current.devices.contains(to.device), !to.reader, !c.current.readers.contains(to.device),
+              !lock.withLock({ websites.contains(to.device) }) else {
             throw Held.noList(me)
         }
         guard let got = await engine.queryPaged(.main, [["kinds": [Enc.key], "#p": [me]]], timeout: 8, maxPages: 100, total: 30) else {
@@ -1163,8 +1171,13 @@ public final class EncEngine: @unchecked Sendable {
     public func answer(_ to: AddedDevice, _ what: String) throws {
         let ev = try Enc.answerEvent(device: device, account: me, to: to.ask.map { .ask($0) } ?? .device(to.device), what: what)
         engine.enqueueSigned(ev, target: .main, dm: nil)
-        let map = lock.withLock { () -> [String: String] in answeredHere[to.device] = what; return answeredHere }
+        let (map, at) = lock.withLock { () -> ([String: String], [String: Int]) in
+            answeredHere[to.device] = what
+            answeredAt[to.device] = ev.createdAt
+            return (answeredHere, answeredAt)
+        }
         engine.db.set("enc-answered", map)
+        engine.db.set("enc-answered-at", at)
         onKeys?()
     }
 

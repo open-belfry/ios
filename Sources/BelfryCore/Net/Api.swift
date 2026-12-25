@@ -582,18 +582,23 @@ public struct BelfryAPI: Sendable {
         return n
     }
 
-    public func sessions() async throws -> [SessionInfo] {
+    public func sessions() async throws -> [SessionInfo] { try await mySessions().sessions }
+
+    /// GET /me/sessions whole: my devices, and beside them my sign-ins on the community's website
+    /// (ENC-112; nil from a belfry that doesn't tell them yet).
+    public func mySessions() async throws -> MySessions {
         let a = try await signed(base + "/me/sessions")
         guard a.ok, let b = a.body else { throw BelfryAPI.fail(a, [:], "Your sessions could not be read just now.") }
         // an answer without the list is no answer (never "no sessions": devices would be dropped on it)
         guard let rows = b["sessions"] as? [[String: Any]] else { throw BelfryAPI.fail(a, [:], "Your sessions could not be read just now.") }
-        return rows.compactMap { o in
+        let sessions: [SessionInfo] = rows.compactMap { o in
             guard let pk = o["bunker_pubkey"] as? String else { return nil }
             return SessionInfo(applicationName: (o["application_name"] as? String ?? "").sliceUnits(120), device: (o["device"] as? String)?.sliceUnits(120),
                                redirectOrigin: o["redirect_origin"] as? String ?? "", bunkerPubkey: pk, createdAt: o["created_at"] as? String ?? "",
                                lastActivity: o["last_activity"] as? String,
                                clientPubkey: (o["client_pubkey"] as? String).flatMap { isHex64($0) ? $0 : nil }, chat: o["chat"] as? Bool ?? false)
         }
+        return MySessions(sessions: sessions, websites: WebsiteSignIn.list(b["website"]))
     }
 
     /// ENC-17 (docs/encrypted.md §29): names this device's own session after the fact with the
@@ -610,6 +615,12 @@ public struct BelfryAPI: Sendable {
 
     public func revokeSession(_ bunkerPubkey: String) async throws {
         let a = try await signed(base + "/me/sessions/revoke", method: "POST", json: ["bunker_pubkey": bunkerPubkey])
+        if !a.ok { throw BelfryAPI.fail(a, [:], "Not ended. Try again.") }
+    }
+
+    /// Ends one of my sign-ins on the community's website, by its key (it has no connection in the signer).
+    public func revokeWebsite(_ clientPubkey: String) async throws {
+        let a = try await signed(base + "/me/sessions/revoke", method: "POST", json: ["client_pubkey": clientPubkey])
         if !a.ok { throw BelfryAPI.fail(a, [:], "Not ended. Try again.") }
     }
 

@@ -62,6 +62,31 @@ final class DeviceRowsTests: XCTestCase {
         XCTAssertEqual(agents[1].line, "Your agent", "never Active …")
     }
 
+    /// ENC-112: my sign-ins on the community's website: a row with a trash, no card, no Share.
+    func testWebsiteSignIns() {
+        let k = String(repeating: "a", count: 64), l = String(repeating: "b", count: 64), other = String(repeating: "c", count: 64)
+        let now = Int(Date().timeIntervalSince1970)
+        XCTAssertNil(WebsiteSignIn.list(nil), "a belfry that doesn't tell them yet")
+        let got = WebsiteSignIn.list([
+            ["client_pubkey": k, "website": "example.org", "device": "Chrome on Mac", "created_at": now - 900, "last_activity": now - 720],
+            ["client_pubkey": l, "website": "example.org", "device": "", "created_at": now - 900],
+            ["client_pubkey": "nonsense", "website": "example.org", "device": "Chrome"],
+        ] as [[String: Any]]) ?? []
+        XCTAssertEqual(got.map(\.name), ["Chrome on Mac, on example.org", "A browser, on example.org"])
+        let rows = DeviceRows.forSessions([], websites: got, mySession: nil, now: now)
+        XCTAssertEqual(rows.map(\.id), [k, l])
+        XCTAssertTrue(rows.allSatisfy { $0.website && $0.removable && $0.session == nil && $0.kind == .computer })
+        let who = DeviceRows.forList(devices: [k, other], thisDevice: "", thisName: "", sessions: [], websites: got, mySession: nil, now: now)
+        XCTAssertEqual(who.map(\.name), ["Chrome on Mac, on example.org", "A signed-out device"])
+
+        func card(_ key: String, _ answered: Set<String>) -> DeviceCard { DeviceCard.of(key, names: [l: "Safari on iPhone", k: "x"], websites: [k], answered: answered) }
+        XCTAssertEqual(card(k, [k]), .website, "no card")
+        XCTAssertEqual(card(l, []), .named("Safari on iPhone"))
+        XCTAssertEqual(card(other, []), .asking, "nothing said before the belfry answered")
+        XCTAssertEqual(card(other, [other]), .unnamed)
+        XCTAssertLessThan(DeviceCard.gap(1), DeviceCard.gap(3))
+    }
+
     func testModelName() {
         XCTAssertEqual(DeviceModel.name(identifier: "iPhone16,1"), "iPhone 15 Pro")
         XCTAssertEqual(DeviceModel.name(identifier: "iPhone99,9"), "iPhone")
