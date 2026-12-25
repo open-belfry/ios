@@ -132,7 +132,42 @@ final class EncNewDeviceTests: XCTestCase {
         try await Task.sleep(nanoseconds: 1_500_000_000) // what it stored is written
         db.remove("dm-second-look")
         let (_, _, d) = try lina([], db: db)
+        var said = 0
+        d.onMessage = { _, _ in said += 1 }
+        let unread = d.threads().first?.unread
         await d.process()
         XCTAssertEqual(d.thread("n:" + pk("sam")).map(\.text).sorted(), ["From my new phone", "Hello"])
+        XCTAssertEqual(d.threads().first?.unread, unread, "what came back counts as unread")
+        XCTAssertEqual(said, 0, "what came back was announced")
+    }
+
+    /// One read answers for all that waits; the reads for one author come further apart until their
+    /// list changes; whoever sends how much, the reads keep a distance.
+    func testAStrangerNeverMakesThePhoneAskWithoutEnd() {
+        var a = ListAsks()
+        for _ in 0..<500 { a.want("sam", newest: "L1", now: 0); a.want("ben", newest: nil, now: 0) }
+        XCTAssertEqual(a.next(now: 0), ["ben", "sam"])
+        XCTAssertNil(a.nextAt)
+        var reads = 0
+        for s in 1...3600 {
+            for _ in 0..<5 { a.want("sam", newest: "L1", now: Double(s)) }
+            reads += a.next(now: Double(s)).count
+        }
+        XCTAssertLessThanOrEqual(reads, 10, "an hour of a stranger's events")
+        XCTAssertGreaterThanOrEqual(reads, 5)
+        // their list changed: at once again
+        a.want("sam", newest: "L2", now: 3601.5)
+        XCTAssertEqual(a.next(now: 3601.5), ["sam"])
+        // thousands of accounts named by a stranger: bounded, and a second apart
+        for i in 0..<9000 { a.want("x\(i)", newest: nil, now: 4000) }
+        XCTAssertEqual(a.next(now: 4000).count, ListAsks.atOnce)
+        XCTAssertTrue(a.next(now: 4000.5).isEmpty)
+        // no answer: half a minute later
+        var b = ListAsks()
+        b.want("sam", newest: nil, now: 0)
+        XCTAssertEqual(b.next(now: 0), ["sam"])
+        b.failed(["sam"], now: 5)
+        XCTAssertTrue(b.next(now: 34).isEmpty)
+        XCTAssertEqual(b.next(now: 35), ["sam"])
     }
 }

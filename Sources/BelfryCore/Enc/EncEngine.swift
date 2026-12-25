@@ -89,7 +89,8 @@ public final class EncEngine: @unchecked Sendable {
     private var listsRead = [String: (conn: Int, at: Double)]()
     /// When a message or a group key was first held for its author's lists (this phone's clock).
     private var waitedFrom = [String: Double]()
-    private var askingAgain = Set<String>()
+    private var listAsks = ListAsks()
+    private var readingLists = false, listTimer = false
     private var wanted = Set<String>()
     public private(set) var partners = [String]()
     private var dRead = [String: (at: Date, found: Bool, tries: Int)]()
@@ -97,7 +98,6 @@ public final class EncEngine: @unchecked Sendable {
     /// group-key reads in flight on the groups relay (its cap is 20 subscriptions per connection)
     private var groupKeyReading = 0
     static let groupKeyReadsAtOnce = 4
-    private var listFetchAt = [String: Date]()
     private var cantCheck = Set<String>()
     private var strangeEntries = Set<String>()
     private let startedAt = Date()
@@ -371,6 +371,7 @@ public final class EncEngine: @unchecked Sendable {
         engine.db.set("enc-caught-up", started)
         takeEnvelopes()
         onKeys?()
+        readWanted()
     }
 
     /// Per private group: its 8571 and 8572 on the groups relay.
@@ -425,41 +426,53 @@ public final class EncEngine: @unchecked Sendable {
         let need = accounts.filter { devices($0) != .service && !readSinceHeld(id, $0) }
         if !need.isEmpty { want(need) }
     }
-    /// One more read of ACCOUNT's lists after SECONDS: the last one began before what waits for it
-    /// came, or got no answer.
-    private func askAgain(_ accounts: [String], in seconds: Double) {
-        let fresh = lock.withLock { accounts.filter { askingAgain.insert($0).inserted } }
-        guard !fresh.isEmpty else { return }
-        DispatchQueue.global().asyncAfter(deadline: .now() + seconds) { [weak self] in
-            guard let self else { return }
-            self.lock.withLock { self.askingAgain.subtract(fresh) }
-            // off line: the next connection reads them (`catchUp`)
-            if self.engine.connection(.main) != nil { self.want(fresh) }
-        }
-    }
     /// The accounts whose lists the live subscription follows (tests).
     var listsFollowed: Set<String> { lock.withLock { wanted } }
     private func want(_ accounts: [String]) {
-        let now = Date()
+        let list = accounts.prefix(200).filter { Enc.isKey($0) }.map { (key: $0, newest: chain($0)?.current.id) }
+        let now = Date().timeIntervalSince1970
         lock.lock()
-        let fresh = accounts.filter { Enc.isKey($0) && !wanted.contains($0) && !partners.contains($0) }
+        // followed on the live subscription too, within bounds: a stranger can name any number of accounts
+        let fresh = list.map(\.key).filter { !wanted.contains($0) && !partners.contains($0) }.prefix(max(0, 300 - wanted.count))
         for a in fresh { wanted.insert(a) }
-        // also fetch lists for existing partners when a message/envelope is waiting on a newer list
-        let toFetch = accounts.filter { a in
-            Enc.isKey(a) && (fresh.contains(a) || now.timeIntervalSince(listFetchAt[a] ?? .distantPast) > 10)
-        }
-        for a in toFetch { listFetchAt[a] = now }
+        for a in list { listAsks.want(a.key, newest: a.newest, now: now) }
         lock.unlock()
-        let later = accounts.filter { Enc.isKey($0) && !toFetch.contains($0) }
-        if !later.isEmpty { askAgain(later, in: 10.5) }
         if !fresh.isEmpty { engine.refreshFilters(.main) }
-        if !toFetch.isEmpty {
-            Task {
-                if await readLists(toFetch, timeout: 5) {
-                    takeEnvelopes()
-                    onKeys?()
-                } else { askAgain(toFetch, in: 30) }
+        readWanted()
+    }
+    /// The one place that reads lists for what waits: one read at a time, `ListAsks` says when and
+    /// whose. Off line nothing is asked; the next connection does (`catchUp`).
+    private func readWanted() {
+        guard engine.connection(.main) != nil else { return }
+        let now = Date().timeIntervalSince1970
+        lock.lock()
+        if readingLists { lock.unlock(); return }
+        let batch = listAsks.next(now: now)
+        if batch.isEmpty {
+            guard let at = listAsks.nextAt, !listTimer else { lock.unlock(); return }
+            listTimer = true
+            lock.unlock()
+            DispatchQueue.global().asyncAfter(deadline: .now() + max(0.1, at - now)) { [weak self] in
+                guard let self else { return }
+                self.lock.withLock { self.listTimer = false }
+                self.readWanted()
             }
+            return
+        }
+        readingLists = true
+        lock.unlock()
+        Task { [weak self] in
+            guard let self else { return }
+            let ok = await self.readLists(batch, timeout: 5)
+            self.lock.withLock {
+                self.readingLists = false
+                if !ok { self.listAsks.failed(batch, now: Date().timeIntervalSince1970) }
+            }
+            if ok {
+                self.takeEnvelopes()
+                self.onKeys?()
+            }
+            self.readWanted()
         }
     }
 
