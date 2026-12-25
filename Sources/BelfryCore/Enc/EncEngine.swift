@@ -396,12 +396,10 @@ public final class EncEngine: @unchecked Sendable {
         lock.lock(); defer { lock.unlock() }
         return listsRead[a]?.conn == c
     }
-    /// DEVICE is on none of ACCOUNT's lists held here: they may be behind (somebody just signed in on
-    /// a new device), so this is never yet a no, whatever the dates say.
-    private func unlisted(_ device: String, _ account: String) -> Bool {
-        guard let c = chain(account) else { return false }
-        return !c.lists.contains { $0.devices.contains(device) || $0.readers.contains(device) }
-    }
+    /// A no that a newer list of ACCOUNT could turn around (§28): everything else about the event is
+    /// right (the callers check that), only its device was not in force at its date by the lists held
+    /// here. On none of them (just signed in), taken off, or not yet on: it may have been listed since.
+    private func newerListMayTurn(_ account: String) -> Bool { chain(account) != nil }
     /// ACCOUNT's lists were read whole in a read that began after ID was first held for them, by this
     /// phone's running clock alone: judged by the message's date, a sender's slow clock or this phone's fast
     /// one made an older read count, and the message was dropped for good.
@@ -592,12 +590,12 @@ public final class EncEngine: @unchecked Sendable {
         }
         guard let o = try? Enc.openPeopleMessage(k: key.held.k, e) else { return .drop }
         var v = Enc.acceptPeopleMessage(outer: e, seal: o.seal, rumor: o.rumor, keyPeople: key.held.conv, devices: devices(o.rumor.pubkey))
-        // dated before the newest list held here, by a device on none of them: the next list may have it (§21's grace)
-        if v == .no, Enc.peopleOf(o.rumor) == key.held.conv, o.rumor.createdAt <= e.createdAt + Enc.skew, unlisted(o.seal.pubkey, o.rumor.pubkey) { v = .wait }
+        // a device not in force by the lists held here: the next list may have it (§28 a, b; §21's grace)
+        if v == .no, Enc.peopleOf(o.rumor) == key.held.conv, o.rumor.createdAt <= e.createdAt + Enc.skew, newerListMayTurn(o.rumor.pubkey) { v = .wait }
         if v == .wait {
             // Dropped only when a complete read that BEGAN after it was first held here finds no such device (§28);
             // otherwise a newly added device whose 8572 arrived before its 8570 would be permanently dropped.
-            if settled(e.id, o.rumor.pubkey), unlisted(o.seal.pubkey, o.rumor.pubkey) { decided(e.id); return .drop }
+            if settled(e.id, o.rumor.pubkey) { decided(e.id); return .drop }
             ask([o.rumor.pubkey], for: e.id)
             // read, and still nothing to judge it by: kept (a list may come), asked for no more on this connection
             let read = readSinceHeld(e.id, o.rumor.pubkey)
@@ -841,7 +839,7 @@ public final class EncEngine: @unchecked Sendable {
             if v == .wait { ask([g.account], for: env.id); continue }
             // a member's new device made it: their lists are asked for (nothing else asks for the lists
             // of somebody I only share a group with), and the key is judged again when they come
-            if v == .no, unlisted(g.maker, g.account), !settled(env.id, g.account) { ask([g.account], for: env.id); continue }
+            if v == .no, g.at <= Int(Date().timeIntervalSince1970) + Enc.future, newerListMayTurn(g.account), !settled(env.id, g.account) { ask([g.account], for: env.id); continue }
             decided(env.id)
             if v == .ok { got = g; break }
         }
@@ -865,7 +863,7 @@ public final class EncEngine: @unchecked Sendable {
             guard let o = try? Enc.openGroupMessage(k: key.held.k, e) else { lock.withLock { _ = opened.insert(e.id) }; continue }
             var v = Enc.acceptGroupMessage(outer: e, seal: o.seal, rumor: o.rumor, group: h, devices: devices(o.rumor.pubkey))
             if v == .no, e.pubkey == o.rumor.pubkey, o.rumor.tag("h") == h, o.rumor.createdAt <= e.createdAt + Enc.skew,
-               unlisted(o.seal.pubkey, o.rumor.pubkey), !settled(e.id, o.rumor.pubkey) { v = .wait }
+               newerListMayTurn(o.rumor.pubkey), !settled(e.id, o.rumor.pubkey) { v = .wait }
             if v == .wait { ask([o.rumor.pubkey], for: e.id); continue }
             decided(e.id)
             lock.withLock { _ = opened.insert(e.id) }
