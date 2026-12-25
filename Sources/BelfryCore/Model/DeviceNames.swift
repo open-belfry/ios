@@ -37,6 +37,12 @@ public struct MySessions: Sendable {
     public let sessions: [SessionInfo]
     /// nil: this belfry doesn't tell them yet.
     public let websites: [WebsiteSignIn]?
+
+    public init(sessions: [SessionInfo], websites: [WebsiteSignIn]?) { self.sessions = sessions; self.websites = websites }
+
+    /// Every key ever named a website sign-in: KNOWN and those of this answer. One that stands in
+    /// `sessions` too stays one: no card, no Share, no key pack (belfry-encryption, 2026-12-25).
+    public func websiteKeys(known: Set<String>) -> Set<String> { known.union((websites ?? []).map(\.clientPubkey)) }
 }
 
 /// One of my sign-ins on the community's website (ENC-112). Its key can stand on my encryption
