@@ -3324,6 +3324,11 @@ Today: the first row of Your to-dos is always an empty one, written in place (Re
 
 `Derive.townFeed(channels, limit)`: the newest messages of the town's channels, oldest first; e-mails, joins and activity lines stay in their channel. `Derive.townMark`: a channel is read only up to the newest of its messages that stood on show for a second (half of it; a fifth of a long one), with the app in front and the feed still. Never past a message that names me and was not on show. Tests `TownFeedTests`.
 
+### 19.103 The bar's order, and a to-do's preview (UI-118, CH-136, Xavier, 2026-12-25)
+
+- The bar: Today, Calendar, Contacts, Messages, Town.
+- The box of a link to a to-do says who is on it and "started", "paused" or "Done · Ben"; a tap opens the to-do (`Derive.todoState`, `testShown`).
+
 ### 19.102 The channel's bar, and long messages (UI-116, MSG-92, Xavier, 2026-12-25)
 
 - Nothing stands top right of a channel, a group or a conversation but the caret of its menu; Search and Notifications are rows of that menu, for guests Search too. An application's thread and a hosts' group have both rows as well (the bar had them). A proposal's Search is in its ⋯ menu. Town on All keeps its search.

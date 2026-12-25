@@ -13,7 +13,7 @@ that end 19.19, 19.20 and 19.26, the iOS-only 19.28 and 19.29, 19.30 (deleted an
 
 ## The panes version (branch `panes`, Xavier, 2026-12-24)
 The app in the web's shape (`docs/panes.md` in open-belfry/chat): five places in the system's tab bar
-(Today, Calendar, Messages, Town, Contacts), each its own NavigationStack; a row with › pushes,
+(Today, Calendar, Contacts, Messages, Town), each its own NavigationStack; a row with › pushes,
 a sheet is only for something short. There is no ☰, no drawer and no Groups tab: what older notes
 below say about them is history. All channels (`PanesUI.swift`) is pushed from Town's top left;
 groups are among the conversations in Messages; accounts, Me and the belfry's settings are behind

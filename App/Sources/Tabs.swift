@@ -3,7 +3,7 @@ import SwiftUI
 
 // iPhone, Navigation v2 (canvas nav2/channel, approved 2026-11-22; Xavier: "keep the bottom
 // buttons but remove the + from there as it is redundant, replace it with Messages"): a bottom
-// bar Today · Calendar · Messages · Groups · Town, from you to others. Messages and Groups carry
+// bar Today · Calendar · Contacts · Messages · Town (UI-118). Messages and Groups carry
 // red counts; Town has none. Creating is the ＋ by the message box (and the ＋ of GROUPS and
 // CHANNELS in the menu). The bar is the system's `TabView` (Xavier, 2026-12-23: "use as much as
 // possible the native components"; before, a row of our own buttons on glass, which could not have
@@ -13,7 +13,7 @@ import SwiftUI
 
 enum AppTab: String, CaseIterable, Hashable {
     // "home" stays the stored name of Today (belfry-last-tab)
-    case home, calendar, messages, town, contacts
+    case home, calendar, contacts, messages, town
 
     /// The stored tab (belfry-last-tab); Groups went into Messages with the panes version.
     init?(stored: String) {

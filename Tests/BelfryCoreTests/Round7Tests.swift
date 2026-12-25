@@ -538,6 +538,15 @@ final class ReferencesTests: XCTestCase {
         XCTAssertEqual(t.name, "☐ Water the beds")
         XCTAssertEqual(t.line, "To-do in #Garden · Ben is on it")
         XCTAssertEqual(t.open, .todo(group: "garden", task: task.id))
+        // CH-136: the preview says started, paused and done, and changes when the to-do does
+        func line(_ steps: [(String, Int)]) -> String {
+            let more = steps.map { ev(B, 2101, $0.1, Actions.taskAction("garden", taskId: task.id, action: $0.0).tags) }
+            return Derive(events: channel("garden", "Garden", members: [A, B]) + [prof, task, claim] + more,
+                          context: WorldContext(me: A, domain: "riverside.example")).refShown(.todo(group: "garden", task: task.id)).line
+        }
+        XCTAssertEqual(line([("working", 220)]), "To-do in #Garden · Ben is on it · started")
+        XCTAssertEqual(line([("working", 220), ("idle", 230)]), "To-do in #Garden · Ben is on it · paused")
+        XCTAssertEqual(line([("working", 220), ("done", 230)]), "To-do in #Garden · Done · Ben")
         // a closed channel I'm not in: I can read it, so a link to its message opens (2026-12-25);
         // what isn't there reads as any unknown one
         XCTAssertEqual(d.refShown(.todo(group: "crew", task: task.id)).kind, .unknown)

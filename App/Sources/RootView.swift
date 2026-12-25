@@ -407,15 +407,14 @@ struct RootView: View {
             TabView(selection: Binding(get: { model.tab }, set: { model.tabTapped($0) })) {
                 NavigationStack(path: $homePath) { HomeView().placeDestinations() }.place(.home, model)
                 NavigationStack(path: $calendarPath) { CalendarView().placeDestinations() }.place(.calendar, model)
+                // Today, Calendar, Contacts, Messages, Town (UI-118)
                 if !guest {
+                    NavigationStack(path: $contactsPath) { MembersDirectory().placeDestinations() }.place(.contacts, model)
                     NavigationStack(path: $messagesPath) { MessagesView().placeDestinations() }.place(.messages, model)
                 }
                 detail
                     .environment(\.openChannelList) { openAllChannels() }
                     .place(.town, model)
-                if !guest {
-                    NavigationStack(path: $contactsPath) { MembersDirectory().placeDestinations() }.place(.contacts, model)
-                }
             }
             // before Calendar and Contacts are ever opened: their counts, and Today's lines (not for guests)
             .task { if !guest { await model.loadCohostInvites(); await model.loadRequests(); await model.loadDirectoryCount() } }

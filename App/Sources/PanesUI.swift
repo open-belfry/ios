@@ -2,7 +2,7 @@ import BelfryCore
 import SwiftUI
 
 // The panes version (Xavier, 2026-12-24): the app in the web's five places (Today · Calendar ·
-// Messages · Town · Contacts). There is no ☰ any more. What it held is on the places themselves:
+// Contacts · Messages · Town). There is no ☰ any more. What it held is on the places themselves:
 // All channels (from Town: every channel, the Charter, Archived, ＋), All mentions on Today, your
 // face there (accounts, belfries, Me with the belfry's settings), Contacts in the bar.
 

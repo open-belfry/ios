@@ -2115,6 +2115,16 @@ public final class Derive {
         return who + " · assigned by " + (by == me ? "you" : displayName(by))
     }
 
+    /// A to-do in one line, for its preview (CH-136): who is on it and whether it is started,
+    /// paused or done.
+    public func todoState(_ t: TodoTask, in groupId: String, now: Int = .now) -> String {
+        if t.everybody { return everybodyWords(t, in: groupId) }
+        guard let a = t.assignee else { return t.done ? "Done" : "Nobody on it yet" }
+        if t.done { return "Done · " + (a == me ? "you" : displayName(a)) }
+        let who = a == me ? "You are on it" : displayName(a) + " is on it"
+        return who + (t.idle ? " · paused" : t.isWorking(now: now) ? " · started" : "")
+    }
+
     // ---- drop box links -------------------------------------------------------------------------
 
     /// Live drop box links of a channel, newest first.
