@@ -163,9 +163,24 @@ public final class SyncEngine: @unchecked Sendable {
         lock.lock(); defer { lock.unlock() }
         if let c = cache, c.version == version { return c.list }
         var list = Array(events.values)
-        for o in outbox.values where o.signed == nil && o.encryptToMe != true && o.wrapTo == nil { list.append(o.asEvent(me: me)) }
+        for o in outbox.values where o.signed == nil && o.encryptToMe != true && o.wrapTo == nil { list.append(shownWaiting(o.asEvent(me: me))) }
         cache = (version, list)
         return list
+    }
+
+    /// A waiting step about something that is out by now names it by the id it got: else a new
+    /// to-do for Ben showed on nobody between the to-do's going out and the step's (the lock is held).
+    private func shownWaiting(_ e: NostrEvent) -> NostrEvent {
+        func local(_ t: Tag) -> Bool { t.count > 1 && t[0] == "e" && t[1].hasPrefix("local-") }
+        guard e.tags.contains(where: local) else { return e }
+        let m = sentAs ?? (db.get("outbox-sent", as: [String: String].self) ?? [:])
+        sentAs = m
+        var x = e
+        x.tags = e.tags.map { t in
+            guard local(t), let id = m[t[1]] else { return t }
+            var n = t; n[1] = id; return n
+        }
+        return x
     }
 
     /// Goes up with every change of what `snapshot()` holds: the same number, the same events.
@@ -635,12 +650,14 @@ public final class SyncEngine: @unchecked Sendable {
 
     /// What a queued item was sent as (local id → event id), for the items queued behind it that
     /// name it by `e`. Kept (the newest 200) so a step still waiting after a restart finds it.
+    func noteSent(_ local: String, as id: String) { rememberSent(local, as: id) } // tests
     private func rememberSent(_ local: String, as id: String) {
         lock.lock()
         var m = sentAs ?? (db.get("outbox-sent", as: [String: String].self) ?? [:])
         m[local] = id
         if m.count > 200 { for k in m.keys.sorted().prefix(m.count - 200) { m[k] = nil } }
         sentAs = m
+        version += 1 // what waits behind it is shown by this id from now on
         lock.unlock()
         db.set("outbox-sent", m)
     }

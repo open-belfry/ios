@@ -60,6 +60,20 @@ final class TodoFilesTests: XCTestCase {
         XCTAssertEqual(try e.resolveLocal([["e", local], ["h", "g"]]), [["e", made.id], ["h", "g"]])
     }
 
+    /// The to-do is out, its step still waits (run 51721062138 looked just then: on nobody): it is
+    /// on Ben all the same.
+    func testAStepStillWaitingShowsOnTheSentTodo() throws {
+        let me = try LocalSigner(secret: Keys.generateSecret())
+        let e = SyncEngine(config: .defaults(domain: "example.org"), db: try .memory(), signer: me, localOnly: true,
+                           attachmentsDir: URL(fileURLWithPath: NSTemporaryDirectory()))
+        e.localHold = true
+        let made = try me.signNow(EventTemplate(kind: 2100, content: "Water the beds", tags: Actions.addTask("g", title: "Water the beds").tags, createdAt: .now))
+        e.add([made])
+        e.noteSent("local-1", as: made.id)
+        e.enqueue(Actions.assignTask("g", taskId: "local-1", to: B, me: me.pubkey))
+        XCTAssertEqual(Derive(events: e.snapshot(), me: me.pubkey).tasks("g").map(\.assignee), [B])
+    }
+
     func testRecentAssignees() {
         let task = ev(A, 2100, 100, Actions.taskTags("g"), "One")
         func give(_ by: String, _ to: String, _ at: Int) -> NostrEvent {
