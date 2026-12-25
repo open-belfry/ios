@@ -452,7 +452,8 @@ final class DirectoryTests: XCTestCase {
         XCTAssertEqual(cfg.agentsRun, [a, b])
         XCTAssertEqual(cfg.agentsRunModels, [a: "Claude Haiku through OpenRouter"])
         let agent: (String) -> Bool = { $0 != c } // a and b are agents, c is a person
-        XCTAssertEqual(cfg.reads([c, b], isAgent: agent), .belfry(agent: b), "one of them is enough: a group too")
+        XCTAssertEqual(cfg.reads([c, b], isAgent: agent), .belfry(agents: [b]), "one of them is enough: a group too")
+        XCTAssertEqual(cfg.reads([b, c, a], isAgent: agent), .belfry(agents: [b, a]), "every one of them is named")
         XCTAssertEqual(cfg.reads([c], isAgent: agent), .theyAlone)
         let none = BelfryConfig.from(domain: "example.org", document: ["agents": [a: c]])
         XCTAssertNil(none.agentsRun)

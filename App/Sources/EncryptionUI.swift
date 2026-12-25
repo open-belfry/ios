@@ -28,8 +28,8 @@ extension AppModel {
         return config.reads(MailThreads.peers(conv).filter { $0 != me }) { derive.isAgent($0) }
     }
     /// OTHERS: how many people are in it besides me.
-    func agentLock(_ agent: String, others: Int) -> LockPath.Kind {
-        .agent(name: shortName(agent), model: config.agentsRunModels?[agent], many: others > 1)
+    func agentLock(_ agents: [String], others: Int) -> LockPath.Kind {
+        .agents(agents.map { LockPath.Agent(id: $0, name: shortName($0), model: config.agentsRunModels?[$0]) }, many: others > 1)
     }
 }
 
@@ -41,7 +41,7 @@ struct ConvLock: View {
     let action: () -> Void
     var body: some View {
         switch model.reads(conv) {
-        case .belfry(let agent): BelfryLockButton(kind: model.agentLock(agent, others: MailThreads.peers(conv).filter { $0 != model.me }.count), size: 12, openAtStart: model.launch.screen == "agentlock")
+        case .belfry(let agents): BelfryLockButton(kind: model.agentLock(agents, others: MailThreads.peers(conv).filter { $0 != model.me }.count), size: 12, openAtStart: model.launch.screen == "agentlock")
         case .unknown: EmptyView()
         case .theyAlone: SealedLock(action: action)
         }
@@ -130,8 +130,8 @@ struct EncryptionScreen: View {
                         .frame(width: 56, height: 56)
                         .background(Color.secondary.opacity(0.15), in: Circle())
                         .accessibilityHidden(true)
-                    if case .belfry(let agent) = model.reads(conv) {
-                        Text("Your belfry can read this conversation: it runs \(model.realName(agent).isEmpty ? "this agent" : model.realName(agent)).")
+                    if case .belfry(let agents) = model.reads(conv) {
+                        Text("Your belfry can read this conversation: it runs \(LockPath.listOf(agents.map { model.shortName($0) })).")
                             .font(.headline).multilineTextAlignment(.center)
                             .accessibilityIdentifier("encryption-belfry-reads")
                     } else if model.reads(conv) == .unknown {

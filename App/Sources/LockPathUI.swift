@@ -16,9 +16,16 @@ enum LockPath {
         /// An e-mail thread in a channel (#contact…): the team's devices.
         case channelMail(channel: String)
         /// With an agent the belfry runs (docs/belfry-agents.md §13): it reads the conversation.
-        case agent(name: String, model: String?, many: Bool)
+        case agents([Agent], many: Bool)
         /// Between members (end-to-end).
         case e2e
+    }
+
+    struct Agent { let id: String; let name: String; let model: String? }
+
+    /// "Lou", "Lou and Scout", "Lou, Scout and Mia".
+    static func listOf(_ names: [String]) -> String {
+        names.count < 2 ? names.first ?? "" : names.dropLast().joined(separator: ", ") + " and " + names.last!
     }
 
     /// "<community> Belfry"; a name that already ends in "Belfry" alone (never "… Belfry Belfry").
@@ -76,16 +83,18 @@ enum LockPath {
                 Stop(id: "team", icon: "laptopcomputer.and.iphone", title: "Your team’s devices"),
             ], stretches: ["Usually encrypted", "Encrypted"],
             line: "Like any e-mail, it’s not end-to-end encrypted.", second: "Comments for the team never leave the belfry.")
-        case .agent(let name, let model, let many):
-            // the readers: the people, the belfry, the agent by its own name (its model under it),
-            // never the provider (docs/panes.md, MSG-110); MANY: a group
+        case .agents(let agents, let many):
+            // the readers: the people, the belfry, every such agent by its own name (its model under
+            // it), never the provider (docs/panes.md, MSG-110); MANY: a group
+            let names = listOf(agents.map(\.name)), several = agents.count > 1
             return Drawing(title: "Your belfry can read this", e2e: false, stops: [
                 Stop(id: "mine", icon: "laptopcomputer.and.iphone", title: many ? "The devices of the people here" : "Your devices"),
-                Stop(id: "belfry", icon: "bell", title: belfry, key: "Runs \(name)",
-                     sub: "and passes \(many ? "the" : "your") messages to it.", reads: .passes, lit: true),
-                Stop(id: "agent", icon: "sparkles", title: name, sub: model, reads: many ? .can : .toAnswer),
-            ], stretches: ["Encrypted", "Encrypted on the way (HTTPS)"],
-            line: many ? "Not end-to-end encrypted: \(name) is here too." : "Not end-to-end encrypted: \(name) has to read it to answer.",
+                Stop(id: "belfry", icon: "bell", title: belfry, key: "Runs \(names)",
+                     sub: "and passes \(many ? "the" : "your") messages to \(several ? "them" : "it").", reads: .passes, lit: true),
+            ] + agents.map { Stop(id: $0.id, icon: "sparkles", title: $0.name, sub: $0.model, reads: many ? .can : .toAnswer) },
+            // one stretch fewer than stops: between two agents there is no way to draw
+            stretches: ["Encrypted", "Encrypted on the way (HTTPS)"],
+            line: many ? "Not end-to-end encrypted: \(names) \(several ? "are" : "is") here too." : "Not end-to-end encrypted: \(names) has to read it to answer.",
             second: many ? "Only the people here see this conversation." : "No other member sees this conversation.")
         case .e2e:
             return Drawing(title: "End-to-end encrypted", e2e: true, stops: [

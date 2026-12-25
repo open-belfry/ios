@@ -73,8 +73,8 @@ public struct BelfryConfig: Codable, Hashable, Sendable {
     public enum Reads: Equatable, Sendable {
         /// Nobody but them.
         case theyAlone
-        /// The belfry too: it runs this one of them (an agent), and holds its key.
-        case belfry(agent: String)
+        /// The belfry too: it runs these of them (agents), and holds their keys.
+        case belfry(agents: [String])
         /// Can't be said: there is an agent among them and this phone never read which ones the belfry
         /// runs (its belfry.json, or a copy from before 2026-12-25). Never promised end to end.
         case unknown
@@ -82,7 +82,8 @@ public struct BelfryConfig: Codable, Hashable, Sendable {
     /// PEOPLE: the others of a conversation, or a private group's members (an agent's device is on
     /// its list even if it doesn't answer there). ISAGENT: known to be an agent, anybody's.
     public func reads(_ people: [String], isAgent: (String) -> Bool) -> Reads {
-        if let a = people.first(where: { agentsRun?.contains($0) == true }) { return .belfry(agent: a) }
+        let run = people.filter { agentsRun?.contains($0) == true }
+        if !run.isEmpty { return .belfry(agents: run) }
         if (reading ?? 0) < 7, people.contains(where: isAgent) { return .unknown }
         return .theyAlone
     }
