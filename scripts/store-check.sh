@@ -23,6 +23,8 @@ step() { # number, app, what
   return 0
 }
 step 1-old "$OLD" seed
+# the control: the version that wrote it finds it again, else the rest says nothing
+step 1b-old "$OLD" say
 step 2-new "$NEW" more
 step 3-old "$OLD" say
 step 4-new "$NEW" say
@@ -37,6 +39,8 @@ assert first["conversation_keys"] == 2 and first["device_lists"] == 4 and first[
 assert first["opened"] == sorted([one, two]) and first["read"] == sorted([one, two]), ("the encrypted messages did not open", first)
 assert "nothing" not in (first["device_key"], first["conversation_keys_hash"], first["conversations_hash"]), first
 assert first["signed_in"] and len(first["waiting"]) == 1 and len(first["drafts"]) == 1 and first["messages"] >= 20, ("the first version kept nothing", first)
+again = r("1b-old-found")
+assert again == first, ("NO COMPARISON: the first version does not find its own account again", first, again)
 found = r("2-new-found")
 assert found == first, ("old -> new lost something", first, found)
 added = r("2-new-after")

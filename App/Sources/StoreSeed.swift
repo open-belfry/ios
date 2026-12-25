@@ -59,7 +59,9 @@ enum StoreSeed {
         let device = secret("my-device")
         let s = StoredSession(domain: "store-check.invalid", bunkerURL: "bunker://\(relay)?relay=wss://relay.store-check.invalid",
                               clientSecret: device.hex, pubkey: signer.pubkey)
-        Keychain.save(s)
+        // as a sign-in does: into the list of accounts too, which is where a start looks (without it
+        // no version found the account again, run 51711924977)
+        guard model.store(s) else { return }
         // a secret of the older format, in its own Keychain item
         OwnedKeyStore(raw: KeychainSecret(slot: Keychain.slot), owner: { signer.pubkey }).save(KeyChain(keys: [Enc.pub(secret("older-format")): secret("older-format").hex]))
         var cfg = BelfryConfig.defaults(domain: s.domain)

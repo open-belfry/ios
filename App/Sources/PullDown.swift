@@ -310,6 +310,11 @@ struct PullDownList: View {
     @State private var leaving = false
 
     private func dismiss() { close() }
+    /// "Everything" / "For me" / "Nothing" (docs/panes.md).
+    private var notifyWord: String {
+        let c = NotifyChoice.of(level: model.notifyLevel(id) ?? "default")
+        return c == .forMe ? "For me" : c.title
+    }
 
     var body: some View {
         let _ = model.version
@@ -420,7 +425,7 @@ struct PullDownList: View {
             if unverified > 0, !model.guestReading, model.derive.runsGroup(id) { out.append(PDPlace(place: .unverified, value: "\(unverified)")) }
         }
         if !guest && !locked && !outsider {
-            out.append(PDPlace(place: .notifications, value: NotifyChoice.of(level: model.notifyLevel(id) ?? "default").title))
+            out.append(PDPlace(place: .notifications, value: notifyWord))
         }
         out.append(PDPlace(place: .members, value: "\(c.members)"))
         if !model.guestReading { out.append(PDPlace(place: .log, value: nil)) }

@@ -680,10 +680,33 @@ final class MenuShots: XCTestCase {
         row.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.75)).tap()
         sleep(2)
         shot("57c-town-thread")
-        XCTAssertFalse(any("town-chip-all").exists && any("town-chip-all").isHittable, "a tap on a message opened no thread")
+        XCTAssertTrue(app.navigationBars["Thread"].waitForExistence(timeout: 6), "a tap on a message's words did not open its thread")
         XCTAssertFalse(any("town-title").exists && any("town-title").isHittable, "a tap on a message opened nothing")
         app.navigationBars.buttons.firstMatch.tap()
         XCTAssertTrue(any("town-title").waitForExistence(timeout: 8), "back did not return to Town")
+    }
+
+    /// Where a tap on a short message lands, from its name down to its words, in Town and in a
+    /// channel: the name opens the person, the words the thread (run 51711924977: a tap on the
+    /// words opened the profile).
+    func testATapOnTheWordsOpensTheThread() {
+        for screen in ["townall", "town"] {
+            for dy in [0.5, 0.65, 0.8, 0.92] {
+                let app = launch(screen)
+                let rows = app.descendants(matching: .any).matching(NSPredicate(format: "identifier == 'message-row' AND label CONTAINS %@", "read it tonight"))
+                sleep(5)
+                guard let row = hittable(rows, timeout: 15) else { XCTFail("\(screen): no message"); continue }
+                waitStill(row)
+                let f = row.frame
+                shot("57f-\(screen)-\(Int(dy * 100))-before")
+                row.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: dy)).tap()
+                let thread = app.navigationBars["Thread"].waitForExistence(timeout: 4)
+                print("TAP \(screen) at \(dy) (y \(Int(f.minY + f.height * dy)) of \(Int(f.minY))…\(Int(f.maxY))): \(thread ? "the thread" : "something else")")
+                shot("57f-\(screen)-\(Int(dy * 100))-after")
+                if dy >= 0.65 { XCTAssertTrue(thread, "\(screen): a tap at \(dy) of the message did not open its thread") }
+                app.terminate()
+            }
+        }
     }
 
     /// The ways in that had no test: a guest's, someone logged in but no member yet, a category's ＋.
@@ -1005,6 +1028,7 @@ final class MenuShots: XCTestCase {
         sleep(1)
         shot("60b-conv-todos")
         app.navigationBars.buttons.firstMatch.tap()
+        sleep(1) // the screen slides away over it
         XCTAssertTrue(any("cm-profile").waitForExistence(timeout: 6) && any("cm-profile").isHittable, "back did not show the menu again")
         any("cm-profile").tap()
         sleep(2)
