@@ -322,3 +322,6 @@ To-dos column", boards todo-column/*). Where iOS differs from the boards, for th
   and Android write there; this phone reads and says "Answer in the web chat for now"). NOT
   done: Approve / Decline / Mark paid (step 2), the hosts' key and writing there (step 3),
   a thread's sealed messages in the chat itself. Never on a device.
+- 2026-12-25 (panes; UI-111…UI-114; SPEC 19.100): Today's empty to-do and Latest activity, my picture
+  opens my profile, search on a pull, "Sent to the belfry" in the settings. NOT done of UI-83: the raw
+  events ("Show event payload"), what was received, the switch to all events. Never on a device.

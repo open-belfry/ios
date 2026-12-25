@@ -163,6 +163,8 @@ struct SentScreen: View {
                         VStack(alignment: .leading, spacing: 1) {
                             Text(r.what).font(.body)
                             Text(line(r)).font(.footnote).foregroundStyle(.secondary)
+                            // why, in the app's own words (`Refusal`), never the relay's
+                            if r.state == .refused { Text(Refusal.words(item?.error ?? r.reason, kind: item?.kind)).font(.footnote).foregroundStyle(.secondary) }
                         }
                     }
                     if let item, item.status == .failed {
@@ -171,6 +173,9 @@ struct SentScreen: View {
                             Button("Discard", role: .destructive) { model.discard(item.localId) }
                         }
                         .font(.subheadline).buttonStyle(.borderless).padding(.leading, 32)
+                    } else if let item, r.state == .waiting {
+                        Button("Cancel") { model.discard(item.localId) }
+                            .font(.subheadline).buttonStyle(.borderless).padding(.leading, 32)
                     }
                 }
                 .accessibilityElement(children: .contain)
@@ -189,7 +194,7 @@ struct SentScreen: View {
         case .done: return "Sent · " + when
         // (the relay's own words are for Diagnostics, never here)
         case .waiting: return "Waiting to be sent · " + when
-        case .refused: return "Refused, not sent · " + when
+        case .refused: return "Not sent · " + when
         case .cancelled: return "Cancelled · " + when
         case .received: return when
         }
