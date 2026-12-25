@@ -463,16 +463,15 @@ struct ConversationView: View {
     /// The Encryption screen, pushed by the lock and by a device line.
     @State private var encryption = false
     /// The end-to-end lock sheet (MSG-104: it opens first; its last row pushes `encryption`'s screen).
-    @State private var e2eLock = false
     /// The amber line's sheet: share history with someone's new device.
     @State private var sharing: DeviceNotice?
     @State private var how = false
     /// A message's thread (one shape: Reply starts it), pushed.
     @State private var threadOf: DmThreadRoute?
-    /// CH-103: the to-dos pulled down from the header, one pushed, New to-do, Assign to.
+    /// The menu pulled down from the bar; a to-do pushed; New to-do, Assign to.
     @State private var pull: PullLevel = .closed
-    /// The face picked in the pulled-down to-dos (a pubkey, "" = Nobody yet, nil = everyone).
-    @State private var todoFor: String?
+    /// A screen of the menu, pushed.
+    @State private var place: ConvPlace?
     @State private var todoOpen: ConvTodoRoute?
     @State private var addingTodo = false
     @State private var addingFor = ""
@@ -658,21 +657,14 @@ struct ConversationView: View {
         .navigationDestination(item: $threadOf) { r in DmThreadView(conv: r.conv, root: r.root) }
         .navigationDestination(item: $todoOpen) { r in ConvTodoScreen(conv: conv, task: r.id) }
         .overlay(alignment: .top) {
-            if model.convTodosOffered(conv) {
+            if hasMenu {
                 PullPanel(level: $pull) { _, close in
-                    ScrollView {
-                        ConvTodosPulled(conv: conv,
-                                        open: { id in close(); todoOpen = ConvTodoRoute(id: id) },
-                                        add: { who in close(); addingFor = who ?? ""; addingTodo = true },
-                                        autoAssign: model.launch.screen == "dmtodosassign",
-                                        autoFilter: model.launch.screen == "dmtodosgroupfilter",
-                                        onFilter: { todoFor = $0 })
-                            .background(GeometryReader { g in Color.clear.preference(key: PDHeightKey.self, value: g.size.height) })
-                    }
-                    .scrollBounceBehavior(.basedOnSize)
+                    // the menu stays open under the screen it pushed; back shows it again (UI-99)
+                    ConvMenuList(conv: conv, close: close) { p in hideKeyboard(); place = p }
                 }
             }
         }
+        .navigationDestination(item: $place) { p in ConvPlaceScreen(conv: conv, place: p) }
         .sheet(isPresented: $addingTodo) { NewConvTodoSheet(conv: conv, preset: addingFor) }
         .alert("Not saved", isPresented: Binding(get: { model.personalError != nil && !Notes.isNotes(conv, me: model.me) }, set: { if !$0 { model.personalError = nil } })) {
             Button("OK", role: .cancel) {}
@@ -682,12 +674,11 @@ struct ConversationView: View {
             let screen = model.launch.screen ?? ""
             guard screen.hasPrefix("dmtodos") else { return }
             try? await Task.sleep(nanoseconds: 900_000_000)
-            if screen.hasSuffix("pulled") || screen == "dmtodosgroupfilter" { togglePull() }
+            if screen.hasSuffix("pulled") || screen == "dmtodosgroupfilter" { place = .todos }
             if screen.hasSuffix("add") { addingTodo = true }
-            if screen == "dmtodosassign" { togglePull() }
+            if screen == "dmtodosassign" { place = .todos }
         }
         .navigationDestination(isPresented: $encryption) { EncryptionScreen(conv: conv) }
-        .lockPathSheet(.e2e, isPresented: $e2eLock, who: conv)
         .navigationDestination(isPresented: $how) { UnlockHowScreen() }
         .sheet(item: $sharing) { n in ShareHistorySheet(conv: conv, notice: n) }
         .task {
@@ -701,7 +692,7 @@ struct ConversationView: View {
                 if let r = DmThreads.split(model.dms?.thread(conv) ?? []).replies.keys.sorted().first { threadOf = DmThreadRoute(conv: conv, root: r) }
                 return
             }
-            if screen == "e2elock" { try? await Task.sleep(nanoseconds: 900_000_000); e2eLock = true; return }
+            if screen == "e2elock" { try? await Task.sleep(nanoseconds: 900_000_000); place = .who; return }
             guard ["encdevices", "encdeviceswaiting", "encgroup", "encmaildevices", "encshare", "e3noteswho", "e3who"].contains(screen) else { return }
             try? await Task.sleep(nanoseconds: 700_000_000) // after the push: the picture is taken 6 s after launch
             if screen == "encshare" { sharing = sealed?.notices.first { $0.what == .locked } } else { encryption = true }
@@ -751,7 +742,7 @@ struct ConversationView: View {
         case .steps(let st, let now):
             ConvTodoStepLine(conv: conv, steps: st, now: now) {
                 hideKeyboard()
-                if st.count > 1 { togglePull() } else { todoOpen = ConvTodoRoute(id: st[0].task) }
+                if st.count > 1 { place = .todos } else { todoOpen = ConvTodoRoute(id: st[0].task) }
             }
         case .notice(let n):
             // the amber line opens the sheet; every other line the Encryption screen
@@ -782,7 +773,7 @@ struct ConversationView: View {
         // an e-mail thread names the address its replies go to under the subject (Xavier,
         // 2026-12-01: replies went to the thread's Gmail address and nothing said so)
         let mailThread = mail && !MailThreads.isNewMail(conv)
-        if sealed != nil || model.sealed.notAllowed || (notes && model.notesLocked) || mailThread { return .title }
+        if sealed != nil || model.sealed.notAllowed || (notes && model.notesLocked) || mailThread || !mail { return .title }
         return nil
     }
 
@@ -797,7 +788,7 @@ struct ConversationView: View {
         case .outside: OutsideHeader(conv: conv)
         case .person(let peer): barPerson(peer, sealed)
         case .groupTodos: barGroupTodos(sealed)
-        case .notes3: Enc3NotesHeader { hideKeyboard(); e2eLock = true }
+        case .notes3: Enc3NotesHeader { togglePull() }
         case .title: barTitle(mail: mail, notes: notes, sealed: sealed)
         }
     }
@@ -810,31 +801,20 @@ struct ConversationView: View {
             // avatar stays visible; "writing…" in blue sits under the name (canvas msgf_writing-dm)
             WritingGate(center: model.typing, place: Typing.place(conv: conv)) { writing in
                 HStack(spacing: 6) {
-                    Button { model.openProfile = peer } label: { Avatar(pubkey: peer, size: 28) }
+                    // the whole bar opens the menu; the profile is its last row
+                    Button { togglePull() } label: { Avatar(pubkey: peer, size: 28) }
                         .buttonStyle(.plain)
                         .accessibilityHidden(true)
                     VStack(alignment: .leading, spacing: 0) {
                         HStack(spacing: 0) {
-                            Button { model.openProfile = peer } label: {
+                            Button { togglePull() } label: {
                                 Text(convName(model, conv)).font(.subheadline.weight(.semibold)).foregroundStyle(.primary).lineLimit(1)
                             }
                             .buttonStyle(.plain)
-                            .accessibilityLabel("Open \(convName(model, conv))’s profile")
+                            .accessibilityHint("Opens the menu")
                             .accessibilityIdentifier("dm-header")
-                            if sealed != nil || model.sealed.notAllowed { ConvLock(conv: conv) { hideKeyboard(); e2eLock = true }.frame(width: 18, height: 16) }
-                            if model.convTodosOffered(conv), !model.convTodos(conv).isEmpty {
-                                // CH-103: the to-dos after the lock, on the name's line (Xavier, 17 Dec:
-                                // "keep everything on two lines instead of 3"); a tap pulls them down
-                                Button { togglePull() } label: { ConvTodoHeaderLine(conv: conv) }.buttonStyle(.plain)
-                                    .padding(.leading, 4)
-                            } else {
-                                Button { model.openProfile = peer } label: {
-                                    Image(systemName: "chevron.right").font(.system(size: 8, weight: .bold)).foregroundStyle(.tertiary)
-                                        .padding(.leading, 3).frame(height: 16).contentShape(Rectangle())
-                                }
-                                .buttonStyle(.plain)
-                                .accessibilityHidden(true)
-                            }
+                            if sealed != nil || model.sealed.notAllowed { ConvLock(conv: conv) { hideKeyboard(); place = .who }.frame(width: 18, height: 16) }
+                            menuCaret.padding(.leading, 4)
                         }
                         if writing {
                             Text("writing…").font(.caption2.weight(.medium)).foregroundStyle(.blue).accessibilityIdentifier("writing-header")
@@ -845,6 +825,17 @@ struct ConversationView: View {
         }
     }
 
+    /// ⌄, with the open to-dos before it when there are any.
+    @ViewBuilder private var menuCaret: some View {
+        Button { togglePull() } label: {
+            if model.convTodosOffered(conv), model.convTodoCount(conv) != nil, !model.convTodos(conv).isEmpty { ConvTodoHeaderLine(conv: conv) }
+            else { Image(systemName: "chevron.down").font(.system(size: 9, weight: .bold)).foregroundStyle(.secondary).frame(width: 20, height: 18).contentShape(Rectangle()) }
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Menu")
+        .accessibilityIdentifier("conv-menu")
+    }
+
     /// A group with to-dos: faces, names, the lock, the to-dos.
     @ViewBuilder private func barGroupTodos(_ sealed: SealedConv?) -> some View {
         HStack(spacing: 6) {
@@ -853,9 +844,10 @@ struct ConversationView: View {
             // the names, the lock, then the to-dos on one line (Xavier, 17 Dec)
             HStack(spacing: 0) {
                 Text(convName(model, conv)).font(.subheadline.weight(.semibold)).lineLimit(1)
-                if sealed != nil || model.sealed.notAllowed { ConvLock(conv: conv) { hideKeyboard(); e2eLock = true }.frame(width: 18, height: 16) }
-                Button { togglePull() } label: { ConvTodoHeaderLine(conv: conv) }.buttonStyle(.plain)
-                    .padding(.leading, 4).fixedSize()
+                    .contentShape(Rectangle()).onTapGesture { togglePull() }
+                    .accessibilityAddTraits(.isButton).accessibilityIdentifier("dm-header")
+                if sealed != nil || model.sealed.notAllowed { ConvLock(conv: conv) { hideKeyboard(); place = .who }.frame(width: 18, height: 16) }
+                menuCaret.padding(.leading, 4).fixedSize()
             }
         }
     }
@@ -866,13 +858,15 @@ struct ConversationView: View {
             HStack(spacing: 0) {
                 Text(mail && !MailThreads.isNewMail(conv) ? (model.dms?.threadName(conv) ?? "") : convName(model, conv))
                     .font(.headline).lineLimit(1)
+                    .contentShape(Rectangle()).onTapGesture { if hasMenu { togglePull() } }
                 if mail, !MailThreads.isNewMail(conv), !model.sealed.notAllowed {
                     // MSG-103: an e-mail thread carries the through-the-belfry lock, never the end-to-end one
                     BelfryLockButton(kind: .mail(name: convName(model, conv), address: MailThreads.address(conv), team: false), size: 12,
                                      openAtStart: model.launch.screen == "maillock")
                 } else if sealed != nil || model.sealed.notAllowed || (notes && model.notesLocked) {
-                    ConvLock(conv: conv) { hideKeyboard(); e2eLock = true }.frame(width: 24, height: mail ? 22 : 30)
+                    ConvLock(conv: conv) { hideKeyboard(); place = .who }.frame(width: 24, height: mail ? 22 : 30)
                 }
+                if hasMenu { menuCaret }
             }
             if mail, !MailThreads.isNewMail(conv), !MailThreads.address(conv).isEmpty {
                 Text(MailThreads.address(conv)).font(.caption).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
@@ -912,15 +906,6 @@ struct ConversationView: View {
         } else {
             // the one composer (UI-84): what this conversation's wire can carry (the lead, 2026-12-14)
             let rich = !mail && !outside
-            if pull != .closed, model.convTodosOffered(conv) {
-                // the to-dos are pulled down: THE composer at the foot adds a to-do (boards
-                // todo-column/add, add-person; Xavier, 17 and 20 Dec); a face picked: for them
-                Composer(group: "", placeholder: todoPlaceholder, threadMode: true, draftKey: "newtodo:d:" + conv, typing: false,
-                         audio: false, mentions: false, channels: false, preview: .off, fieldId: "todo-new", todoTitle: true) { text, files, _ in
-                    let to = (todoFor ?? "").isEmpty ? nil : todoFor
-                    Task { await model.addConvTodo(text, conv: conv, to: to, files: files) }
-                }
-            } else {
             Composer(group: "", placeholder: mail ? (MailThreads.isNewMail(conv) ? "Write an e-mail" : "Reply by e-mail") : notes ? "Note to myself" : "Message",
                      draftKey: "d:" + conv, typing: rich, files: rich, mentions: rich, channels: rich,
                      mentionable: MailThreads.peers(conv),
@@ -930,15 +915,12 @@ struct ConversationView: View {
                      typingPlace: rich ? Typing.place(conv: conv) : nil,
                      fieldId: "dm-field",
                      above: AnyView(composerAbove)) { t, files, _ in send(t, files) }
-            }
         }
     }
 
-    /// "New to-do"; a face picked: "New to-do for Ben" / "for you".
-    private var todoPlaceholder: String {
-        guard let f = todoFor, !f.isEmpty else { return "New to-do" }
-        return f == model.me ? "New to-do for you" : "New to-do for \(model.firstName(f))"
-    }
+    /// A conversation between people or with my own notes has the menu; an e-mail thread and
+    /// someone outside don't.
+    private var hasMenu: Bool { !MailThreads.isMail(conv) && !Outside.isOutside(conv) }
 
     private func togglePull() {
         if pull == .closed { hideKeyboard() }

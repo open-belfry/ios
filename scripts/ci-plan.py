@@ -18,6 +18,7 @@ SMOKE = "home|feed|drawer|pulldown|event|charter|members|composer"
 SMOKE_TESTS = "testKeyboardComposer testMessageMenu"
 # file (regex on its path) → screens (regex on the screenshot script's screen names), UI tests
 MAP = [
+    (r"App/Sources/(ConvMenuUI|PullDown|MessagesView)", "conversation|details", "testConversationMenu testChannelMenuOrder testDmMenu"),
     (r"(App/Sources/AppModel\.swift|Sources/BelfryCore/Model/(SnapshotLine|Derive))", "", "testABurstInTheApp testABurstLeavesTheReaderAlone"),
     (r"App/Sources/Theme", "brand.*|feed|home", ""),
     (r"App/Sources/(InviteSheet|AgentUI)", "invite.*|membersinvite.*|addagent|myprofile", ""),

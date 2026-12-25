@@ -113,9 +113,11 @@ struct LockPathSheet: View {
     @Environment(\.dismiss) private var dismiss
     let kind: LockPath.Kind
     var who: String? = nil
+    /// A screen of its own (a menu's row), not the sheet.
+    var pushed = false
 
     var body: some View {
-        if who != nil { NavigationStack { content.toolbar(.hidden, for: .navigationBar) } } else { content }
+        if pushed { content } else if who != nil { NavigationStack { content.toolbar(.hidden, for: .navigationBar) } } else { content }
     }
 
     private var content: some View {

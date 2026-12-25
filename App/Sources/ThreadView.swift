@@ -141,16 +141,39 @@ struct ChannelSearch: View {
     @EnvironmentObject var model: AppModel
     @Environment(\.dismiss) private var dismiss
     let channel: String
+    /// A screen (the menu's row): its field is the list's first row; else the magnifier's sheet.
+    var pushed = false
     let open: (String, String) -> Void
     @State private var query = ""
     @State private var everywhere = false
     @State private var searchPresented = false
 
     var body: some View {
+        if pushed {
+            results.navigationTitle("Search").navigationBarTitleDisplayMode(.inline)
+        } else {
+            NavigationStack {
+                results
+                    .searchable(text: $query, isPresented: $searchPresented, placement: .navigationBarDrawer(displayMode: .always), prompt: everywhere ? "Search all channels" : "Search this channel")
+                    .navigationTitle("Search")
+                    .navigationBarTitleDisplayMode(.inline)
+                    .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
+                    .onAppear {
+                        if model.launch.screen == "chsearch" && query.isEmpty { query = "ladder" }
+                        focusSoon(model) { searchPresented = true }
+                    }
+            }
+        }
+    }
+
+    private var results: some View {
         let hits = model.derive.search(query, channel: everywhere ? nil : channel)
         let words = fold(query).split(whereSeparator: { $0.isWhitespace }).map(String.init)
-        NavigationStack {
-            List {
+            return List {
+                if pushed {
+                    ListSearchField(text: $query, prompt: everywhere ? "Search all channels" : "Search this channel", id: "channel-search", focusOnOpen: true)
+                        .listRowBackground(Color.clear).listRowInsets(EdgeInsets())
+                }
                 Section {
                     Picker("Where", selection: $everywhere) {
                         Text("This channel").tag(false)
@@ -180,15 +203,7 @@ struct ChannelSearch: View {
                     }
                 }
             }
-            .searchable(text: $query, isPresented: $searchPresented, placement: .navigationBarDrawer(displayMode: .always), prompt: everywhere ? "Search all channels" : "Search this channel")
-            .navigationTitle("Search")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
-            .onAppear {
-                if model.launch.screen == "chsearch" && query.isEmpty { query = "ladder" }
-                focusSoon(model) { searchPresented = true }
-            }
-        }
+            .scrollDismissesKeyboard(.immediately)
     }
 
     /// The words found, marked (bold, bronze), accents and case ignored.

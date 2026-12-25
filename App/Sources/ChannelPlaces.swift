@@ -8,7 +8,7 @@ import SwiftUI
 // Notifications, Log, Settings (those who may edit the channel). Channel info is gone.
 
 enum ChannelPlace: String, Hashable, Identifiable {
-    case emails, unverified, pinned, events, proposals, todos, photos, files, groups, topics, members, notifications, log, settings
+    case emails, unverified, pinned, events, proposals, todos, photos, files, groups, topics, members, notifications, log, settings, who, search
     var id: String { rawValue }
 
     var title: String {
@@ -27,6 +27,8 @@ enum ChannelPlace: String, Hashable, Identifiable {
         case .notifications: return "Notifications"
         case .log: return "Activity log"
         case .settings: return "Settings"
+        case .who: return "Who can read this"
+        case .search: return "Search"
         }
     }
 
@@ -46,6 +48,8 @@ enum ChannelPlace: String, Hashable, Identifiable {
         case .notifications: return "bell"
         case .log: return "clock.arrow.circlepath"
         case .settings: return "gearshape"
+        case .who: return "person.2"
+        case .search: return "magnifyingglass"
         }
     }
 }
@@ -53,6 +57,7 @@ enum ChannelPlace: String, Hashable, Identifiable {
 /// A channel's screen, pushed from its pull-down.
 struct ChannelPlaceView: View {
     @EnvironmentObject var model: AppModel
+    @Environment(\.openChannel) private var openChannel
     let id: String
     let place: ChannelPlace
     /// Back to the channel, at a message (Pinned, Log) or a thread (Log); a topic filter (Topics).
@@ -71,6 +76,9 @@ struct ChannelPlaceView: View {
             case .members: ChannelMembersScreen(id: id)
             case .emails: EmailsScreen(id: id) { tid in go(.thread(tid)) }
             case .unverified: UnverifiedScreen(id: id)
+            case .who: ChannelWhoScreen(id: id)
+            case .search: ChannelSearch(channel: id, pushed: true) { gid, mid in if gid == id { go(.message(mid)) } else { openChannel(gid, mid) } }
+            case .notifications: NotifySheet(id: id, pushed: true)
             case .files: FilesScreen(id: id) // CH-122: its own scroll view (an edge-to-edge grid)
             default: list
             }
@@ -172,12 +180,11 @@ struct ChannelPlaceView: View {
             case .files: EmptyView() // `FilesScreen`
             case .groups: GroupsSection(id: id)
             case .topics: TopicsSection(id: id, topic: Binding(get: { nil }, set: { if let t = $0 { filter(t) } }), done: {})
-            case .notifications: FollowBell(id: id)
             case .log: LogTab(id: id) { g in go(g) }
             // the order (Xavier, 2026-11-22): what its admins set, then Pin for everyone who is here
             // (an admin's Settings hold the Pin section themselves, before Save and Archive)
             case .settings: if model.derive.runsGroup(model.group(id)) { SettingsTab(id: id) } else { PinSection(id: id) }
-            case .events, .members, .emails, .unverified: EmptyView()
+            case .events, .members, .emails, .unverified, .who, .search, .notifications: EmptyView()
             }
         }
         // screenshots: the end of Settings (the E-mail and Pin sections)

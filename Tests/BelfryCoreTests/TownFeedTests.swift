@@ -63,6 +63,14 @@ final class TownFeedTests: XCTestCase {
         XCTAssertNil(guest.townWriteIn(["general", "closed"]), "no channel to write in: no field")
     }
 
+    func testShortNames() {
+        XCTAssertEqual(Derive.shortName("Lina Moreau", community: "Riverside"), "Lina")
+        XCTAssertEqual(Derive.shortName("  Ben ", community: "Riverside"), "Ben")
+        XCTAssertEqual(Derive.shortName("Belfry Lead", community: "Riverside"), "Belfry Lead", "never “Only Belfry and you”")
+        XCTAssertEqual(Derive.shortName("riverside Bot", community: "Riverside"), "riverside Bot")
+        XCTAssertEqual(Derive.shortName("", community: "Riverside"), "")
+    }
+
     /// The merge itself, on a snapshot whose channels are prepared: quick enough for a redraw.
     func testMergingIsQuick() {
         let me = String(format: "%064x", 9)

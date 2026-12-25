@@ -333,8 +333,9 @@ struct ChannelView: View {
             if !embedded {
             PullDownPanel(id: id, level: $pull, topic: $topic,
                           // UI-99 (Xavier, 21 Dec): the menu stays open under the screen it pushed; back shows it again
-                          openPlace: { p in if p == .notifications { hideKeyboard(); notify = true } else { place = p } },
-                          showMessage: { mid in closePull(); scrollTarget = mid })
+                          openPlace: { p in hideKeyboard(); place = p },
+                          showMessage: { mid in closePull(); scrollTarget = mid },
+                          invite: { hideKeyboard(); invite = true })
             }
         }
         .navigationBarTitleDisplayMode(.inline)

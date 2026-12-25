@@ -133,10 +133,11 @@ struct PullDownPanel: View {
     @Binding var topic: String?
     let openPlace: (ChannelPlace) -> Void
     let showMessage: (String) -> Void
+    var invite: (() -> Void)? = nil
 
     var body: some View {
         PullPanel(level: $level) { full, close in
-            PullDownList(id: id, topic: $topic, full: full, close: close, openPlace: openPlace, showMessage: showMessage)
+            PullDownList(id: id, topic: $topic, full: full, close: close, openPlace: openPlace, showMessage: showMessage, invite: invite)
         }
     }
 }
@@ -305,6 +306,8 @@ struct PullDownList: View {
     let close: () -> Void
     let openPlace: (ChannelPlace) -> Void
     let showMessage: (String) -> Void
+    var invite: (() -> Void)? = nil
+    @State private var leaving = false
 
     private func dismiss() { close() }
 
@@ -314,7 +317,6 @@ struct PullDownList: View {
         let g = model.group(id)
         let c = model.channelCounts(id)
         let own = g?.isProposal == true ? d.proposalFor(id) : nil
-        let pin = d.pinned(id).first { !model.hiddenPins.contains($0.id) }
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
                 if let about = g?.about, !about.isEmpty {
@@ -323,8 +325,7 @@ struct PullDownList: View {
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .padding(.horizontal, 16).padding(.top, 12)
                 }
-                // no e-mail address here (Xavier, 2026-11-22): it lives in Settings → E-mail. A channel
-                // that takes e-mails from anyone still says so.
+                // a channel that takes e-mails from anyone says so; the address is under who can read it
                 if d.isInbox(g), !model.guestReading {
                     Label("Anyone can write to this channel by e-mail; each e-mail opens its own thread here.", systemImage: "tray")
                         .font(.footnote).foregroundStyle(.secondary).lineLimit(3)
@@ -333,7 +334,7 @@ struct PullDownList: View {
                 Color.clear.frame(height: 8)
                 // EV-96: an application's or a hosts' group has no "Group in Townsquare" row
                 if let g, let p = g.isPod ? g.knownParent : g.parent, let parent = model.group(p), !AppGroups.isAppGroup(id) {
-                    PDRow(symbol: "arrow.up.left", title: (g.isProposal ? "Proposal in " : "Group in ") + parent.label) { dismiss(); openChannel(p, nil) }
+                    PDRow(symbol: "arrow.up.left", title: (g.isProposal ? "Proposal in " : "Group in ") + parent.label + (!g.isPod ? "" : g.isPrivate ? " · private" : g.closed ? " · by request" : " · open")) { dismiss(); openChannel(p, nil) }
                     PDDivider()
                 }
                 if let p = own { ProposalBlock(p: p); PDDivider() }
@@ -341,33 +342,18 @@ struct PullDownList: View {
                     PDRow(symbol: "person.crop.circle.badge.questionmark", title: "Asking to join", value: "\(g.applications.count)") { dismiss(); model.openGroup = id }
                     PDDivider()
                 }
-                if let pin {
-                    // the pinned message I haven't hidden: first, as it is
-                    HStack(alignment: .top, spacing: 12) {
-                        Button { showMessage(pin.id) } label: {
-                            HStack(alignment: .top, spacing: 12) {
-                                Image(systemName: "pin.fill").font(.body).foregroundStyle(Color.brand).frame(width: 28)
-                                VStack(alignment: .leading, spacing: 2) {
-                                    Text(d.pinLine(pin)).font(.body).foregroundStyle(.primary).lineLimit(3).multilineTextAlignment(.leading)
-                                    Text(model.name(pin.pubkey) + " · " + Format.day(pin.at)).font(.footnote).foregroundStyle(.secondary)
-                                }
-                                Spacer(minLength: 4)
-                            }
-                            .contentShape(Rectangle())
-                        }
-                        .buttonStyle(.plain)
-                        Button { model.hidePin(pin.id) } label: { Text("Hide").font(.footnote.weight(.semibold)) }
-                            .buttonStyle(.borderless)
-                            .accessibilityLabel("Got it, hide the pinned message")
-                    }
-                    .padding(.horizontal, 16).padding(.vertical, 10)
-                    .accessibilityIdentifier("pd-pin")
-                    PDDivider()
-                }
                 ForEach(places(c, g), id: \.place) { item in
-                    PDRow(symbol: item.place.symbol, title: item.place == .members ? (g?.peopleTitle ?? item.place.title) : item.place.title, subtitle: item.subtitle, value: item.value) { openPlace(item.place) }
-                        .accessibilityIdentifier("pd-" + item.place.rawValue)
+                    row(item, g)
                     PDDivider()
+                    if item.place == .members, let invite, model.mayInvite(id), !AppGroups.isAppGroup(id) {
+                        PDRow(symbol: "person.badge.plus", title: "Invite people", chevron: false) { invite() }.accessibilityIdentifier("pd-invite")
+                        PDDivider()
+                    }
+                }
+                if let g, g.isPod, g.members.contains(model.me), !g.archived, !AppGroups.isAppGroup(id) {
+                    Button { leaving = true } label: { PDRowLabel(symbol: "rectangle.portrait.and.arrow.right", title: "Leave \(g.named ? g.name : "the group")…", destructive: true) }
+                        .buttonStyle(.plain)
+                        .accessibilityIdentifier("pd-leave")
                 }
                 // a belfry steward outside a closed group: the safety actions only (two-part stewards)
                 if let g, d.stewardOutside(g), !model.guestReading {
@@ -378,43 +364,69 @@ struct PullDownList: View {
             .background(GeometryReader { g in Color.clear.preference(key: PDHeightKey.self, value: g.size.height) })
         }
         .scrollBounceBehavior(.basedOnSize)
+        .confirmationDialog("Leave \(g?.named == true ? g!.name : "the group")?", isPresented: $leaving, titleVisibility: .visible) {
+            Button("Leave", role: .destructive) { dismiss(); model.leave(id) }
+            Button("Stay", role: .cancel) {}
+        }
+    }
+
+    @ViewBuilder private func row(_ item: PDPlace, _ g: Channel?) -> some View {
+        let title = item.title ?? (item.place == .members ? (g?.peopleTitle ?? item.place.title) : item.place.title)
+        SwiftUI.Group {
+            if item.place == .who, let r = model.channelRead(id) {
+                PDRow(icon: { r.icon }, title: title, subtitle: item.subtitle) { openPlace(.who) }
+            } else {
+                PDRow(symbol: item.place.symbol, title: title, subtitle: item.subtitle, value: item.value) { openPlace(item.place) }
+            }
+        }
+        .accessibilityIdentifier("pd-" + item.place.rawValue)
     }
 
     /// The menu: Members always; Settings for those who may edit the channel; the rest only with something in it.
     private func places(_ c: ChannelCounts, _ g: Channel?) -> [PDPlace] {
         let locked = g?.archived == true
+        // the order of docs/panes.md (docs in open-belfry/chat), the same on every app
         var out = [PDPlace]()
         // an application's thread or a hosts' group: who is in it, nothing that writes there or
         // leads nowhere (to-dos, files, settings; the lead, 23 Dec). The application and the
         // event are on the card at the top of the group.
         if AppGroups.isAppGroup(id) { return [PDPlace(place: .members, value: "\(c.members)")] }
+        let outsider = model.derive.stewardOutside(g) && g?.members.contains(model.me) != true
+        let guest = model.guestReading || model.derive.amGuest
+        if let r = model.channelRead(id), !outsider { out.append(PDPlace(place: .who, value: nil, subtitle: r.address, title: r.words)) }
+        if !outsider, !model.guestReading { out.append(PDPlace(place: .search, value: nil)) }
+        // an inbox: its e-mails
         if model.derive.isInbox(g) {
             let open = model.derive.shownMailThreads(id).filter { $0.state.status == .open }.count
             out.append(PDPlace(place: .emails, value: open > 0 ? "\(open) open" : nil))
+        }
+        if !outsider {
+            // one short line (Xavier, 2026-12-20): "1/67 done, 8 in progress"
+            let parts = c.todos > 0 ? model.derive.todoCounts(id, dayStart: Derive.midnight(before: .now)).short : ""
+            out.append(PDPlace(place: .todos, value: c.todos - c.todosDone > 0 ? "\(c.todos - c.todosDone)" : nil, subtitle: parts.isEmpty ? nil : parts))
+        }
+        if c.pins > 0 { out.append(PDPlace(place: .pinned, value: "\(c.pins)")) }
+        // Photos and Files: two rows or one, waiting for Xavier (boards panes/channel-menu-*)
+        if c.photos > 0 { out.append(PDPlace(place: .photos, value: "\(c.photos)")) }
+        // CH-122: Files holds the images too (its Images chip): the row is there for either
+        if c.files + c.photos > 0 { out.append(PDPlace(place: .files, value: "\(c.files + c.photos)")) }
+        if c.events > 0 { out.append(PDPlace(place: .events, value: "\(c.events)")) }
+        if c.groups > 0 { out.append(PDPlace(place: .groups, value: "\(c.groups)")) }
+        if c.proposals > 0 { out.append(PDPlace(place: .proposals, value: "\(c.proposals)")) }
+        if c.topics > 0 { out.append(PDPlace(place: .topics, value: "\(c.topics)")) }
+        if model.derive.isInbox(g) {
             // CH-96: what never showed in the channel (canvas email/unverified-menu)
             let unverified = model.derive.unverifiedMail(id).count
             if unverified > 0, !model.guestReading, model.derive.runsGroup(id) { out.append(PDPlace(place: .unverified, value: "\(unverified)")) }
         }
-        if c.pins > 0 { out.append(PDPlace(place: .pinned, value: "\(c.pins)")) }
-        if c.events > 0 { out.append(PDPlace(place: .events, value: "\(c.events)")) }
-        if c.proposals > 0 { out.append(PDPlace(place: .proposals, value: "\(c.proposals)")) }
-        if c.todos > 0 {
-            // one short line (Xavier, 2026-12-20): "1/67 done, 8 in progress"
-            let parts = model.derive.todoCounts(id, dayStart: Derive.midnight(before: .now)).short
-            out.append(PDPlace(place: .todos, value: "\(c.todos - c.todosDone)", subtitle: parts.isEmpty ? nil : parts))
+        if !guest && !locked && !outsider {
+            out.append(PDPlace(place: .notifications, value: NotifyChoice.of(level: model.notifyLevel(id) ?? "default").title))
         }
-        if c.photos > 0 { out.append(PDPlace(place: .photos, value: "\(c.photos)")) }
-        // CH-122: Files holds the images too (its Images chip): the row is there for either
-        if c.files + c.photos > 0 { out.append(PDPlace(place: .files, value: "\(c.files + c.photos)")) }
-        if c.groups > 0 { out.append(PDPlace(place: .groups, value: "\(c.groups)")) }
-        if c.topics > 0 { out.append(PDPlace(place: .topics, value: "\(c.topics)")) }
         out.append(PDPlace(place: .members, value: "\(c.members)"))
-        let outsider = model.derive.stewardOutside(g) && g?.members.contains(model.me) != true
-        if !model.guestReading && !model.derive.amGuest && !locked && !outsider { out.append(PDPlace(place: .notifications, value: nil)) }
         if !model.guestReading { out.append(PDPlace(place: .log, value: nil)) }
         // Settings for every member (Pin for me, the bell; the channel's own settings for admins):
         // not in a group I'm not in
-        if !model.derive.amGuest && !locked && !model.guestReading && (g?.isPod != true || model.derive.runsGroup(g) || g?.members.contains(model.me) == true) && !(model.derive.stewardOutside(g) && g?.members.contains(model.me) != true) {
+        if !guest && !locked && (g?.isPod != true || model.derive.runsGroup(g) || g?.members.contains(model.me) == true) && !outsider {
             out.append(PDPlace(place: .settings, value: nil))
         }
         return out
@@ -425,6 +437,8 @@ struct PDPlace: Hashable {
     let place: ChannelPlace
     let value: String?
     var subtitle: String? = nil
+    /// In place of the place's own title.
+    var title: String? = nil
 }
 
 /// A proposal's own state in its pull-down: title, status, the vote while it is open.

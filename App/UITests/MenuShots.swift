@@ -987,6 +987,55 @@ final class MenuShots: XCTestCase {
         shot("57-home-messages-pushed")
     }
 
+    /// A conversation's bar opens its menu, in the order of docs/panes.md; To-dos and who can read
+    /// it push their screens, and back shows the menu again.
+    func testConversationMenu() {
+        let app = launch("dmtodos")
+        func any(_ id: String) -> XCUIElement { app.descendants(matching: .any)[id].firstMatch }
+        XCTAssertTrue(any("dm-header").waitForExistence(timeout: 25), "the conversation did not open")
+        sleep(1)
+        any("dm-header").tap()
+        XCTAssertTrue(any("cm-todos").waitForExistence(timeout: 6), "the menu has no To-dos")
+        XCTAssertTrue(any("cm-profile").exists, "the menu has no profile")
+        XCTAssertLessThan(any("cm-todos").frame.minY, any("cm-profile").frame.minY, "the profile is not last")
+        sleep(1)
+        shot("60a-conv-menu")
+        any("cm-todos").tap()
+        XCTAssertTrue(app.navigationBars["To-dos"].waitForExistence(timeout: 6), "To-dos did not open")
+        sleep(1)
+        shot("60b-conv-todos")
+        app.navigationBars.buttons.firstMatch.tap()
+        XCTAssertTrue(any("cm-profile").waitForExistence(timeout: 6) && any("cm-profile").isHittable, "back did not show the menu again")
+        any("cm-profile").tap()
+        sleep(2)
+        XCTAssertFalse(any("cm-profile").isHittable, "the profile did not open")
+        shot("60c-conv-profile")
+    }
+
+    /// A channel's menu: the same rows in the same order as on the web; Search and Notifications
+    /// are screens, not sheets.
+    func testChannelMenuOrder() {
+        let app = launch("details")
+        func any(_ id: String) -> XCUIElement { app.descendants(matching: .any)[id].firstMatch }
+        XCTAssertTrue(any("pd-search").waitForExistence(timeout: 20), "the menu has no Search")
+        sleep(1)
+        shot("60d-channel-menu")
+        var last: CGFloat = -1
+        for id in ["pd-who", "pd-search", "pd-todos", "pd-notifications", "pd-members", "pd-invite", "pd-log", "pd-settings"] {
+            let e = any(id)
+            XCTAssertTrue(e.exists, "the menu has no \(id)")
+            XCTAssertGreaterThan(e.frame.minY, last, "\(id) is out of order")
+            last = e.frame.minY
+        }
+        any("pd-search").tap()
+        XCTAssertTrue(any("channel-search").waitForExistence(timeout: 6), "Search did not open")
+        app.navigationBars.buttons.firstMatch.tap()
+        XCTAssertTrue(any("pd-who").waitForExistence(timeout: 6), "back did not show the menu again")
+        any("pd-who").tap()
+        XCTAssertTrue(app.navigationBars["Who can read this"].waitForExistence(timeout: 6), "who can read it did not open")
+        shot("60e-channel-who")
+    }
+
     /// A conversation with an agent the belfry runs is not end to end: the single lock, and the
     /// sheet says who reads it (docs/belfry-agents.md §13).
     func testAnAgentTheBelfryRunsIsNotEndToEnd() {

@@ -17,6 +17,8 @@ import UIKit
 struct NotifySheet: View {
     @EnvironmentObject var model: AppModel
     let id: String
+    /// A screen (the menu's row), not the bell's sheet.
+    var pushed = false
     /// The stored level ("default" when the channel has none), nil until known.
     @State private var level: String?
     @State private var follow: String?
