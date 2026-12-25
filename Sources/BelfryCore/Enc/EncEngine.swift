@@ -904,6 +904,9 @@ public final class EncEngine: @unchecked Sendable {
             let already = readAlready(e.id, o.rumor.pubkey), held = devices(o.rumor.pubkey)
             looked?(e.id)
             var v = Enc.acceptGroupMessage(outer: e, seal: o.seal, rumor: o.rumor, group: h, devices: held)
+            // on none of the lists, and those are read whole since it came: refused, as in a conversation
+            // (it waited for good; vectors/new-device.json, "a stranger … (group)")
+            if v == .wait, settled(read: already, held) { v = .no }
             if v == .no, e.pubkey == o.rumor.pubkey, o.rumor.tag("h") == h, o.rumor.createdAt <= e.createdAt + Enc.skew,
                newerListMayTurn(o.rumor.pubkey), !settled(read: already, held) { v = .wait }
             if v == .wait { ask([o.rumor.pubkey], for: e.id); continue }
