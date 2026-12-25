@@ -239,6 +239,7 @@ jobs:
           done
       - name: Old, new, old, new
         run: |
+          brew install tesseract   # reads the words on a picture; Vision has no model on this machine
           scripts/store-check.sh ../main-app/build/Build/Products/Debug-iphonesimulator/Belfry.app \
             build/Build/Products/Debug-iphonesimulator/Belfry.app stores
       - uses: actions/upload-artifact@v4

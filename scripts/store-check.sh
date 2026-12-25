@@ -58,26 +58,32 @@ P
 step 5-new "$NEW" late
 for n in 6-old 7-new 8-old 9-new 10-old 11-new; do
   case $n in *old) step $n "$OLD" look ;; *) step $n "$NEW" look ;; esac
-  swift scripts/read-picture.swift "$OUT/store-$n.png" > "$OUT/store-$n.txt"
+  tesseract "$OUT/store-$n.png" stdout > "$OUT/store-$n.txt" 2>/dev/null || echo "the picture could not be read" > "$OUT/store-$n.txt"
 done
 python3 -I - "$OUT" <<'P'
-import json, os, statistics, sys
+import json, re, statistics, sys
 out = sys.argv[1]
 def r(n): return json.load(open(f"{out}/store-{n}-time.json"))
-for n in ("1b-old", "2-new", "3-old", "4-new", "5-new"): print("START", n, "encryption after", r(n).get("encryption_after"), "s")
-bad, took = [], {"old": [], "new": []}
+bad, took, enc = [], {"old": [], "new": []}, {"old": [], "new": []}
+for n in ("1b-old", "2-new", "3-old", "4-new", "5-new", "6-old", "7-new", "8-old", "9-new", "10-old", "11-new"):
+    s = r(n).get("encryption_after")
+    print("START", n, "encryption after", s, "s")
+    if s is None: bad.append((n, "the encryption did not start"))
+    else: enc[n.split("-")[1]].append(s)
 for i, n in enumerate(("6-old", "7-new", "8-old", "9-new", "10-old", "11-new")):
     t, screen = r(n), " ".join(open(f"{out}/store-{n}.txt").read().split())
+    screen = re.sub(r"(Arrived while closed) [lI|]", r"\1 1", screen) # how a 1 may be read
     print("START", n, "encryption after", t.get("encryption_after"), "s, the message in the conversation after", t.get("shown_after"), "s, on screen:", t["expected"] in screen, t)
     if t["expected"] != f"Arrived while closed {i + 1}" or not t.get("first_look_without_it"): bad.append((n, "NO COMPARISON: the message was not left unopened", t))
     if "shown_after" not in t: bad.append((n, "the message did not open by itself", t))
     elif t["expected"] not in screen: bad.append((n, "the message is not on the screen", screen[:300]))
     if t["marked_unreadable"]: bad.append((n, "marked unreadable while it waited", t))
     if "shown_after" in t: took[n.split("-")[1]].append(t["shown_after"])
-if took["old"] and took["new"]:
-    old, new = statistics.median(took["old"]), statistics.median(took["new"])
-    print("START median: old", old, "s, new", new, "s")
-    if new > old * 1.3 + 0.3: bad.append(("SLOWER", old, new))
+for what, d in (("encryption", enc), ("the message shown", took)):
+    if not (d["old"] and d["new"]): continue
+    old, new = statistics.median(d["old"]), statistics.median(d["new"])
+    print("START median,", what, ": old", old, sorted(d["old"]), "new", new, sorted(d["new"]))
+    if new > old * 1.3 + 0.3: bad.append(("SLOWER", what, old, new))
 assert not bad, bad
 print("START CHECK OK")
 P

@@ -732,8 +732,11 @@ final class MenuShots: XCTestCase {
         XCTAssertTrue(person(at("has the key", 34, 0.4, "picture"), "dev"), "a tap on the picture did not open the person")
         XCTAssertTrue(person(at("has the key", 95, 0.8, "mention"), "ana"), "a tap on a mention did not open who it names")
         if let app = at("has one", 130, 0.8, "link") {
-            XCTAssertTrue(app.state != .runningForeground || app.webViews.firstMatch.exists, "a tap on a link did not open it")
-            XCTAssertFalse(app.state == .runningForeground && app.navigationBars["Thread"].exists, "a tap on a link opened the thread")
+            // Safari comes to the front ("◀ Belfry" in its corner, run 51735093070)
+            let safari = XCUIApplication(bundleIdentifier: "com.apple.mobilesafari")
+            XCTAssertTrue(safari.wait(for: .runningForeground, timeout: 15), "a tap on a link did not open it")
+            safari.terminate()
+            app.terminate()
         }
         XCTAssertTrue(at("has the key", 200, 0.8, "holdwords", hold: true)?.buttons["Reply"].waitForExistence(timeout: 6) == true, "a hold on the words opened no menu")
         XCTAssertTrue(at("has the key", 85, 0.25, "holdname", hold: true)?.buttons["Reply"].waitForExistence(timeout: 6) == true, "a hold on the name opened no menu")
@@ -1058,11 +1061,14 @@ final class MenuShots: XCTestCase {
         sleep(1)
         shot("60b-conv-todos")
         app.navigationBars.buttons.firstMatch.tap()
-        // it lies under the screen that slides away: there at once, to be tapped a moment later
-        XCTAssertNotNil(hittable(app.descendants(matching: .any).matching(identifier: "cm-profile"), timeout: 10), "back did not show the menu again")
+        // the row says it can't be hit after the way back, and yet its tap opens the profile (run
+        // 51735093070): judged by the picture and by what the tap opens
+        XCTAssertTrue(any("cm-profile").waitForExistence(timeout: 6), "back did not show the menu again")
+        sleep(2)
+        shot("60b2-conv-menu-again")
         any("cm-profile").tap()
         sleep(2)
-        XCTAssertFalse(any("cm-profile").isHittable, "the profile did not open")
+        XCTAssertTrue(app.staticTexts["lina@demo.belfry.sh"].firstMatch.waitForExistence(timeout: 6), "the menu's row did not open the profile after the way back")
         shot("60c-conv-profile")
     }
 
