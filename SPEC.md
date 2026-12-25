@@ -3342,6 +3342,10 @@ Today: the first row of Your to-dos is always an empty one, written in place (Re
 - Nothing stands top right of a channel, a group or a conversation but the caret of its menu; Search and Notifications are rows of that menu, for guests Search too. An application's thread and a hosts' group have both rows as well (the bar had them). A proposal's Search is in its ⋯ menu. Town on All keeps its search.
 - A message over about 600 characters or 12 lines is shortened to 8 lines from the first time it is seen, with Show more. Opened, it stays open until the app is closed, also scrolled away and back. E-mails are untouched. Tests `testLongMessageIsShortenedAtOnce`, `testChannelMenuOrder`.
 
+### 19.105 "Read since?" is asked before the lists are looked at (belfry-android, 2026-12-25; docs/encrypted.md §28)
+
+Whether an author's lists were read whole since a message came is asked BEFORE the lists held are looked at, and gaps are judged on those same lists. Asked after, a read that ended in between brought the new list and counted at once, while the verdict was still the older lists': refused for good. In a conversation, a group, both kinds of key and the packs. Tests `testAReadThatEndsWhileJudgingRefusesNothing`, `testSharedCases` (`vectors/new-device.json`, by belfry-android: 19 of 21; the two of `refused_before` are dated 1970, outside the second look's 30 days, which has its own test).
+
 ### 19.101 The card about a new device says what it is (ENC-112, Xavier, 2026-12-25)
 
 - `GET /me/sessions` also gives `website`: `[{client_pubkey, website, device, created_at, last_activity}]`, my sign-ins on the community's website. Such a key can stand on my encryption list: no card, no Share, never a key pack (`EncEngine.setWebsites`), and it is not named among the devices that can share. Devices and Who can read this show it as "Chrome on Mac, on example.org"; its trash is `POST /me/sessions/revoke {"client_pubkey"}`.
