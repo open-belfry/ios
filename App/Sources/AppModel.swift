@@ -1135,6 +1135,11 @@ final class AppModel: ObservableObject {
         if ["membersagents", "memberssearch", "myprofile", "profileqr", "profileqremail", "myagent", "agentrename"].contains(launch.screen ?? "") || launch.screen?.hasPrefix("agentprompt") == true {
             cfg.agentsMap = [Demo.signer("helper").pubkey: (try! LocalSigner(secret: Demo.meSecret)).pubkey]
         }
+        // screenshot `agentlock`: the belfry runs the helper agent
+        if launch.screen == "agentlock" {
+            cfg.agentsRun = [Demo.signer("helper").pubkey]
+            cfg.agentsRunModels = [Demo.signer("helper").pubkey: "Claude Haiku through OpenRouter"]
+        }
         // screenshots `brand…`: a belfry with a dark brand colour (the colours it serves per appearance)
         if launch.screen?.hasPrefix("brand") == true {
             cfg.branding = Branding(primary: "#2b402e", secondary: "#ad6e21",

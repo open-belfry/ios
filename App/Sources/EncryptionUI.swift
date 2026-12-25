@@ -21,6 +21,29 @@ struct SealedLock: View {
     }
 }
 
+extension AppModel {
+    /// Set when one of CONV's people is an agent this belfry runs: it is not end to end then.
+    func belfryReads(_ conv: String) -> LockPath.Kind? {
+        guard !MailThreads.isMail(conv), let a = config.runs(among: MailThreads.peers(conv)) else { return nil }
+        return .agent(name: realName(a).isEmpty ? name(a) : realName(a), model: config.agentsRunModels?[a])
+    }
+}
+
+/// The lock by a conversation's name: the double one when it is end to end, the single one (with
+/// "Through your belfry") when the belfry reads it.
+struct ConvLock: View {
+    @EnvironmentObject var model: AppModel
+    let conv: String
+    let action: () -> Void
+    var body: some View {
+        if let kind = model.belfryReads(conv) {
+            BelfryLockButton(kind: kind, size: 12, openAtStart: model.launch.screen == "agentlock")
+        } else {
+            SealedLock(action: action)
+        }
+    }
+}
+
 /// "Lina added a device" in a conversation: a channel's join line, with a › (it opens a screen).
 struct DeviceNoticeLine: View {
     @EnvironmentObject var model: AppModel
@@ -103,7 +126,11 @@ struct EncryptionScreen: View {
                         .frame(width: 56, height: 56)
                         .background(Color.secondary.opacity(0.15), in: Circle())
                         .accessibilityHidden(true)
-                    if f3 {
+                    if case .agent(let agent, _)? = model.belfryReads(conv) {
+                        Text("Your belfry can read this conversation: it runs \(agent).")
+                            .font(.headline).multilineTextAlignment(.center)
+                            .accessibilityIdentifier("encryption-belfry-reads")
+                    } else if f3 {
                         // format 3 (encrypted/who-can-read, notes-self-who, group-who)
                         Text(Enc3Words.whoHeadline(notes: Notes.isNotes(conv, me: model.me), others: s.others.filter { $0.mailName == nil }.map { model.firstName($0.id) }, group: nil))
                             .font(.headline).multilineTextAlignment(.center)

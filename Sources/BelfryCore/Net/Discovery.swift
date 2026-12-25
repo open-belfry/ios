@@ -50,6 +50,13 @@ public struct BelfryConfig: Codable, Hashable, Sendable {
     /// admins turned mail clients on; nil = off (no Mail client row anywhere).
     public var imap: MailClientConfig?
 
+    /// belfry.json `agents_run` (docs/belfry-agents.md §13): the agents this belfry runs. It holds
+    /// their device keys and sends their conversations to a model provider, so a conversation with
+    /// one of them is NOT end to end, although its events are format 3. Nil = none.
+    public var agentsRun: [String]?
+    /// belfry.json `agents_run_models`: "<model name> through <provider>" of each, as shown.
+    public var agentsRunModels: [String: String]?
+
     /// belfry.json `domains` (a belfry that moved or answers under several names): the name it
     /// goes by now, the other names it still answers under, and the names that only redirect.
     /// Nil = not said: `domain` is its one name.
@@ -59,9 +66,14 @@ public struct BelfryConfig: Codable, Hashable, Sendable {
     /// Which reading of belfry.json made this copy: a stored copy of an earlier reading is read
     /// again in full (no If-None-Match), so a key this version learnt to read is not missed.
     public var reading: Int?
-    public static let reading = 6
+    public static let reading = 7
 
     public var agents: [String: String] { agentsMap ?? [:] }
+    /// The first of PEOPLE this belfry runs: their conversation goes through the belfry.
+    public func runs(among people: [String]) -> String? {
+        guard let agentsRun else { return nil }
+        return people.first { agentsRun.contains($0) }
+    }
 
     /// The name this belfry goes by: what an address is shown and written with. `domain` stays the
     /// name this device signed in under (its endpoints, its store).
@@ -143,6 +155,18 @@ public struct BelfryConfig: Codable, Hashable, Sendable {
             if let m = v as? String, isHex64(k), isHex64(m) { agents[k] = m }
         }
         c.agentsMap = agents
+        let run = (doc["agents_run"] as? [Any] ?? []).compactMap { $0 as? String }.filter(isHex64)
+        c.agentsRun = run.isEmpty ? nil : run
+        var models = [String: String]()
+        for (k, v) in doc["agents_run_models"] as? [String: Any] ?? [:] where run.contains(k) {
+            func word(_ key: String) -> String? {
+                guard let s = ((v as? [String: Any])?[key] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines), !s.isEmpty, s.count <= 60,
+                      !s.contains(where: \.isNewline) else { return nil }
+                return s
+            }
+            if let name = word("model_name") { models[k] = word("provider").map { name + " through " + $0 } ?? name }
+        }
+        c.agentsRunModels = models.isEmpty ? nil : models
         c.charter = doc["charter"] as? Bool
         if let k = (doc["nostr"] as? [String: Any])?["pubkey"] as? String, isHex64(k) { c.belfryKey = k }
         if let k = (doc["groups_key"] as? [String: Any])?["pubkey"] as? String, isHex64(k) { c.groupsKeyHex = k }

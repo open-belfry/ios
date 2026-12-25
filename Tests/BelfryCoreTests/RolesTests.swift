@@ -442,4 +442,19 @@ final class DirectoryTests: XCTestCase {
         XCTAssertEqual(back[0].agents.map(\.name), ["Scout"])
         XCTAssertTrue(BelfryAPI.fromCache([.init(p: "bad", n: "x", r: nil, a: [])]).isEmpty)
     }
+
+    /// belfry.json `agents_run`: a conversation with one of them is not end to end.
+    func testAgentsTheBelfryRuns() {
+        let a = String(repeating: "a", count: 64), b = String(repeating: "b", count: 64), c = String(repeating: "c", count: 64)
+        let cfg = BelfryConfig.from(domain: "example.org", document: ["agents_run": [a, "nope", 7, b], "agents_run_models": [
+            a: ["model": "x/y", "model_name": "Claude Haiku", "provider": "OpenRouter"], b: ["model_name": "One\nTwo"], c: ["model_name": "Not run here"],
+        ]])
+        XCTAssertEqual(cfg.agentsRun, [a, b])
+        XCTAssertEqual(cfg.agentsRunModels, [a: "Claude Haiku through OpenRouter"])
+        XCTAssertEqual(cfg.runs(among: [c, b]), b, "one of them is enough")
+        XCTAssertNil(cfg.runs(among: [c]))
+        let none = BelfryConfig.from(domain: "example.org", document: ["agents": [a: c]])
+        XCTAssertNil(none.agentsRun)
+        XCTAssertNil(none.runs(among: [a]), "a member's own agent is not run by the belfry")
+    }
 }

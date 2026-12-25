@@ -3312,6 +3312,10 @@ Vectors `forms.json` and `groupkeys.json` = open-belfry/chat faaa1c4, unchanged 
   - What an older build left queued there, settled when the app starts: a message with words (kinds 9, 10, 11, 12, 1111) stays as **Not sent** above that line with its text, "Copy text" and Discard, and is never tried again; everything else (seen marks, receipts, reactions) is dropped.
 - NOT yet: Approve / Decline / Mark paid from this screen (step 2); the hosts' key from an iPhone and writing in a thread or a hosts' group (step 3); reading a thread's sealed messages in the chat itself; `POST /events/<d>/apply` for a ticket that asks nothing; the check that an announcement's entries are exactly the members' devices (§5 check 3, members only).
 
+### 19.97 An agent the belfry runs: not end to end (server docs/belfry-agents.md §13, 2026-12-25)
+
+belfry.json `agents_run` (+ `agents_run_models`): the belfry holds these agents' keys and sends their conversations to a model provider. A conversation with one of them shows the single lock and the "Through your belfry" sheet (readers: me, the belfry, the agent by its name with its model), never the double lock; Who can read this and the empty conversation say the belfry can read it. A member's own agent (`agents`) keeps the double lock. Until 2026-12-25 this app showed the double lock for both. Tests `testAgentsTheBelfryRuns`, `testAnAgentTheBelfryRunsIsNotEndToEnd`.
+
 ### 19.95 No card for a device that came and went (ENC-111, Xavier, 2026-12-25)
 
 A device added and removed again while this one was away gets no card. This app never made one: every card is for a device on the account's CURRENT list (`EncEngine.addedDevices`, `SealedEngine.addedNotices`). The card of a device that is still there and the warning about two different lists stay. Test `testNoCardForADeviceThatCameAndWent`.

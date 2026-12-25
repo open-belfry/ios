@@ -847,7 +847,7 @@ struct RootView: View {
         case "membersinvite": selection = .members
         case "messages", "newmessage", "messagesagents", "messagesnoagent", "notesempty", "notesunsealed", "conversation", "ogdm", "mail", "mailpictures", "sendstill", "sendnotyet", "sendwhy", "tickssheet", "dmfiles", "dmfilessending", "typingdm", "typinglist", "dmthread", "outsiderow", "outsiderequests", "outsiderequest", "outsideblock", "outsidethread", "outsidethreaddark", "outsidemarks", "outsidefailed", "outsidelock", "outsidenew", "maillock": selection = .messages
         // boards messages/encryption-*: MessagesView and ConversationView open the rest
-        case "dmtodos", "dmtodospulled", "dmtodosadd", "dmtodosassign", "dmtodosgroup", "dmtodosgrouppulled", "dmtodosgroupadd", "dmtodosagent", "dmtodosagentpulled", "dmtodosgroupfilter": selection = .messages
+        case "agentlock", "dmtodos", "dmtodospulled", "dmtodosadd", "dmtodosassign", "dmtodosgroup", "dmtodosgrouppulled", "dmtodosgroupadd", "dmtodosagent", "dmtodosagentpulled", "dmtodosgroupfilter": selection = .messages
         case "e3notes", "e3noteswho", "e3who", "e3card", "e3cardremove", "e3earlier", "e3earlierthread", "e3asked", "e3fork", "e3strange", "e3full": selection = .messages
         case "encthread", "e2elock", "encdevices", "encgroup", "encmail", "encmaildevices", "encnewdevice", "encdeviceadded", "encdeviceswaiting", "encwaitinglist", "encchecking", "enchow", "encfresh", "encfreshconfirm", "encallow", "encallowfull", "encallowwaiting", "encwaiting", "encheld", "encshare", "enclocked", "encshared", "encsharedwhy": selection = .messages
         // boards home/mail-client-*: Me (the Apps row), the Mail client screen and its steps, Devices

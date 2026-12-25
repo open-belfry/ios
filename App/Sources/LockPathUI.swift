@@ -15,6 +15,8 @@ enum LockPath {
         case mail(name: String, address: String, team: Bool)
         /// An e-mail thread in a channel (#contact…): the team's devices.
         case channelMail(channel: String)
+        /// With an agent the belfry runs (docs/belfry-agents.md §13): it reads the conversation.
+        case agent(name: String, model: String?)
         /// Between members (end-to-end).
         case e2e
     }
@@ -74,6 +76,15 @@ enum LockPath {
                 Stop(id: "team", icon: "laptopcomputer.and.iphone", title: "Your team’s devices"),
             ], stretches: ["Usually encrypted", "Encrypted"],
             line: "Like any e-mail, it’s not end-to-end encrypted.", second: "Comments for the team never leave the belfry.")
+        case .agent(let name, let model):
+            // the readers: me, the agent by its own name (its model under it), the belfry
+            return Drawing(title: "Through your belfry", e2e: false, stops: [
+                Stop(id: "mine", icon: "laptopcomputer.and.iphone", title: "Your devices"),
+                Stop(id: "belfry", icon: "bell", title: belfry, key: "Holds the agent’s key.",
+                     sub: "Opens it and sends it to the agent’s model.", reads: .can, lit: true),
+                Stop(id: "agent", icon: "sparkles", title: name, sub: model, reads: .can),
+            ], stretches: ["Encrypted", "Sent over HTTPS"],
+            line: "A conversation with an agent your belfry runs isn’t end-to-end encrypted.", second: "Messages between members are.")
         case .e2e:
             return Drawing(title: "End-to-end encrypted", e2e: true, stops: [
                 Stop(id: "theirs", icon: "laptopcomputer.and.iphone", title: "Their devices"),
