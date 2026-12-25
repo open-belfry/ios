@@ -409,7 +409,7 @@ extension AppModel {
         for s in got.sessions { if let pk = s.clientPubkey { freshDeviceNames[pk] = String(s.displayName.prefix(60)) } }
         if let w = got.websites {
             websitesRead = w
-            let all = websiteKeys.union(w.map(\.clientPubkey)).subtracting(got.sessions.compactMap(\.clientPubkey))
+            let all = got.websiteKeys(known: websiteKeys)
             if all != websiteKeys { websiteKeys = all; engine?.db.set("my-website-keys", all) }
             for x in w { freshDeviceNames[x.clientPubkey] = x.name }
         }

@@ -79,6 +79,13 @@ final class DeviceRowsTests: XCTestCase {
         let who = DeviceRows.forList(devices: [k, other], thisDevice: "", thisName: "", sessions: [], websites: got, mySession: nil, now: now)
         XCTAssertEqual(who.map(\.name), ["Chrome on Mac, on example.org", "A signed-out device"])
 
+        // named in both lists: a website sign-in all the same, also when a later answer names it only as a session
+        let both = SessionInfo(applicationName: "Chat", device: "Chrome on Mac", redirectOrigin: "", bunkerPubkey: other, createdAt: "", lastActivity: nil, clientPubkey: k, chat: true)
+        let keys = MySessions(sessions: [both], websites: got).websiteKeys(known: [])
+        XCTAssertEqual(keys, [k, l])
+        XCTAssertEqual(DeviceCard.of(k, names: [k: both.displayName], websites: keys, answered: [k]), .website)
+        XCTAssertEqual(MySessions(sessions: [both], websites: []).websiteKeys(known: keys), [k, l])
+
         func card(_ key: String, _ answered: Set<String>) -> DeviceCard { DeviceCard.of(key, names: [l: "Safari on iPhone", k: "x"], websites: [k], answered: answered) }
         XCTAssertEqual(card(k, [k]), .website, "no card")
         XCTAssertEqual(card(l, []), .named("Safari on iPhone"))
