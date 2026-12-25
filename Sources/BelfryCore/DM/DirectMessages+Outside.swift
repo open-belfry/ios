@@ -17,12 +17,22 @@ extension DirectMessages {
 
     public var outsideShown: Bool { lock.withLock { outsideOn } }
 
+    /// Back at the second look (§28), of somebody I blocked or whose conversation I deleted since: it
+    /// stays away. By the time of the deletion: `upto` is only the newest message that was shown then.
+    /// My own too: one that comes back never makes a deleted conversation mine again (lock held).
+    private func lateAway(_ d: Dm) -> Bool {
+        guard d.late == true, let e = outsidePeople[Outside.key(d.conv)] else { return false }
+        return e.s == .blocked || (e.s == .deleted && d.at <= max(e.at, e.upto ?? 0))
+    }
+
     /// Outside messages I don't see (lock held): all while the feature is off here; else those of
     /// people I blocked, or deleted up to that date.
     func hiddenOutside() -> Set<String> {
         var byConv = [String: [Dm]]()
-        for d in items.values where Outside.isOutside(d.conv) { byConv[d.conv, default: []].append(d) }
         var out = Set<String>()
+        for d in items.values where Outside.isOutside(d.conv) {
+            if lateAway(d) { out.insert(d.rid) } else { byConv[d.conv, default: []].append(d) }
+        }
         for (conv, list) in byConv {
             if !outsideOn { out.formUnion(list.map(\.rid)); continue }
             let iWrote = list.contains { $0.mine }
@@ -38,7 +48,7 @@ extension DirectMessages {
     func requestConvs() -> Set<String> {
         guard outsideOn else { return [] }
         var byConv = [String: [Dm]]()
-        for d in items.values where Outside.isOutside(d.conv) { byConv[d.conv, default: []].append(d) }
+        for d in items.values where Outside.isOutside(d.conv) && !lateAway(d) { byConv[d.conv, default: []].append(d) }
         var out = Set<String>()
         for (conv, list) in byConv where !list.contains(where: { $0.mine }) {
             let places = list.map { OutsideRequests.place(outsidePeople, key: Outside.key(conv), at: $0.at, iWrote: false) }.filter { $0 != .hidden }
