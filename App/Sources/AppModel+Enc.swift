@@ -46,6 +46,7 @@ extension AppModel {
             }
             Task { @MainActor in self?.version += 1; self?.refreshSealed() }
         }
+        enc.setWebsites(websiteKeys)
         updateEncWorld(derive, data: deriveData)
         e.refreshFilters()
         encNews()
@@ -53,7 +54,6 @@ extension AppModel {
         Task { @MainActor in
             if case .success(let list) = await sessions() {
                 enc.chatSessions = list.filter(\.chat).count
-                for s in list { if let pk = s.clientPubkey { freshDeviceNames[pk] = String(s.displayName.prefix(60)) } }
                 refreshSealed()
             }
             await checkEncRemoved()
@@ -173,22 +173,28 @@ extension AppModel {
             let n = this ? (name(d) ?? AppModel.deviceModel) : (name(d) ?? DeviceRows.signedOut)
             return MyDevice(id: d, name: n, kind: this ? (pad ? .tablet : .phone) : kind(name(d)), added: mine?.since[d] ?? 0, this: this)
         }
-        st.otherDevices = st.myDevices.filter { !$0.this }.map(\.name)
-        let unnamed = (mine?.devices ?? []) + enc.addedDevices().map(\.device)
-        if unnamed.contains(where: { name($0) == nil && !freshNameAsked.contains($0) }) {
-            for d in unnamed { freshNameAsked.insert(d) }
+        // a sign-in on the website holds no earlier messages: it is never said to share any
+        st.otherDevices = st.myDevices.filter { !$0.this && !websiteKeys.contains($0.id) }.map(\.name)
+        let added = enc.addedDevices()
+        let asking = Set(added.filter { !$0.reader }.map(\.device))
+        let unnamed = Set(mine?.devices ?? []).union(asking).filter { name($0) == nil && !websiteKeys.contains($0) }
+        // each once; one that would have a card again and again, further and further apart (ENC-112)
+        if unnamed.contains(where: { d in nameAsks[d].map { asking.contains(d) && Date().timeIntervalSince($0.at) >= DeviceCard.gap($0.n) } ?? true }) {
+            for d in unnamed { nameAsks[d] = ((nameAsks[d]?.n ?? 0) + 1, Date()) }
             Task { @MainActor in
-                guard case .success(let list) = await sessions() else { return }
+                guard case .success(let list) = await sessions(), encEngine === enc else { return }
                 enc.chatSessions = list.filter(\.chat).count
-                for s in list {
-                    guard let pk = s.clientPubkey else { continue }
-                    freshDeviceNames[pk] = String(s.displayName.prefix(60))
-                }
+                nameAnswered.formUnion(unnamed)
                 refreshSealed()
             }
         }
-        st.enc3Added = enc.addedDevices().map { a in
-            Enc3Added(id: a.device, name: name(a.device) ?? (a.reader ? "Your agent" : "A new device"), kind: kind(name(a.device)), at: a.at, reader: a.reader, ask: a.ask)
+        st.enc3Added = added.compactMap { a in
+            if a.reader { return Enc3Added(id: a.device, name: name(a.device) ?? "Your agent", kind: kind(name(a.device)), at: a.at, reader: true, ask: a.ask) }
+            switch DeviceCard.of(a.device, names: freshDeviceNames, websites: websiteKeys, answered: nameAnswered) {
+            case .website, .asking: return nil
+            case .named(let n): return Enc3Added(id: a.device, name: n, kind: kind(n), at: a.at, ask: a.ask)
+            case .unnamed: return Enc3Added(id: a.device, name: DeviceCard.noName, kind: .computer, at: a.at, ask: a.ask, known: false)
+            }
         }
         st.earlier = st.otherDevices.isEmpty ? 0 : enc.unresolvedCount()
         let w = enc.listWarnings()
@@ -216,7 +222,7 @@ extension AppModel {
     /// The device's card: Share (every key this device holds, in packs, then the answer).
     func enc3Share(_ a: Enc3Added) async -> String? {
         if isDemo { try? await Task.sleep(nanoseconds: 900_000_000); sealed.enc3Added.removeAll { $0.id == a.id }; showToast("Earlier messages shared with \(a.name)"); return nil }
-        guard let enc = encEngine, let d = enc.addedDevices().first(where: { $0.device == a.id }) else { return "It could not be shared. Try again." }
+        guard a.known, !websiteKeys.contains(a.id), let enc = encEngine, let d = enc.addedDevices().first(where: { $0.device == a.id }) else { return "It could not be shared. Try again." }
         do { try await enc.share(with: d) } catch { return "It could not be shared. Try again." }
         showToast("Earlier messages shared with \(a.name)")
         refreshSealed()
@@ -225,20 +231,25 @@ extension AppModel {
 
     /// Remove this device: its session ended at once (the belfry), then the answer for my other devices.
     func enc3Remove(_ a: Enc3Added) async -> String? {
-        if isDemo { sealed.enc3Added.removeAll { $0.id == a.id }; showToast("\(a.name) was removed"); return nil }
+        if isDemo { sealed.enc3Added.removeAll { $0.id == a.id }; showToast(a.known ? "\(a.name) was removed" : "The device was removed"); return nil }
         guard let enc = encEngine, let d = enc.addedDevices().first(where: { $0.device == a.id }) else { return "It could not be removed. Try again." }
         if a.reader {
             // a reader is my agent (§11): its access is taken back, it has no session to end
             do { _ = try await api.setAgentReads(a.id, reads: false) } catch { return "It could not be removed. Try again." }
         } else {
             // removed only when its session really ended: no session found is a failure, said so
-            guard case .success(let list) = await sessions(), let s = list.first(where: { $0.clientPubkey == a.id }) else {
-                return "It could not be removed: its session wasn’t found. Try again, or remove it in Me › Devices."
+            guard case .success(let list) = await sessions() else { return "It could not be removed. Try again." }
+            if let s = list.first(where: { $0.clientPubkey == a.id }) {
+                do { try await api.revokeSession(s.bunkerPubkey) } catch { return "It could not be removed. Try again." }
+            } else {
+                // a sign-in on the website, or one no list names: by its key; the belfry says when it knows none
+                do { try await api.revokeWebsite(a.id) } catch {
+                    return "It could not be removed: its session wasn’t found. Try again, or remove it in Me › Devices."
+                }
             }
-            do { try await api.revokeSession(s.bunkerPubkey) } catch { return "It could not be removed. Try again." }
         }
         do { try enc.answer(d, "removed") } catch { return "It could not be removed. Try again." }
-        showToast("\(a.name) was removed")
+        showToast(a.known ? "\(a.name) was removed" : "The device was removed")
         refreshSealed()
         return nil
     }

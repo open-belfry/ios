@@ -169,6 +169,24 @@ final class MenuShots: XCTestCase {
         XCTAssertTrue(at("has the key", 85, 0.25, "holdname", hold: true)?.buttons["Reply"].waitForExistence(timeout: 6) == true, "a hold on the name opened no menu")
     }
 
+    /// ENC-112: the card names the device and offers Share and Remove; one nobody names, Remove only.
+    func testDeviceCards() {
+        var app = launch("e3card")
+        XCTAssertTrue(app.buttons["enc3-share"].firstMatch.waitForExistence(timeout: 20), "the card has no Share")
+        XCTAssertTrue(app.staticTexts["Chrome on Android was added"].firstMatch.exists, "the card doesn't name the device")
+        XCTAssertTrue(app.buttons["enc3-remove"].firstMatch.exists)
+        shot("51d-device-card")
+        app.terminate()
+        app = launch("e3cardunnamed")
+        XCTAssertTrue(app.staticTexts["A device this app can't name was added"].firstMatch.waitForExistence(timeout: 20))
+        XCTAssertFalse(app.buttons["enc3-share"].firstMatch.exists, "a device nobody names is offered earlier messages")
+        shot("51e-device-card-unnamed")
+        let remove = app.buttons["enc3-remove"].firstMatch
+        XCTAssertTrue(remove.exists)
+        remove.tap()
+        XCTAssertTrue(app.alerts["Remove this device?"].waitForExistence(timeout: 6))
+    }
+
     func testKeyboardComposer() {
         let app = launch("composer")
         let field = app.descendants(matching: .any).matching(identifier: "composer-field").firstMatch

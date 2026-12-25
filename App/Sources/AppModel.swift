@@ -355,6 +355,14 @@ final class AppModel: ObservableObject {
     /// My sessions as the belfry last listed them: the one source of every list of my devices
     /// (UI-67). Kept for the next launch (kv `my-sessions`), read again when a list opens.
     @Published var mySessions: [SessionInfo]?
+    /// My sign-ins on the community's website, for the same lists (kv `my-websites`).
+    @Published var myWebsites: [WebsiteSignIn] = []
+    /// Every key the belfry ever named as one of them (kv `my-website-keys`): no card, no Share (ENC-112).
+    var websiteKeys = Set<String>()
+    var websitesRead: [WebsiteSignIn] = []
+    /// Keys new on my list: how often their name was asked for, and those an answer came for.
+    var nameAsks = [String: (n: Int, at: Date)]()
+    var nameAnswered = Set<String>()
     /// Mail client access as the belfry last said (SPEC 19.78; kv `imap-status`, nothing secret in
     /// it): Me's row, the Mail client screen and Devices draw from it at once.
     @Published var mailClient: MailClientStatus?
@@ -785,6 +793,8 @@ final class AppModel: ObservableObject {
             agentRequests = (db.get("agent-requests", as: [AgentRequest].self) ?? []).filter { $0.failed || !hideG.contains($0.id) }
             // Devices: the last list at once (it was stored and never read back), refreshed on open
             mySessions = db.get("my-sessions", as: [SessionInfo].self)
+            myWebsites = db.get("my-websites", as: [WebsiteSignIn].self) ?? []
+            websiteKeys = db.get("my-website-keys", as: Set<String>.self) ?? []
             mailClient = db.get(AppModel.mailClientKey, as: MailClientStatus.self)
             appGroups = db.get(AppModel.appGroupsKey, as: [String: AppGroup].self) ?? [:]
             appGroupsAt = nil; appGroupsAsked = [:]
@@ -1057,6 +1067,8 @@ final class AppModel: ObservableObject {
         agentPrompts = [:]
         freshDeviceNames = [:]
         mySessions = nil
+        myWebsites = []; websiteKeys = []; websitesRead = []
+        nameAsks = [:]; nameAnswered = []
         mailClient = nil
         appGroups = [:]; appGroupsAt = nil; appGroupsAsked = [:]
         mailSwitch = [:]

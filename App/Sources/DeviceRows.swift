@@ -131,14 +131,14 @@ extension AppModel {
 
     /// Me › Devices: every session of mine.
     var deviceRows: [DeviceRow] {
-        DeviceRows.forSessions(mySessions ?? [], mySession: mySessionKey, agents: readerAgents, now: Int.now)
+        DeviceRows.forSessions(mySessions ?? [], websites: myWebsites, mySession: mySessionKey, agents: readerAgents, now: Int.now)
     }
 
     /// Who can read this: the devices of my encryption list, by their sessions.
     var whoRows: [DeviceRow] {
         let mine = sealed.myDevices
         return DeviceRows.forList(devices: mine.map(\.id), thisDevice: mine.first(where: \.this)?.id ?? "", thisName: AppModel.deviceModel,
-                                  sessions: mySessions ?? [], mySession: mySessionKey, agents: readerAgents, now: Int.now)
+                                  sessions: mySessions ?? [], websites: myWebsites, mySession: mySessionKey, agents: readerAgents, now: Int.now)
     }
 
     /// My sessions read again (the one source of both lists), kept for the next launch. Only the
@@ -146,7 +146,11 @@ extension AppModel {
     /// and publishing there redrew the whole app on every call (the demo's times change each
     /// second: a loop that kept the feed re-rendering and its menus from opening, run 46355657063).
     @MainActor func loadSessions() async {
-        if case .success(let l) = await sessions() { setMySessions(l) }
+        guard case .success(let l) = await sessions() else { return }
+        setMySessions(l)
+        guard !isDemo, myWebsites != websitesRead else { return }
+        myWebsites = websitesRead
+        engine?.db.set("my-websites", myWebsites)
     }
 
     func setMySessions(_ l: [SessionInfo]) {
@@ -159,6 +163,13 @@ extension AppModel {
         if r.agent {
             if isDemo { try? await Task.sleep(nanoseconds: 500_000_000); return nil }
             do { _ = try await api.setAgentReads(r.id, reads: false) } catch { return "It could not be removed. Try again." }
+            refreshSealed()
+            return nil
+        }
+        if r.website {
+            if isDemo { try? await Task.sleep(nanoseconds: 500_000_000); myWebsites.removeAll { $0.id == r.id }; return nil }
+            do { try await api.revokeWebsite(r.id) } catch { return "It could not be removed. Try again." }
+            await loadSessions()
             refreshSealed()
             return nil
         }

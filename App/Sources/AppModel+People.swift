@@ -391,7 +391,10 @@ extension AppModel {
             return .success(all.filter { !sealed.removed.contains($0.bunkerPubkey) })
         }
         do {
-            return .success(try await api.sessions())
+            let e = engine
+            let got = try await api.mySessions()
+            if engine === e { takeNames(got) }
+            return .success(got.sessions)
         }
         catch let e as ApiError { return .failure(e) }
         catch { return .failure(ApiError("network", 0, BelfryAPI.network)) }
@@ -400,6 +403,18 @@ extension AppModel {
     /// This device's session: the bunker URL's key.
     var mySessionKey: String? { isDemo ? AppModel.demoSessionKey : session?.bunkerURL.flatMap(BunkerURL.init)?.remotePubkey }
     static let demoSessionKey = String(repeating: "0", count: 64)
+
+    /// What my devices are called, and which keys are only my sign-ins on the website (ENC-112).
+    private func takeNames(_ got: MySessions) {
+        for s in got.sessions { if let pk = s.clientPubkey { freshDeviceNames[pk] = String(s.displayName.prefix(60)) } }
+        if let w = got.websites {
+            websitesRead = w
+            let all = websiteKeys.union(w.map(\.clientPubkey)).subtracting(got.sessions.compactMap(\.clientPubkey))
+            if all != websiteKeys { websiteKeys = all; engine?.db.set("my-website-keys", all) }
+            for x in w { freshDeviceNames[x.clientPubkey] = x.name }
+        }
+        encEngine?.setWebsites(websiteKeys)
+    }
 
     func endSession(_ pk: String) async -> String? {
         if engine?.localOnly != false {

@@ -32,6 +32,69 @@ public extension SessionInfo {
     var displayName: String { DeviceNames.of(device: device, app: applicationName) }
 }
 
+/// What GET /me/sessions says: my devices, and my sign-ins on the community's website.
+public struct MySessions: Sendable {
+    public let sessions: [SessionInfo]
+    /// nil: this belfry doesn't tell them yet.
+    public let websites: [WebsiteSignIn]?
+}
+
+/// One of my sign-ins on the community's website (ENC-112). Its key can stand on my encryption
+/// list, but it only reads application threads: no card, never my earlier messages.
+public struct WebsiteSignIn: Hashable, Sendable, Codable, Identifiable {
+    public let clientPubkey: String
+    public let website: String
+    public let device: String
+    public let createdAt: Int
+    public let lastActivity: Int?
+    public var id: String { clientPubkey }
+
+    public init(clientPubkey: String, website: String, device: String, createdAt: Int, lastActivity: Int?) {
+        self.clientPubkey = clientPubkey; self.website = website; self.device = device; self.createdAt = createdAt; self.lastActivity = lastActivity
+    }
+
+    /// "Chrome on Mac, on opensourcevillage.org"
+    public var name: String {
+        let d = device.isEmpty ? "A browser" : device
+        return website.isEmpty ? d + ", on the website" : d + ", on " + website
+    }
+
+    static func list(_ v: Any?) -> [WebsiteSignIn]? {
+        guard let rows = v as? [[String: Any]] else { return nil }
+        func line(_ v: Any?, _ n: Int) -> String {
+            ((v as? String) ?? "").split(whereSeparator: \.isWhitespace).joined(separator: " ").sliceUnits(n)
+        }
+        return rows.compactMap { o in
+            guard let k = o["client_pubkey"] as? String, isHex64(k) else { return nil }
+            return WebsiteSignIn(clientPubkey: k, website: line(o["website"], 80), device: line(o["device"], 60),
+                                 createdAt: (o["created_at"] as? NSNumber)?.intValue ?? 0, lastActivity: (o["last_activity"] as? NSNumber)?.intValue)
+        }
+    }
+}
+
+/// What the card about a device new on my list shows (ENC-112).
+public enum DeviceCard: Equatable, Sendable {
+    /// Named by my sessions: Share earlier messages, or Remove.
+    case named(String)
+    /// The belfry was asked and names it nowhere: Remove only.
+    case unnamed
+    /// Not asked yet, or no answer: nothing is said about it.
+    case asking
+    /// A sign-in on the website: no card at all.
+    case website
+
+    public static let noName = "A device this app can't name"
+
+    public static func of(_ key: String, names: [String: String], websites: Set<String>, answered: Set<String>) -> DeviceCard {
+        if websites.contains(key) { return .website }
+        if let n = names[key] { return .named(n) }
+        return answered.contains(key) ? .unnamed : .asking
+    }
+
+    /// Seconds until a key nobody named is asked for again, after N times.
+    public static func gap(_ n: Int) -> TimeInterval { n <= 1 ? 60 : n == 2 ? 300 : 1800 }
+}
+
 /// One row of a list of my devices (UI-67, open-belfry/server f2865df): Me › Devices and Who can
 /// read this build their rows here, from the same sessions list, so the two never differ.
 public struct DeviceRow: Hashable, Sendable, Identifiable {
@@ -48,13 +111,16 @@ public struct DeviceRow: Hashable, Sendable, Identifiable {
     public let session: String?
     /// The device key in my encryption list, when known.
     public let device: String?
+    /// A sign-in on the community's website: ended by its key (`id`).
+    public let website: Bool
 
-    public init(id: String, name: String, kind: Kind, this: Bool, agent: Bool, line: String, session: String?, device: String?) {
+    public init(id: String, name: String, kind: Kind, this: Bool, agent: Bool, line: String, session: String?, device: String?, website: Bool = false) {
+        self.website = website
         self.id = id; self.name = name; self.kind = kind; self.this = this; self.agent = agent; self.line = line; self.session = session; self.device = device
     }
 
     /// The red trash: every device but this one, when there is something to remove it with.
-    public var removable: Bool { !this && (session != nil || agent) }
+    public var removable: Bool { !this && (session != nil || agent || website) }
 }
 
 public enum DeviceRows {
@@ -104,6 +170,11 @@ public enum DeviceRows {
                          line: line(lastActivity: SessionInfo.time(s.lastActivity), this: this, now: now), session: s.bunkerPubkey, device: s.clientPubkey)
     }
 
+    static func row(_ w: WebsiteSignIn, now: Int) -> DeviceRow {
+        DeviceRow(id: w.clientPubkey, name: w.name, kind: kind(w.device), this: false, agent: false,
+                  line: line(lastActivity: w.lastActivity, this: false, now: now), session: nil, device: w.clientPubkey, website: true)
+    }
+
     /// An agent never shows "Active …" (the lead, Encrypted v48, n-enc-ui67): "Your agent · access
     /// given 2 Oct", the day its owner gave it access; no chip; the trash stays.
     static func agentRow(_ a: (key: String, name: String, since: Int?)) -> DeviceRow {
@@ -111,16 +182,16 @@ public enum DeviceRows {
                   line: "Your agent" + (a.since.map { " · access given " + SealedWords.date($0) } ?? ""), session: nil, device: a.key)
     }
 
-    /// Me › Devices: every session of mine (this one first), then my agents.
-    public static func forSessions(_ sessions: [SessionInfo], mySession: String?, agents: [(key: String, name: String, since: Int?)] = [], now: Int) -> [DeviceRow] {
+    /// Me › Devices: every session of mine (this one first), my sign-ins on the website, then my agents.
+    public static func forSessions(_ sessions: [SessionInfo], websites: [WebsiteSignIn] = [], mySession: String?, agents: [(key: String, name: String, since: Int?)] = [], now: Int) -> [DeviceRow] {
         let rows = sessions.map { row($0, mySession: mySession, now: now) }
-        return rows.filter(\.this) + rows.filter { !$0.this } + agents.map(agentRow)
+        return rows.filter(\.this) + rows.filter { !$0.this } + websites.map { row($0, now: now) } + agents.map(agentRow)
     }
 
     /// Who can read this: the devices of my encryption list, each by its session (matched by its
     /// device key); one with no session is "A signed-out device". Sessions that aren't chat
     /// devices (the setup page) never show here: only listed devices do. This device first.
-    public static func forList(devices: [String], thisDevice: String, thisName: String, sessions: [SessionInfo], mySession: String?,
+    public static func forList(devices: [String], thisDevice: String, thisName: String, sessions: [SessionInfo], websites: [WebsiteSignIn] = [], mySession: String?,
                                agents: [(key: String, name: String, since: Int?)] = [], now: Int) -> [DeviceRow] {
         let rows: [DeviceRow] = devices.map { d in
             if let s = sessions.first(where: { $0.clientPubkey == d }) {
@@ -128,6 +199,7 @@ public enum DeviceRows {
                 return d == thisDevice && !r.this ? DeviceRow(id: r.id, name: r.name, kind: r.kind, this: true, agent: false, line: "Active now", session: r.session, device: d) : r
             }
             if d == thisDevice { return DeviceRow(id: d, name: thisName, kind: kind(thisName), this: true, agent: false, line: "Active now", session: mySession, device: d) }
+            if let w = websites.first(where: { $0.clientPubkey == d }) { return row(w, now: now) }
             return DeviceRow(id: d, name: signedOut, kind: .computer, this: false, agent: false, line: noLonger, session: nil, device: d)
         }
         return rows.filter(\.this) + rows.filter { !$0.this } + agents.map(agentRow)
