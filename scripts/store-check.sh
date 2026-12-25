@@ -15,7 +15,7 @@ step() { # number, app, what
   local data; data=$(xcrun simctl get_app_container "$UDID" "$BUNDLE" data)
   rm -f "$data"/Documents/store-*.json
   xcrun simctl launch "$UDID" "$BUNDLE" -store "$3"
-  sleep 25
+  sleep 40 # 2 to start, up to 12 for the encryption (twice with "more"), 5 to write
   xcrun simctl io "$UDID" screenshot "$OUT/store-$1.png"
   for f in found after; do
     [ -f "$data/Documents/store-$f.json" ] && cp "$data/Documents/store-$f.json" "$OUT/store-$1-$f.json" && echo "STORE $1 $f: $(cat "$data/Documents/store-$f.json")"

@@ -112,9 +112,17 @@ enum StoreSeed {
         let e = model.engine, me = e?.me ?? ""
         let keys = (e?.db.get("enc-keys", as: [EncEngine.KeyRec].self) ?? []).sorted { $0.held.K < $1.held.K }
         // every stored encrypted message opened again with the keys this version loaded
+        // (the encryption starts a moment after the app: asked too early nothing opens, in either
+        // version, run 51720300351; up to 12 seconds, then what did not open is lost and the check fails)
+        let sealed = (e?.snapshot() ?? []).filter { $0.kind == Enc.msg && $0.hasTag("p", me) }
         var opened = [String]()
-        for m in (e?.snapshot() ?? []) where m.kind == Enc.msg && m.hasTag("p", me) {
-            if case .rumor(let r, _, _)? = await model.encEngine?.open(m) { opened.append(r.content) }
+        for _ in 0..<24 {
+            opened = []
+            for m in sealed {
+                if case .rumor(let r, _, _)? = await model.encEngine?.open(m) { opened.append(r.content) }
+            }
+            if opened.count == sealed.count { break }
+            try? await Task.sleep(nanoseconds: 500_000_000)
         }
         let lists = (e?.snapshot() ?? []).filter { $0.kind == Enc.list }.map { $0.id + $0.sig }.sorted()
         let v1 = OwnedKeyStore(raw: KeychainSecret(slot: Keychain.slot), owner: { me }).load().keys

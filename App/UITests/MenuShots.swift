@@ -1028,8 +1028,8 @@ final class MenuShots: XCTestCase {
         sleep(1)
         shot("60b-conv-todos")
         app.navigationBars.buttons.firstMatch.tap()
-        sleep(1) // the screen slides away over it
-        XCTAssertTrue(any("cm-profile").waitForExistence(timeout: 6) && any("cm-profile").isHittable, "back did not show the menu again")
+        // it lies under the screen that slides away: there at once, to be tapped a moment later
+        XCTAssertNotNil(hittable(app.descendants(matching: .any).matching(identifier: "cm-profile"), timeout: 10), "back did not show the menu again")
         any("cm-profile").tap()
         sleep(2)
         XCTAssertFalse(any("cm-profile").isHittable, "the profile did not open")
