@@ -148,6 +148,27 @@ final class SlowRelayTests: XCTestCase {
         XCTAssertLessThan(first, all[10].createdAt, "it started over")
     }
 
+    /// More events in one second than a page holds: the paging ends, says so, and what is older still comes.
+    func testASecondLargerThanAPageEnds() async throws {
+        let me = try LocalSigner(secret: Keys.generateSecret())
+        let full = now - 5000
+        let burst = try (0..<350).map { try me.signNow(EventTemplate(kind: 9, content: "burst\($0)", tags: [["h", "general"]], createdAt: full)) }
+        let newer = try (1...2).map { try me.signNow(EventTemplate(kind: 9, content: "newer\($0)", tags: [["h", "general"]], createdAt: full + $0)) }
+        let older = try (1...3).map { try me.signNow(EventTemplate(kind: 9, content: "older\($0)", tags: [["h", "general"]], createdAt: full - $0)) }
+        let fake = FakeRelay(burst + newer + older)
+        let e = engine({ _ in fake }, db: try Database.memory(), me)
+        defer { e.stop() }
+        await e.connect(.main)
+        let signedIn = try await until(5) { e.connection(.main) != nil }
+        XCTAssertTrue(signedIn)
+        let read = await e.queryPaged(.main, [["kinds": [9]]], timeout: 10, maxPages: 20)
+        let got = try XCTUnwrap(read, "it did not end")
+        XCTAssertEqual(got.filter { $0.content.hasPrefix("newer") }.count, 2)
+        XCTAssertEqual(got.filter { $0.content.hasPrefix("older") }.count, 3, "what is older did not come")
+        XCTAssertGreaterThanOrEqual(got.filter { $0.createdAt == full }.count, 298)
+        XCTAssertTrue(e.arrivals.lines().contains { $0.contains("in one second, cut") })
+    }
+
     /// A private group known only after the channels' catch-up has its own mark: read from the beginning,
     /// not from the newest one held.
     func testAPrivateGroupHasItsOwnMark() async throws {

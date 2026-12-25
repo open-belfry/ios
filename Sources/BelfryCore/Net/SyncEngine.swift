@@ -1247,6 +1247,7 @@ public final class SyncEngine: @unchecked Sendable {
         let page = 300
         let deadline = total.map { Date().addingTimeInterval($0) }
         var out = [String: NostrEvent]()
+        var biggest = 0 // the relay's own limit may be below ours
         for f in filters {
             var until = start
             var complete = false
@@ -1262,6 +1263,12 @@ public final class SyncEngine: @unchecked Sendable {
                 if !fresh.isEmpty { each?(fresh) }
                 let oldest = got.map(\.createdAt).min() ?? 0
                 if got.isEmpty { complete = true; break }
+                biggest = max(biggest, got.count)
+                // a whole page of one second, nothing new in it: that second holds more than a page and
+                // the rest of it can't be asked for; what is older still comes
+                if fresh.isEmpty, got.count >= min(page, max(100, biggest)), got.allSatisfy({ $0.createdAt == oldest }) {
+                    arrivals.note("\(t.rawValue): more than \(got.count) events in one second, cut")
+                }
                 // the same second is asked once more (several events can share it), then stepped over
                 until = fresh.isEmpty ? oldest - 1 : oldest
                 if let u = until, u < (f["since"] as? Int ?? 0) { complete = true; break } // nothing left to ask
