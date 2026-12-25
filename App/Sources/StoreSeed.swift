@@ -38,14 +38,36 @@ enum StoreSeed {
     // says after how many seconds that message was in it by itself; then leaves the next one.
     private static func lateText(_ n: Int) -> String { "Arrived while closed \(n)" }
 
+    /// Asks the main thread every 10 ms from outside it: [[when, how long]] it did not answer.
+    private final class MainBlocks: @unchecked Sendable {
+        private let lock = NSLock()
+        private var list = [[Double]](), on = true
+        init(from start: Date) {
+            Thread.detachNewThread { [self] in
+                while lock.withLock({ on }) {
+                    let asked = Date(), s = DispatchSemaphore(value: 0)
+                    DispatchQueue.main.async { s.signal() }
+                    s.wait()
+                    let took = Date().timeIntervalSince(asked)
+                    if took >= 0.05 { lock.withLock { list.append([asked.timeIntervalSince(start), took].map { ($0 * 100).rounded() / 100 }) } }
+                    Thread.sleep(forTimeInterval: 0.01)
+                }
+            }
+        }
+        func stop() -> [[Double]] { lock.withLock { on = false; return list } }
+    }
+
     /// Every start but the first: how long until the encryption runs (from the app's first line).
     @MainActor private static func watch(_ model: AppModel, _ what: String, from start: Date) {
         let n = UserDefaults.standard.integer(forKey: "store-late")
         let lina = Enc.pub(secret("lina"))
+        let blocks = MainBlocks(from: start)
         Task { @MainActor in
             var out: [String: Any] = ["what": what], locked = 0, asked: Date?
             func since() -> Double { (Date().timeIntervalSince(start) * 100).rounded() / 100 }
             while since() < 25 {
+                if out["engine_after"] == nil, model.engine != nil { out["engine_after"] = since() }
+                if out["ready_after"] == nil, model.phase == .ready { out["ready_after"] = since() }
                 if out["encryption_after"] == nil, model.encEngine != nil { out["encryption_after"] = since() }
                 if what == "look" {
                     // set once more when the screen was not there yet to take it
@@ -62,6 +84,8 @@ enum StoreSeed {
                 } else if out["encryption_after"] != nil { break }
                 try? await Task.sleep(nanoseconds: 50_000_000)
             }
+            // when the main thread did not answer, and for how long (0.05 s and more)
+            out["main_blocked"] = blocks.stop()
             out["expected"] = lateText(n)
             out["marked_unreadable"] = locked
             write(out, "time")

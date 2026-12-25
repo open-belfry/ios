@@ -45,6 +45,17 @@ final class LatestActivityTests: XCTestCase {
         XCTAssertEqual(Derive(events: g + said, context: ctx).latestActivity(limit: 10, now: now).map(\.who), [ben])
     }
 
+    func testTheTestsPlacesAreNoNews() {
+        let agent = String(repeating: "d", count: 64)
+        let places = ["tests", "pod-tests-1a2b", "pod-testers-9c9c", "one"].flatMap { h in
+            [ev(relay, 39000, now - 90_000, [["d", h], ["name", h]]), ev(relay, 39002, now - 90_000, [["d", h], ["p", me], ["p", ben], ["p", agent]]),
+             ev(agent, 9, now - 100, [["h", h]], "a check"), ev(ben, 9, now - 50, [["h", h]], "looking")]
+        }
+        let rows = Derive(events: places, me: me).latestActivity(limit: 10, now: now)
+        XCTAssertEqual(Set(rows.map(\.group)), ["pod-testers-9c9c", "one"])
+        XCTAssertTrue(rows.contains { $0.who == agent }, "other agents' doings stay")
+    }
+
     func testOnlyWhatICanRead() {
         let d = world([ev(ben, 9, now - 10, [["h", "shut"]], "not for me"), ev(ben, 9, now - 20, [["h", "unknown"]], "no such place"),
                        ev(ben, 9, now - 40 * 86_400, [["h", "one"]], "too long ago")])

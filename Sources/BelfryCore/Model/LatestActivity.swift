@@ -60,6 +60,8 @@ public struct LatestActivity: Hashable, Sendable, Identifiable {
 
 extension Derive {
     static let latestDays = 14, latestKept = 30
+    /// Where the belfry tests itself (UI-111): by id, never by name.
+    static func testPlace(_ h: String) -> Bool { h == "tests" || h.hasPrefix("pod-tests-") }
 
     /// Newest first, at most LIMIT rows; worked out once per snapshot.
     public func latestActivity(limit: Int = 5, now: Int = Int(Date().timeIntervalSince1970)) -> [LatestActivity] {
@@ -71,7 +73,7 @@ extension Derive {
             if let c = can[h] { return c }
             let ok: Bool = {
                 // a place whose details have not arrived: not known if it is private, so not shown
-                guard !Derive.hiddenPlace(h), let g = group(h), g.named else { return false }
+                guard !Derive.hiddenPlace(h), !Derive.testPlace(h), let g = group(h), g.named else { return false }
                 return !(g.closed || g.isPrivate) || g.members.contains(me)
             }()
             can[h] = ok

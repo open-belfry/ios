@@ -14,7 +14,9 @@ step() { # number, app, what
   xcrun simctl install "$UDID" "$2"
   local data; data=$(xcrun simctl get_app_container "$UDID" "$BUNDLE" data)
   rm -f "$data"/Documents/store-*.json
-  xcrun simctl launch "$UDID" "$BUNDLE" -store "$3"
+  local pid; pid=$(xcrun simctl launch "$UDID" "$BUNDLE" -store "$3" | tee /dev/stderr | sed 's/.*: //')
+  # what the app does in its first seconds; it slows the start, so these starts are not in the times
+  if [ "${4:-}" = profile ]; then sample "$pid" 6 2 -mayDie -file "$OUT/profile-$1.txt" > /dev/null 2>&1 || echo "no profile of $1"; fi
   if [ "$3" = look ]; then sleep 1; xcrun simctl io "$UDID" screenshot "$OUT/store-$1-early.png"; fi
   sleep 40 # 2 to start, up to 12 for the encryption (twice with "more"), 5 to write
   xcrun simctl io "$UDID" screenshot "$OUT/store-$1.png"
@@ -56,21 +58,23 @@ P
 # came while the app was closed must be there by itself, never marked unreadable; and how long each
 # start takes, old against new
 step 5-new "$NEW" late
-for n in 6-old 7-new 8-old 9-new 10-old 11-new; do
+for n in 6-old 7-new 8-old 9-new 10-old 11-new 12-old 13-new 14-old 15-new; do
   case $n in *old) step $n "$OLD" look ;; *) step $n "$NEW" look ;; esac
   tesseract "$OUT/store-$n.png" stdout > "$OUT/store-$n.txt" 2>/dev/null || echo "the picture could not be read" > "$OUT/store-$n.txt"
 done
+step 16-old "$OLD" look profile
+step 17-new "$NEW" look profile
 python3 -I - "$OUT" <<'P'
 import json, re, statistics, sys
 out = sys.argv[1]
 def r(n): return json.load(open(f"{out}/store-{n}-time.json"))
 bad, took, enc = [], {"old": [], "new": []}, {"old": [], "new": []}
-for n in ("1b-old", "2-new", "3-old", "4-new", "5-new", "6-old", "7-new", "8-old", "9-new", "10-old", "11-new"):
+for n in ("1b-old", "2-new", "3-old", "4-new", "5-new", "6-old", "7-new", "8-old", "9-new", "10-old", "11-new", "12-old", "13-new", "14-old", "15-new"):
     s = r(n).get("encryption_after")
-    print("START", n, "encryption after", s, "s")
+    print("START", n, "engine", r(n).get("engine_after"), "ready", r(n).get("ready_after"), "encryption after", s, "s, main thread blocked (at, for)", r(n).get("main_blocked"))
     if s is None: bad.append((n, "the encryption did not start"))
     else: enc[n.split("-")[1]].append(s)
-for i, n in enumerate(("6-old", "7-new", "8-old", "9-new", "10-old", "11-new")):
+for i, n in enumerate(("6-old", "7-new", "8-old", "9-new", "10-old", "11-new", "12-old", "13-new", "14-old", "15-new")):
     t, screen = r(n), " ".join(open(f"{out}/store-{n}.txt").read().split())
     screen = re.sub(r"(Arrived while closed) [lI|]", r"\1 1", screen) # how a 1 may be read
     print("START", n, "encryption after", t.get("encryption_after"), "s, the message in the conversation after", t.get("shown_after"), "s, on screen:", t["expected"] in screen, t)
