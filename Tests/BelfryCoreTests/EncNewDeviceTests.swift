@@ -141,6 +141,42 @@ final class EncNewDeviceTests: XCTestCase {
         XCTAssertEqual(said, 0, "what came back was announced")
     }
 
+    /// Someone outside whose conversation I deleted, or whom I blocked: what the second look brings
+    /// back stays away, theirs and my own, also when it is newer than what was shown at the deletion.
+    func testTheSecondLookKeepsADeletedOrBlockedConversationAway() async throws {
+        let them = pk("outside"), conv = "x:" + them
+        func decided(_ s: OutsideEntry.State, at: Int, upto: Int? = nil) -> OutsidePeople { OutsideRequests.decide([:], key: them, s, now: at, upto: upto) }
+        // (the decision, what shows after it)
+        let cases: [(OutsidePeople, [String])] = [
+            (decided(.deleted, at: now - 100, upto: now - 900), []),
+            (decided(.blocked, at: now - 100), []),
+            (decided(.deleted, at: now - 400, upto: now - 900), ["Theirs, later"]),
+            ([:], ["My answer", "Theirs", "Theirs, later"]),
+        ]
+        for (i, c) in cases.enumerated() {
+            let db = try Database.memory(), key = Enc.newKey()
+            let l = try list("lina", 1, ["lina-phone", "lina-pad"], at: now - 9000)
+            let keyRumor = Enc.keyRumor(maker: pk("belfry"), k: key.k, people: [(pk("belfry"), nil), (pk("lina"), l.id)], at: now - 5000)
+            var all = [l] + (try Enc.peopleEnvelopes(maker: sk("belfry"), rumor: keyRumor, people: [(pk("lina"), [pk("lina-phone"), pk("lina-pad")])]))
+            var messages = [NostrEvent]()
+            for (text, at) in [("Theirs", now - 500), ("Theirs, later", now - 200)] {
+                let r = Enc.withId(NostrEvent(pubkey: pk("belfry"), createdAt: at, kind: 14, tags: [["p", pk("lina")], ["outside-from", them], ["outside-id", text]], content: text))
+                messages += try Enc.peopleMessage(device: sk("belfry"), rumor: r, K: key.K, people: [pk("lina")], me: pk("belfry"), fixed: Enc.Fixed(at: at))
+            }
+            let mine = Enc.withId(NostrEvent(pubkey: pk("lina"), createdAt: now - 450, kind: 14, tags: [["p", pk("belfry")], ["outside-to", them]], content: "My answer"))
+            messages += try Enc.peopleMessage(device: sk("lina-pad"), rumor: mine, K: key.K, people: [pk("lina")], me: pk("lina"), fixed: Enc.Fixed(at: now - 450))
+            all += messages
+            // as an older build left them: seen, and not here
+            db.set("dm-seen", messages.map(\.id))
+            let (_, _, d) = try lina(all, db: db)
+            d.setOutside(on: true, people: c.0)
+            await d.process()
+            XCTAssertEqual(d.thread(conv).map(\.text).sorted(), c.1, "case \(i)")
+            XCTAssertEqual((d.threads() + d.requests()).contains { $0.conv == conv }, !c.1.isEmpty, "case \(i)")
+            XCTAssertEqual(d.unreadTotal, 0, "case \(i)")
+        }
+    }
+
     /// One read answers for all that waits; the reads for one author come further apart until their
     /// list changes; whoever sends how much, the reads keep a distance.
     func testAStrangerNeverMakesThePhoneAskWithoutEnd() {
