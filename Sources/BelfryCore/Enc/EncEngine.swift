@@ -1135,11 +1135,16 @@ public final class EncEngine: @unchecked Sendable {
         return out
     }
 
+    /// §17.9, ENC-112: on my current list, not a reader, not a sign-in on the website.
+    func mayShare(with to: AddedDevice) -> Bool {
+        guard let c = chain(me), c.current.devices.contains(to.device), !to.reader, !c.current.readers.contains(to.device) else { return false }
+        return !lock.withLock { websites.contains(to.device) }
+    }
+
     /// §7.5 Share: every key this device can open and its version-1 secrets, in packs; then the answer.
     public func share(with to: AddedDevice) async throws {
         // §17.9: only to a device still on my current list, and never to a reader
-        guard await readLists([me], timeout: 5), let c = chain(me), c.current.devices.contains(to.device), !to.reader, !c.current.readers.contains(to.device),
-              !lock.withLock({ websites.contains(to.device) }) else {
+        guard await readLists([me], timeout: 5), mayShare(with: to) else {
             throw Held.noList(me)
         }
         guard let got = await engine.queryPaged(.main, [["kinds": [Enc.key], "#p": [me]]], timeout: 8, maxPages: 100, total: 30) else {

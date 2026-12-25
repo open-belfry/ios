@@ -222,7 +222,9 @@ final class EncEngineTests: XCTestCase {
         // Remove on a key without a session: a read of the lists that fails is no "gone"
         let listed = await enc.stillListed(d3.device)
         XCTAssertNil(listed)
+        XCTAssertTrue(enc.mayShare(with: d3), "a device of mine gets my earlier messages")
         enc.setWebsites([d3.device])
+        XCTAssertFalse(enc.mayShare(with: d3), "a website sign-in gets them")
         do { try await enc.share(with: d3); XCTFail("shared with a website sign-in") } catch let h as EncEngine.Held { XCTAssertEqual(h, .noList(K["sam"]!)) }
         XCTAssertFalse(e.outboxItems().contains { $0.kind == Enc.pack || $0.kind == Enc.answer })
         XCTAssertFalse(e.snapshot().contains { $0.kind == Enc.pack })
