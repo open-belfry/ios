@@ -219,11 +219,11 @@ struct MessagesView: View {
             if screen == "dmthread" { DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { navigate("n:" + Demo.signer("ana").pubkey) } }
             // boards one-shape/notes-empty, notes-unsealed
             // CH-103 boards messages/dm-todos-*: Lina's conversation, the group's, the agent's
-            if screen.hasPrefix("dmtodos") {
+            if screen.hasPrefix("dmtodos") || screen == "agentlock" {
                 // the demo's conversations and their to-dos may still be on their way in: look a few times
                 Task { @MainActor in
                     let want: Set<String> = screen.hasPrefix("dmtodosgroup") ? [Demo.signer("lina").pubkey, Demo.signer("ben").pubkey]
-                        : screen.hasPrefix("dmtodosagent") ? [Demo.signer("helper").pubkey] : [Demo.signer("lina").pubkey]
+                        : screen.hasPrefix("dmtodosagent") || screen == "agentlock" ? [Demo.signer("helper").pubkey] : [Demo.signer("lina").pubkey]
                     for _ in 0..<40 {
                         try? await Task.sleep(nanoseconds: 150_000_000)
                         let pick = (model.dms?.threads() ?? []).first { !MailThreads.isMail($0.conv) && Set(MailThreads.peers($0.conv).filter { $0 != model.me }) == want }?.conv
@@ -504,6 +504,15 @@ struct ConversationView: View {
         }
     }
 
+    /// An empty conversation's line: a promise only when it holds.
+    static func emptyLine(_ r: BelfryConfig.Reads) -> String {
+        switch r {
+        case .theyAlone: return "No messages yet. Only you two can read them."
+        case .belfry: return "No messages yet. Your belfry can read what is written here."
+        case .unknown: return "No messages yet."
+        }
+    }
+
     /// The first message of each block of shared history (a block = one sharer's run of messages).
     static func blockStarts(_ list: [Dm]) -> Set<String> {
         var out = Set<String>()
@@ -610,7 +619,7 @@ struct ConversationView: View {
                         .accessibilityIdentifier("notes-hint")
                 } else if list.isEmpty, !locked {
                     Text(mail ? "A new e-mail to \(MailThreads.address(conv)): its subject names the thread. It goes out from \(model.dms?.myAddress ?? "your address here"); answers land in the thread."
-                         : outside ? "No messages yet. They travel through your belfry." : "No messages yet. Only you two can read them.")
+                         : outside ? "No messages yet. They travel through your belfry." : ConversationView.emptyLine(model.reads(conv)))
                         .font(.callout).foregroundStyle(.secondary).padding()
                 }
                 // format 3: where the messages from before encryption end (encrypted/not-before)
@@ -812,7 +821,7 @@ struct ConversationView: View {
                             .buttonStyle(.plain)
                             .accessibilityLabel("Open \(convName(model, conv))’s profile")
                             .accessibilityIdentifier("dm-header")
-                            if sealed != nil || model.sealed.notAllowed { SealedLock { hideKeyboard(); e2eLock = true }.frame(width: 18, height: 16) }
+                            if sealed != nil || model.sealed.notAllowed { ConvLock(conv: conv) { hideKeyboard(); e2eLock = true }.frame(width: 18, height: 16) }
                             if model.convTodosOffered(conv), !model.convTodos(conv).isEmpty {
                                 // CH-103: the to-dos after the lock, on the name's line (Xavier, 17 Dec:
                                 // "keep everything on two lines instead of 3"); a tap pulls them down
@@ -844,7 +853,7 @@ struct ConversationView: View {
             // the names, the lock, then the to-dos on one line (Xavier, 17 Dec)
             HStack(spacing: 0) {
                 Text(convName(model, conv)).font(.subheadline.weight(.semibold)).lineLimit(1)
-                if sealed != nil || model.sealed.notAllowed { SealedLock { hideKeyboard(); e2eLock = true }.frame(width: 18, height: 16) }
+                if sealed != nil || model.sealed.notAllowed { ConvLock(conv: conv) { hideKeyboard(); e2eLock = true }.frame(width: 18, height: 16) }
                 Button { togglePull() } label: { ConvTodoHeaderLine(conv: conv) }.buttonStyle(.plain)
                     .padding(.leading, 4).fixedSize()
             }
@@ -862,7 +871,7 @@ struct ConversationView: View {
                     BelfryLockButton(kind: .mail(name: convName(model, conv), address: MailThreads.address(conv), team: false), size: 12,
                                      openAtStart: model.launch.screen == "maillock")
                 } else if sealed != nil || model.sealed.notAllowed || (notes && model.notesLocked) {
-                    SealedLock { hideKeyboard(); e2eLock = true }.frame(width: 24, height: mail ? 22 : 30)
+                    ConvLock(conv: conv) { hideKeyboard(); e2eLock = true }.frame(width: 24, height: mail ? 22 : 30)
                 }
             }
             if mail, !MailThreads.isNewMail(conv), !MailThreads.address(conv).isEmpty {

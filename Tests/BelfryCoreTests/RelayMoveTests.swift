@@ -68,7 +68,7 @@ final class RelayMoveTests: XCTestCase {
         var g = a; g.groupsRelay = "wss://groups.x.org"
         XCTAssertFalse(a.sameRelays(g))
         // a copy stored by an older reading is read again in full (no ETag): the new fallback applies
-        XCTAssertEqual(BelfryConfig.reading, 6) // 6: belfry.json `branding.backdrop` (SPEC 19.81)
+        XCTAssertEqual(BelfryConfig.reading, 7) // 7: belfry.json `agents_run`; 6: belfry.json `branding.backdrop` (SPEC 19.81)
     }
 
     /// The session opened again on the moved relay: what was queued for the members-only relay

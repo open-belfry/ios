@@ -21,6 +21,32 @@ struct SealedLock: View {
     }
 }
 
+extension AppModel {
+    /// Who can read CONV: not end to end when one of its people is an agent this belfry runs.
+    func reads(_ conv: String) -> BelfryConfig.Reads {
+        if MailThreads.isMail(conv) || Outside.isOutside(conv) { return .theyAlone } // their own locks
+        return config.reads(MailThreads.peers(conv).filter { $0 != me }) { derive.isAgent($0) }
+    }
+    func agentLock(_ agent: String) -> LockPath.Kind {
+        .agent(name: realName(agent).isEmpty ? name(agent) : realName(agent), model: config.agentsRunModels?[agent])
+    }
+}
+
+/// The lock by a conversation's name: the double one when it is end to end; the single one (with
+/// "Through your belfry") when the belfry reads it; none while that can't be said.
+struct ConvLock: View {
+    @EnvironmentObject var model: AppModel
+    let conv: String
+    let action: () -> Void
+    var body: some View {
+        switch model.reads(conv) {
+        case .belfry(let agent): BelfryLockButton(kind: model.agentLock(agent), size: 12, openAtStart: model.launch.screen == "agentlock")
+        case .unknown: EmptyView()
+        case .theyAlone: SealedLock(action: action)
+        }
+    }
+}
+
 /// "Lina added a device" in a conversation: a channel's join line, with a › (it opens a screen).
 struct DeviceNoticeLine: View {
     @EnvironmentObject var model: AppModel
@@ -103,7 +129,14 @@ struct EncryptionScreen: View {
                         .frame(width: 56, height: 56)
                         .background(Color.secondary.opacity(0.15), in: Circle())
                         .accessibilityHidden(true)
-                    if f3 {
+                    if case .belfry(let agent) = model.reads(conv) {
+                        Text("Your belfry can read this conversation: it runs \(model.realName(agent).isEmpty ? "this agent" : model.realName(agent)).")
+                            .font(.headline).multilineTextAlignment(.center)
+                            .accessibilityIdentifier("encryption-belfry-reads")
+                    } else if model.reads(conv) == .unknown {
+                        Text("Not known yet if your belfry can read this conversation. This phone finds out once it reaches the belfry.")
+                            .font(.headline).multilineTextAlignment(.center)
+                    } else if f3 {
                         // format 3 (encrypted/who-can-read, notes-self-who, group-who)
                         Text(Enc3Words.whoHeadline(notes: Notes.isNotes(conv, me: model.me), others: s.others.filter { $0.mailName == nil }.map { model.firstName($0.id) }, group: nil))
                             .font(.headline).multilineTextAlignment(.center)

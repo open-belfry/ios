@@ -987,6 +987,20 @@ final class MenuShots: XCTestCase {
         shot("57-home-messages-pushed")
     }
 
+    /// A conversation with an agent the belfry runs is not end to end: the single lock, and the
+    /// sheet says who reads it (docs/belfry-agents.md §13).
+    func testAnAgentTheBelfryRunsIsNotEndToEnd() {
+        let app = launch("agentlock")
+        let lock = app.descendants(matching: .any)["belfry-lock"].firstMatch
+        XCTAssertTrue(lock.waitForExistence(timeout: 25), "no single lock by the agent's name")
+        XCTAssertFalse(app.descendants(matching: .any)["sealed-lock"].firstMatch.exists, "the end-to-end lock shows for an agent the belfry runs")
+        let line = app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "isn’t end-to-end encrypted")).firstMatch
+        if !line.waitForExistence(timeout: 6) { lock.tap() }
+        XCTAssertTrue(line.waitForExistence(timeout: 6), "the sheet does not say it")
+        sleep(1)
+        shot("59b-agent-lock")
+    }
+
     /// One shape (boards one-shape/dm-actions, dm-thread): holding a direct message gives Reply ·
     /// Copy text (no to-do, no Pin in a DM this build); Reply opens the message's thread.
     func testDmMenu() {

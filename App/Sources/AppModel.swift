@@ -1133,6 +1133,7 @@ final class AppModel: ObservableObject {
                               reading: reader ? true : nil, guestChannel: reader ? generalId : nil)
         var cfg = BelfryConfig.defaults(domain: "demo.belfry.sh")
         cfg.name = "Riverside Commons"
+        cfg.reading = BelfryConfig.reading // as if read: who runs which agent is known
         // Sam administers the demo belfry (settings, roles, requests, the charter show); the reader is a guest
         // `-member`: the same demo as a plain member (no Belfry settings, no dragging)
         cfg.admins = launch.member ? [Demo.signer("ana").pubkey] : [(try! LocalSigner(secret: Demo.meSecret)).pubkey]
@@ -1140,6 +1141,11 @@ final class AppModel: ObservableObject {
         // `myprofile`: the agents list (UI-63) with its name, model and what it does
         if ["membersagents", "memberssearch", "myprofile", "profileqr", "profileqremail", "myagent", "agentrename"].contains(launch.screen ?? "") || launch.screen?.hasPrefix("agentprompt") == true {
             cfg.agentsMap = [Demo.signer("helper").pubkey: (try! LocalSigner(secret: Demo.meSecret)).pubkey]
+        }
+        // screenshot `agentlock`: the belfry runs the helper agent
+        if launch.screen == "agentlock" {
+            cfg.agentsRun = [Demo.signer("helper").pubkey]
+            cfg.agentsRunModels = [Demo.signer("helper").pubkey: "Claude Haiku through OpenRouter"]
         }
         // screenshots `brand…`: a belfry with a dark brand colour (the colours it serves per appearance)
         if launch.screen?.hasPrefix("brand") == true {
