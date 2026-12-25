@@ -24,7 +24,7 @@ struct NewGroupScreen: View {
                 TextField("What is it working on?", text: $about, axis: .vertical).lineLimit(2...5).font(.body)
                     .accessibilityIdentifier("group-about")
             }
-            Section("Who can join") {
+            Section {
                 ForEach(GroupAccess.allCases, id: \.self) { a in
                     Button { access = a } label: {
                         HStack(spacing: 12) {
@@ -43,6 +43,8 @@ struct NewGroupScreen: View {
                     .accessibilityAddTraits(access == a ? .isSelected : [])
                     .accessibilityIdentifier("group-access-" + a.rawValue)
                 }
+            } header: { Text("Who can join") } footer: {
+                Text(WhoReads(access).choice(community: model.config.name)).accessibilityIdentifier("group-who-reads")
             }
         }
         .navigationTitle("New group")

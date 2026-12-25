@@ -12,6 +12,13 @@ public enum WhoReads: Sendable, Equatable {
 
     public init(_ g: Group?) { self = g?.isPrivate == true ? .itsPeople : .members }
 
+    /// The choice in New group and in a group's Settings: Open, Closed, Private.
+    public init(_ a: GroupAccess) { self = a == .private ? .itsPeople : .members }
+    /// The line under that choice; it changes with it (the lead, 2026-12-25, all three apps).
+    public func choice(community: String) -> String {
+        self == .itsPeople ? "Only the people in it can read it." : "Every member of \(community) can read it."
+    }
+
     /// Under the choice of a place: who sees what is put there.
     public func sees(_ place: String, community: String) -> String {
         self == .itsPeople ? "Everyone in \(place) sees it." : "Every member of \(community) can see it."
