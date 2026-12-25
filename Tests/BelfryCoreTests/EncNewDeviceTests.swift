@@ -54,6 +54,56 @@ final class EncNewDeviceTests: XCTestCase {
         _ = e.add([s2])
         await d.process()
         XCTAssertEqual(d.thread("n:" + pk("sam")).map(\.text), ["From my new phone"])
+        XCTAssertTrue(enc.listsFollowed.isEmpty, "followed though nothing of theirs waits any more")
+    }
+
+    /// Junk: a key by nobody's device naming accounts without a list. Asked for once, then refused:
+    /// it holds no place, and is not asked for again.
+    func testAKeyNamingAccountsWithoutAListIsRefusedAfterAFreshRead() throws {
+        let l = try list("lina", 1, ["lina-phone"], at: now - 9000)
+        let (e, enc, _) = try lina([l])
+        let key = Enc.newKey(), fake = (0..<20).map { pk("nobody\($0)") }
+        let r = Enc.keyRumor(maker: pk("stranger"), k: key.k, people: [(pk("lina"), l.id)] + fake.map { ($0, String(repeating: "a", count: 64)) }, at: now - 50)
+        _ = e.add(try Enc.peopleEnvelopes(maker: sk("stranger"), rumor: r, people: [(pk("lina"), [pk("lina-phone")])]))
+        enc.takeEnvelopes()
+        XCTAssertEqual(enc.listsFollowed.intersection(fake).count, 20)
+        enc.assumeRead = true
+        enc.takeEnvelopes()
+        XCTAssertTrue(enc.listsFollowed.isEmpty)
+        enc.assumeRead = false
+        enc.takeEnvelopes()
+        XCTAssertTrue(enc.listsFollowed.isEmpty, "asked for again")
+    }
+
+    /// Lists with a gap refuse nothing, in a group either, also after a read.
+    func testAGroupMessageWaitsWhileTheListsHaveGaps() throws {
+        let l = try list("lina", 1, ["lina-phone"], at: now - 9000), s1 = try list("sam", 1, ["sam-old"], at: now - 8000)
+        let s2 = try list("sam", 2, ["sam-old", "sam-pad"], prev: s1, at: now - 7000), s3 = try list("sam", 3, ["sam-old"], prev: s2, at: now - 6000)
+        let s4 = try list("sam", 4, ["sam-old", "sam-tv"], prev: s3, at: now - 5000), s5 = try list("sam", 5, ["sam-old", "sam-new"], prev: s4, at: now - 100)
+        let (e, enc, _) = try lina([l, s1, s3, s4])
+        enc.setWorld(EncEngine.World(privateIds: ["g"], members: ["g": [pk("sam"), pk("lina")]]))
+        let key = Enc.newKey()
+        func signed(_ t: EventTemplate) throws -> NostrEvent { try Enc.signWith(sk("sam"), kind: t.kind, createdAt: t.createdAt, tags: t.tags, content: t.content) }
+        let hash = Enc.listsHash([(account: pk("sam"), id: s5.id), (account: pk("lina"), id: l.id)])
+        let envs = try Enc.groupEnvelopes(maker: sk("sam-new"), k: key.k, group: "g", devices: [pk("lina-phone"), pk("sam-new")], lists: hash, fixed: Enc.Fixed(at: now - 50)).map(signed)
+        let r = NostrEvent(pubkey: pk("sam"), createdAt: now - 50, kind: 9, tags: [["h", "g"]], content: "To the group")
+        _ = e.add(try envs + [signed(Enc.groupMessage(device: sk("sam-new"), rumor: r, K: key.K, group: "g", fixed: Enc.Fixed(at: now - 50)))])
+        enc.assumeRead = true
+        XCTAssertTrue(enc.openGroupMessages().isEmpty)
+        XCTAssertTrue(enc.openGroupMessages().isEmpty)
+        _ = e.add([s2, s5])
+        XCTAssertEqual(enc.openGroupMessages().map(\.content), ["To the group"])
+    }
+
+    /// Reactions and their taking back, taken a second time, change nothing (the second look).
+    func testReactionsTakenTwiceChangeNothing() {
+        var x = DmReactions()
+        let add = Enc.withId(NostrEvent(pubkey: pk("sam"), createdAt: 1, kind: 7, tags: [["e", "m1"]], content: "👍"))
+        let back = Enc.withId(NostrEvent(pubkey: pk("sam"), createdAt: 2, kind: 5, tags: [["e", add.id]], content: ""))
+        x.apply(add); x.apply(add)
+        XCTAssertEqual(x.chips("m1", viewer: pk("lina")).count, 1)
+        x.apply(back); x.apply(add); x.apply(back)
+        XCTAssertTrue(x.chips("m1", viewer: pk("lina")).isEmpty)
     }
 
     /// (3) the new device writes under a key held here; also dated before the newest list held (its
