@@ -44,7 +44,7 @@ MAP = [
     (r"App/Sources/ConvTodosUI", "todos|dmtodos.*|profiletodos.*", "testTodoAssign testTodoEverybodyAtOnce"),
     (r"App/Sources/PersonalTodosUI", "mytodos.*|e3notes", ""),
     (r"App/Sources/(PanesUI|TownUI|Tabs|HomeView)", "home|town|townall|calendar|groups|messagestab", "testNativeTabBar testAnOpenedPlaceStays testTabBarCounts testGuestTabBar testTownOpensAtEnd testEveryPlaceWithoutTheMenu testTownIsOneConversation testWaysInForGuestsAndNewcomers"),
-    (r"App/Sources/(Nav2UI|AppModel\+Nav)", "bellsheet|belleverything|addchannel.*|channelpreview|channelpin|member-channelpin|.*drawer|messagestab|feed", "testEveryPlaceWithoutTheMenu"),
+    (r"App/Sources/(Nav2UI|AppModel\+Nav)", "bellsheet|addchannel.*|channelpreview|channelpin|member-channelpin|.*drawer|messagestab|feed", "testEveryPlaceWithoutTheMenu"),
     (r"App/Sources/(HomeView|AppModel\+Home)", "home|guest-home|guest-applied|mytodos", "testEveryPlaceWithoutTheMenu"),
     (r"App/Sources/TodayHeader", "home|today.*", "testTodayMenu testTodayMenu2"),
     (r"App/Sources/CalendarView", "calendar.*|guest-calendar", ""),

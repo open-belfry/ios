@@ -3324,6 +3324,11 @@ Today: the first row of Your to-dos is always an empty one, written in place (Re
 
 `Derive.townFeed(channels, limit)`: the newest messages of the town's channels, oldest first; e-mails, joins and activity lines stay in their channel. `Derive.townMark`: a channel is read only up to the newest of its messages that stood on show for a second (half of it; a fifth of a long one), with the app in front and the feed still. Never past a message that names me and was not on show. Tests `TownFeedTests`.
 
+### 19.102 The channel's bar, and long messages (UI-116, MSG-92, Xavier, 2026-12-25)
+
+- Nothing stands top right of a channel, a group or a conversation but the caret of its menu; Search and Notifications are rows of that menu, for guests Search too. An application's thread and a hosts' group have both rows as well (the bar had them). A proposal's Search is in its ⋯ menu. Town on All keeps its search.
+- A message over about 600 characters or 12 lines is shortened to 8 lines from the first time it is seen, with Show more. Opened, it stays open until the app is closed, also scrolled away and back. E-mails are untouched. Tests `testLongMessageIsShortenedAtOnce`, `testChannelMenuOrder`.
+
 ### 19.101 The card about a new device says what it is (ENC-112, Xavier, 2026-12-25)
 
 - `GET /me/sessions` also gives `website`: `[{client_pubkey, website, device, created_at, last_activity}]`, my sign-ins on the community's website. Such a key can stand on my encryption list: no card, no Share, never a key pack (`EncEngine.setWebsites`), and it is not named among the devices that can share. Devices and Who can read this show it as "Chrome on Mac, on example.org"; its trash is `POST /me/sessions/revoke {"client_pubkey"}`.

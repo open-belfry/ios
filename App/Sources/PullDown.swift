@@ -369,6 +369,8 @@ struct PullDownList: View {
             .background(GeometryReader { g in Color.clear.preference(key: PDHeightKey.self, value: g.size.height) })
         }
         .scrollBounceBehavior(.basedOnSize)
+        // the choice its Notifications row says (the bell in the bar used to read it)
+        .task(id: id) { if !model.isDemo, !model.guestReading, !model.derive.amGuest { _ = await model.loadNotificationSettings() } }
         .confirmationDialog("Leave \(g?.named == true ? g!.name : "the group")?", isPresented: $leaving, titleVisibility: .visible) {
             Button("Leave", role: .destructive) { dismiss(); model.leave(id) }
             Button("Stay", role: .cancel) {}
@@ -390,16 +392,20 @@ struct PullDownList: View {
     /// The menu: Members always; Settings for those who may edit the channel; the rest only with something in it.
     private func places(_ c: ChannelCounts, _ g: Channel?) -> [PDPlace] {
         let locked = g?.archived == true
+        let guest = model.guestReading || model.derive.amGuest
         // the order of docs/panes.md (docs in open-belfry/chat), the same on every app
         var out = [PDPlace]()
         // an application's thread or a hosts' group: who is in it, nothing that writes there or
         // leads nowhere (to-dos, files, settings; the lead, 23 Dec). The application and the
         // event are on the card at the top of the group.
-        if AppGroups.isAppGroup(id) { return [PDPlace(place: .members, value: "\(c.members)")] }
+        if AppGroups.isAppGroup(id) {
+            var rows = [PDPlace(place: .search, value: nil)]
+            if !guest && !locked { rows.append(PDPlace(place: .notifications, value: notifyWord)) }
+            return rows + [PDPlace(place: .members, value: "\(c.members)")]
+        }
         let outsider = model.derive.stewardOutside(g) && g?.members.contains(model.me) != true
-        let guest = model.guestReading || model.derive.amGuest
         if let r = model.channelRead(id), !outsider { out.append(PDPlace(place: .who, value: nil, subtitle: r.address, title: r.words)) }
-        if !outsider, !model.guestReading { out.append(PDPlace(place: .search, value: nil)) }
+        if !outsider { out.append(PDPlace(place: .search, value: nil)) }
         // an inbox: its e-mails
         if model.derive.isInbox(g) {
             let open = model.derive.shownMailThreads(id).filter { $0.state.status == .open }.count

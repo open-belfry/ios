@@ -77,7 +77,7 @@ struct ChannelPlaceView: View {
             case .emails: EmailsScreen(id: id) { tid in go(.thread(tid)) }
             case .unverified: UnverifiedScreen(id: id)
             case .who: ChannelWhoScreen(id: id)
-            case .search: ChannelSearch(channel: id, pushed: true) { gid, mid in if gid == id { go(.message(mid)) } else { openChannel(gid, mid) } }
+            case .search: ChannelSearch(channel: id) { gid, mid in if gid == id { go(.message(mid)) } else { openChannel(gid, mid) } }
             case .notifications: NotifySheet(id: id, pushed: true)
             case .files: FilesScreen(id: id) // CH-122: its own scroll view (an edge-to-edge grid)
             default: list

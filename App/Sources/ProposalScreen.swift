@@ -51,7 +51,6 @@ struct ProposalScreenBody: View {
     @State private var revise = false
     @State private var place: ChannelPlace?
     @State private var notify = false
-    @State private var search = false
     @State private var launched = false
     @State private var tab = ProposalTab.chat
     @State private var profile: ProfileKey?
@@ -116,12 +115,6 @@ struct ProposalScreenBody: View {
             }
             .sheet(isPresented: $revise) { ReviseProposalSheet(p: p) }
             .sheet(isPresented: $notify) { NotifySheet(id: id) }
-            .sheet(isPresented: $search) {
-                ChannelSearch(channel: id) { gid, mid in
-                    search = false
-                    if gid != id { openChannel(gid, mid) }
-                }
-            }
             .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { _ in
                 // typing in the chat: the proposal folds into its bar
                 if level != .up { withAnimation(.snappy(duration: 0.25)) { level = .up } }
@@ -357,10 +350,10 @@ struct ProposalScreenBody: View {
         if !pushed { ToolbarItem(placement: .topBarLeading) { AllChannelsButton() } }
         ToolbarItem(placement: .principal) { Color.clear.frame(width: 1, height: 1).accessibilityHidden(true) }
         ToolbarItemGroup(placement: .topBarTrailing) {
-            Button { search = true } label: { Image(systemName: "magnifyingglass") }.accessibilityLabel("Search")
             Menu {
                 let d = model.derive
                 let g = model.group(id)
+                Button { place = .search } label: { Label("Search", systemImage: "magnifyingglass") }
                 Button { place = .members } label: { Label("Members", systemImage: "person.2") }
                 if !model.guestReading && !d.amGuest { Button { notify = true } label: { Label("Notifications", systemImage: "bell") } }
                 if !model.guestReading { Button { place = .log } label: { Label("Log", systemImage: "clock.arrow.circlepath") } }

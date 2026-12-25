@@ -107,44 +107,6 @@ struct AddChannelScreen: View {
     }
 }
 
-/// The bell at a channel's top right (CH-61, Channels canvas v30: channels/bell-sheet,
-/// bell-everything): a tap opens "Notify me about #x", the same sheet as the pull-down's
-/// Notifications row; it never toggles by itself. It always draws the channel's current choice
-/// (Xavier, 2026-12-07), from the model so it changes the moment the sheet's does: filled =
-/// Everything, outline = When it's for me, struck through = Nothing.
-struct BellButton: View {
-    @EnvironmentObject var model: AppModel
-    let id: String
-    @State private var open = false
-
-    private var choice: NotifyChoice {
-        if model.isDemo, model.launch.screen == "belleverything" { return .everything }
-        return NotifyChoice.of(level: model.notifyLevel(id) ?? "default")
-    }
-
-    var body: some View {
-        Button { hideKeyboard(); open = true } label: {
-            Image(systemName: BellButton.icon(choice))
-        }
-        .accessibilityLabel("Notifications: " + choice.title)
-        .accessibilityIdentifier("channel-bell")
-        .sheet(isPresented: $open) { NotifySheet(id: id) }
-        .task(id: id) {
-            if model.launch.screen == "bellsheet" { try? await Task.sleep(nanoseconds: 1_200_000_000); open = true }
-            guard !model.isDemo else { return }
-            _ = await model.loadNotificationSettings()
-        }
-    }
-
-    static func icon(_ c: NotifyChoice) -> String {
-        switch c {
-        case .everything: return "bell.fill"
-        case .forMe: return "bell"
-        case .nothing: return "bell.slash"
-        }
-    }
-}
-
 /// Above the composer of a channel that isn't in my menu.
 struct PreviewBar: View {
     let label: String

@@ -39,7 +39,6 @@ struct ChannelView: View {
     @State private var invite = false
     /// The Notifications row's sheet (the one row that opens a sheet: the owner's Notif-C).
     @State private var notify = false
-    @State private var search = false
     @State private var settingsIssue = false
     /// Settings changes of this channel refused for good (SPEC 19.37).
     private var failedSettings: [OutboxItem] { model.failedSettings(id) }
@@ -360,7 +359,7 @@ struct ChannelView: View {
                         if g != nil {
                             // who writes here, in place of the icon row (board messages/writing-channel)
                             WritingSwitch(center: model.typing, place: Typing.place(group: id, root: nil)) {
-                                ChannelHeaderLine(id: id, group: g, line: OneHeader.gap(leading: townPick == nil ? 1 : 0, trailing: 2) - 24 - (failedSettings.isEmpty ? 0 : 30))
+                                ChannelHeaderLine(id: id, group: g, line: OneHeader.gap(leading: townPick == nil ? 1 : 0, trailing: 0) - 24 - (failedSettings.isEmpty ? 0 : 30))
                             }
                         }
                     }
@@ -374,7 +373,7 @@ struct ChannelView: View {
                     .contentShape(Rectangle())
                     .onTapGesture { togglePull() }
                 }
-                .frame(width: OneHeader.gap(leading: townPick == nil ? 1 : 0, trailing: 2) - (failedSettings.isEmpty ? 0 : 30), alignment: .leading)
+                .frame(width: OneHeader.gap(leading: townPick == nil ? 1 : 0, trailing: 0) - (failedSettings.isEmpty ? 0 : 30), alignment: .leading)
                 .accessibilityElement(children: .combine)
                 .accessibilityAddTraits(.isButton)
                 .accessibilityIdentifier("channel-header")
@@ -395,11 +394,7 @@ struct ChannelView: View {
                 }
             }
             if !pushed, townPick == nil { ToolbarItem(placement: .topBarLeading) { AllChannelsButton() } }
-            ToolbarItemGroup(placement: .topBarTrailing) {
-                // the bell (one-shape/anatomy, Xavier 2026-11-22): off by default; on = every message
-                if let g, g.type == .channel || g.isPod, !locked, !model.guestReading, !model.derive.amGuest { BellButton(id: id) }
-                Button { search = true } label: { Image(systemName: "magnifyingglass") }.accessibilityLabel("Search")
-            }
+            // nothing top right (UI-116): Search and Notifications are rows of the menu
             }
         }
         .alert("Not saved", isPresented: $settingsIssue) {
@@ -435,15 +430,9 @@ struct ChannelView: View {
             }
         }
         // no keyboard over a sheet
-        .onChange(of: place != nil || invite || search || podAsk || actionsFor != nil || editing != nil) { _, open in if open { hideKeyboard() } }
+        .onChange(of: place != nil || invite || podAsk || actionsFor != nil || editing != nil) { _, open in if open { hideKeyboard() } }
         .sheet(isPresented: $invite) { InviteSheet(id: id, external: model.launch.screen == "inviteexternal") }
         .sheet(isPresented: $notify) { NotifySheet(id: id) }
-        .sheet(isPresented: $search) {
-            ChannelSearch(channel: id) { gid, mid in
-                search = false
-                if gid == id { scrollTarget = mid } else { openChannel(gid, mid) }
-            }
-        }
         .sheet(item: $actionsFor) { m in
             MessageActions(m: m, group: id, onReply: { thread = ThreadRoute(group: id, root: Derive.rootOf(m.ev) ?? m.id, reply: true) },
                            onOpenThread: { thread = ThreadRoute(group: id, root: Derive.rootOf(m.ev) ?? m.id) },
@@ -647,7 +636,8 @@ struct ChannelView: View {
             DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
                 if let root = model.derive.messages(id).last(where: { $0.text.contains("change the discounts") }) { thread = ThreadRoute(group: id, root: root.id) }
             }
-        case "chsearch": DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { search = true }
+        case "chsearch": DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { place = .search }
+        case "bellsheet": DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { place = .notifications }
         case "groupcards":
             // the cards of the demo's deleted and archived groups (SPEC 19.30)
             DispatchQueue.main.asyncAfter(deadline: .now() + 2.5) {

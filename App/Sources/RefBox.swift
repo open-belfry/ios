@@ -19,18 +19,9 @@ struct MessageText: View {
     }
 }
 
-/// Long messages seen before on this phone (Xavier, 2026-12-08: "long messages are shortened with
-/// show more unless it's the first time we see it"). The first time a long message is drawn it is
-/// whole, and stays so until the app is closed; from then on it opens shortened.
-enum SeenLong {
-    private static let key = "seen-long-messages"
-    private static let keep = 3000
-    private static let forceSeen = ProcessInfo.processInfo.arguments.contains("longfeedseen")
-    private static var fresh = Set<String>()
-    private static var seen: [String] = UserDefaults.standard.stringArray(forKey: key) ?? []
-    private static var seenSet = Set(seen)
-    private static var saveWork: DispatchWorkItem?
-
+/// A long message is shortened from the first time it is seen (MSG-92; Xavier, 2026-12-25: "There
+/// should be a show more"); opened, it stays open until the app is closed.
+enum LongText {
     /// Longer than a screen's worth: about 600 characters or 12 lines.
     static func isLong(_ text: String) -> Bool {
         if text.count > 600 { return true }
@@ -38,26 +29,11 @@ enum SeenLong {
         for c in text where c.isNewline { lines += 1; if lines > 12 { return true } }
         return false
     }
-
-    /// Whether ID is drawn whole: its first time on this phone (and the rest of this run).
-    @MainActor static func whole(_ id: String) -> Bool {
-        if forceSeen { return false } // the screenshot of a seen one
-        if fresh.contains(id) { return true }
-        if seenSet.contains(id) { return false }
-        fresh.insert(id)
-        seen.append(id)
-        seenSet.insert(id)
-        if seen.count > keep { let cut = seen.count - keep; seenSet.subtract(seen.prefix(cut)); seen.removeFirst(cut) }
-        saveWork?.cancel()
-        let work = DispatchWorkItem { UserDefaults.standard.set(seen, forKey: key) }
-        saveWork = work
-        DispatchQueue.main.asyncAfter(deadline: .now() + 1, execute: work)
-        return true
-    }
 }
 
-/// The messages folded at their author's `---` that were opened (MSG-111): shared, so the
-/// "Show more" under a message's pictures and its text agree.
+/// The messages opened with "Show more", long ones and those folded at their author's `---`
+/// (MSG-111): shared, so the button under a message's pictures and its text agree, and a message
+/// scrolled away and back is still open.
 @MainActor final class AuthorFolds: ObservableObject {
     static let shared = AuthorFolds()
     @Published var open = Set<String>()
@@ -82,8 +58,8 @@ struct AuthorFoldButton: View {
     }
 }
 
-/// A message's text, shortened to about eight lines with "Show more" when it is long and was seen
-/// before; "Show less" puts it back. A line holding only `---` is where its author folds it
+/// A message's text, shortened to about eight lines with "Show more" when it is long;
+/// "Show less" puts it back. A line holding only `---` is where its author folds it
 /// (MSG-111): what is before it shows, always (also the first time); open, the line is a thin rule.
 struct LongMessage<Content: View>: View {
     let id: String
@@ -92,12 +68,11 @@ struct LongMessage<Content: View>: View {
     /// folds at its `---`; its button is `AuthorFoldButton`, placed by the row after the pictures.
     var part: ((String) -> AnyView)? = nil
     @ViewBuilder var content: () -> Content
-    @State private var open: Bool?
     @ObservedObject private var folds = AuthorFolds.shared
 
     /// Where the author folds it: only when that comes before the place it would fold anyway.
     static func authorFold(_ text: String) -> (before: String, after: String)? {
-        guard let f = Markdown.fold(text), !SeenLong.isLong(f.before) else { return nil }
+        guard let f = Markdown.fold(text), !LongText.isLong(f.before) else { return nil }
         return f
     }
 
@@ -120,8 +95,8 @@ struct LongMessage<Content: View>: View {
                 Divider().padding(.vertical, 4)
                 if !f.after.isEmpty { part(f.after) }
             }
-        } else if !SeenLong.isLong(text) { whole } else {
-            let isOpen = open ?? SeenLong.whole(id)
+        } else if !LongText.isLong(text) { whole } else {
+            let isOpen = folds.open.contains(id)
             VStack(alignment: .leading, spacing: 4) {
                 if isOpen {
                     whole
@@ -133,13 +108,10 @@ struct LongMessage<Content: View>: View {
                         // the cut fades out: a line is never shown sliced in half
                         .mask(LinearGradient(stops: [.init(color: .black, location: 0), .init(color: .black, location: 0.78), .init(color: .clear, location: 1)], startPoint: .top, endPoint: .bottom))
                 }
-                // shown only once it was seen before: a message read for the first time has no button
-                if !(open == nil && isOpen) {
-                    Button(isOpen ? "Show less" : "Show more") { withAnimation(.snappy(duration: 0.2)) { open = !isOpen } }
-                        .font(.subheadline.weight(.semibold))
-                        .buttonStyle(.borderless)
-                        .accessibilityIdentifier(isOpen ? "show-less" : "show-more")
-                }
+                Button(isOpen ? "Show less" : "Show more") { withAnimation(.snappy(duration: 0.2)) { folds.toggle(id) } }
+                    .font(.subheadline.weight(.semibold))
+                    .buttonStyle(.borderless)
+                    .accessibilityIdentifier(isOpen ? "show-less" : "show-more")
             }
         }
     }

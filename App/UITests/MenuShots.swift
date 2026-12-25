@@ -104,6 +104,16 @@ final class MenuShots: XCTestCase {
         shot("51-message-menu")
     }
 
+    /// MSG-92: a long message is shortened the first time it is seen; Show more opens it.
+    func testLongMessageIsShortenedAtOnce() {
+        let app = launch("longfeedseen")
+        guard let more = hittable(app.buttons.matching(identifier: "show-more"), timeout: 20) else { XCTFail("a long message has no Show more"); return }
+        shot("51f-long-message")
+        more.tap()
+        XCTAssertTrue(app.buttons["show-less"].firstMatch.waitForExistence(timeout: 6), "Show more did not open it")
+        shot("51g-long-message-open")
+    }
+
     /// ENC-112: the card names the device and offers Share and Remove; one nobody names, Remove only.
     func testDeviceCards() {
         var app = launch("e3card")
@@ -1145,6 +1155,9 @@ final class MenuShots: XCTestCase {
             XCTAssertGreaterThan(e.frame.minY, last, "\(id) is out of order")
             last = e.frame.minY
         }
+        // UI-116: neither has a button in the bar any more
+        XCTAssertFalse(app.navigationBars.buttons["Search"].exists, "the bar still has Search")
+        XCTAssertFalse(any("channel-bell").exists, "the bar still has the bell")
         any("pd-search").tap()
         XCTAssertTrue(any("channel-search").waitForExistence(timeout: 6), "Search did not open")
         app.navigationBars.buttons.firstMatch.tap()
