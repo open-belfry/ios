@@ -3316,6 +3316,10 @@ Vectors `forms.json` and `groupkeys.json` = open-belfry/chat faaa1c4, unchanged 
 
 belfry.json `agents_run` (+ `agents_run_models`): the belfry holds these agents' keys and sends their conversations to a model provider. A conversation with one of them shows the single lock and the "Through your belfry" sheet (readers: me, the belfry, the agent by its name with its model), never the double lock; Who can read this and the empty conversation say the belfry can read it. A member's own agent (`agents`) keeps the double lock. When belfry.json was never read on this phone (or only by a build that did not look at `agents_run`), a conversation with any agent has no lock and no promise. The rule holds for a private group's members too (`BelfryConfig.reads`); this app shows no lock on groups. Until 2026-12-25 this app showed the double lock for both. Tests `testAgentsTheBelfryRuns`, `testAnAgentTheBelfryRunsIsNotEndToEnd`.
 
+### 19.105 "Read since?" is asked before the lists are looked at (belfry-android, 2026-12-25; docs/encrypted.md §28)
+
+Whether an author's lists were read whole since a message came is asked BEFORE the lists held are looked at, and gaps are judged on those same lists. Asked after, a read that ended in between brought the new list and counted at once, while the verdict was still the older lists': refused for good. In a conversation, a group, both kinds of key and the packs. Tests `testAReadThatEndsWhileJudgingRefusesNothing`, `testSharedCases` (`vectors/new-device.json`, by belfry-android: 19 of 21; the two of `refused_before` are dated 1970, outside the second look's 30 days, which has its own test).
+
 ### 19.101 The card about a new device says what it is (ENC-112, Xavier, 2026-12-25)
 
 - `GET /me/sessions` also gives `website`: `[{client_pubkey, website, device, created_at, last_activity}]`, my sign-ins on the community's website. Such a key can stand on my encryption list: no card, no Share, never a key pack (`EncEngine.setWebsites`), and it is not named among the devices that can share. Devices and Who can read this show it as "Chrome on Mac, on example.org"; its trash is `POST /me/sessions/revoke {"client_pubkey"}`.

@@ -57,6 +57,108 @@ final class EncNewDeviceTests: XCTestCase {
         XCTAssertTrue(enc.listsFollowed.isEmpty, "followed though nothing of theirs waits any more")
     }
 
+    /// A read that ends right after the lists were looked at, and brings the new list: what was judged
+    /// by the older lists waits for the next pass, never refused (belfry-android's find).
+    func testAReadThatEndsWhileJudgingRefusesNothing() async throws {
+        let l = try list("lina", 1, ["lina-phone"], at: now - 9000), s1 = try list("sam", 1, ["sam-old"], at: now - 8000)
+        let s2 = try list("sam", 2, ["sam-old", "sam-new"], prev: s1, at: now - 100)
+        let (e, enc, _) = try lina([l, s1])
+        enc.setWorld(EncEngine.World(privateIds: ["g"], members: ["g": [pk("sam"), pk("lina")]]))
+        func signed(_ t: EventTemplate) throws -> NostrEvent { try Enc.signWith(sk("sam"), kind: t.kind, createdAt: t.createdAt, tags: t.tags, content: t.content) }
+        // a conversation: the key is held, the message is the new device's
+        let key = Enc.newKey()
+        _ = e.add(try envelopes(from: "sam-old", key: key, sams: s1, linas: l, at: now - 7000))
+        enc.takeEnvelopes()
+        let m = try message("From my new phone", from: "sam-new", key: key, at: now - 50)[0]
+        _ = e.add([m])
+        // a group: the same, under a key the old device made
+        let gk = Enc.newKey(), hash = Enc.listsHash([(account: pk("sam"), id: s1.id), (account: pk("lina"), id: l.id)])
+        _ = e.add(try Enc.groupEnvelopes(maker: sk("sam-old"), k: gk.k, group: "g", devices: [pk("lina-phone"), pk("sam-old")], lists: hash, fixed: Enc.Fixed(at: now - 7000)).map(signed))
+        let r = NostrEvent(pubkey: pk("sam"), createdAt: now - 50, kind: 9, tags: [["h", "g"]], content: "To the group")
+        _ = e.add([try signed(Enc.groupMessage(device: sk("sam-new"), rumor: r, K: gk.K, group: "g", fixed: Enc.Fixed(at: now - 50)))])
+        if case .keep = await enc.open(m) {} else { XCTFail("not waiting") }
+        XCTAssertTrue(enc.openGroupMessages().isEmpty)
+        for group in [false, true] {
+            enc.assumeRead = false
+            var ended = false
+            enc.looked = { [weak enc] _ in
+                ended = true
+                enc?.assumeRead = true // the read is over right now; its lists are in the log below
+            }
+            if group { XCTAssertTrue(enc.openGroupMessages().isEmpty) } else if case .keep = await enc.open(m) {} else { XCTFail("refused by the older lists") }
+            XCTAssertTrue(ended)
+            enc.looked = nil
+        }
+        _ = e.add([s2])
+        if case .rumor(let x, _, _) = await enc.open(m) { XCTAssertEqual(x.content, "From my new phone") } else { XCTFail("lost") }
+        XCTAssertEqual(enc.openGroupMessages().map(\.content), ["To the group"], "lost in the group")
+    }
+
+    /// The cases every app shares (vectors/new-device.json, by belfry-android). Not here: the two of
+    /// `refused_before` (dated 1970, outside the second look's 30 days; see the test of it below).
+    func testSharedCases() async throws {
+        let v = try vector("new-device")
+        let reader = v.dict("reader"), group = try XCTUnwrap(v.str("group"))
+        func secret(_ s: String?) throws -> Data { try XCTUnwrap(Data(hex: XCTUnwrap(s))) }
+        var ran = 0
+        for c in v.list("cases") where c["refused_before"] == nil {
+            let name = c.str("name") ?? "", inGroup = c.str("place") == "group"
+            var cfg = BelfryConfig.defaults(domain: "example.org")
+            cfg.belfryKey = v.str("belfry")
+            cfg.encryptedFormat = 3
+            let e = SyncEngine(config: cfg, db: try Database.memory(), signer: try LocalSigner(secret: secret(reader.str("secret"))), localOnly: true,
+                               attachmentsDir: URL(fileURLWithPath: NSTemporaryDirectory()))
+            _ = e.add(try c.list("held").map { try event($0) })
+            let enc = EncEngine(engine: e, deviceSecret: try secret(reader.str("device_secret")))
+            enc.testConn = 1
+            enc.setWorld(EncEngine.World(privateIds: [group], members: [group: Set(v.strs("members"))]))
+            var began = 0.0, shown = Set<String>(), refused = Set<String>(), msgs = [NostrEvent](), done = Set<String>()
+            func judge() async {
+                enc.takeEnvelopes()
+                if inGroup {
+                    let add = enc.openGroupMessages()
+                    shown.formUnion(add.map(\.id))
+                    for m in msgs where enc.judged(m.id) && !done.contains(m.id) {
+                        done.insert(m.id)
+                        if add.isEmpty { refused.insert(m.id) }
+                    }
+                } else {
+                    for m in msgs where !done.contains(m.id) {
+                        switch await enc.open(m) {
+                        case .rumor(let r, _, _): shown.insert(r.id); done.insert(m.id)
+                        case .drop: refused.insert(m.id); done.insert(m.id)
+                        default: break
+                        }
+                    }
+                }
+            }
+            for (i, s) in c.list("steps").enumerated() {
+                let at = "\(name), step \(i + 1)"
+                switch s.str("do") {
+                case "arrives":
+                    let evs = try s.list("events").map { try event($0) }
+                    XCTAssertEqual(e.add(evs).count, evs.count, at)
+                    msgs += evs.filter { $0.kind == Enc.msg }
+                    await judge()
+                case "read_begins": began = EncEngine.clock()
+                case "read_fails": await judge()
+                case "read_ends":
+                    _ = e.add(try s.list("lists").map { try event($0) })
+                    enc.readOver(s.strs("accounts"), began: began, on: 1)
+                    await judge()
+                case "expect":
+                    XCTAssertEqual(shown, Set(s.strs("shown")), at)
+                    XCTAssertEqual(refused, Set(s.strs("refused")), at)
+                    if s["never_shown"] == nil { XCTAssertEqual(Set(msgs.map(\.id)).subtracting(done), Set(s.strs("waiting")), at) }
+                    XCTAssertTrue(enc.listsFollowed.isSuperset(of: s.strs("asks")), "did not ask: " + at)
+                default: XCTFail("unknown step: " + at)
+                }
+            }
+            ran += 1
+        }
+        XCTAssertEqual(ran, 19)
+    }
+
     /// Junk: a key by nobody's device naming accounts without a list. Asked for once, then refused:
     /// it holds no place, and is not asked for again.
     func testAKeyNamingAccountsWithoutAListIsRefusedAfterAFreshRead() throws {

@@ -411,7 +411,7 @@ public final class EncEngine: @unchecked Sendable {
         if waitedFrom[id] == nil { waitedFrom[id] = now }
         lock.unlock()
         if assumeRead { return true }
-        guard let c = engine.connection(.main) else { return false }
+        guard let c = conn else { return false }
         return lock.withLock { listsRead[account].map { $0.conn == c && $0.at > first } ?? false }
     }
     /// My lists read again: is DEVICE still on the current one? nil: they could not be read whole.
@@ -425,7 +425,7 @@ public final class EncEngine: @unchecked Sendable {
         let readAt = EncEngine.clock() // when it began: what is listed later may not be in it
         guard let got = await engine.queryPaged(.main, [["kinds": [Enc.list], "authors": [b], "#p": accounts]], timeout: timeout, maxPages: 20, total: timeout) else { return false }
         _ = engine.add(got)
-        lock.lock(); for a in accounts { listsRead[a] = (conn, readAt) }; lock.unlock()
+        readOver(accounts, began: readAt, on: conn)
         return true
     }
     /// ID can't be judged with the lists of ACCOUNTS held here: this device asks for them itself, at
@@ -455,9 +455,33 @@ public final class EncEngine: @unchecked Sendable {
     }
     /// ACCOUNT's lists, read whole since ID was first held, are complete and still say no. With gaps
     /// between them nothing is refused.
-    private func settled(_ id: String, _ account: String) -> Bool {
-        readSinceHeld(id, account) && chain(account)?.gaps == false
+    /// READ is asked with `readAlready` BEFORE the lists HELD are looked at: asked after, a read that
+    /// ended in between made its own lists' absence from HELD a refusal for good (belfry-android, 2026-12-25).
+    private func settled(read: Bool, _ held: Enc.Devices) -> Bool {
+        guard read, case .chain(let c) = held else { return false }
+        return !c.gaps
     }
+    /// ACCOUNT's lists were read whole in a read that began after ID was first held; false for one
+    /// not held yet. The read puts the lists in the log first and is counted after.
+    private func readAlready(_ id: String, _ account: String) -> Bool {
+        if assumeRead { return true }
+        guard let c = conn else { return false }
+        return lock.withLock {
+            guard let first = waitedFrom[id], let r = listsRead[account] else { return false }
+            return r.conn == c && r.at > first
+        }
+    }
+    /// The connection the reads count on; tests have none and set one.
+    private var conn: Int? { engine.connection(.main) ?? testConn }
+    var testConn: Int?
+    /// Tests: right after the lists were looked at for this event.
+    var looked: ((String) -> Void)?
+    /// A read of ACCOUNTS' lists that began at BEGAN is over and its lists are in the log.
+    func readOver(_ accounts: [String], began: Double, on conn: Int) {
+        lock.withLock { for a in accounts { listsRead[a] = (conn, began) } }
+    }
+    /// Tests: a private group's 8572 that was judged for good.
+    func judged(_ id: String) -> Bool { lock.withLock { opened.contains(id) } }
     /// The accounts whose lists the live subscription follows (tests).
     var listsFollowed: Set<String> { lock.withLock { wanted } }
     private func want(_ accounts: [String]) {
@@ -533,13 +557,19 @@ public final class EncEngine: @unchecked Sendable {
             do { o = try Enc.openPeopleEnvelope(device: device, e) } catch { lock.lock(); envSeen.insert(e.id); lock.unlock(); continue }
             checkEntries(e)
             guard let o else { lock.lock(); envSeen.insert(e.id); lock.unlock(); continue }
-            let v = Enc.acceptKeyRumor(o.rumor, receiver: m, devices: devices)
+            let asked = Set(Enc.values(o.rumor.tags, "p"))
+            let read = asked.filter { readAlready(e.id, $0) }
+            var known = [String: Enc.Devices]()
+            for a in asked { known[a] = devices(a) }
+            looked?(e.id)
+            let v = Enc.acceptKeyRumor(o.rumor, receiver: m, devices: { known[$0] ?? .unknown })
             if v == .wait {
                 // §28: refused once the lists of everybody it names were read whole since it came and it
                 // still can't be judged (junk naming accounts without a list); never while one has gaps
-                let named = Enc.values(o.rumor.tags, "p").filter { devices($0) != .service }
-                let unread = named.filter { !readSinceHeld(e.id, $0) }
-                if !unread.isEmpty || named.contains(where: { chain($0)?.gaps == true }) { ask(unread, for: e.id); continue }
+                let named = asked.filter { known[$0] != .service }
+                let unread = named.filter { !read.contains($0) }
+                let gaps = named.contains { if case .chain(let c)? = known[$0] { return c.gaps }; return false }
+                if !unread.isEmpty || gaps { ask(Array(unread), for: e.id); continue }
             }
             decided(e.id)
             lock.lock(); envSeen.insert(e.id); lock.unlock()
@@ -595,13 +625,15 @@ public final class EncEngine: @unchecked Sendable {
             return .keep(unreadable: r?.found ?? false, why: (r?.found ?? false) ? "its key has no entry for this device" : "its key is not here yet")
         }
         guard let o = try? Enc.openPeopleMessage(k: key.held.k, e) else { return .drop }
-        var v = Enc.acceptPeopleMessage(outer: e, seal: o.seal, rumor: o.rumor, keyPeople: key.held.conv, devices: devices(o.rumor.pubkey))
+        let already = readAlready(e.id, o.rumor.pubkey), held = devices(o.rumor.pubkey)
+        looked?(e.id)
+        var v = Enc.acceptPeopleMessage(outer: e, seal: o.seal, rumor: o.rumor, keyPeople: key.held.conv, devices: held)
         // a device not in force by the lists held here: the next list may have it (§28 a, b; §21's grace)
         if v == .no, Enc.peopleOf(o.rumor) == key.held.conv, o.rumor.createdAt <= e.createdAt + Enc.skew, newerListMayTurn(o.rumor.pubkey) { v = .wait }
         if v == .wait {
             // Dropped only when a complete read that BEGAN after it was first held here finds no such device (§28);
             // otherwise a newly added device whose 8572 arrived before its 8570 would be permanently dropped.
-            if settled(e.id, o.rumor.pubkey) { decided(e.id); return .drop }
+            if settled(read: already, held) { decided(e.id); return .drop }
             ask([o.rumor.pubkey], for: e.id)
             // read, and still nothing to judge it by: kept (a list may come), asked for no more on this connection
             let read = readSinceHeld(e.id, o.rumor.pubkey)
@@ -841,11 +873,13 @@ public final class EncEngine: @unchecked Sendable {
         var got: Enc.GroupKey?
         for env in localEnvs {
             guard let g = try? Enc.openGroupEnvelope(device: device, env, group: h) else { continue }
-            let v = Enc.acceptGroupKey(g, devices: devices(g.account))
+            let already = readAlready(env.id, g.account), lists = devices(g.account)
+            looked?(env.id)
+            let v = Enc.acceptGroupKey(g, devices: lists)
             if v == .wait { ask([g.account], for: env.id); continue }
             // a member's new device made it: their lists are asked for (nothing else asks for the lists
             // of somebody I only share a group with), and the key is judged again when they come
-            if v == .no, g.at <= Int(Date().timeIntervalSince1970) + Enc.future, newerListMayTurn(g.account), !settled(env.id, g.account) { ask([g.account], for: env.id); continue }
+            if v == .no, g.at <= Int(Date().timeIntervalSince1970) + Enc.future, newerListMayTurn(g.account), !settled(read: already, lists) { ask([g.account], for: env.id); continue }
             decided(env.id)
             if v == .ok { got = g; break }
         }
@@ -867,9 +901,11 @@ public final class EncEngine: @unchecked Sendable {
             if lock.withLock({ opened.contains(e.id) }) { continue }
             guard let h = e.tag("h"), let K = Enc.named(e), encryptedGroup(h), let key = groupKey(h, K) else { continue }
             guard let o = try? Enc.openGroupMessage(k: key.held.k, e) else { lock.withLock { _ = opened.insert(e.id) }; continue }
-            var v = Enc.acceptGroupMessage(outer: e, seal: o.seal, rumor: o.rumor, group: h, devices: devices(o.rumor.pubkey))
+            let already = readAlready(e.id, o.rumor.pubkey), held = devices(o.rumor.pubkey)
+            looked?(e.id)
+            var v = Enc.acceptGroupMessage(outer: e, seal: o.seal, rumor: o.rumor, group: h, devices: held)
             if v == .no, e.pubkey == o.rumor.pubkey, o.rumor.tag("h") == h, o.rumor.createdAt <= e.createdAt + Enc.skew,
-               newerListMayTurn(o.rumor.pubkey), !settled(e.id, o.rumor.pubkey) { v = .wait }
+               newerListMayTurn(o.rumor.pubkey), !settled(read: already, held) { v = .wait }
             if v == .wait { ask([o.rumor.pubkey], for: e.id); continue }
             decided(e.id)
             lock.withLock { _ = opened.insert(e.id) }
@@ -1048,6 +1084,8 @@ public final class EncEngine: @unchecked Sendable {
     /// §7.5: packs to this device from an older device of mine: keys kept to read with, never adopted for sending.
     private func takePacks() -> Bool {
         let m = me
+        // whose own-list read is already over, asked before the list is looked at (as in `settled`)
+        let read = Set(engine.snapshot().filter { $0.kind == Enc.pack && $0.hasTag("d", devicePub) }.map(\.id).filter { readAlready($0, m) })
         // a pack that arrives before this device is on my list waits (never marked seen before)
         guard let c = chain(m), !c.gaps, c.current.devices.contains(devicePub) else {
             if engine.snapshot().contains(where: { $0.kind == Enc.pack && $0.hasTag("d", devicePub) }) { want([m]) }
@@ -1059,7 +1097,7 @@ public final class EncEngine: @unchecked Sendable {
             if lock.withLock({ packSeen.contains(e.id) }) { continue }
             guard let o = Enc.openPack(device: device, account: m, e, chain: c) else {
                 // Marked seen only once my own lists were read since it came (§28), never by its date.
-                if readSinceHeld(e.id, m) { decided(e.id); lock.withLock { _ = packSeen.insert(e.id) } }
+                if read.contains(e.id) { decided(e.id); lock.withLock { _ = packSeen.insert(e.id) } }
                 else { ask([m], for: e.id) }
                 continue
             }
