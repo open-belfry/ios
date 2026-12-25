@@ -12,6 +12,10 @@ public enum WhoReads: Sendable, Equatable {
 
     public init(_ g: Group?) { self = g?.isPrivate == true ? .itsPeople : .members }
 
+    /// Who can read this, as its own sentence.
+    public func reads(community: String) -> String {
+        self == .itsPeople ? "The people in this group can read it." : "Every member of \(community) can read it."
+    }
     /// Under the choice of a place: who sees what is put there.
     public func sees(_ place: String, community: String) -> String {
         self == .itsPeople ? "Everyone in \(place) sees it." : "Every member of \(community) can see it."

@@ -478,6 +478,7 @@ final class DirectoryTests: XCTestCase {
         XCTAssertEqual(WhoReads(d.allGroups().first { $0.id == "pod-private" }), .itsPeople)
         XCTAssertEqual(WhoReads.members.sees("Garden crew", community: "Riverside"), "Every member of Riverside can see it.")
         XCTAssertEqual(WhoReads.itsPeople.sees("Garden crew", community: "Riverside"), "Everyone in Garden crew sees it.")
+        XCTAssertEqual(WhoReads(d.group("pod-closed")).reads(community: "Riverside"), "Every member of Riverside can read it.")
         XCTAssertFalse(WhoReads.members.draft("#hello", community: "Riverside").contains("only"))
     }
 }

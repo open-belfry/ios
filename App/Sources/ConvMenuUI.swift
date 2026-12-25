@@ -252,8 +252,10 @@ extension AppModel {
             return ChannelRead(words: words, address: nil, icon: single ? AnyView(BelfryLockIcon(size: 18)) : AnyView(DoubleLockIcon(size: 18)), reads: r)
         }
         if derive.isPublic(g) { return ChannelRead(words: "Public", address: ChannelView.publicAddress(self, g), icon: AnyView(Image(systemName: "globe")), reads: nil) }
-        return ChannelRead(words: "Only members can read this", address: nil,
-                           icon: AnyView(Image(systemName: g.isPrivate || g.closed ? "lock" : "person.2")), reads: nil)
+        // closed is not private: only `private` hides a group from the other members (`WhoReads`)
+        let its = WhoReads(g) == .itsPeople
+        return ChannelRead(words: its ? "The people in this group can read it" : "Only members can read this", address: nil,
+                           icon: AnyView(Image(systemName: its ? "lock" : "person.2")), reads: nil)
     }
 
     /// Who may invite here (docs/checkin.md): in a closed group its stewards and members, not a
@@ -288,7 +290,7 @@ struct ChannelWhoScreen: View {
                 } else if let g, model.derive.isPublic(g) {
                     Text("Everything posted here is public: anyone can read it" + (r?.address.map { " at " + $0 } ?? "") + ".")
                 } else {
-                    Text(g?.isPod == true ? "The people in this group can read it." : "Everyone with a pass in \(model.config.name) can read it.")
+                    Text(WhoReads(g).reads(community: model.config.name))
                     if inbox { Text("Anyone can write to it by e-mail: their mail lands here.") }
                 }
             }
