@@ -99,6 +99,15 @@ final class CharterTests: XCTestCase {
         XCTAssertEqual(Derive(events: [meta], context: ctx).group("general")?.name, "Town square")
     }
 
+    /// The name has a space now: only a channel picked with # becomes a reference, never the same
+    /// words in a sentence; a draft kept with the older name still sends its reference.
+    func testTownSquareInATextIsNoMention() {
+        let ref = "nostr:naddr1test"
+        XCTAssertEqual(ChannelRefs.substitute("Meet at the Town square", picked: [("#Town square", ref)]), "Meet at the Town square")
+        XCTAssertEqual(ChannelRefs.substitute("Said in #Town square, by the Town square", picked: [("#Town square", ref)]), "Said in \(ref), by the Town square")
+        XCTAssertEqual(ChannelRefs.substitute("Said in #Townsquare", picked: [("#Townsquare", ref)]), "Said in \(ref)")
+    }
+
     func testPlaceNamesVectors() throws {
         let v = try vector("placenames")
         XCTAssertEqual(v.dict("names") as? [String: String], PlaceNames.defaults)
