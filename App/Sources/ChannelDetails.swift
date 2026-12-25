@@ -235,7 +235,7 @@ struct SettingsTab: View {
         }
         if g?.isPod == true {
             // a group: the same three choices as the New group form (board groups/settings-closed)
-            Section("Who can join") {
+            Section {
                 ForEach(GroupAccess.allCases, id: \.self) { a in
                     Button { join = a } label: {
                         HStack(spacing: 12) {
@@ -253,6 +253,8 @@ struct SettingsTab: View {
                     .accessibilityIdentifier("join-" + a.rawValue)
                     .accessibilityAddTraits(join == a ? .isSelected : [])
                 }
+            } header: { Text("Who can join") } footer: {
+                Text(WhoReads(join).choice(community: model.config.name)).accessibilityIdentifier("join-who-reads")
             }
             // who can read its page on the web is another setting; a private group has none
             if join != .private {

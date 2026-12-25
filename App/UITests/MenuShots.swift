@@ -1036,6 +1036,18 @@ final class MenuShots: XCTestCase {
         shot("60e-channel-who")
     }
 
+    /// New group says who can read it, and the line changes with the choice.
+    func testNewGroupSaysWhoReads() {
+        let app = launch("groupnew")
+        let line = app.descendants(matching: .any)["group-who-reads"].firstMatch
+        XCTAssertTrue(line.waitForExistence(timeout: 25), "New group does not say who can read it")
+        app.descendants(matching: .any)["group-access-closed"].firstMatch.tap()
+        XCTAssertTrue(line.label.contains("Every member of"), "a closed group: \(line.label)")
+        app.descendants(matching: .any)["group-access-private"].firstMatch.tap()
+        XCTAssertTrue(line.label.contains("Only the people in it"), "a private group: \(line.label)")
+        shot("59c-new-group-private")
+    }
+
     /// A conversation with an agent the belfry runs is not end to end: the single lock, and the
     /// sheet says who reads it (docs/belfry-agents.md §13).
     func testAnAgentTheBelfryRunsIsNotEndToEnd() {
