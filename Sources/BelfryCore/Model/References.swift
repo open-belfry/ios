@@ -295,8 +295,8 @@ public extension Derive {
                 return isDeleted(gid) ? RefShown(kind: .deleted, name: "a deleted to-do", title: "A deleted to-do", line: "")
                     : RefShown(kind: .unknown, name: "To-do", title: "To-do", line: "")
             }
-            guard inChannel(g, me) else {
-                return RefShown(kind: .locked, name: "a to-do in a closed channel", title: "A to-do in a closed channel", line: g.isPrivate ? "Only its members can open it" : "Ask to join to open it here")
+            guard mayRead(g, me) else {
+                return RefShown(kind: .locked, name: "a to-do in a closed channel", title: "A to-do in a closed channel", line: g.isPrivate ? "Only its members can open it" : "Only members of \(ctx.communityName.isEmpty ? "this belfry" : ctx.communityName) can open it")
             }
             guard let t = tasksWithMoved(gid).first(where: { $0.id == task }) else { return RefShown(kind: .unknown, name: "To-do", title: "To-do", line: "") }
             let who = t.done ? "Done" : t.assignee == nil ? "Nobody on it yet" : t.assignee == me ? "You are on it" : displayName(t.assignee!) + " is on it"
@@ -307,8 +307,8 @@ public extension Derive {
             let gid = group ?? ev?.groupId
             let g = gid.flatMap { self.group($0) }
             if let gid, g == nil, isDeleted(gid) { return RefShown(kind: .deleted, name: "a deleted message", title: "A deleted message", line: "") }
-            if let g, !inChannel(g, me) {
-                return RefShown(kind: .locked, name: "a message in a closed channel", title: "A message in a closed channel", line: g.isPrivate ? "Only its members can open it" : "Ask to join to open it here")
+            if let g, !mayRead(g, me) {
+                return RefShown(kind: .locked, name: "a message in a closed channel", title: "A message in a closed channel", line: g.isPrivate ? "Only its members can open it" : "Only members of \(ctx.communityName.isEmpty ? "this belfry" : ctx.communityName) can open it")
             }
             if deleted().contains(id) { return RefShown(kind: .deleted, name: "a deleted message", title: "A deleted message", line: "") }
             guard let g, let m = message(g.id, id) else { return RefShown(kind: .unknown, name: "Message", title: "Message", line: "") }
@@ -338,7 +338,7 @@ public extension Derive {
                 let w = "#" + Group.kindWord(id)
                 return RefShown(kind: .unknown, name: w, title: w, line: "")
             }
-            guard inChannel(g, me) else {
+            guard mayRead(g, me) else {
                 let w = g.isPod ? "a closed group" : "a members-only channel"
                 return RefShown(kind: .locked, name: w, title: cap(w), line: "Only members of \(ctx.communityName.isEmpty ? "this belfry" : ctx.communityName) can open it")
             }

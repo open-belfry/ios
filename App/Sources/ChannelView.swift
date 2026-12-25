@@ -987,6 +987,18 @@ struct NewThreadSheet: View {
 
 /// In place of the composer for someone not in a group: Join (open) or Ask to join (closed), one
 /// full-width button (boards groups/steward-outside, web, Android ce1146f2); once asked, Pending.
+/// Where the field would be on a thread or a to-do of a closed place I'm not in: Ask to join.
+struct AskToJoinFoot: View {
+    @EnvironmentObject var model: AppModel
+    let group: Channel
+    @State private var asking = false
+    var body: some View {
+        PodJoinBar(group: group, asked: group.applications.contains { $0.pubkey == model.me }) { asking = true }
+            .background(.bar)
+            .sheet(isPresented: $asking) { PodApplySheet(group: group) }
+    }
+}
+
 struct PodJoinBar: View {
     @EnvironmentObject var model: AppModel
     let group: Channel

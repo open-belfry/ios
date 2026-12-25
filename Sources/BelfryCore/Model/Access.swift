@@ -34,6 +34,13 @@ extension Derive {
         return pubkey == me ? !amGuest : !isGuest(pubkey)
     }
 
+    /// Whether PUBKEY can READ channel G, in it or not: closed limits who joins and writes, only
+    /// `private` who reads (`WhoReads`); a guest reads only their own places.
+    public func mayRead(_ g: Group?, _ pubkey: String) -> Bool {
+        if inChannel(g, pubkey) { return true }
+        return g?.isPrivate == false && (pubkey == me ? !amGuest : !isGuest(pubkey))
+    }
+
     /// What someone is, when not a plain member: "Kofi's agent", "Agent, a guest", "Guest"; nil for a member.
     public func kindLabel(_ pubkey: String) -> String? {
         if let owner = agentOwner(pubkey) { return (owner == me ? "Your" : realNameOr(owner) + "'s") + " agent" }
@@ -83,7 +90,7 @@ extension Derive {
     }
 
     public func messagePlace(_ group: String, _ messageId: String) -> MessagePlace {
-        guard let g = self.group(group), inChannel(g, me) else { return .missing }
+        guard let g = self.group(group), mayRead(g, me) else { return .missing }
         if messages(group).contains(where: { $0.id == messageId }) { return .message }
         if let r = threadReply(group, messageId), let root = Derive.rootOf(r.ev) { return .reply(root: root) }
         return .missing

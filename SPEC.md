@@ -3324,6 +3324,8 @@ belfry.json `agents_run` (+ `agents_run_models`): the belfry holds these agents'
 
 The groups relay hides only groups that carry `private`; an open or a closed one is read by every member of the belfry. Every sentence about who reads a place comes from `WhoReads`. Test `testClosedIsNotPrivate`.
 
+A link to a message or a to-do of a closed place opens for every member (`Derive.mayRead`), read only: Ask to join stands where the field would be (`AppModel.readsOnly`, `AskToJoinFoot`). A private one stays shut. An e-mail thread's lock sheet says every member can read it, comments too, unless the channel is private.
+
 ### 19.95 No card for a device that came and went (ENC-111, Xavier, 2026-12-25)
 
 A device added and removed again while this one was away gets no card. This app never made one: every card is for a device on the account's CURRENT list (`EncEngine.addedDevices`, `SealedEngine.addedNotices`). The card of a device that is still there and the warning about two different lists stay. Test `testNoCardForADeviceThatCameAndWent`.

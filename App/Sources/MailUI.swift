@@ -41,26 +41,23 @@ private extension InboxThread {
 
 /// The small tag after a name in an e-mail thread.
 enum MailTag {
-    case guest, sentAs(String), team
+    case guest, sentAs(String)
     var text: String {
         switch self {
         case .guest: return "guest, by e-mail"
         case .sentAs(let a): return "sent as \(a)@"
-        case .team: return "team only"
         }
     }
     var icon: String {
         switch self {
         case .guest: return "envelope"
         case .sentAs: return "paperplane"
-        case .team: return "lock"
         }
     }
     var color: Color {
         switch self {
         case .guest: return .secondary
         case .sentAs: return MailTint.mailText
-        case .team: return MailTint.teamText
         }
     }
 }
@@ -400,7 +397,7 @@ struct MailThreadView: View {
             }
         }
         .sheet(item: $actionsFor) { m in MessageActions(m: m, group: group, onReply: {}, onOpenThread: {}, onEdit: {}) }
-        .lockPathSheet(.channelMail(channel: "#" + (d.group(group)?.name ?? "contact")), isPresented: $lockOpen)
+        .lockPathSheet(.channelMail(channel: "#" + (d.group(group)?.name ?? "contact"), itsPeople: WhoReads(d.group(group)) == .itsPeople), isPresented: $lockOpen)
         .task {
             guard model.launch.screen == "mailthreadlock" else { return }
             try? await Task.sleep(nanoseconds: 1_500_000_000)
@@ -558,7 +555,7 @@ struct MailThreadView: View {
         case .reply(let r):
             MailTeamRow(group: group, r: r) { actionsFor = r }
         case .draft(let m):
-            MailDraftCard(m: m, subject: AppModel.replySubject(t), mine: m.ev.pubkey == model.me && may) {
+            MailDraftCard(m: m, subject: AppModel.replySubject(t), mine: m.ev.pubkey == model.me && may, itsPeople: WhoReads(model.group(group)) == .itsPeople) {
                 composing = MailCompose(thread: t.id, draft: m.id)
             } delete: {
                 model.delete(m, in: group)
@@ -801,13 +798,15 @@ struct MailDraftCard: View {
     let m: Message
     let subject: String
     let mine: Bool
+    /// A private group's: only its people read it (the lock); else every member can.
+    var itsPeople = false
     let open: () -> Void
     let delete: () -> Void
 
     var body: some View {
         Button { if mine { open() } } label: {
             VStack(alignment: .leading, spacing: 3) {
-                Label("Internal draft", systemImage: "lock").font(.caption.weight(.semibold)).foregroundStyle(MailTint.teamText)
+                Label("Internal draft", systemImage: itsPeople ? "lock" : "square.and.pencil").font(.caption.weight(.semibold)).foregroundStyle(MailTint.teamText)
                 Text(subject).font(.subheadline.weight(.semibold))
                 Text(m.text).font(.subheadline).foregroundStyle(.secondary).lineLimit(2)
                 if mine { Text("Tap to continue").font(.caption.weight(.semibold)).foregroundStyle(Color.brand) }

@@ -103,6 +103,8 @@ struct ThreadView: View {
                 GuestBar(group: group)
             } else if model.locked(group) {
                 ArchivedFooter()
+            } else if model.readsOnly(group), let g = model.group(group) {
+                AskToJoinFoot(group: g)
             } else if let root {
                 Composer(group: group, placeholder: replies.isEmpty ? "Reply (starts a thread)" : "Reply in the thread", autoFocus: focusReply, threadMode: true, focusTrigger: focusBox, draftKey: "t:\(group):\(rootId)", typingRoot: rootId) { text, files, _ in
                     model.reply(text, in: group, to: root, attachments: files)

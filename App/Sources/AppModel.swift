@@ -1259,6 +1259,7 @@ final class AppModel: ObservableObject {
 
     /// ACTION: claim | unclaim | done | undone | delete
     func todo(_ t: TodoTask, in group: String, _ action: String) {
+        guard !readsOnly(group) else { return }
         if PersonalTodos.isPlace(group) {
             Task { await sendPersonal(PersonalTodos.action(t.id, action, me: me, at: dms?.personalAt(after: t.id) ?? .now)) }
             return
@@ -1283,18 +1284,24 @@ final class AppModel: ObservableObject {
     }
 
     /// Who a to-do is on (SPEC 19.41): TO = me claims it; nil lets it go / unassigns it.
+    /// I can read GROUP but not write in it: a closed one I'm not in (a link to a message or a
+    /// to-do opens it for every member; "Ask to join" stands where the field would be).
+    func readsOnly(_ group: String) -> Bool { derive.group(group).map { derive.readOnlyClosed($0) } ?? false }
+
     func assignTodo(_ t: TodoTask, in group: String, to: String?) {
+        guard !readsOnly(group) else { return }
         if let conv = AppModel.convOf(place: group) { Task { await assignConvTodo(t, conv: conv, to: to) }; return }
         engine?.enqueue(Actions.assignTask(group, task: t, to: to, me: me))
     }
 
     /// Given to everybody of the place (CH-118); channels and groups only.
     func assignTodoEverybody(_ t: TodoTask, in group: String) {
-        guard AppModel.convOf(place: group) == nil, !PersonalTodos.isPlace(group) else { return }
+        guard AppModel.convOf(place: group) == nil, !PersonalTodos.isPlace(group), !readsOnly(group) else { return }
         engine?.enqueue(Actions.assignEverybody(group, taskId: t.id))
     }
 
     func commentTodo(_ t: TodoTask, in group: String, text: String, attachments: [Attachment] = []) {
+        guard !readsOnly(group) else { return }
         // as a kind 9 (CH-101): the a of a named event / proposal, the composer's preview (none in a private group)
         var d = Actions.commentTask(group, taskId: t.id, text: text, eventTags: derive.eventTagsFor(text.sliceUnits(2000), mainRelay: config.mainRelay))
         d.tags += takePreview(group)
@@ -1519,7 +1526,7 @@ final class AppModel: ObservableObject {
     }
 
     func toggleReaction(_ emoji: String, on m: Message, in group: String) {
-        guard let engine else { return }
+        guard let engine, !readsOnly(group) else { return }
         let mine = derive.reactions(group)[m.id]?.first { $0.emoji == emoji }?.mine
         if let mine {
             if engine.pending(mine) != nil { engine.cancel(mine); return }

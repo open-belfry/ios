@@ -13,8 +13,8 @@ enum LockPath {
         case nostr(name: String)
         /// A member's own e-mail conversation (Messages). `team` / `address` are kept for callers.
         case mail(name: String, address: String, team: Bool)
-        /// An e-mail thread in a channel (#contact…): the team's devices.
-        case channelMail(channel: String)
+        /// An e-mail thread in a channel (#contact…): every member's devices, or only its people's (private).
+        case channelMail(channel: String, itsPeople: Bool)
         /// With an agent the belfry runs (docs/belfry-agents.md §13): it reads the conversation.
         case agents([Agent], many: Bool)
         /// Between members (end-to-end).
@@ -76,13 +76,14 @@ enum LockPath {
                 Stop(id: "mine", icon: "laptopcomputer.and.iphone", title: "Your devices"),
             ], stretches: ["Usually encrypted", "Encrypted"],
             line: "Like any e-mail, it’s not end-to-end encrypted.", second: "Messages between members are.")
-        case .channelMail(let channel):
+        case .channelMail(let channel, let itsPeople):
             return Drawing(title: "Through your belfry", e2e: false, stops: [
                 Stop(id: "server", icon: "envelope", title: "Their mail server", reads: .can),
                 Stop(id: "belfry", icon: "bell", title: belfry, sub: "Keeps it in \(channel), like any channel message.", reads: .can, lit: true),
-                Stop(id: "team", icon: "laptopcomputer.and.iphone", title: "Your team’s devices"),
+                Stop(id: "team", icon: "laptopcomputer.and.iphone", title: itsPeople ? "Your team’s devices" : "Every member’s devices",
+                     sub: itsPeople ? nil : "Each member of \(community) can read it.", reads: itsPeople ? nil : .can),
             ], stretches: ["Usually encrypted", "Encrypted"],
-            line: "Like any e-mail, it’s not end-to-end encrypted.", second: "Comments for the team never leave the belfry.")
+            line: "Like any e-mail, it’s not end-to-end encrypted.", second: itsPeople ? "Comments for the team never leave the belfry." : "Comments aren’t e-mailed. Every member can read them.")
         case .agents(let agents, let many):
             // the readers: the people, the belfry, every such agent by its own name (its model under
             // it), never the provider (docs/panes.md, MSG-110); MANY: a group

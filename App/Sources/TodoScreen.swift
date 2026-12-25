@@ -92,7 +92,7 @@ struct TodoTick: View {
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .disabled(model.locked(group) || model.guestReading || readOnly)
+        .disabled(model.locked(group) || model.guestReading || readOnly || model.readsOnly(group))
         .accessibilityLabel(readOnly ? (t.done ? "Done by them" : "Not done by them") : t.done ? "Done. Mark as not done" : "Mark as done")
         .accessibilityIdentifier("todo-tick")
     }
@@ -143,7 +143,8 @@ struct TodoScreen: View {
     @ViewBuilder private func content(_ t: TodoTask, _ d: Derive) -> some View {
         // CH-109: moved away, or on its way: read-only here from then on
         let gone = t.moved != nil || model.movingTodos[t.id] != nil
-        let locked = model.locked(key.group) || model.guestReading || gone
+        let outside = model.readsOnly(key.group)
+        let locked = model.locked(key.group) || model.guestReading || gone || outside
         let lines = d.todoLines(key.group, t.id)
         let about = d.todoDescription(key.group, t)
         let place: String? = PersonalTodos.isPlace(key.group) ? nil : channelName
@@ -196,6 +197,8 @@ struct TodoScreen: View {
                 Text("Moved: no new comments here.").font(.footnote).foregroundStyle(.secondary)
                     .frame(maxWidth: .infinity).padding(.vertical, 12).background(.bar)
                     .accessibilityIdentifier("todo-moved-foot")
+            } else if outside, let g = model.group(key.group) {
+                AskToJoinFoot(group: g)
             } else if !locked { commentBar(t) }
         }
         .navigationTitle(t.title)

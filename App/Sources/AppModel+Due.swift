@@ -8,7 +8,7 @@ import Foundation
 
 extension AppModel {
     /// Who may do a to-do may edit it: anyone who writes in its place.
-    func mayEditTodo(in group: String) -> Bool { !locked(group) && !guestReading }
+    func mayEditTodo(in group: String) -> Bool { !locked(group) && !guestReading && !readsOnly(group) }
 
     /// CH-107: its author deletes a to-do with their own step (2101 `delete`); a steward of the
     /// place through the belfry (POST /message-delete, docs/moderation.md: the 2100 and its steps
