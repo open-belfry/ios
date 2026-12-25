@@ -465,4 +465,18 @@ final class DirectoryTests: XCTestCase {
         old.reading = 6
         XCTAssertEqual(old.reads([c, a], isAgent: agent), .unknown)
     }
+
+    /// Closed limits who joins, not who reads: only `private` hides a group.
+    func testClosedIsNotPrivate() {
+        func meta(_ id: String, _ tags: [Tag]) -> NostrEvent {
+            NostrEvent(id: Crypto.sha256(Data(id.utf8)).hex, pubkey: String(repeating: "d", count: 64), createdAt: 1, kind: 39000, tags: [["d", id], ["name", id]] + tags, content: "")
+        }
+        let d = Derive(events: [meta("pod-open", []), meta("pod-closed", [["closed"]]), meta("pod-private", [["closed"], ["private"]])], me: String(repeating: "a", count: 64))
+        XCTAssertEqual(WhoReads(d.group("pod-open")), .members)
+        XCTAssertEqual(WhoReads(d.group("pod-closed")), .members)
+        XCTAssertEqual(WhoReads(d.allGroups().first { $0.id == "pod-private" }), .itsPeople)
+        XCTAssertEqual(WhoReads.members.sees("Garden crew", community: "Riverside"), "Every member of Riverside can see it.")
+        XCTAssertEqual(WhoReads.itsPeople.sees("Garden crew", community: "Riverside"), "Everyone in Garden crew sees it.")
+        XCTAssertFalse(WhoReads.members.draft("#hello", community: "Riverside").contains("only"))
+    }
 }

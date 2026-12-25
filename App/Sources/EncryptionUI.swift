@@ -105,6 +105,7 @@ struct EncryptionScreen: View {
         let group = s.others.count > 1
         let mail = s.others.contains { $0.mailName != nil }
         let f3 = model.sealed.format3
+        let theyAlone = model.reads(conv) == .theyAlone
         List {
             if !model.sealed.added.isEmpty {
                 AddedSessionsBubble().listRowInsets(EdgeInsets(top: 4, leading: 4, bottom: 4, trailing: 4)).listRowBackground(Color.clear)
@@ -192,8 +193,13 @@ struct EncryptionScreen: View {
             }
             if f3 {
                 Section("How it works") {
-                    fact("lock", "Each message is encrypted on the device that sends it. Only the devices above can read this conversation.")
-                    fact("eye.slash", "The belfry stores and delivers your messages but can't read them, and neither can its admins. It does see who writes to whom, and when.")
+                    if theyAlone {
+                        fact("lock", "Each message is encrypted on the device that sends it. Only the devices above can read this conversation.")
+                        fact("eye.slash", "The belfry stores and delivers your messages but can't read them, and neither can its admins. It does see who writes to whom, and when.")
+                    } else {
+                        // an agent the belfry runs (MSG-110), or not known: nothing is promised
+                        fact("lock", "Each message is encrypted on the device that sends it.")
+                    }
                     fact("key", "Each device has its own key, made when it signs in, that never leaves it. When a device is added or removed, the next message uses a new lock, so a removed device can't read anything new.")
                     if mail {
                         fact("envelope", "E-mail reaches the belfry's mail server unencrypted and is encrypted as soon as it arrives. Replies leave the same way. The other side's mail provider keeps its own copy.")
@@ -201,7 +207,7 @@ struct EncryptionScreen: View {
                 }
             } else {
             Section {
-                fact("eye.slash", "The server and the belfry's admins can't read this conversation.")
+                if theyAlone { fact("eye.slash", "The server and the belfry's admins can't read this conversation.") }
                 fact("arrow.triangle.2.circlepath", group ? "When a device is removed or someone leaves, the lock changes: they can't read anything new."
                      : "When a device is removed, the lock changes: that device can't read anything new.")
                 if mail {

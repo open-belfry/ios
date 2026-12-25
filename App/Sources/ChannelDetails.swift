@@ -390,7 +390,7 @@ struct SettingsTab: View {
             accessRow(.members, icon: "lock", title: "Members only", line: "Everyone with a pass in this belfry")
             accessRow(.public, icon: "globe", title: "Public", line: "Anyone on the web can read it. Only members write.")
             if model.derive.mayClose(g) {
-                accessRow(.closed, icon: "person.badge.plus", title: "Closed", line: "People ask to join. A steward of this \(g?.isPod == true ? "group" : "channel") approves.")
+                accessRow(.closed, icon: "person.badge.plus", title: "Closed", line: "Every member can read it. People ask to join, and a steward approves.")
             }
         } header: {
             Text("Who can read it")
