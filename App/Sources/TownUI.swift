@@ -170,7 +170,7 @@ struct TownFeed: View {
                 if old == nil { toEnd() } else if feedPos.atBottom { feedPos.toEnd(animated: true) }
             }
             .onChange(of: model.feedToEnd) { _, _ in feedPos.toEnd(animated: true, mine: true) }
-            .bottomBar { composer(d) }
+            .bottomBar { composer(d, channels) }
             .topBar {
                 VStack(spacing: 0) {
                     TownChips(on: nil, pick: pick)
@@ -235,16 +235,16 @@ struct TownFeed: View {
             .id(m.id)
     }
 
-    @ViewBuilder private func composer(_ d: Derive) -> some View {
-        let g = model.group(generalId)
+    @ViewBuilder private func composer(_ d: Derive, _ channels: [Channel]) -> some View {
         if model.guestReading {
-            GuestBar(group: generalId)
-        } else if let g, d.inChannel(g, model.me), !model.locked(generalId), (d.webPage(g)?.takes ?? Set(WebPage.kinds)).contains("message") {
-            Composer(group: generalId, placeholder: "Message " + model.townName(g), canAnnounce: d.runsGroup(g), draftKey: "c:" + generalId,
-                     kinds: d.webPage(g)?.takes ?? Set(WebPage.kinds)) { text, attachments, announce in
-                model.post(text, in: generalId, attachments: attachments, announce: announce, topic: nil)
+            GuestBar(group: channels.first?.id ?? generalId)
+        } else if let g = d.townWriteIn(channels.map(\.id)), !model.locked(g.id) {
+            let kinds = d.webPage(g)?.takes ?? Set(WebPage.kinds)
+            Composer(group: g.id, placeholder: "Message " + model.townName(g), canAnnounce: d.runsGroup(g), draftKey: "c:" + g.id, kinds: kinds) { text, attachments, announce in
+                model.post(text, in: g.id, attachments: attachments, announce: announce, topic: nil)
                 feedPos.toEnd(animated: true, mine: true)
             }
+            .id(g.id) // another channel: its own draft
         }
     }
 

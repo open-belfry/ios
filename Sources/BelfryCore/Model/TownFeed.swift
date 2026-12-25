@@ -50,6 +50,17 @@ public extension Derive {
         return (out, more)
     }
 
+    /// Where a message written under All goes, of CHANNELS in their order: the Town square, else (a
+    /// guest who isn't in it) the first channel I'm in that takes messages; nil: nowhere. The field
+    /// names it (docs/panes.md, 2026-12-25).
+    func townWriteIn(_ channels: [String]) -> Group? {
+        let general = channels.filter { $0 == generalId }, rest = channels.filter { $0 != generalId }
+        return (general + rest).lazy.compactMap { self.group($0) }.first { g in
+            self.inChannel(g, self.me) && !self.isArchived(g.id) && (self.webPage(g)?.takes ?? Set(WebPage.kinds)).contains("message")
+                && !self.needsJoinBar(g) && !self.readOnlyClosed(g)
+        }
+    }
+
     /// How far CHANNEL is read once its message sent at SHOWN stood on show in the town's feed:
     /// up to it, but never past a message that names me and was not on show itself (SEEN: the
     /// ones that were). That one stays in Today until it is seen or opened.

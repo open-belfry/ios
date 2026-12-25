@@ -44,6 +44,25 @@ final class TownFeedTests: XCTestCase {
         XCTAssertEqual(d.townMark("two", shown: t0 + 20, seen: [], read: .empty, now: now), t0 + 20, "another channel's mention holds nothing back")
     }
 
+    /// Under All one writes in the Town square; a guest who isn't in it, in their own channel.
+    func testWhereAMessageUnderAllGoes() {
+        func town(_ generalPeople: [String]) -> Derive {
+            Derive(events: [
+                ev(relay, 39000, t0, [["d", "general"], ["name", "general"]]), ev(relay, 39002, t0, [["d", "general"]] + generalPeople.map { ["p", $0] }),
+                ev(relay, 39000, t0, [["d", "closed"], ["name", "Closed"], ["closed"]]), ev(relay, 39002, t0, [["d", "closed"], ["p", ben]]),
+                ev(relay, 39000, t0, [["d", "garden"], ["name", "Garden"]]), ev(relay, 39002, t0, [["d", "garden"], ["p", me], ["p", ben]]),
+                // I am a guest, let into the garden
+                ev(relay, 9000, t0, [["h", "garden"], ["p", me], ["invited-by", ben], ["guest", "2030-01-01"]]),
+            ], me: me)
+        }
+        let order = ["closed", "garden", "general"]
+        XCTAssertEqual(town([me, ben]).townWriteIn(order)?.id, "general", "the Town square, wherever it is in the order")
+        let guest = town([ben])
+        XCTAssertTrue(guest.amGuest)
+        XCTAssertEqual(guest.townWriteIn(order)?.id, "garden", "not in the Town square: their own channel, and the field names it")
+        XCTAssertNil(guest.townWriteIn(["general", "closed"]), "no channel to write in: no field")
+    }
+
     /// The merge itself, on a snapshot whose channels are prepared: quick enough for a redraw.
     func testMergingIsQuick() {
         let me = String(format: "%064x", 9)
