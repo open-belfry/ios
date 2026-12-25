@@ -3320,6 +3320,10 @@ belfry.json `agents_run` (+ `agents_run_models`): the belfry holds these agents'
 
 `Derive.townFeed(channels, limit)`: the newest messages of the town's channels, oldest first; e-mails, joins and activity lines stay in their channel. `Derive.townMark`: a channel is read only up to the newest of its messages that stood on show for a second (half of it; a fifth of a long one), with the app in front and the feed still. Never past a message that names me and was not on show. Tests `TownFeedTests`.
 
+### 19.99 What a new device writes waits for its list (the lead, 2026-12-25; docs/encrypted.md §28)
+
+A key or a message by a device on none of the author's lists held here is never refused yet: this device asks for the author's lists itself, at once (again after 10 s when the last read began earlier, after 30 s when the relay did not answer), and judges it again when they come. Refused only after a complete read that BEGAN after it was first held here (`EncEngine.readSinceHeld`, this phone's clock; never a date of the sender's). The same in a private group, also for a member I have no conversation with. Once after the update the people copies of the last 30 days marked seen are judged again (`dm-second-look`); what had been taken is not taken twice. Tests `EncNewDeviceTests`.
+
 ### 19.98 Closed is not private (the lead, 2026-12-25)
 
 The groups relay hides only groups that carry `private`; an open or a closed one is read by every member of the belfry. Every sentence about who reads a place comes from `WhoReads`. Test `testClosedIsNotPrivate`.

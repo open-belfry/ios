@@ -25,6 +25,9 @@ public final class DirectMessages: @unchecked Sendable {
     /// Notes copies opened again once (§30) for the personal to-dos an older build dropped: only
     /// their to-do rumors are taken, nothing else of them acts twice.
     private var rereadIds = Set<String>()
+    /// Copies of the last 30 days judged once more (§28, 2026-12-25): what an older build refused
+    /// because its author's lists here were behind. What it did take is not taken twice.
+    private var secondLook = Set<String>()
     private var read = [String: Int]()
     var reports = [String: DeliveryReport]()
     /// Reactions to direct messages (SPEC 19.50): never messages, never unread.
@@ -271,11 +274,21 @@ public final class DirectMessages: @unchecked Sendable {
             rereadIds = again
             db.set("dm-convtodos-reread", 1)
         }
+        // §28: once, and only when the encryption runs (else this pass opens none of them)
+        var looking = false
+        if enc != nil, db.get("dm-second-look", as: Int.self) == nil {
+            let since = Int(Date().timeIntervalSince1970) - 30 * 86_400
+            secondLook = Set(snap.filter { $0.kind == Enc.msg && $0.createdAt >= since && $0.hasTag("p", me) && $0.tag("h") == nil && (seen.contains($0.id) || rereadIds.contains($0.id)) }.map(\.id))
+            seen.subtract(secondLook)
+            looking = true
+        }
         let unseen = snap.filter { e in
             !seen.contains(e.id) &&
                 ((e.kind == 1059 && e.tags.contains { $0.first == "p" && $0.count > 1 && $0[1] == me }) || e.kind == 4 || (e.kind == Enc.msg && e.hasTag("p", me)))
         }
         lock.unlock()
+        // written as not seen first: one that still waits for a list is waited for after a restart too
+        if looking { save(); db.set("dm-second-look", 1) }
         let filtered = unseen.filter { engine.pending($0.id) == nil }
         // local-crypto events (format 3 and v1 sealed) first so remote-signer NIP-17 unwraps never delay live DMs or receipts
         let localFirst = filtered.filter { $0.kind == Enc.msg || ($0.kind == 1059 && Sealed.lb(of: $0) != nil) }.sorted { $0.createdAt > $1.createdAt }
@@ -297,7 +310,14 @@ public final class DirectMessages: @unchecked Sendable {
                     continue
                 case .drop: break
                 case .rumor(let r, _, let device):
-                    if lock.withLock({ rereadIds.remove(e.id) != nil }) {
+                    // looked at again (§28): taken before = nothing more to do; refused before = taken now, below
+                    let again = lock.withLock { secondLook.remove(e.id) != nil }
+                    if again, lock.withLock({ items[r.id] != nil }) {
+                        lock.lock(); seen.insert(e.id); rereadIds.remove(e.id); lock.unlock()
+                        changed = true
+                        continue
+                    }
+                    if lock.withLock({ rereadIds.remove(e.id) != nil }), !again {
                         // read again only for a to-do (§30, §30b)
                         if PersonalTodos.kinds.contains(r.kind) { _ = take(r, sharedBy: nil, trusted: true, device: device) }
                         lock.lock(); seen.insert(e.id); lock.unlock()
