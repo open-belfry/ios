@@ -34,7 +34,7 @@ enum StoreSeed {
     private static func secret(_ name: String) -> Data { Crypto.sha256(Data(("belfry-store-check:" + name).utf8)) }
 
     /// ACCOUNT's device list number N, as the belfry signs it.
-    private static func list(_ account: String, _ n: Int, _ devices: [String], prev: String? = nil, at: Int) -> NostrEvent {
+    private static func deviceList(_ account: String, _ n: Int, _ devices: [String], prev: String? = nil, at: Int) -> NostrEvent {
         let tags: [Tag] = [["p", account], ["n", "\(n)"]] + (prev.map { [["prev", $0]] } ?? []) + devices.sorted().map { ["device", $0] }
         return try! Enc.signWith(secret("belfry"), kind: Enc.list, createdAt: at, tags: tags, content: "")
     }
@@ -83,9 +83,9 @@ enum StoreSeed {
         Drafts.set("c:garden", "A draft from the first version")
         model.post("Waiting since the first version", in: "general")
         // my chain: another device first, then this one too; Lina's and Ben's
-        let l1 = list(signer.pubkey, 1, [Enc.pub(secret("my-other-device"))], at: t - 100)
-        let l2 = list(signer.pubkey, 2, [Enc.pub(secret("my-other-device")), Enc.pub(device)], prev: l1.id, at: t - 90)
-        let theirs = ["lina", "ben"].map { list(Enc.pub(secret($0)), 1, [Enc.pub(secret($0 + "-device"))], at: t - 80) }
+        let l1 = deviceList(signer.pubkey, 1, [Enc.pub(secret("my-other-device"))], at: t - 100)
+        let l2 = deviceList(signer.pubkey, 2, [Enc.pub(secret("my-other-device")), Enc.pub(device)], prev: l1.id, at: t - 90)
+        let theirs = ["lina", "ben"].map { deviceList(Enc.pub(secret($0)), 1, [Enc.pub(secret($0 + "-device"))], at: t - 80) }
         _ = model.engine?.add([l1, l2] + theirs)
         write(model, from: "lina", "Encrypted by Lina for the first version", at: t + 10)
         write(model, from: "ben", "Encrypted by Ben for the first version", at: t + 20)
