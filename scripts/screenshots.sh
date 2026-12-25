@@ -558,6 +558,7 @@ python3 "$(dirname "$0")/shots.py" "$UDID" "$BUNDLE" "$OUT" "$LIST"
 # native menus only a touch opens: UI tests (App/UITests) write their own PNGs.
 # UITESTS: "all" (default), "none", or test names ("testAddMenu testTodoAssign"); UIMODES: "light dark".
 UITESTS="${UITESTS:-all}"
+UITESTS="${UITESTS//,/ }" # commas do too
 ONLY=""
 if [ "$UITESTS" != "all" ] && [ "$UITESTS" != "none" ]; then
   for t in $UITESTS; do ONLY="$ONLY -only-testing:BelfryUITests/MenuShots/$t"; done
@@ -585,6 +586,12 @@ if [ "$UITESTS" != "none" ] && [ -n "${XCTESTRUN:-}" ] && [ -f "$XCTESTRUN" ]; t
     grep -E "Test Case|error:" "ui-$mode.log" | tail -30 || true
     # the failures always, wherever they are (a long run's first ones fell out of the tail)
     grep -E "Test Case .* failed|error:|Restarting after unexpected exit|crashed" "ui-$mode.log" | grep -v "grep -E" | head -40 || true
+    # every test asked for by name must have passed: a name xcodebuild does not know runs nothing and is no error
+    if [ "$UITESTS" != "all" ]; then
+      for t in $UITESTS; do
+        grep -qE "Test Case .*MenuShots $t\]' passed" "ui-$mode.log" || { UI_FAILED=1; echo "UI test $t ($mode): did not pass or never ran"; }
+      done
+    fi
     if [ $code -ne 0 ]; then UI_FAILED=1; echo "UI tests ($mode) failed"; fi
     # a failed test may print what was on screen (…-TREE-BEGIN / …-TREE-END): into the artifact
     if [ $code -ne 0 ]; then
