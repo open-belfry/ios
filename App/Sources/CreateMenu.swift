@@ -49,7 +49,7 @@ enum CreateWhat: String, CaseIterable, Identifiable, Hashable {
         case .event: return "A date, a place, who's coming"
         case .meeting: return "In a room, online, or both"
         case .todo: return "Something someone can take on"
-        case .group: return "A smaller circle inside the channel"
+        case .group: return "A place of its own for some of you"
         case .proposal: return "Something to decide together"
         }
     }

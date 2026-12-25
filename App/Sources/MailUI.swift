@@ -920,7 +920,7 @@ struct ReplyAllSheet: View {
                 .disabled(text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                 .accessibilityIdentifier("mail-save-draft")
             } footer: {
-                Text("A draft is internal: only the members of \(d.label(group)) see it.")
+                Text(WhoReads(model.group(group)).draft(d.label(group), community: model.config.name))
             }
         }
         .navigationTitle("Reply all")

@@ -776,7 +776,7 @@ struct CreateSheet: View {
                             .pickerStyle(.menu)
                             .accessibilityIdentifier("todo-where")
                         } footer: {
-                            Text(PersonalTodos.isPlace(target) ? "Only you see it." : "Everyone in \(model.derive.label(target)) sees it.")
+                            Text(PersonalTodos.isPlace(target) ? "Only you see it." : WhoReads(model.group(target)).sees(model.derive.label(target), community: model.config.name))
                         }
                     }
                     Section {

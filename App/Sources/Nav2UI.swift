@@ -34,7 +34,7 @@ struct AddChannelScreen: View {
                 }
             } footer: {
                 Button { hideKeyboard(); model.pushRoute = .newGroup } label: {
-                    (Text("Everyone in \(model.config.name) can read channels. For a smaller circle, ") + Text("start a group").foregroundColor(.brand) + Text("."))
+                    (Text("Everyone in \(model.config.name) can read channels. For something only some people can read, ") + Text("start a private group").foregroundColor(.brand) + Text("."))
                         .multilineTextAlignment(.leading)
                 }
                 .buttonStyle(.plain)
