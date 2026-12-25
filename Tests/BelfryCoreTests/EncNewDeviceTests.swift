@@ -148,6 +148,57 @@ final class EncNewDeviceTests: XCTestCase {
         XCTAssertEqual(enc.openGroupMessages().map(\.content), ["To the group"])
     }
 
+    /// §28 (b): on a list held here, taken off by the newest one held, listed again since: it waits,
+    /// in a people conversation and in a group (as the maker of the key too).
+    func testADeviceListedAgainWaitsForItsList() async throws {
+        let l = try list("lina", 1, ["lina-phone"], at: now - 900_000), s1 = try list("sam", 1, ["sam-old", "sam-tab"], at: now - 800_000)
+        let s2 = try list("sam", 2, ["sam-old"], prev: s1, at: now - 700_000), s3 = try list("sam", 3, ["sam-old", "sam-tab"], prev: s2, at: now - 100)
+        let (e, enc, d) = try lina([l, s1, s2])
+        enc.setWorld(EncEngine.World(privateIds: ["g"], members: ["g": [pk("sam"), pk("lina")]]))
+        let key = Enc.newKey(), gkey = Enc.newKey()
+        _ = e.add(try envelopes(from: "sam-old", key: key, sams: s1, linas: l, at: now - 7000) + message("Back again", from: "sam-tab", key: key, at: now - 50))
+        func signed(_ t: EventTemplate) throws -> NostrEvent { try Enc.signWith(sk("sam"), kind: t.kind, createdAt: t.createdAt, tags: t.tags, content: t.content) }
+        let hash = Enc.listsHash([(account: pk("sam"), id: s3.id), (account: pk("lina"), id: l.id)])
+        let envs = try Enc.groupEnvelopes(maker: sk("sam-tab"), k: gkey.k, group: "g", devices: [pk("lina-phone"), pk("sam-tab")], lists: hash, fixed: Enc.Fixed(at: now - 50)).map(signed)
+        let r = NostrEvent(pubkey: pk("sam"), createdAt: now - 50, kind: 9, tags: [["h", "g"]], content: "To the group")
+        _ = e.add(try envs + [signed(Enc.groupMessage(device: sk("sam-tab"), rumor: r, K: gkey.K, group: "g", fixed: Enc.Fixed(at: now - 50)))])
+        for _ in 0..<2 {
+            await d.process()
+            XCTAssertTrue(d.thread("n:" + pk("sam")).isEmpty)
+            XCTAssertTrue(enc.openGroupMessages().isEmpty)
+        }
+        XCTAssertTrue(enc.listsFollowed.contains(pk("sam")), "the phone did not ask for the lists")
+        _ = e.add([s3])
+        await d.process()
+        XCTAssertEqual(d.thread("n:" + pk("sam")).map(\.text), ["Back again"])
+        XCTAssertEqual(enc.openGroupMessages().map(\.content), ["To the group"])
+        XCTAssertTrue(enc.listsFollowed.isEmpty)
+    }
+
+    /// Taken off and not listed again: refused after a fresh read. What no list can change (other
+    /// people than the key's) is refused at once, and nobody's lists are asked for.
+    func testADeviceTakenOffIsRefusedAfterAFreshReadAndTheRestAtOnce() async throws {
+        let l = try list("lina", 1, ["lina-phone"], at: now - 900_000), s1 = try list("sam", 1, ["sam-old", "sam-tab"], at: now - 800_000)
+        let s2 = try list("sam", 2, ["sam-old"], prev: s1, at: now - 700_000), s3 = try list("sam", 3, ["sam-old", "sam-tab"], prev: s2, at: now - 100)
+        let (e, enc, d) = try lina([l, s1, s2])
+        let key = Enc.newKey()
+        _ = e.add(try envelopes(from: "sam-old", key: key, sams: s1, linas: l, at: now - 7000))
+        let other = Enc.withId(NostrEvent(pubkey: pk("sam"), createdAt: now - 50, kind: 14, tags: [["p", pk("lina")], ["p", pk("ben")]], content: "Other people"))
+        _ = e.add(try Enc.peopleMessage(device: sk("sam-tab"), rumor: other, K: key.K, people: [pk("lina")], me: pk("sam"), fixed: Enc.Fixed(at: now - 50)))
+        await d.process()
+        XCTAssertTrue(enc.listsFollowed.isEmpty, "a list can't change it, and one was asked for")
+        _ = e.add(try message("Taken off", from: "sam-tab", key: key, at: now - 50))
+        await d.process()
+        XCTAssertTrue(enc.listsFollowed.contains(pk("sam")))
+        enc.assumeRead = true
+        await d.process()
+        XCTAssertTrue(enc.listsFollowed.isEmpty)
+        enc.assumeRead = false
+        _ = e.add([s3])
+        await d.process()
+        XCTAssertTrue(d.thread("n:" + pk("sam")).isEmpty, "it was not refused")
+    }
+
     /// A device on none of the lists, read whole since the message came: refused.
     func testADeviceOnNoListIsRefusedAfterAFreshRead() async throws {
         let l = try list("lina", 1, ["lina-phone"], at: now - 9000), s1 = try list("sam", 1, ["sam-old"], at: now - 8000)
