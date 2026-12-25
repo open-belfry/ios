@@ -26,7 +26,8 @@ public final class DirectMessages: @unchecked Sendable {
     /// their to-do rumors are taken, nothing else of them acts twice.
     private var rereadIds = Set<String>()
     /// Copies of the last 30 days judged once more (§28, 2026-12-25): what an older build refused
-    /// because its author's lists here were behind. What it did take is not taken twice.
+    /// because its author's lists here were behind. What it did take is not taken twice, what comes
+    /// back is never unread (ONB-83). Kept: one of them may wait for a list over a restart.
     private var secondLook = Set<String>()
     private var read = [String: Int]()
     var reports = [String: DeliveryReport]()
@@ -192,6 +193,7 @@ public final class DirectMessages: @unchecked Sendable {
         self.db = engine.db
         for d in db.get("dm-items", as: [Dm].self) ?? [] { items[d.rid] = d }
         seen = Set(db.get("dm-seen", as: [String].self) ?? [])
+        secondLook = Set(db.get("dm-second-look-ids", as: [String].self) ?? [])
         personal = db.get("dm-personal", as: [String: String].self) ?? [:]
         read = db.get("dm-read", as: [String: Int].self) ?? [:]
         reports = db.get("dm-reports", as: [String: DeliveryReport].self) ?? [:]
@@ -288,7 +290,7 @@ public final class DirectMessages: @unchecked Sendable {
         }
         lock.unlock()
         // written as not seen first: one that still waits for a list is waited for after a restart too
-        if looking { save(); db.set("dm-second-look", 1) }
+        if looking { db.set("dm-second-look-ids", Array(lock.withLock { secondLook })); save(); db.set("dm-second-look", 1) }
         let filtered = unseen.filter { engine.pending($0.id) == nil }
         // local-crypto events (format 3 and v1 sealed) first so remote-signer NIP-17 unwraps never delay live DMs or receipts
         let localFirst = filtered.filter { $0.kind == Enc.msg || ($0.kind == 1059 && Sealed.lb(of: $0) != nil) }.sorted { $0.createdAt > $1.createdAt }
@@ -311,8 +313,9 @@ public final class DirectMessages: @unchecked Sendable {
                 case .drop: break
                 case .rumor(let r, _, let device):
                     // looked at again (§28): taken before = nothing more to do; refused before = taken now, below
-                    let again = lock.withLock { secondLook.remove(e.id) != nil }
-                    if again, lock.withLock({ items[r.id] != nil }) {
+                    // (written on this phone and not here: discarded, it stays so)
+                    let again = lock.withLock { secondLook.contains(e.id) }
+                    if again, lock.withLock({ items[r.id] != nil }) || (r.pubkey == me && device == enc.devicePub && !PersonalTodos.kinds.contains(r.kind)) {
                         lock.lock(); seen.insert(e.id); rereadIds.remove(e.id); lock.unlock()
                         changed = true
                         continue
@@ -328,7 +331,8 @@ public final class DirectMessages: @unchecked Sendable {
                         let now = Date()
                         engine.arrivals.note("shown \(e.kind)→\(r.kind) · made \(SyncEngine.clock(e.createdAt)) · after \(SendTrace.secs(now.timeIntervalSince1970 - Double(e.createdAt))) (\(SendTrace.secs(now.timeIntervalSince(got))) after arrival)")
                     }
-                    if let landed = take(r, sharedBy: nil, trusted: true, device: device) { onMessage?(landed.conv, landed.from) }
+                    if let landed = take(r, sharedBy: nil, trusted: true, device: device), !again { onMessage?(landed.conv, landed.from) }
+                    if again { lock.withLock { items[r.id]?.late = true } }
                 }
                 lock.lock(); seen.insert(e.id); lock.unlock()
                 changed = true
@@ -654,7 +658,7 @@ public final class DirectMessages: @unchecked Sendable {
                 floors[d.conv] = f
                 r = f
             }
-            let u = (!d.mine && d.at > r) ? 1 : 0
+            let u = (!d.mine && d.at > r && d.late != true) ? 1 : 0
             if var e = by[d.conv] {
                 if d.at > e.last.at || (d.at == e.last.at && d.rid > e.last.rid) { e.last = d }
                 e.unread += u
@@ -700,7 +704,7 @@ public final class DirectMessages: @unchecked Sendable {
                 floors[d.conv] = f
                 r = f
             }
-            if d.at > r { unreadConvs.insert(d.conv) }
+            if d.at > r, d.late != true { unreadConvs.insert(d.conv) }
         }
         return unreadConvs.count
     }

@@ -94,6 +94,8 @@ public struct Dm: Codable, Hashable, Sendable, Identifiable {
     public var large: LargeMail?
     /// Format 3: the device that sealed it (MSG-106: in Notes, a receipt from that device never counts).
     public var device: String?
+    /// Refused by an older build and taken at the second look (§28): never unread, never announced.
+    public var late: Bool?
 
     public var id: String { rid }
 
