@@ -831,7 +831,7 @@ struct TodoRowThumb: View {
 struct AnyTodoScreen: View {
     let key: TodoKey
     var body: some View {
-        if let c = AppModel.convOf(place: key.group) { ConvTodoScreen(conv: c, task: key.task) } else { TodoScreen(key: key) }
+        if let c = AppModel.convOf(place: key.group) { ConvTodoScreen(conv: c, task: key.task, comment: key.comment) } else { TodoScreen(key: key) }
     }
 }
 
@@ -1064,8 +1064,11 @@ struct ConvTodoScreen: View {
     @Environment(\.dismiss) private var dismiss
     let conv: String
     let task: String
+    /// A link's comment: scrolled to it.
+    var comment: String? = nil
     @State private var assigning = false
     @State private var askDelete = false
+    @State private var moreEmoji: TaskComment?
 
     var body: some View {
         let _ = model.version
@@ -1084,6 +1087,7 @@ struct ConvTodoScreen: View {
         let who: String
         let at: Int
         var comment: String? = nil
+        var said: TaskComment? = nil
         var words = ""
         var icon = "circle"
         var files: [DmFile] = []
@@ -1112,8 +1116,46 @@ struct ConvTodoScreen: View {
             }
             if let w { out.append(Entry(id: s.id, who: s.who, at: s.at, words: w.0, icon: w.1)) }
         }
-        for (i, c) in t.comments.enumerated() { out.append(Entry(id: "c\(i)-\(c.at)", who: c.author, at: c.at, comment: c.text, files: c.files, media: c.media)) }
+        for (i, c) in t.comments.enumerated() { out.append(Entry(id: c.id.isEmpty ? "c\(i)-\(c.at)" : c.id, who: c.author, at: c.at, comment: c.text, said: c, files: c.files, media: c.media)) }
         return out.enumerated().sorted { ($0.element.at, $0.offset) < ($1.element.at, $1.offset) }.map(\.element)
+    }
+
+    private func react(_ emoji: String, _ c: TaskComment) {
+        EmojiUsage.used(emoji)
+        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+        let conv = conv
+        Task {
+            do { try await model.dms?.react(emoji, onComment: c, conv: conv) } catch {
+                model.showToast((error as? EncEngine.Held)?.errorDescription ?? "Your reaction could not be sent. Try again.")
+            }
+            model.version += 1
+        }
+    }
+
+    /// Held, a comment opens the same short menu as in a channel (CH-134, CH-135).
+    @ViewBuilder private func commentMenu(_ c: TaskComment, _ t: TodoTask) -> some View {
+        if !model.guestReading {
+            ControlGroup {
+                ForEach(EmojiUsage.top(4), id: \.self) { x in
+                    Button { DispatchQueue.main.asyncAfter(deadline: .now() + MessageMenu.closeDelay) { react(x, c) } } label: { Text(x) }
+                        .accessibilityLabel("React with \(x)")
+                }
+                Button { moreEmoji = c } label: { Label("More reactions", systemImage: "face.smiling") }
+            }
+            .controlGroupStyle(.compactMenu)
+        }
+        Section {
+            if !c.text.isEmpty {
+                Button {
+                    UIPasteboard.general.string = c.text
+                    UINotificationFeedbackGenerator().notificationOccurred(.success)
+                } label: { Label("Copy text", systemImage: "doc.on.doc") }
+            }
+            Button {
+                UIPasteboard.general.string = model.derive.privateTodoURL(t.id, comment: c.id)
+                UINotificationFeedbackGenerator().notificationOccurred(.success)
+            } label: { Label("Copy link", systemImage: "link") }
+        }
     }
 
     @ViewBuilder private func content(_ t: TodoTask) -> some View {
@@ -1122,6 +1164,7 @@ struct ConvTodoScreen: View {
         // CH-113 (Xavier, 20 Dec): ONE feed, the steps and the comments by time; no big header:
         // the top bar says who is on it and offers Assign to me / Give to someone…
         let feed = entries(t, steps)
+        ScrollViewReader { proxy in
         List {
             if t.pending {
                 Label("Not sent yet", systemImage: "clock").font(.footnote).foregroundStyle(.secondary).listRowSeparator(.hidden)
@@ -1148,9 +1191,20 @@ struct ConvTodoScreen: View {
                                 }
                                 if !text.isEmpty { Text(text) }
                                 TodoFilesBlock(files: e.files, media: e.media)
+                                let chips = model.dms?.chips(e.id) ?? []
+                                if !chips.isEmpty {
+                                    ReactionBar(reactions: chips.map { Reaction(emoji: $0.emoji, who: $0.who, mine: $0.mine ? e.id : nil, at: $0.at) }) { x in
+                                        if let c = e.said { react(x, c) }
+                                    }
+                                    .padding(.top, 2)
+                                }
                             }
                             Spacer(minLength: 0)
                         }
+                        .contentShape(Rectangle())
+                        .contextMenu { if let c = e.said { commentMenu(c, t) } }
+                        .accessibilityElement(children: .contain)
+                        .accessibilityIdentifier("dm-todo-comment-row")
                     } else {
                         HStack(alignment: .firstTextBaseline, spacing: 8) {
                             Image(systemName: e.icon).font(.footnote).frame(width: 20)
@@ -1161,6 +1215,7 @@ struct ConvTodoScreen: View {
                         .accessibilityElement(children: .combine)
                     }
                 }
+                .id(e.id)
                 .listRowSeparator(.hidden)
                 .listRowInsets(EdgeInsets(top: 6, leading: 16, bottom: 6, trailing: 16))
             }
@@ -1168,6 +1223,18 @@ struct ConvTodoScreen: View {
         .listStyle(.plain)
         .environment(\.defaultMinListRowHeight, 10)
         .scrollDismissesKeyboard(.interactively)
+        .task {
+            guard let c = comment else { return }
+            try? await Task.sleep(nanoseconds: 500_000_000)
+            withAnimation { proxy.scrollTo(c, anchor: .center) }
+        }
+        }
+        .sheet(item: $moreEmoji) { c in
+            ReactionPicker { x in
+                moreEmoji = nil
+                react(x, c)
+            }
+        }
         // CH-125: who it is on is the bar's second line, not a line under the title
         .safeAreaInset(edge: .top, spacing: 0) { TodoTitleBlock(t: t, group: AppModel.convPlace(conv)) }
         .safeAreaInset(edge: .bottom, spacing: 0) {
@@ -1192,6 +1259,10 @@ struct ConvTodoScreen: View {
                                 assign: { to in Task { await model.assignConvTodo(t, conv: conv, to: to) } },
                                 pick: { hideKeyboard(); assigning = true },
                                 act: { a in Task { await model.convTodo(t.id, conv: conv, a) } })
+                    Button {
+                        UIPasteboard.general.string = model.derive.privateTodoURL(t.id)
+                        UINotificationFeedbackGenerator().notificationOccurred(.success)
+                    } label: { Label("Copy link", systemImage: "link") }
                     if t.author == model.me {
                         Divider()
                         Button(role: .destructive) { askDelete = true } label: { Label("Delete the to-do", systemImage: "trash") }

@@ -28,7 +28,7 @@ extension AppModel {
     func missingWords(_ t: RefTarget) -> String? {
         switch t {
         case .message(let g?, _, let id): return refsMissing[g + "/" + id] == nil ? nil : "This message can’t be found."
-        case .todo(let g, let id): return refsMissing[g + "/" + id] == nil ? nil : "This to-do can’t be found."
+        case .todo(let g, let id), .comment(let g, let id, _): return refsMissing[g + "/" + id] == nil ? nil : "This to-do can’t be found."
         default: return nil
         }
     }

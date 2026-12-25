@@ -66,6 +66,8 @@ final class AppModel: ObservableObject {
     @Published var pushState: PushState = .unknown
     /// A tapped notification to open (a channel at a message, or Messages).
     @Published var pushOpen: PushOpen?
+    /// The message a private link names: its conversation scrolls to it once (CH-135).
+    @Published var dmFocus: String?
     var demoNotifications = NotificationSettings()
     /// What is on screen (foreground notifications stay quiet for it).
     var visibleConversation: String?
@@ -1097,6 +1099,7 @@ final class AppModel: ObservableObject {
         openEventTicket = nil
         openGroup = nil
         openTodo = nil
+        dmFocus = nil
         openThread = nil
         fullMail = nil
         messageAuthor = nil

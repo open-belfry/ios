@@ -516,6 +516,25 @@ struct ConversationView: View {
         }
     }
 
+    private func focus(_ list: [Dm], _ main: [Dm], _ sealed: SealedConv?, threads: Bool, _ proxy: ScrollViewProxy) async {
+        guard let id = model.dmFocus, let m = list.first(where: { $0.rid == id }) else { return }
+        try? await Task.sleep(nanoseconds: 700_000_000)
+        guard !Task.isCancelled else { return }
+        if threads, let root = m.root, root != id, list.contains(where: { $0.rid == root }) {
+            threadOf = DmThreadRoute(conv: conv, root: root)
+        } else {
+            let row = rows(main, sealed).first { (r: Row) -> Bool in
+                switch r {
+                case .dm(let d): return d.rid == id
+                case .files(let f): return f.contains { $0.rid == id }
+                default: return false
+                }
+            }
+            if let row { withAnimation { proxy.scrollTo(row.id, anchor: .center) } }
+        }
+        model.dmFocus = nil
+    }
+
     /// An empty conversation's line: a promise only when it holds.
     static func emptyLine(_ r: BelfryConfig.Reads) -> String {
         switch r {
@@ -660,6 +679,8 @@ struct ConversationView: View {
         .defaultScrollAnchor(.bottom)
         .onChange(of: list.count) { _, _ in DispatchQueue.main.async { withAnimation(.snappy) { proxy.scrollTo("conv-end", anchor: .bottom) } } }
         .onAppear { DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { proxy.scrollTo("conv-end", anchor: .bottom) } }
+        // a link to one of its messages: its thread, or the message (after the first scroll to the end)
+        .task(id: model.dmFocus) { await focus(list, split.main, locked ? nil : sealed, threads: canThread, proxy) }
         }
         .scrollDismissesKeyboard(.interactively)
         .navigationTitle(mail && !MailThreads.isNewMail(conv) ? (model.dms?.threadName(conv) ?? "") : convName(model, conv))
@@ -1071,6 +1092,13 @@ struct Bubble: View {
                         UIPasteboard.general.string = dm.text
                         UINotificationFeedbackGenerator().notificationOccurred(.success)
                     } label: { Label("Copy text", systemImage: "doc.on.doc") }
+                    // CH-135: opens only for the people of the conversation; it says nothing about them
+                    if dm.kind == 14, !Outside.isOutside(dm.conv) {
+                        Button {
+                            UIPasteboard.general.string = model.derive.privateMessageURL(dm.rid)
+                            UINotificationFeedbackGenerator().notificationOccurred(.success)
+                        } label: { Label("Copy link", systemImage: "link") }
+                    }
                 }
             // the link's preview its sender built (canvas channels/og-dm): under the bubble
             if let p = model.preview(of: dm) { LinkPreviewCard(p: p) }

@@ -67,7 +67,7 @@ public enum ConvTodos {
             if let m = t.moved, r.createdAt > m.at { continue }
             if r.kind == comment {
                 let f = files(of: r)
-                t.comments.append(TaskComment(author: r.pubkey, text: strip(r.content, f).sliceUnits(2000), at: r.createdAt, media: f.plain, files: f.sealed))
+                t.comments.append(TaskComment(author: r.pubkey, text: strip(r.content, f).sliceUnits(2000), at: r.createdAt, media: f.plain, files: f.sealed, id: r.id))
                 tasks[tid] = t
                 continue
             }

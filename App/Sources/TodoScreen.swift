@@ -12,6 +12,8 @@ import UniformTypeIdentifiers
 struct TodoKey: Hashable, Identifiable {
     let group: String
     let task: String
+    /// Scrolled to this comment (a link to it); not found: the to-do as usual.
+    var comment: String? = nil
     var id: String { group + "|" + task }
 }
 
@@ -189,7 +191,12 @@ struct TodoScreen: View {
             .listStyle(.plain)
             .environment(\.defaultMinListRowHeight, 10)
             .scrollDismissesKeyboard(.interactively)
-            // it opens at its top (the to-do itself); a new line shows itself
+            // it opens at its top (the to-do itself), or at the comment a link names; a new line shows itself
+            .task {
+                guard let c = key.comment else { return }
+                try? await Task.sleep(nanoseconds: 500_000_000)
+                withAnimation { proxy.scrollTo(c, anchor: .center) }
+            }
             .onChange(of: lines.count) { _, _ in if let last = lines.last { withAnimation { proxy.scrollTo(last.id, anchor: .bottom) } } }
         }
         .safeAreaInset(edge: .bottom, spacing: 0) {
@@ -893,9 +900,8 @@ struct TodoLineRow: View {
                     UINotificationFeedbackGenerator().notificationOccurred(.success)
                 } label: { Label("Copy text", systemImage: "doc.on.doc") }
             }
-            // a comment has no address of its own on the web or Android yet: its to-do's link
             Button {
-                UIPasteboard.general.string = model.derive.todoURL(group, task)
+                UIPasteboard.general.string = m.id.hasPrefix("local-") ? model.derive.todoURL(group, task) : model.derive.commentURL(group, task, m.id)
                 UINotificationFeedbackGenerator().notificationOccurred(.success)
             } label: { Label("Copy link", systemImage: "link") }
         }

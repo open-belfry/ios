@@ -18,6 +18,12 @@ public enum RefTarget: Hashable, Sendable {
     case proposal(String)
     /// A to-do of a channel (its 2100's id).
     case todo(group: String, task: String)
+    /// A comment on a channel's to-do (its 2103's id); not found: the to-do (CH-135).
+    case comment(group: String, task: String, id: String)
+    /// A message, or a to-do (maybe one of its comments), of a private conversation, by the inner
+    /// event's id: the link never says whose conversation it is (CH-135).
+    case dmMessage(String)
+    case dmTodo(task: String, comment: String?)
     /// One message: of a channel (GROUP) or of an event's chat (the event's LINK).
     case message(group: String?, link: String?, id: String)
     /// A person by their key (hex).
@@ -65,6 +71,7 @@ public enum References {
     /// (refs.ts routeRef, step for step).
     static func route(_ path: String) -> RefTarget? {
         let raw = Rx("/+$").replace(path, with: "").components(separatedBy: "/")
+        if raw[0] == "dm" { return privateRoute(Array(raw.dropFirst())) }
         var seg = [String]()
         for x in raw {
             guard let d = x.removingPercentEncoding, !d.isEmpty, d.utf16.count <= 200 else { return nil }
@@ -76,7 +83,11 @@ public enum References {
         let c = at(2), d = at(3)
         if a == "c", b.utf16.count <= 120 {
             guard let c else { return .group(b) }
-            if c == "todo", let d, more.isEmpty, taskRx.test(d) { return .todo(group: b, task: d) }
+            if c == "todo", let d, taskRx.test(d) {
+                if more.isEmpty { return .todo(group: b, task: d) }
+                if more.count == 2, more[0] == "c", hexRx.test(more[1]) { return .comment(group: b, task: d, id: more[1]) }
+                return nil
+            }
             if c == "m" || c == "thread", let d, hexRx.test(d), more.isEmpty || more == ["reply"] { return .message(group: b, link: nil, id: d) }
             if groupPages.contains(c), d == nil || (c == "info" && d == "members" && more.isEmpty) { return .group(b) }
             if c == "t", d != nil, more.isEmpty { return .group(b) }
@@ -94,6 +105,23 @@ public enum References {
         }
         return nil
     }
+
+    /// What follows "#/dm/": m/<id>, todo/<id>, todo/<id>/c/<id>, and the older <conv>/todos/<id>.
+    private static func privateRoute(_ s: [String]) -> RefTarget? {
+        guard s.count >= 2 else { return nil }
+        if s.count == 2, hexRx.test(s[1]) {
+            if s[0] == "m" { return .dmMessage(s[1]) }
+            if s[0] == "todo" { return .dmTodo(task: s[1], comment: nil) }
+        }
+        if s.count == 4, s[0] == "todo", s[2] == "c", hexRx.test(s[1]), hexRx.test(s[3]) { return .dmTodo(task: s[1], comment: s[3]) }
+        if s.count == 3, !s[0].isEmpty, s[1] == "todos", hexRx.test(s[2]) { return .dmTodo(task: s[2], comment: nil) }
+        return nil
+    }
+
+    /// A private link's name, whatever it points to, for anybody who can't open it.
+    public static let privateWord = "a link into a private conversation"
+    /// The same words for everybody (CH-135).
+    public static let privateMissing = "This link opens only for the people in that conversation. If you are one of them, the message may not have reached this device yet."
 
     /// What TOKEN (an address, or `nostr:naddr1…`) points to; nil when it isn't a reference: it
     /// stays as written.
@@ -161,7 +189,9 @@ public enum References {
         case .group(let id): return "group:" + id
         case .event(let link, let coord): return "event:" + (coord ?? link ?? "")
         case .proposal(let coord): return "proposal:" + coord
-        case .todo(let g, let task): return "todo:\(g)/\(task)"
+        case .todo(let g, let task), .comment(let g, let task, _): return "todo:\(g)/\(task)"
+        case .dmMessage(let id): return "dm_message:" + id
+        case .dmTodo(let task, _): return "dm_todo:" + task
         case .message(_, _, let id): return "message:" + id
         case .person(let pk): return "person:" + pk
         case .drop(let token): return "drop:" + token
@@ -179,7 +209,8 @@ public enum References {
             return "#channel"
         case .event: return "an event"
         case .proposal: return "a proposal"
-        case .todo: return "a to-do"
+        case .todo, .comment: return "a to-do"
+        case .dmMessage, .dmTodo: return privateWord
         case .message: return "a message"
         case .person: return "someone"
         case .drop: return "a drop box"
@@ -240,6 +271,10 @@ public enum RefOpen: Hashable, Sendable {
     /// A message of a channel: the channel scrolled to it (or its thread).
     case message(group: String, id: String)
     case todo(group: String, task: String)
+    /// A to-do scrolled to one of its comments.
+    case comment(group: String, task: String, id: String)
+    case dmMessage(String)
+    case dmTodo(task: String, comment: String?)
     case person(String)
     /// A page outside the app (a drop box).
     case url(String)
@@ -301,6 +336,13 @@ public extension Derive {
             guard let t = tasksWithMoved(gid).first(where: { $0.id == task }) else { return RefShown(kind: .unknown, name: "To-do", title: "To-do", line: "") }
             return RefShown(kind: .todo, name: (t.done ? "☑ " : "☐ ") + t.title, title: t.title, line: "To-do in " + g.label + " · " + todoState(t, in: gid),
                             open: .todo(group: gid, task: task), done: t.done)
+        case .comment(let gid, let task, let id):
+            var s = refShown(.todo(group: gid, task: task))
+            if s.open != nil { s.open = .comment(group: gid, task: task, id: id) }
+            return s
+        case .dmMessage, .dmTodo:
+            // whether this device holds it is the messages' to say (`DirectMessages.refShown`)
+            return RefShown(kind: .locked, name: References.privateWord, title: "A link into a private conversation", line: References.privateMissing)
         case .message(let group, let link, let id):
             let ev = link.flatMap { eventByLink($0) }
             let gid = group ?? ev?.groupId

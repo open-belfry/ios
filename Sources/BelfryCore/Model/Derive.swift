@@ -433,7 +433,7 @@ public struct CardState: Hashable, Sendable {
     }
 }
 
-public struct TaskComment: Hashable, Sendable {
+public struct TaskComment: Hashable, Sendable, Identifiable {
     public let author: String
     public let text: String
     public let at: Int
@@ -441,6 +441,8 @@ public struct TaskComment: Hashable, Sendable {
     public var media: [Media] = []
     /// A conversation's comment: its encrypted files (CH-111), opened as that conversation's message files.
     public var files: [DmFile] = []
+    /// Its 2103's id (a private one: the rumor's).
+    public var id = ""
 }
 
 public struct TodoTask: Hashable, Sendable, Identifiable {
@@ -1929,7 +1931,7 @@ public final class Derive {
                 }
                 if e.kind == 2103 {
                     let c = Derive.parseMedia(e)
-                    t.comments.append(TaskComment(author: e.pubkey, text: c.text.sliceUnits(2000), at: e.createdAt, media: c.media))
+                    t.comments.append(TaskComment(author: e.pubkey, text: c.text.sliceUnits(2000), at: e.createdAt, media: c.media, id: e.id))
                 }
                 let action = e.tag("action") ?? ""
                 // CH-118 (SPEC 19.84, vectors/todo-everybody.json): `each` and no `p` at all
@@ -2117,12 +2119,12 @@ public final class Derive {
 
     /// A to-do in one line, for its preview (CH-136): who is on it and whether it is started,
     /// paused or done.
-    public func todoState(_ t: TodoTask, in groupId: String, now: Int = .now) -> String {
+    public func todoState(_ t: TodoTask, in groupId: String, now: Int = .now, working: Bool? = nil) -> String {
         if t.everybody { return everybodyWords(t, in: groupId) }
         guard let a = t.assignee else { return t.done ? "Done" : "Nobody on it yet" }
         if t.done { return "Done · " + (a == me ? "you" : displayName(a)) }
         let who = a == me ? "You are on it" : displayName(a) + " is on it"
-        return who + (t.idle ? " · paused" : t.isWorking(now: now) ? " · started" : "")
+        return who + (t.idle ? " · paused" : (working ?? t.isWorking(now: now)) ? " · started" : "")
     }
 
     // ---- drop box links -------------------------------------------------------------------------

@@ -124,9 +124,33 @@ enum RefLink {
     static func todo(_ group: String, _ task: String) -> URL? {
         URL(string: "belfry-todo://open/" + MailThreads.encodeURIComponent(group) + "/" + MailThreads.encodeURIComponent(task))
     }
+    static func comment(_ group: String, _ task: String, _ id: String) -> URL? { todo(group, task)?.appendingPathComponent(id) }
+    static func dmMessage(_ id: String) -> URL? { URL(string: "belfry-private://open/m/" + id) }
+    static func dmTodo(_ task: String, _ comment: String?) -> URL? { URL(string: "belfry-private://open/todo/" + task + (comment.map { "/" + $0 } ?? "")) }
 }
 
 extension AppModel {
+    /// How a reference reads here: a private conversation's by the messages this phone holds.
+    func refShown(_ t: RefTarget) -> RefShown { dms?.refShown(t, derive) ?? derive.refShown(t) }
+
+    /// Opens a private link (CH-135); one not found says so, the same to everybody.
+    private func openPrivate(_ o: RefOpen) {
+        switch o {
+        case .dmMessage(let id):
+            guard let d = dms?.message(id) else { break }
+            dmFocus = id
+            pushOpen = PushOpen(channel: nil, message: nil, conv: d.conv)
+            return
+        case .dmTodo(let task, let comment):
+            guard let x = dms?.todo(task) else { break }
+            if Notes.isNotes(x.conv, me: me) { pushOpen = PushOpen(channel: nil, message: nil, conv: x.conv) }
+            else { openTodo = TodoKey(group: AppModel.convPlace(x.conv), task: task, comment: comment) }
+            return
+        default: break
+        }
+        showToast(References.privateMissing)
+    }
+
     /// Opens what a reference points to; false for a page outside the app (a drop box).
     @discardableResult
     func open(_ o: RefOpen, openChannel: (String, String?) -> Void) -> Bool {
@@ -135,6 +159,8 @@ extension AppModel {
         case .event(let coord): openEvent = coord
         case .message(let g, let id): openChannel(g, id)
         case .todo(let g, let task): openTodo = TodoKey(group: g, task: task)
+        case .comment(let g, let task, let id): openTodo = TodoKey(group: g, task: task, comment: id)
+        case .dmMessage, .dmTodo: openPrivate(o)
         case .person(let pk): openProfile = pk
         case .url: return false
         }
@@ -146,10 +172,23 @@ extension AppModel {
     func openRef(_ url: URL, openChannel: (String, String?) -> Void) -> Bool {
         if url.scheme == "belfry-message" || url.scheme == "belfry-todo" {
             let p = url.pathComponents
+            if url.scheme == "belfry-todo", p.count == 4 { return open(.comment(group: p[1], task: p[2], id: p[3]), openChannel: openChannel) }
             guard p.count == 3 else { return false }
             return open(url.scheme == "belfry-todo" ? .todo(group: p[1], task: p[2]) : .message(group: p[1], id: p[2]), openChannel: openChannel)
         }
-        guard url.scheme == "https", let t = References.target(url.absoluteString, domain: config.domain), let o = derive.refShown(t).open else { return false }
+        if url.scheme == "belfry-private" {
+            let p = url.pathComponents
+            guard p.count >= 3 else { return false }
+            return open(p[1] == "m" ? .dmMessage(p[2]) : .dmTodo(task: p[2], comment: p.count > 3 ? p[3] : nil), openChannel: openChannel)
+        }
+        guard url.scheme == "https", let t = References.target(url.absoluteString, domain: config.domain) else { return false }
+        // a private link behind words: here or not, it never leaves for the browser
+        switch t {
+        case .dmMessage(let id): return open(.dmMessage(id), openChannel: openChannel)
+        case .dmTodo(let task, let comment): return open(.dmTodo(task: task, comment: comment), openChannel: openChannel)
+        default: break
+        }
+        guard let o = derive.refShown(t).open else { return false }
         return open(o, openChannel: openChannel)
     }
 }
@@ -169,7 +208,7 @@ struct RefBox: View {
 
     var body: some View {
         let d = model.derive
-        let s = d.refShown(target)
+        let s = model.refShown(target)
         if let ev = s.event {
             // the message's own event card is already there for an event link
             let dup = shownEvents.contains { r in
@@ -221,7 +260,7 @@ struct RefBox: View {
         let what: (group: String, id: String)
         switch target {
         case .message(let g?, _, let id): what = (g, id)
-        case .todo(let g, let id): what = (g, id)
+        case .todo(let g, let id), .comment(let g, let id, _): what = (g, id)
         default: return
         }
         while !Task.isCancelled, model.engine?.localOnly == false, model.derive.refShown(target).kind == .unknown {

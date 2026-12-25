@@ -573,6 +573,36 @@ public final class DirectMessages: @unchecked Sendable {
     /// The conversation a kept to-do rumor belongs to.
     private func todoConv(_ r: NostrEvent) -> String { MailThreads.nostrConv(author: r.pubkey, pTags: ConvTodos.people(of: r), me: me) }
 
+    /// The message a private link names, when this device holds it (never an e-mail or one from outside).
+    public func message(_ rid: String) -> Dm? {
+        guard let d = lock.withLock({ items[rid] }), d.kind == 14 || d.kind == DmFiles.kind, !Outside.isOutside(d.conv) else { return nil }
+        return d
+    }
+
+    /// The conversation of the to-do a private link names, and the to-do.
+    public func todo(_ task: String) -> (conv: String, todo: TodoTask)? {
+        guard let r = lock.withLock({ personal[task] }).flatMap(NostrEvent.from(json:)), r.kind == ConvTodos.todo else { return nil }
+        let conv = todoConv(r)
+        return todos(conv).first { $0.id == task }.map { (conv, $0) }
+    }
+
+    /// A private link as this device can show it: who wrote it or what the to-do is, never the
+    /// message's words; what isn't here reads the same for everybody (CH-135).
+    public func refShown(_ t: RefTarget, _ d: Derive) -> RefShown {
+        switch t {
+        case .dmMessage(let id):
+            guard let m = message(id) else { break }
+            let who = m.from == me ? "you" : d.displayName(m.from)
+            return RefShown(kind: .message, name: "a message from " + who, title: d.displayName(m.from), line: "Message in a private conversation", open: .dmMessage(id), face: m.from)
+        case .dmTodo(let task, let comment):
+            guard let x = todo(task)?.todo else { break }
+            return RefShown(kind: .todo, name: (x.done ? "☑ " : "☐ ") + x.title, title: x.title,
+                            line: "To-do in a private conversation · " + d.todoState(x, in: "", working: x.claimed), open: .dmTodo(task: task, comment: comment), done: x.done)
+        default: break
+        }
+        return d.refShown(t)
+    }
+
     /// Conversation CONV's to-dos, in the order they were made (done ones included).
     public func todos(_ conv: String) -> [TodoTask] {
         let (rumors, pending) = lock.withLock { (personal.values.compactMap(NostrEvent.from(json:)), personalPending) }
@@ -977,17 +1007,30 @@ public final class DirectMessages: @unchecked Sendable {
     public func react(_ emoji: String, on d: Dm) async throws {
         try engine.guestMode.check()
         guard d.kind == 14 || d.kind == DmFiles.kind, d.pending != true, !Outside.isOutside(d.conv) else { return }
-        let others = MailThreads.peers(d.conv).filter { $0 != me }
+        try await react(emoji, target: d.rid, author: d.from, kind: d.kind, conv: d.conv)
+    }
+
+    /// CH-134: the same on a comment of a private conversation's to-do (`k` "2103"); like the
+    /// to-do itself, only encrypted (format 3).
+    public func react(_ emoji: String, onComment c: TaskComment, conv: String) async throws {
+        try engine.guestMode.check()
+        guard isHex64(c.id), !MailThreads.isMail(conv), !Outside.isOutside(conv), lock.withLock({ !personalPending.contains(c.id) }) else { return }
+        if !engine.localOnly { guard let enc, await enc.sendFormat() == 3 else { throw EncEngine.Held.format } }
+        try await react(emoji, target: c.id, author: c.author, kind: ConvTodos.comment, conv: conv)
+    }
+
+    private func react(_ emoji: String, target: String, author: String, kind: Int, conv: String) async throws {
+        let others = MailThreads.peers(conv).filter { $0 != me }
         // (in Notes there is nobody else: the reaction goes to me alone)
-        guard !others.isEmpty || Notes.isNotes(d.conv, me: me), others.allSatisfy(isHex64) else { return }
+        guard !others.isEmpty || Notes.isNotes(conv, me: me), others.allSatisfy(isHex64) else { return }
         lock.lock()
-        let mine = reactions.mine(d.rid, emoji: emoji, viewer: me)
+        let mine = reactions.mine(target, emoji: emoji, viewer: me)
         lock.unlock()
         let rumor: NostrEvent
         if let mine {
             rumor = GiftWrap.rumor(kind: 5, pubkey: me, tags: DmReactions.removeTags(reaction: mine, participants: others + [me], me: me), content: "")
         } else {
-            rumor = GiftWrap.rumor(kind: 7, pubkey: me, tags: DmReactions.addTags(message: d.rid, author: d.from, participants: others + [me], me: me, kind: d.kind), content: emoji)
+            rumor = GiftWrap.rumor(kind: 7, pubkey: me, tags: DmReactions.addTags(message: target, author: author, participants: others + [me], me: me, kind: kind), content: emoji)
         }
         // immediate optimistic UI: apply locally first, roll back only if security/format gates refuse
         lock.lock()
@@ -996,7 +1039,7 @@ public final class DirectMessages: @unchecked Sendable {
         lock.unlock()
         save()
         do {
-            try await deliver(rumor, to: others, conv: d.conv)
+            try await deliver(rumor, to: others, conv: conv)
         } catch {
             lock.lock(); reactions = prev; lock.unlock()
             save()

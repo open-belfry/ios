@@ -3324,6 +3324,14 @@ Today: the first row of Your to-dos is always an empty one, written in place (Re
 
 `Derive.townFeed(channels, limit)`: the newest messages of the town's channels, oldest first; e-mails, joins and activity lines stay in their channel. `Derive.townMark`: a channel is read only up to the newest of its messages that stood on show for a second (half of it; a fifth of a long one), with the app in front and the feed still. Never past a message that names me and was not on show. Tests `TownFeedTests`.
 
+### 19.104 Links to anything, and reactions on comments (CH-134, CH-135, 2026-12-25)
+
+- A comment on a to-do: `#/c/<channel>/todo/<id>/c/<comment id>`, opens the to-do at it, else the to-do. In a private conversation, by the inner event's id: `#/dm/m/<id>`, `#/dm/todo/<id>`, `#/dm/todo/<id>/c/<id>`; `#/dm/<conv>/todos/<id>` is still read, never written (it names the people). `vectors/references.json`, cases from "a comment on a to-do" on.
+- Copy link is in the menu of a private message, a private to-do (⋯) and a comment (held). Not on e-mails or messages with somebody outside.
+- A box or name of a private link shows who wrote it or the to-do's title and state, never a message's words. What isn't on this phone reads "a link into a private conversation" and the one sentence of CH-135, the same for a message and a to-do; such a link never opens the browser.
+- A comment on a private to-do is held for reactions: kind 7 rumor, `k` "2103", format 3 only. Personal to-dos in Notes have neither yet; files sent in a conversation have no Copy link yet.
+- Test `testPrivateLinksAndCommentReactions`.
+
 ### 19.103 The bar's order, and a to-do's preview (UI-118, CH-136, Xavier, 2026-12-25)
 
 - The bar: Today, Calendar, Contacts, Messages, Town.

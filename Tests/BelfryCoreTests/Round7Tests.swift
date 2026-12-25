@@ -475,7 +475,11 @@ final class ReferencesTests: XCTestCase {
             case "group": return .group(o["id"] as? String ?? "")
             case "event": return .event(link: o["link"] as? String, coord: o["coord"] as? String)
             case "proposal": return .proposal(o["coord"] as? String ?? "")
-            case "todo": return .todo(group: o["group"] as? String ?? "", task: o["task"] as? String ?? "")
+            case "todo":
+                if let c = o["comment"] as? String { return .comment(group: o["group"] as? String ?? "", task: o["task"] as? String ?? "", id: c) }
+                return .todo(group: o["group"] as? String ?? "", task: o["task"] as? String ?? "")
+            case "dm_message": return .dmMessage(o["id"] as? String ?? "")
+            case "dm_todo": return .dmTodo(task: o["task"] as? String ?? "", comment: o["comment"] as? String)
             case "message": return .message(group: o["group"] as? String, link: o["link"] as? String, id: o["id"] as? String ?? "")
             case "person": return .person(o["pubkey"] as? String ?? "")
             case "drop": return .drop(o["token"] as? String ?? "")
@@ -483,7 +487,7 @@ final class ReferencesTests: XCTestCase {
             }
         }
         let cases = v.list("cases")
-        XCTAssertEqual(cases.count, 43)
+        XCTAssertEqual(cases.count, 54)
         let known = v.dict("known")
         for c in cases {
             let want: [RefPart] = try (c["parts"] as? [[String: Any]] ?? []).map { p in

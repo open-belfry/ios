@@ -221,6 +221,45 @@ final class FundamentalsTests: XCTestCase {
         XCTAssertEqual(Set(down.outboxItems().compactMap(\.wrapTo)), Set([ana.pubkey, me.pubkey]))
     }
 
+    /// CH-134, CH-135: a comment on a private to-do is reacted to (k 2103), and a private link reads
+    /// by what this device holds: never the message's words, and the same sentence for what isn't here.
+    func testPrivateLinksAndCommentReactions() async throws {
+        let (db, _) = try tempDB("private-links")
+        let me = try LocalSigner(secret: Keys.generateSecret()), ana = try LocalSigner(secret: Keys.generateSecret())
+        let e = SyncEngine(config: .defaults(domain: "example.org"), db: db, signer: me, localOnly: true,
+                           attachmentsDir: URL(fileURLWithPath: NSTemporaryDirectory()))
+        let dms = DirectMessages(engine: e), conv = "n:" + ana.pubkey, d = Derive(events: [], context: WorldContext(me: me.pubkey, domain: "example.org"))
+        try await dms.demoDM(from: ana, text: "The secret word", at: Int.now - 10)
+        await dms.process()
+        let msg = try XCTUnwrap(dms.thread(conv).first)
+        let shown = dms.refShown(.dmMessage(msg.rid), d)
+        XCTAssertEqual(shown.open, .dmMessage(msg.rid))
+        XCTAssertFalse([shown.name, shown.title, shown.line, shown.about].contains { $0.contains("secret") }, "a link's box shows a private message's words")
+        XCTAssertEqual(References.target(d.privateMessageURL(msg.rid), domain: "example.org"), .dmMessage(msg.rid))
+        XCTAssertFalse(d.privateMessageURL(msg.rid).contains(ana.pubkey), "the link names who the conversation is with")
+
+        let people = dms.todoPeople(conv)
+        let made = ConvTodos.create(title: "Bring the ladder", people: people, me: me.pubkey, at: Int.now - 5)
+        try await dms.sendTodo(made, conv: conv)
+        try await dms.sendTodo(ConvTodos.remark(made.id, text: "By eight", people: people, me: me.pubkey, at: Int.now - 4), conv: conv)
+        let c = try XCTUnwrap(dms.todo(made.id)?.todo.comments.first)
+        XCTAssertEqual(dms.todo(made.id)?.conv, conv)
+        XCTAssertEqual(References.target(d.privateTodoURL(made.id, comment: c.id), domain: "example.org"), .dmTodo(task: made.id, comment: c.id))
+        XCTAssertEqual(dms.refShown(.dmTodo(task: made.id, comment: c.id), d).line, "To-do in a private conversation · Nobody on it yet")
+        try await dms.react("🔥", onComment: c, conv: conv)
+        XCTAssertEqual(dms.chips(c.id).map(\.emoji), ["🔥"])
+        try await dms.react("🔥", onComment: c, conv: conv)
+        XCTAssertEqual(dms.chips(c.id), [], "a second tap takes it back")
+        XCTAssertTrue(DmReactions.addTags(message: c.id, author: c.author, participants: people, me: me.pubkey, kind: ConvTodos.comment).contains(["k", "2103"]))
+
+        // not here: a message and a to-do read exactly the same
+        let no = String(repeating: "7", count: 64)
+        let a = dms.refShown(.dmMessage(no), d), b = dms.refShown(.dmTodo(task: no, comment: nil), d)
+        XCTAssertEqual(a, b)
+        XCTAssertEqual(a.line, References.privateMissing)
+        XCTAssertNil(a.open)
+    }
+
     func testProfileAvatarAttachmentUpdatesPictureField() async throws {
         let (db, _) = try tempDB("avatar")
         let me = try LocalSigner(secret: Keys.generateSecret())

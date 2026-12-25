@@ -246,7 +246,7 @@ extension AppModel {
     }
 }
 
-struct PushOpen: Equatable { let channel: String?; let message: String?; var thread: String? = nil; var dmFrom: String? = nil }
+struct PushOpen: Equatable { let channel: String?; let message: String?; var thread: String? = nil; var dmFrom: String? = nil; var conv: String? = nil }
 
 /// "Get notified": shown once in a channel, until answered.
 struct PushOffer: View {

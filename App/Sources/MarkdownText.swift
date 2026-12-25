@@ -119,7 +119,7 @@ struct MarkdownText: View {
     /// A reference inside the text: its name, tappable when it can be opened; grey words when it
     /// isn't here yet, can't be opened or is deleted. Never an id or a slug.
     func refName(_ t: RefTarget) -> AttributedString {
-        let s = model.derive.refShown(t)
+        let s = model.refShown(t)
         var a = AttributedString(s.name)
         switch s.open {
         case .channel(let id)?:
@@ -137,6 +137,18 @@ struct MarkdownText: View {
         case .todo(let g, let task)?:
             a.foregroundColor = .brand
             a.link = RefLink.todo(g, task)
+            return adding(.stronglyEmphasized, a)
+        case .comment(let g, let task, let id)?:
+            a.foregroundColor = .brand
+            a.link = RefLink.comment(g, task, id)
+            return adding(.stronglyEmphasized, a)
+        case .dmMessage(let id)?:
+            a.foregroundColor = .brand
+            a.link = RefLink.dmMessage(id)
+            return adding(.stronglyEmphasized, a)
+        case .dmTodo(let task, let comment)?:
+            a.foregroundColor = .brand
+            a.link = RefLink.dmTodo(task, comment)
             return adding(.stronglyEmphasized, a)
         case .person(let pk)?:
             a.foregroundColor = .brand

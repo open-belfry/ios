@@ -315,8 +315,7 @@ struct RootView: View {
         if let id = p.channel {
             if let root = p.thread { model.openThread = ThreadRoute(group: id, root: root) }
             showPlace(id, p.message)
-        } else if let from = p.dmFrom {
-            let conv = MailThreads.nostrConv(author: from, pTags: [], me: model.me)
+        } else if let conv = p.conv ?? p.dmFrom.map({ MailThreads.nostrConv(author: $0, pTags: [], me: model.me) }) {
             if phone {
                 var np = NavigationPath()
                 np.append(ConvRoute(conv: conv))

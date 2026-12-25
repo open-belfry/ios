@@ -1,5 +1,5 @@
 {
- "about": "References in a message (SPEC 19.44): any address of this belfry's chat, https://chat.<domain>/#/… or https://<domain>/chat/#/… (segments percent-encoded or not): #/c/<id> and its pages (/group, /info, /about, /members, /photos, /files, /todos, /log, /events, /t/<topic>) = group; #/c/<id>/todo/<task> = todo {group, task}; #/c/<id>/m/<event> and #/c/<id>/thread/<event> (64 hex) = message {group, id}; #/cal/<31922|31923 coord> = event {coord}; #/events/<link> = event {link}; #/events/<link>/m/<event> = message {link, id}; #/u/<npub or hex> = person {pubkey}; the drop box links https://<domain>/drop/<token> = drop {token}; other routes (the app's places, a ticket) stay links, its event pages https://chat.<domain>/events/<link> and https://<domain>/events/<slug-or-d> (not /t/<code>), and nostr:naddr1… of kind 39000 (group id), 31922/31923 (event coord), 30023 (proposal coord). parts: {text}, {ref} = shown inside the text as its name, {box} = the last reference when the text, trimmed of trailing white space, ends with it: taken out (with the white space before it) and shown as a preview box under the text; a text that is only a reference = the box alone. A group is typed when shown (channel, group, an event's chat = its event, prop-… = its proposal). Anything else stays as written. plain: the text as one line of plain text (the channel list, notifications, the pinned line, reply quotes, search results, the DM list): a nostr:npub as \"@…\"; each reference, inside or at the end, as the name of the thing when it is known on the device (`known`, by refKey: group:<id>, event:<coord or link>, proposal:<coord>, todo:<group>/<task>, message:<id>, person:<pubkey>, drop:<token>; the names: a channel or group \"#<name>\", an event or proposal its title, a to-do \"☐ <title>\" (done: \"☑ <title>\"), a message \"a message from <name>\", a person \"@<name>\", a drop box \"the drop box of #<channel>\"; locked: \"a members-only channel\", \"a closed group\", …; deleted: \"a deleted <kind>\", \"an ended drop box\"), else its generic word, never the address: \"#channel\", \"#group\", \"an event\", \"a proposal\", \"a to-do\", \"a message\", \"someone\", \"a drop box\" (an event's chat id ev-/ws- = \"an event\", prop- = \"a proposal\"). A box at the end follows the text after one space.",
+ "about": "References in a message (SPEC 19.44): any address of this belfry's chat, https://chat.<domain>/#/… or https://<domain>/chat/#/… (segments percent-encoded or not): #/c/<id> and its pages (/group, /info, /about, /members, /photos, /files, /todos, /log, /events, /t/<topic>) = group; #/c/<id>/todo/<task> = todo {group, task}; #/c/<id>/m/<event> and #/c/<id>/thread/<event> (64 hex) = message {group, id}; #/cal/<31922|31923 coord> = event {coord}; #/events/<link> = event {link}; #/events/<link>/m/<event> = message {link, id}; #/u/<npub or hex> = person {pubkey}; the drop box links https://<domain>/drop/<token> = drop {token}; other routes (the app's places, a ticket) stay links, its event pages https://chat.<domain>/events/<link> and https://<domain>/events/<slug-or-d> (not /t/<code>), and nostr:naddr1… of kind 39000 (group id), 31922/31923 (event coord), 30023 (proposal coord). parts: {text}, {ref} = shown inside the text as its name, {box} = the last reference when the text, trimmed of trailing white space, ends with it: taken out (with the white space before it) and shown as a preview box under the text; a text that is only a reference = the box alone. A group is typed when shown (channel, group, an event's chat = its event, prop-… = its proposal). Anything else stays as written. plain: the text as one line of plain text (the channel list, notifications, the pinned line, reply quotes, search results, the DM list): a nostr:npub as \"@…\"; each reference, inside or at the end, as the name of the thing when it is known on the device (`known`, by refKey: group:<id>, event:<coord or link>, proposal:<coord>, todo:<group>/<task>, message:<id>, person:<pubkey>, drop:<token>; the names: a channel or group \"#<name>\", an event or proposal its title, a to-do \"☐ <title>\" (done: \"☑ <title>\"), a message \"a message from <name>\", a person \"@<name>\", a drop box \"the drop box of #<channel>\"; locked: \"a members-only channel\", \"a closed group\", …; deleted: \"a deleted <kind>\", \"an ended drop box\"), else its generic word, never the address: \"#channel\", \"#group\", \"an event\", \"a proposal\", \"a to-do\", \"a message\", \"someone\", \"a drop box\" (an event's chat id ev-/ws- = \"an event\", prop- = \"a proposal\"). A box at the end follows the text after one space. CH-135 (the lead, 2026-12-25; cases by belfry-ios): #/c/<id>/todo/<task>/c/<comment> (the comment 64 hex) = todo {group, task, comment}, known by its to-do's key; the comment not found: the to-do. In a private conversation: #/dm/m/<rumor id> = dm_message {id}; #/dm/todo/<rumor id> = dm_todo {task}; #/dm/todo/<rumor id>/c/<rumor id> = dm_todo {task, comment}; the older #/dm/<conv>/todos/<rumor id> = dm_todo {task} (still read, never written). Ids are 64 lower-case hex. Their generic word, whatever it points to: \"a link into a private conversation\". Opened and not found on this device: \"This link opens only for the people in that conversation. If you are one of them, the message may not have reached this device yet.\"",
  "generated_by": "tools/vectors/references.mjs (nostr-tools from village-app); forms added 2026-11-20 by belfry-webapp (chat tools/vectors/check.mjs)",
  "domain": "riverside.example",
  "cases": [
@@ -661,6 +661,169 @@
     }
    ],
    "plain": "Talk in an event then"
+  },
+  {
+   "name": "a comment on a to-do",
+   "text": "Look https://chat.riverside.example/#/c/garden/todo/k3j9x2/c/abababababababababababababababababababababababababababababababab",
+   "parts": [
+    {
+     "text": "Look"
+    },
+    {
+     "box": {
+      "type": "todo",
+      "group": "garden",
+      "task": "k3j9x2",
+      "comment": "abababababababababababababababababababababababababababababababab"
+     }
+    }
+   ],
+   "plain": "Look ☐ Print the posters"
+  },
+  {
+   "name": "a comment on a to-do inside the text",
+   "text": "See https://chat.riverside.example/#/c/garden/todo/k3j9x2/c/abababababababababababababababababababababababababababababababab, please",
+   "parts": [
+    {
+     "text": "See "
+    },
+    {
+     "ref": {
+      "type": "todo",
+      "group": "garden",
+      "task": "k3j9x2",
+      "comment": "abababababababababababababababababababababababababababababababab"
+     }
+    },
+    {
+     "text": ", please"
+    }
+   ],
+   "plain": "See ☐ Print the posters, please"
+  },
+  {
+   "name": "a comment id that isn't one stays a link",
+   "text": "https://chat.riverside.example/#/c/garden/todo/k3j9x2/c/abc",
+   "parts": [
+    {
+     "text": "https://chat.riverside.example/#/c/garden/todo/k3j9x2/c/abc"
+    }
+   ],
+   "plain": "https://chat.riverside.example/#/c/garden/todo/k3j9x2/c/abc"
+  },
+  {
+   "name": "a message of a private conversation",
+   "text": "Look https://chat.riverside.example/#/dm/m/cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd",
+   "parts": [
+    {
+     "text": "Look"
+    },
+    {
+     "box": {
+      "type": "dm_message",
+      "id": "cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd"
+     }
+    }
+   ],
+   "plain": "Look a link into a private conversation"
+  },
+  {
+   "name": "a message of a private conversation inside the text",
+   "text": "As said in https://chat.riverside.example/#/dm/m/cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd, yes",
+   "parts": [
+    {
+     "text": "As said in "
+    },
+    {
+     "ref": {
+      "type": "dm_message",
+      "id": "cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd"
+     }
+    },
+    {
+     "text": ", yes"
+    }
+   ],
+   "plain": "As said in a link into a private conversation, yes"
+  },
+  {
+   "name": "a to-do of a private conversation",
+   "text": "Look https://chat.riverside.example/#/dm/todo/efefefefefefefefefefefefefefefefefefefefefefefefefefefefefefefef",
+   "parts": [
+    {
+     "text": "Look"
+    },
+    {
+     "box": {
+      "type": "dm_todo",
+      "task": "efefefefefefefefefefefefefefefefefefefefefefefefefefefefefefefef"
+     }
+    }
+   ],
+   "plain": "Look a link into a private conversation"
+  },
+  {
+   "name": "a comment on a private conversation's to-do",
+   "text": "Look https://chat.riverside.example/#/dm/todo/efefefefefefefefefefefefefefefefefefefefefefefefefefefefefefefef/c/abababababababababababababababababababababababababababababababab",
+   "parts": [
+    {
+     "text": "Look"
+    },
+    {
+     "box": {
+      "type": "dm_todo",
+      "task": "efefefefefefefefefefefefefefefefefefefefefefefefefefefefefefefef",
+      "comment": "abababababababababababababababababababababababababababababababab"
+     }
+    }
+   ],
+   "plain": "Look a link into a private conversation"
+  },
+  {
+   "name": "a private to-do's link as it was written before (it names the conversation)",
+   "text": "Look https://chat.riverside.example/#/dm/n%3Aa2aaecacffe6376d9826d889e5e2985381edab77924eeec51b8e2c25373a5d27/todos/efefefefefefefefefefefefefefefefefefefefefefefefefefefefefefefef",
+   "parts": [
+    {
+     "text": "Look"
+    },
+    {
+     "box": {
+      "type": "dm_todo",
+      "task": "efefefefefefefefefefefefefefefefefefefefefefefefefefefefefefefef"
+     }
+    }
+   ],
+   "plain": "Look a link into a private conversation"
+  },
+  {
+   "name": "a private message id that isn't one stays a link",
+   "text": "https://chat.riverside.example/#/dm/m/abc",
+   "parts": [
+    {
+     "text": "https://chat.riverside.example/#/dm/m/abc"
+    }
+   ],
+   "plain": "https://chat.riverside.example/#/dm/m/abc"
+  },
+  {
+   "name": "more after a private message's id stays a link",
+   "text": "https://chat.riverside.example/#/dm/m/cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd/x",
+   "parts": [
+    {
+     "text": "https://chat.riverside.example/#/dm/m/cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd/x"
+    }
+   ],
+   "plain": "https://chat.riverside.example/#/dm/m/cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd/x"
+  },
+  {
+   "name": "a conversation's own address stays a link",
+   "text": "https://chat.riverside.example/#/dm/n%3Aa2aaecacffe6376d9826d889e5e2985381edab77924eeec51b8e2c25373a5d27",
+   "parts": [
+    {
+     "text": "https://chat.riverside.example/#/dm/n%3Aa2aaecacffe6376d9826d889e5e2985381edab77924eeec51b8e2c25373a5d27"
+    }
+   ],
+   "plain": "https://chat.riverside.example/#/dm/n%3Aa2aaecacffe6376d9826d889e5e2985381edab77924eeec51b8e2c25373a5d27"
   }
  ],
  "known": {

@@ -79,6 +79,14 @@ extension Derive {
     /// The link to a to-do: …/#/c/<channel>/todo/<task id> (SPEC 19.61, vectors/references.json).
     public func todoURL(_ group: String, _ taskId: String) -> String { channelURL(group) + "/todo/" + taskId }
 
+    /// CH-135: a comment on a to-do; a message, a to-do and its comment of a private conversation,
+    /// by the inner event's id alone (the conversation's own address names its people).
+    public func commentURL(_ group: String, _ taskId: String, _ comment: String) -> String { todoURL(group, taskId) + "/c/" + comment }
+    public func privateMessageURL(_ id: String) -> String { "https://chat.\(ctx.domain)/#/dm/m/" + id }
+    public func privateTodoURL(_ task: String, comment: String? = nil) -> String {
+        "https://chat.\(ctx.domain)/#/dm/todo/" + task + (comment.map { "/c/" + $0 } ?? "")
+    }
+
     /// Where a message link leads in a channel this key reads.
     public enum MessagePlace: Equatable, Sendable {
         /// A message of the channel's feed: the channel, scrolled to it.
