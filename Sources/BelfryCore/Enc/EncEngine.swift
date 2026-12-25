@@ -370,20 +370,29 @@ public final class EncEngine: @unchecked Sendable {
         let since = max(0, (engine.db.get("enc-caught-up", as: Int.self) ?? 0) - 3600)
         let started = Int(Date().timeIntervalSince1970), began = EncEngine.clock()
         let ps = lock.withLock { Array(Set([me] + partners + wanted)) }
-        guard let got = await engine.queryPaged(.main, [["kinds": [Enc.list], "authors": [b], "#p": ps]], timeout: 8, maxPages: 1000, total: 60) else { lock.withLock { caughtUpOn = nil }; return }
+        guard let got = await engine.queryPaged(.main, [["kinds": [Enc.list], "authors": [b], "#p": ps]], timeout: 8, maxPages: 1000, total: 60) else { catchUpLater(conn); return }
         _ = engine.add(got)
         lock.withLock { for a in ps { listsRead[a] = (conn, began) } }
         // a long one that breaks off goes on where it was (MSG-115)
         let mine = me
         guard await engine.readStream(.main, "enc", since: since, filters: { [["kinds": [Enc.key, Enc.msg, Enc.pack, Enc.ask, Enc.answer], "#p": [mine], "since": $0]] }) else {
-            // what did come is in the log and used from there; no `onKeys` here: it would ask again at once
-            lock.withLock { caughtUpOn = nil }
+            catchUpLater(conn) // what did come is in the log and used from there
             return
         }
         engine.db.set("enc-caught-up", started)
         takeEnvelopes()
         onKeys?()
         readWanted()
+    }
+
+    /// Not complete: again after a minute on this connection (a new one does its own). Until then CONN
+    /// counts as asked: the pages that did come call `catchUp` again at once, and it went round without a pause.
+    private func catchUpLater(_ conn: Int) {
+        DispatchQueue.global().asyncAfter(deadline: .now() + SyncEngine.catchUpAgain) { [weak self] in
+            guard let self, self.engine.connection(.main) == conn else { return }
+            self.lock.withLock { if self.caughtUpOn == conn { self.caughtUpOn = nil } }
+            Task { await self.catchUp() }
+        }
     }
 
     /// Per private group: its 8571 and 8572 on the groups relay.

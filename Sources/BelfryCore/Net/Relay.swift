@@ -49,6 +49,7 @@ public final class Relay: NSObject, @unchecked Sendable, URLSessionWebSocketDele
     /// Counts the challenges: only the newest one is answered and waited for.
     private var challengeNumber = 0
     private var waitsForChallenge = false
+    private var saidFirst = false
     /// Tests: frames that would go to the socket.
     var testSink: ((String) -> Void)?
 
@@ -76,7 +77,7 @@ public final class Relay: NSObject, @unchecked Sendable, URLSessionWebSocketDele
         cfg.timeoutIntervalForRequest = 86400
         let s = URLSession(configuration: cfg, delegate: self, delegateQueue: nil)
         let t = s.webSocketTask(with: u)
-        lock.lock(); session = s; task = t; opened = false; authEventId = nil; challengedFlag = false; waitsForChallenge = false; signIns = 0; lastHeard = Date(); lock.unlock()
+        lock.lock(); session = s; task = t; opened = false; authEventId = nil; challengedFlag = false; waitsForChallenge = false; saidFirst = false; signIns = 0; lastHeard = Date(); lock.unlock()
         t.resume()
         receive(t)
         let key = UUID().uuidString
@@ -433,7 +434,12 @@ public final class Relay: NSObject, @unchecked Sendable, URLSessionWebSocketDele
     /// The relay refused something with "auth-required": a challenge must come (it may be on its way).
     /// None in time: this socket would stay connected, answer pings and never show anything private.
     private func signInFirst(_ reason: String) {
-        guard reason.hasPrefix("auth-required"), authSigner != nil else { return }
+        guard reason.hasPrefix("auth-required") else { return }
+        lock.lock(); saidFirst = true; lock.unlock()
+        watchForChallenge()
+    }
+    private func watchForChallenge() {
+        guard authSigner != nil else { return }
         lock.lock()
         let watch = !challengedFlag && !waitsForChallenge
         if watch { waitsForChallenge = true }
@@ -450,7 +456,9 @@ public final class Relay: NSObject, @unchecked Sendable, URLSessionWebSocketDele
     }
 
     /// This relay has asked for the sign-in before: a challenge must come on this connection too.
-    func expectChallenge() { signInFirst("auth-required") }
+    func expectChallenge() { watchForChallenge() }
+    /// The relay itself refused something with "auth-required" on this connection.
+    var saidSignInFirst: Bool { lock.lock(); defer { lock.unlock() }; return saidFirst }
     /// Tests: the connection breaks.
     func dropForTest() { dropped(); onDisconnect?() }
 

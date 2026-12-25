@@ -931,9 +931,19 @@ public final class SyncEngine: @unchecked Sendable {
     /// Connections in a row that opened but were never signed in (SPEC 19.106): opening alone does not
     /// start the waits over, signing in does.
     private var unsigned = [Target: Int]()
+    private var silentRelays = [Target: Int]()
     /// Until when the 15 s watchdog leaves such a relay alone.
     private var holdOff = [Target: Date]()
-    func signInLost(_ t: Target) {
+    /// NEVERASKED: the relay neither sent a challenge nor said "auth-required" on that connection. Five
+    /// times in a row: it no longer asks for the sign-in, and is not expected to (its answers count again).
+    func signInLost(_ t: Target, neverAsked: Bool = false) {
+        let forget = lock.withLock { () -> [String]? in
+            silentRelays[t] = neverAsked ? (silentRelays[t] ?? 0) + 1 : 0
+            guard (silentRelays[t] ?? 0) >= 5, asksSignIn.remove(t.rawValue) != nil else { return nil }
+            silentRelays[t] = 0
+            return asksSignIn.sorted()
+        }
+        if let forget { db.set("relay-asks-signin", forget) }
         arrivals.note("\(t.rawValue): not signed in, no answer in \(Int(Relay.signInTimeout))s, reconnecting")
         lock.withLock { unsigned[t, default: 0] += 1 }
     }
@@ -971,7 +981,7 @@ public final class SyncEngine: @unchecked Sendable {
     func signedIn(_ t: Target) {
         let first = lock.withLock { asksSignIn.insert(t.rawValue).inserted ? asksSignIn.sorted() : nil }
         if let first { db.set("relay-asks-signin", first) }
-        lock.withLock { unsigned[t] = nil; holdOff[t] = nil; refused[t] = nil }
+        lock.withLock { unsigned[t] = nil; holdOff[t] = nil; refused[t] = nil; silentRelays[t] = nil }
     }
     /// The watchdog may connect T now.
     func mayConnect(_ t: Target, now: Date = Date()) -> Bool { lock.withLock { holdOff[t].map { $0 <= now } ?? true } }
@@ -1429,7 +1439,7 @@ public final class SyncEngine: @unchecked Sendable {
     /// connection: a reconnect or the next launch asks again from 0 once AUTH succeeds).
     func wireAnswers(_ r: Relay, _ t: Target) {
         r.authSigner = signer
-        r.onSignInLost = { [weak self] in self?.signInLost(t) }
+        r.onSignInLost = { [weak self, weak r] in self?.signInLost(t, neverAsked: r.map { !$0.challenged && !$0.saidSignInFirst } ?? false) }
         r.onSignInRefused = { [weak self, weak r] reason in self?.signInRefused(t, reason, r) }
         r.onSignedIn = { [weak self] in self?.signedIn(t) }
         r.onEvent = { [weak self] _, ev in

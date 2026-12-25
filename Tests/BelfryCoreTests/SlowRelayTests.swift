@@ -169,6 +169,22 @@ final class SlowRelayTests: XCTestCase {
         XCTAssertTrue(e.arrivals.lines().contains { $0.contains("in one second, cut") })
     }
 
+    /// A relay that no longer asks for the sign-in is not dropped for ever: five connections without a word
+    /// about it, and it is not expected any more. One "auth-required" in between starts the count over.
+    func testARelayThatStoppedAskingIsForgotten() throws {
+        let db = try Database.memory()
+        db.set("relay-asks-signin", ["groups", "main"])
+        let e = SyncEngine(config: .defaults(domain: "example.org"), db: db, signer: try LocalSigner(secret: Keys.generateSecret()),
+                           localOnly: true, attachmentsDir: URL(fileURLWithPath: NSTemporaryDirectory()))
+        func kept() -> [String] { db.get("relay-asks-signin", as: [String].self) ?? [] }
+        for _ in 0..<4 { e.signInLost(.main, neverAsked: true) }
+        e.signInLost(.main, neverAsked: false)
+        for _ in 0..<4 { e.signInLost(.main, neverAsked: true) }
+        XCTAssertEqual(kept(), ["groups", "main"])
+        e.signInLost(.main, neverAsked: true)
+        XCTAssertEqual(kept(), ["groups"])
+    }
+
     /// A private group known only after the channels' catch-up has its own mark: read from the beginning,
     /// not from the newest one held.
     func testAPrivateGroupHasItsOwnMark() async throws {
