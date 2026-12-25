@@ -674,10 +674,13 @@ final class MenuShots: XCTestCase {
         // a message opens its thread, and back is All again
         // one in the middle of the screen: the topmost may lie under the bars
         let rows = app.descendants(matching: .any).matching(NSPredicate(format: "identifier == 'message-row' AND label CONTAINS %@", "read it tonight"))
+        sleep(3) // back on All: the feed goes to its end while its rows are measured
         guard let row = hittable(rows, timeout: 10) else { return XCTFail("no message to open") }
-        row.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.75)).tap()
+        waitStill(row)
+        row.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.75)).tap()
         sleep(2)
         shot("57c-town-thread")
+        XCTAssertFalse(any("town-chip-all").exists && any("town-chip-all").isHittable, "a tap on a message opened no thread")
         XCTAssertFalse(any("town-title").exists && any("town-title").isHittable, "a tap on a message opened nothing")
         app.navigationBars.buttons.firstMatch.tap()
         XCTAssertTrue(any("town-title").waitForExistence(timeout: 8), "back did not return to Town")
