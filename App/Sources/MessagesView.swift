@@ -486,6 +486,8 @@ struct ConversationView: View {
     /// A screen of the menu, pushed.
     @State private var place: ConvPlace?
     @State private var todoOpen: ConvTodoRoute?
+    /// The runs of to-do steps opened here (CH-85); they fold again when the conversation is left.
+    @State private var openRuns = Set<String>()
     @State private var addingTodo = false
     @State private var addingFor = ""
 
@@ -567,11 +569,14 @@ struct ConversationView: View {
         let notices = sealed?.notices ?? []
         let steps = convStepRows()
         guard !notices.isEmpty || !todos.isEmpty || !steps.isEmpty else { return out }
-        return (out + notices.map { Row.notice($0) } + todos.map { Row.todo($0) } + steps).sorted { $0.at < $1.at }
+        let all = (out + notices.map { Row.notice($0) } + todos.map { Row.todo($0) } + steps).sorted { $0.at < $1.at }
+        // from four similar steps in a row, with nothing between them, one line (CH-85); NOW stays by itself
+        func one(_ r: Row) -> ConvTodos.Step? { if case .steps(let s, now: false) = r { return s.first }; return nil }
+        return ConvTodos.runs(all, step: one).map { $0.count == 1 ? $0[0] : .steps($0.compactMap(one), now: false) }
     }
 
-    /// CH-103: a card where each to-do was made, a quiet line per step, none folded (the lead,
-    /// 2026-12-16). An agent's claim of a to-do it is still on says NOW.
+    /// CH-103: a card where each to-do was made, a quiet line per step; `rows` folds them from
+    /// four on (CH-85). An agent's claim of a to-do it is still on says NOW.
     private func convStepRows() -> [Row] {
         guard model.convTodosOffered(conv) else { return [] }
         let todos = Dictionary(model.convTodos(conv).map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
@@ -580,8 +585,6 @@ struct ConversationView: View {
         let all = model.convSteps(conv)
         let madeAt = Dictionary(all.filter { $0.verb == "made" }.map { ($0.task, $0) }, uniquingKeysWith: { a, _ in a })
         for s in all {
-            // each step its own line, no folding this round (the lead, 2026-12-16; when it comes:
-            // from four, as CH-85)
             if s.verb == "made" {
                 if let t = todos[s.task] { out.append(.made(s, t)) }
                 continue
@@ -774,9 +777,15 @@ struct ConversationView: View {
             ConvTodoStepLine(conv: conv, steps: [s]) { todoOpen = ConvTodoRoute(id: t.id) }
             ConvTodoCard(conv: conv, t: t) { hideKeyboard(); todoOpen = ConvTodoRoute(id: t.id) }
         case .steps(let st, let now):
-            ConvTodoStepLine(conv: conv, steps: st, now: now) {
-                hideKeyboard()
-                if st.count > 1 { place = .todos } else { todoOpen = ConvTodoRoute(id: st[0].task) }
+            if st.count > 1 {
+                ConvTodoRunLine(steps: st, isOpen: openRuns.contains(st[0].id)) {
+                    withAnimation(.snappy(duration: 0.2)) { if openRuns.remove(st[0].id) == nil { openRuns.insert(st[0].id) } }
+                }
+                if openRuns.contains(st[0].id) {
+                    ForEach(st) { s in ConvTodoStepLine(conv: conv, steps: [s]) { hideKeyboard(); todoOpen = ConvTodoRoute(id: s.task) } }
+                }
+            } else {
+                ConvTodoStepLine(conv: conv, steps: st, now: now) { hideKeyboard(); todoOpen = ConvTodoRoute(id: st[0].task) }
             }
         case .notice(let n):
             // the amber line opens the sheet; every other line the Encryption screen

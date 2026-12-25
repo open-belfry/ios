@@ -45,7 +45,7 @@ final class FundamentalsTests: XCTestCase {
             else { try await Task.sleep(nanoseconds: 20_000_000) }
         }
         r.receiveForTest("[\"OK\",\"\(try XCTUnwrap(authId))\",true,\"\"]")
-        let reqs = frames.all.filter { $0.hasPrefix("[\"REQ\",\"live-main\"") }
+        let reqs = frames.all.filter { $0.hasPrefix("[\"REQ\",\"live-main\"") || $0.hasPrefix("[\"REQ\",\"live-main~") }
         XCTAssertEqual(reqs.count, 2)
         XCTAssertTrue(reqs[1].contains("\(Enc.msg)"), "refilter after AUTH must retain encFilters")
     }

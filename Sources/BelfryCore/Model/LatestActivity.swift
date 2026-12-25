@@ -81,7 +81,10 @@ extension Derive {
         var all = [LatestActivity]()
         func add(_ e: NostrEvent, _ did: LatestActivity.Did, _ h: String?, _ target: String, who: String? = nil, to: String? = nil) {
             guard let h, readable(h) else { return }
-            all.append(LatestActivity(id: e.id, at: e.createdAt, who: who ?? authorOf(e), did: did, group: h, target: target, to: to))
+            let who = who ?? authorOf(e)
+            // about people: what the belfry itself writes (its checks, its notes) is not news (the lead, 2026-12-25)
+            if belfryKeys.contains(who) { return }
+            all.append(LatestActivity(id: e.id, at: e.createdAt, who: who, did: did, group: h, target: target, to: to))
         }
         for e in recent(9) where !e.content.isEmpty { add(e, .posted, e.tag("h"), e.id) }
         for e in recent(1111) where !e.content.isEmpty { add(e, .replied, e.tag("h"), e.id) }

@@ -36,6 +36,15 @@ final class LatestActivityTests: XCTestCase {
         XCTAssertEqual(d.latestActivity(limit: 2, now: now).count, 2)
     }
 
+    func testTheBelfryItselfIsNotNews() {
+        let belfry = String(repeating: "c", count: 64)
+        let said = (0..<8).map { ev(belfry, 1111, now - 100 - $0, [["h", "one"]], "check \($0)") } + [ev(ben, 9, now - 200, [["h", "one"]], "hello")]
+        let g = [ev(relay, 39000, now - 90_000, [["d", "one"], ["name", "one"]]), ev(relay, 39002, now - 90_000, [["d", "one"], ["p", me], ["p", ben], ["p", belfry]])]
+        var ctx = WorldContext(me: me)
+        ctx.belfryKey = belfry
+        XCTAssertEqual(Derive(events: g + said, context: ctx).latestActivity(limit: 10, now: now).map(\.who), [ben])
+    }
+
     func testOnlyWhatICanRead() {
         let d = world([ev(ben, 9, now - 10, [["h", "shut"]], "not for me"), ev(ben, 9, now - 20, [["h", "unknown"]], "no such place"),
                        ev(ben, 9, now - 40 * 86_400, [["h", "one"]], "too long ago")])

@@ -869,6 +869,35 @@ struct ConvTodoCard: View {
     }
 }
 
+/// CH-85: four or more similar steps in a row, as in a channel: a caret at the start opens and folds
+/// the run; it folds again when the conversation is left.
+struct ConvTodoRunLine: View {
+    @EnvironmentObject var model: AppModel
+    let steps: [ConvTodos.Step]
+    let isOpen: Bool
+    let toggle: () -> Void
+
+    var body: some View {
+        let s = steps[0], icon = ConvTodoStepLine.stateIcon(s.verb)
+        let who = s.who == model.me ? "You" : model.derive.isAgent(s.who) ? model.name(s.who) : model.firstName(s.who)
+        Button(action: toggle) {
+            HStack(alignment: .firstTextBaseline, spacing: 6) {
+                Image(systemName: "chevron.right").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+                    .rotationEffect(.degrees(isOpen ? 90 : 0))
+                Image(systemName: icon.0).font(.footnote).foregroundStyle(icon.1).accessibilityHidden(true)
+                (Text(who).fontWeight(.semibold).foregroundStyle(.primary) + Text(" " + ConvTodos.runWords(s.verb, steps.count)))
+                    .font(.footnote).foregroundStyle(.secondary).multilineTextAlignment(.leading)
+                Spacer(minLength: 8)
+                Text(ConvTodoWords.clock(steps.last?.at)).font(.caption2).foregroundStyle(.tertiary)
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityHint(isOpen ? "Folds these lines" : "Shows the lines")
+        .accessibilityIdentifier("dm-todo-run")
+    }
+}
+
 /// A quiet line for a step: "Lina is on Book the hall", "Lina marked Print the poster done",
 /// "Minutes helper made 5 to-dos ›" (several made in a row by one person, folded).
 struct ConvTodoStepLine: View {
@@ -884,7 +913,7 @@ struct ConvTodoStepLine: View {
             HStack(alignment: .firstTextBaseline, spacing: 6) {
                 // channels/activity-folded (belfry-canvas, Messages v1797452782-1943): the to-do's state
                 // in front, no chevron: an empty ring (made, open), a green tick (done), orange (is on)
-                let icon = stateIcon(steps.count > 1 ? "made" : s.verb)
+                let icon = ConvTodoStepLine.stateIcon(s.verb)
                 Image(systemName: icon.0).font(.footnote).foregroundStyle(icon.1)
                     .accessibilityHidden(true)
                 Text(words(s)).font(.footnote).foregroundStyle(.secondary).multilineTextAlignment(.leading)
@@ -901,7 +930,7 @@ struct ConvTodoStepLine: View {
         .accessibilityIdentifier("dm-todo-step")
     }
 
-    private func stateIcon(_ verb: String) -> (String, Color) {
+    static func stateIcon(_ verb: String) -> (String, Color) {
         switch verb {
         case "done": return ("checkmark.circle.fill", .green)
         case "claim", "assign": return ("circle.dotted.circle", .orange)
@@ -914,7 +943,6 @@ struct ConvTodoStepLine: View {
         func p(_ x: String) -> AttributedString { AttributedString(x) }
         // first names, as the boards: "Lina is on Book the hall" (an agent keeps its whole name)
         let who = b(s.who == model.me ? "You" : model.derive.isAgent(s.who) ? model.name(s.who) : model.firstName(s.who))
-        if steps.count > 1 { return who + p(" made \(steps.count) to-dos") }
         let title = b(s.title)
         switch s.verb {
         case "made": return who + p(" made a to-do")

@@ -66,27 +66,35 @@ public final class Database: @unchecked Sendable {
 
     // ---- events ---------------------------------------------------------------------------------
 
-    /// Stores the events it does not have yet; returns those that were new.
+    /// Stores the events it does not have yet; returns those that were new (none when the write failed).
     @discardableResult
-    public func add(_ events: [NostrEvent]) -> [NostrEvent] {
-        var fresh = [NostrEvent]()
-        lock.lock()
-        sqlite3_exec(db, "BEGIN", nil, nil, nil)
-        var stmt: OpaquePointer?
-        sqlite3_prepare_v2(db, "INSERT OR IGNORE INTO events (id, kind, created_at, json) VALUES (?, ?, ?, ?)", -1, &stmt, nil)
-        for e in events {
+    public func add(_ events: [NostrEvent]) -> [NostrEvent] { insert(events) ?? [] }
+
+    /// Stores EVENTS, all or none. False: nothing was written (the disk is full, the file is locked).
+    public func write(_ events: [NostrEvent]) -> Bool { insert(events) != nil }
+
+    private func insert(_ events: [NostrEvent]) -> [NostrEvent]? {
+        lock.lock(); defer { lock.unlock() }
+        guard sqlite3_exec(db, "BEGIN", nil, nil, nil) == SQLITE_OK else { return nil }
+        var fresh = [NostrEvent](), stmt: OpaquePointer?
+        var ok = sqlite3_prepare_v2(db, "INSERT OR IGNORE INTO events (id, kind, created_at, json) VALUES (?, ?, ?, ?)", -1, &stmt, nil) == SQLITE_OK
+        for e in events where ok {
             sqlite3_reset(stmt)
             sqlite3_bind_text(stmt, 1, e.id, -1, Database.transient)
             sqlite3_bind_int64(stmt, 2, Int64(e.kind))
             sqlite3_bind_int64(stmt, 3, Int64(e.createdAt))
             sqlite3_bind_text(stmt, 4, e.json, -1, Database.transient)
-            if sqlite3_step(stmt) == SQLITE_DONE, sqlite3_changes(db) > 0 { fresh.append(e) }
+            ok = sqlite3_step(stmt) == SQLITE_DONE
+            if ok, sqlite3_changes(db) > 0 { fresh.append(e) }
         }
         sqlite3_finalize(stmt)
-        sqlite3_exec(db, "COMMIT", nil, nil, nil)
-        lock.unlock()
-        return fresh
+        if ok, sqlite3_exec(db, "COMMIT", nil, nil, nil) == SQLITE_OK { return fresh }
+        sqlite3_exec(db, "ROLLBACK", nil, nil, nil) // no harm when SQLite did it already
+        return nil
     }
+
+    /// Tests: the disk is full (the file may not grow), or has room again.
+    func full(_ on: Bool) { run("PRAGMA max_page_count=\(on ? 1 : 1_073_741_823)", []) }
 
     public func allEvents() -> [NostrEvent] {
         var out = [NostrEvent]()

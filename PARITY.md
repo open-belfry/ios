@@ -325,3 +325,7 @@ To-dos column", boards todo-column/*). Where iOS differs from the boards, for th
 - 2026-12-25 (panes; UI-111…UI-114; SPEC 19.100): Today's empty to-do and Latest activity, my picture
   opens my profile, search on a pull, "Sent to the belfry" in the settings. NOT done of UI-83: the raw
   events ("Show event payload"), what was received, the switch to all events. Never on a device.
+- 2026-12-25 (nothing missed by a break, MSG-115; SPEC 19.106, 19.107): marks per stream, paged
+  reads, no answer before the sign-in. NOT done: the receipts of the groups on screen are asked in
+  one piece, and the groups relay cuts every answer at 1000 (an old tick can be missing, never a
+  message); what was written offline and sent hours later (shared cases first). Never on a device.

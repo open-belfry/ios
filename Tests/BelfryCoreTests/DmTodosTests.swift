@@ -135,4 +135,22 @@ final class DmTodosTests: XCTestCase {
         XCTAssertEqual(ConvTodos.fold(rumors, people: [me]), PersonalTodos.fold(rumors, me: me))
         for d in v.list("drop") { XCTAssertNotNil(ConvTodos.dropWhy(try event(d["rumor"]), people: [me])) }
     }
+
+    /// CH-85 in a conversation: from four in a row, by one person, with one verb, on one day.
+    func testRunsOfStepsFoldFromFour() {
+        var utc = Calendar(identifier: .gregorian)
+        utc.timeZone = TimeZone(identifier: "UTC")!
+        let noon = 1_790_000_000 / 86400 * 86400 + 43200
+        func step(_ i: Int, _ who: String = "ben", _ verb: String = "done", at: Int? = nil) -> ConvTodos.Step? {
+            ConvTodos.Step(id: "\(i)", who: who, verb: verb, task: "t\(i)", title: "T\(i)", to: nil, at: at ?? noon + i)
+        }
+        func sizes(_ rows: [ConvTodos.Step?]) -> [Int] { ConvTodos.runs(rows, calendar: utc) { $0 }.map(\.count) }
+        XCTAssertEqual(sizes((0..<3).map { step($0) }), [1, 1, 1], "three stay")
+        XCTAssertEqual(sizes((0..<5).map { step($0) }), [5])
+        XCTAssertEqual(sizes([step(0), step(1), nil, step(2), step(3)]), [1, 1, 1, 1, 1], "a message in between")
+        XCTAssertEqual(sizes((0..<4).map { step($0) } + (4..<8).map { step($0, "ana") }), [4, 4])
+        XCTAssertEqual(sizes([step(0), step(1), step(2, "ben", "claim"), step(3)]), [1, 1, 1, 1])
+        XCTAssertEqual(sizes((0..<2).map { step($0) } + (2..<4).map { step($0, at: noon + 86400 + $0) }), [1, 1, 1, 1], "another day")
+        XCTAssertEqual(ConvTodos.runWords("done", 5), "marked 5 to-dos done")
+    }
 }

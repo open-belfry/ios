@@ -132,6 +132,80 @@ final class MenuShots: XCTestCase {
         XCTAssertTrue(app.alerts["Remove this device?"].waitForExistence(timeout: 6))
     }
 
+    /// Where a tap on a short message lands, from its name down to its words, in a
+    /// channel: the name opens the person, the words the thread (run 51711924977: a tap on the
+    /// words opened the profile).
+    func testATapOnTheWordsOpensTheThread() {
+        for screen in ["town"] {
+            for dy in [0.5, 0.65, 0.8, 0.92] {
+                let app = launch(screen)
+                let rows = app.descendants(matching: .any).matching(NSPredicate(format: "identifier == 'message-row' AND label CONTAINS %@", "read it tonight"))
+                sleep(5)
+                guard let row = hittable(rows, timeout: 15) else { XCTFail("\(screen): no message"); continue }
+                waitStill(row)
+                let f = row.frame
+                shot("57f-\(screen)-\(Int(dy * 100))-before")
+                row.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: dy)).tap()
+                let thread = app.navigationBars["Thread"].waitForExistence(timeout: 4)
+                print("TAP \(screen) at \(dy) (y \(Int(f.minY + f.height * dy)) of \(Int(f.minY))…\(Int(f.maxY))): \(thread ? "the thread" : "something else")")
+                shot("57f-\(screen)-\(Int(dy * 100))-after")
+                if dy >= 0.65 { XCTAssertTrue(thread, "\(screen): a tap at \(dy) of the message did not open its thread") }
+                app.terminate()
+            }
+        }
+    }
+
+    /// What keeps its own tap on a one-line message now that the row has a single gesture: the name
+    /// and the picture (the person), a mention, a link; a hold opens the menu, on the name too.
+    func testTheNameAMentionAndALinkKeepTheirTap() {
+        // X in points from the row's text or face, Y as a part of the row's height
+        func at(_ words: String, _ x: CGFloat, _ dy: CGFloat, _ name: String, hold: Bool = false) -> XCUIApplication? {
+            let app = launch("town", ["taprows"])
+            let rows = app.descendants(matching: .any).matching(NSPredicate(format: "identifier == 'message-row' AND label CONTAINS %@", words))
+            guard let row = hittable(rows, timeout: 20) else { XCTFail("\(name): no message"); return nil }
+            waitStill(row)
+            let f = row.frame
+            let p = app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: x, dy: f.minY + f.height * dy))
+            shot("57g-\(name)-before")
+            if hold { p.press(forDuration: 1.5) } else { p.tap() }
+            sleep(3)
+            shot("57g-\(name)-after")
+            print("TAP \(name) at \(Int(x)), \(Int(f.minY + f.height * dy)) of \(f)")
+            return app
+        }
+        func person(_ app: XCUIApplication?, _ who: String) -> Bool { app?.staticTexts["\(who)@demo.belfry.sh"].firstMatch.waitForExistence(timeout: 5) == true }
+        XCTAssertTrue(person(at("has the key", 85, 0.25, "name"), "dev"), "a tap on the name did not open the person")
+        XCTAssertTrue(person(at("has the key", 34, 0.4, "picture"), "dev"), "a tap on the picture did not open the person")
+        XCTAssertTrue(person(at("has the key", 95, 0.8, "mention"), "ana"), "a tap on a mention did not open who it names")
+        if let app = at("has one", 130, 0.8, "link") {
+            // Safari comes to the front ("◀ Belfry" in its corner, run 51735093070)
+            let safari = XCUIApplication(bundleIdentifier: "com.apple.mobilesafari")
+            XCTAssertTrue(safari.wait(for: .runningForeground, timeout: 15), "a tap on a link did not open it")
+            safari.terminate()
+            app.terminate()
+        }
+        XCTAssertTrue(at("has the key", 200, 0.8, "holdwords", hold: true)?.buttons["Reply"].waitForExistence(timeout: 6) == true, "a hold on the words opened no menu")
+        XCTAssertTrue(at("has the key", 85, 0.25, "holdname", hold: true)?.buttons["Reply"].waitForExistence(timeout: 6) == true, "a hold on the name opened no menu")
+    }
+
+    /// ENC-112: the card names the device and offers Share and Remove; one nobody names, Remove only.
+    func testDeviceCards() {
+        var app = launch("e3card")
+        XCTAssertTrue(app.buttons["enc3-share"].firstMatch.waitForExistence(timeout: 20), "the card has no Share")
+        XCTAssertTrue(app.staticTexts["Chrome on Android was added"].firstMatch.exists, "the card doesn't name the device")
+        XCTAssertTrue(app.buttons["enc3-remove"].firstMatch.exists)
+        shot("51d-device-card")
+        app.terminate()
+        app = launch("e3cardunnamed")
+        XCTAssertTrue(app.staticTexts["A device this app can't name was added"].firstMatch.waitForExistence(timeout: 20))
+        XCTAssertFalse(app.buttons["enc3-share"].firstMatch.exists, "a device nobody names is offered earlier messages")
+        shot("51e-device-card-unnamed")
+        let remove = app.buttons["enc3-remove"].firstMatch
+        XCTAssertTrue(remove.exists)
+        remove.tap()
+        XCTAssertTrue(app.alerts["Remove this device?"].waitForExistence(timeout: 6))
+    }
+
     func testKeyboardComposer() {
         let app = launch("composer")
         let field = app.descendants(matching: .any).matching(identifier: "composer-field").firstMatch

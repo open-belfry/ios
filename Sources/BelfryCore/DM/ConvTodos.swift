@@ -118,6 +118,34 @@ public enum ConvTodos {
         public let at: Int
     }
 
+    /// A folded run's words after the name.
+    public static func runWords(_ verb: String, _ n: Int) -> String {
+        switch verb {
+        case "claim": return "took \(n) to-dos"
+        case "unclaim": return "let go of \(n) to-dos"
+        case "assign": return "gave \(n) to-dos to others"
+        case "unassign": return "took \(n) to-dos off others"
+        case "done": return "marked \(n) to-dos done"
+        case "undone": return "reopened \(n) to-dos"
+        default: return "worked on \(n) to-dos"
+        }
+    }
+
+    /// CH-85 in a conversation: ROWS in their order, four or more steps in a row by one person with one
+    /// verb on one day as one part; everything else a part of its own. STEP: nil for what never folds.
+    public static func runs<Row>(_ rows: [Row], min: Int = ActivityRuns.min, calendar: Calendar = .current, step: (Row) -> Step?) -> [[Row]] {
+        func day(_ s: Step) -> Date { calendar.startOfDay(for: Date(timeIntervalSince1970: TimeInterval(s.at))) }
+        var out = [[Row]](), i = 0
+        while i < rows.count {
+            guard let a = step(rows[i]) else { out.append([rows[i]]); i += 1; continue }
+            var j = i + 1
+            while j < rows.count, let b = step(rows[j]), b.who == a.who, b.verb == a.verb, day(b) == day(a) { j += 1 }
+            if j - i >= min { out.append(Array(rows[i..<j])) } else { out += rows[i..<j].map { [$0] } }
+            i = j
+        }
+        return out
+    }
+
     public static func steps(_ rumors: [NostrEvent], people: [String]) -> [Step] {
         let live = Dictionary(fold(rumors, people: people).map { ($0.id, $0.title) }, uniquingKeysWith: { a, _ in a })
         // CH-109: the state the mover carried over shows no line (the to-do's "moved here" stands for it)

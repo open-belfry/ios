@@ -36,7 +36,7 @@ final class LateAuthTests: XCTestCase {
         r.receiveForTest("[\"OK\",\"\(id)\",true,\"\"]")
         XCTAssertTrue(r.authed)
         // the subscription is sent again, from 0: older members-only events come too
-        let reqs = frames.all.filter { $0.hasPrefix("[\"REQ\",\"live-groups\"") }
+        let reqs = frames.all.filter { $0.hasPrefix("[\"REQ\",\"live-groups") }
         XCTAssertEqual(reqs.count, 2)
         XCTAssertTrue(reqs[0].contains("\"since\""))
         XCTAssertFalse(reqs[1].contains("\"since\""), "after AUTH: no since")
@@ -109,12 +109,14 @@ final class LateAuthTests: XCTestCase {
             else { try await Task.sleep(nanoseconds: 20_000_000) }
         }
         r.receiveForTest("[\"OK\",\"\(try XCTUnwrap(authId))\",true,\"\"]")
-        let reqs = frames.all.filter { $0.hasPrefix("[\"REQ\",\"live-groups\"") }
+        let reqs = frames.all.filter { $0.hasPrefix("[\"REQ\",\"live-groups") }
         XCTAssertEqual(reqs.count, 2)
         // the main filter of the REQ after AUTH asks from 0
         let again = try XCTUnwrap(JSON.parse(reqs[1]) as? [Any])
         XCTAssertEqual((again[2] as? [String: Any])?["since"] as? Int, 0)
         r.receiveForTest(#"["EOSE","live-groups"]"#)
+        XCTAssertEqual(answers, 0, "the end of the question asked before the sign-in, come late")
+        r.receiveForTest(#"["EOSE","live-groups~1"]"#)
         XCTAssertEqual(answers, 1, "the answer after AUTH is the relay's")
         // a reconnect later in the same run: that answer made `since` safe, nothing is replayed from 0
         let r2 = Relay(url: "wss://groups-relay.example.org")
@@ -226,6 +228,28 @@ final class LateAuthTests: XCTestCase {
         XCTAssertTrue(e.mayConnect(.groups))
         e.opened(.groups)
         XCTAssertEqual(e.backoff(.groups), SyncEngine.step(0))
+    }
+
+    /// The relay says "no" to the sign-in: asked again after 30 s, 2 min, then every 5 min; signing in
+    /// starts over; the reason's first words go to Diagnostics, and nobody is told they have no access.
+    func testARefusedSignInIsTriedAgainSlowly() async throws {
+        let e = SyncEngine(config: .defaults(domain: "example.org"), db: try Database.memory(), signer: try LocalSigner(secret: Keys.generateSecret()),
+                           localOnly: true, attachmentsDir: URL(fileURLWithPath: NSTemporaryDirectory()))
+        let before = e.access
+        let frames = Frames(), r = Relay(url: "wss://groups-relay.example.org")
+        r.testSink = { frames.add($0) }
+        e.wireAnswers(r, .groups)
+        r.receiveForTest(#"["AUTH","c1"]"#)
+        let ids = try await authIds(frames, count: 1)
+        r.receiveForTest("[\"OK\",\"\(try XCTUnwrap(ids.first))\",false,\"restricted: Sam is not a member\"]")
+        let line = try XCTUnwrap(e.arrivals.lines().last)
+        XCTAssertTrue(line.contains("sign-in refused · restricted · again in 30s"), line)
+        XCTAssertFalse(line.contains("Sam"))
+        XCTAssertEqual(e.access, before)
+        XCTAssertEqual((0..<3).map { _ in e.signInRefused(.groups, "", nil) }, [120, 300, 300])
+        XCTAssertEqual(e.signInRefused(.main, "", nil), 30)
+        e.signedIn(.groups)
+        XCTAssertEqual(e.signInRefused(.groups, "", nil), 30)
     }
 
     /// A group first learned of asks its own history from 0, by its id.

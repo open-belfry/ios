@@ -2238,8 +2238,8 @@ Same wire format as Android SPEC 19.40 (written there the same day; this section
 - **An answer before AUTH is not the relay's answer** (the lead, 2026-11-18; web chat 458704e): a
   relay may answer the first REQ (public events only) before it asks for NIP-42 AUTH. Its newest
   public event must not move `since` past older members-only events: after AUTH succeeds, the live
-  subscription is sent again from 0; an EOSE that came before AUTH, while AUTH was asked (or
-  within 5 s of it, in case it is), neither ends a pending catch-up nor starts the deleted-by-absence
+  subscription is sent again from 0; an EOSE that came before AUTH, asked yet or not (19.107),
+  neither ends a pending catch-up nor starts the deleted-by-absence
   check. Metadata (39000–39003) and the charter (2100 / 2101) are asked without `since` anyway.
   (iOS: `Relay.refilter`, `Relay.challenged / authed`, `SyncEngine.eose(_:_:relay:)`, `LateAuthTests`.)
   **From 0 once per run of the app, after the first authed answer** (the lead, 2026-11-19:
@@ -3123,7 +3123,7 @@ to a member (never a guest, an agent, guest mode or the reader); elsewhere nothi
   `["silent","1"]` except the assignee's copy of an assign by someone else.
   A 2100 may carry `["due", <unix seconds>]`, read with the channel to-do's rule (§30b since the
   lead's word of 2026-12-16). iOS shows it and writes none yet (no board draws the picker). In the
-  conversation each step is its own line, none folded (when folding comes: from four, as CH-85). Personal to-dos are the
+  conversation each step is its own line; four or more in a row by one person with one verb on one day fold into one (CH-85, 2026-12-25; a card and a NOW line never do). Personal to-dos are the
   conversation of one (`ConvTodos`, port of the web's convtodos.ts; vectors/dm-todos.json = chat
   bc6d58d). The first build that reads them opens again, once, every format 3 copy to me that an
   older build had marked seen (kv `dm-convtodos-reread`) and takes only its to-dos. UI: waits for the
@@ -3342,17 +3342,34 @@ Today: the first row of Your to-dos is always an empty one, written in place (Re
 - Nothing stands top right of a channel, a group or a conversation but the caret of its menu; Search and Notifications are rows of that menu, for guests Search too. An application's thread and a hosts' group have both rows as well (the bar had them). A proposal's Search is in its ⋯ menu. Town on All keeps its search.
 - A message over about 600 characters or 12 lines is shortened to 8 lines from the first time it is seen, with Show more. Opened, it stays open until the app is closed, also scrolled away and back. E-mails are untouched. Tests `testLongMessageIsShortenedAtOnce`, `testChannelMenuOrder`.
 
+### 19.99 What a new device writes waits for its list (the lead, 2026-12-25; docs/encrypted.md §28)
+
+A key or a message by a device that by the author's lists held here was not in force at its date (on none of them, taken off, not yet on) is never refused yet (what no list can change is refused at once): this device asks for the author's lists itself, at once, and judges it again when they come. One read answers for all that waits; the reads for one author come 10 s, 30 s, 2 min, then 10 min apart until their list changes, 30 s after no answer, all reads at least 1 s apart and at most 200 accounts in one (`ListAsks`). Refused only after a complete read that BEGAN after it was first held here (`EncEngine.readSinceHeld`, this phone's running clock; never a date of the sender's), and never while the lists held have gaps. A key naming accounts of which none has a list is refused after such a read; a message whose author has no list at all is kept, asked for no more on that connection. An account is followed live only while something waits for it. The same in a private group, also for a member I have no conversation with. Once after the update the people copies of the last 30 days marked seen are judged again (`dm-second-look`); what had been taken is not taken twice, what this phone discarded stays away, so does what belongs to an outside conversation deleted (up to the time of the deletion) or blocked, what comes back is never unread nor announced (`Dm.late`, ONB-83). Tests `EncNewDeviceTests`.
+
+### 19.107 Time ran out is not an answer (the web's find; the lead, 2026-12-25)
+
+- Only the relay's own EOSE on a signed-in connection says "that is everything". A read that ran out of time, a CLOSED or a lost connection = not known. (Already so: device lists, group members before a private send, envelopes, anchors, the §28 read.)
+- **The catch-up mark.** The live subscription asks from the newest event held; an answer cut off half-way (newest first) or at the relay's own limit left a hole before it that was never asked for again; in private groups also after a restart. Now, once per connection after the sign-in, everything since the last complete catch-up less an hour (3 days more for gift wraps) is read in pages until an empty one (a second with more events than a page holds is stepped over, and Diagnostics says it was cut); only when every page ended with the relay's EOSE does the mark move, never past the newest event held. Not complete: again after 60 s, or on the next connection. Marks (MSG-115): private messages (`enc-caught-up`), one per private group, the channels, the community relay. No mark yet: once from the beginning; the newest page first, and one that breaks off goes on where it was (`catch-up-rest-<stream>`), after what is new since. What is dated before the read marks stays read; nothing of it notifies.
+- A newly learned group's history from 0 is owed until one complete answer (kept over restarts).
+- The belfry's relays always ask for the sign-in, so no answer before it ever counts, on a new install or after any number of lost connections: what is public is shown, but no mark moves, no read state goes out and nothing counts as gone or empty. A timer used to make the public answer count after 5 s. No challenge within 10 s of that answer: a new connection, with the waits of 19.106.
+- A mark, and the position of a read, move only once the events are on the disk: a failed write (disk full) is tried again with the next events, every 15 s and before each move, for events held in memory too. Marks and events are in one database file, which is in no backup. An older build on the same file leaves the marks alone (they stay older: more is read); what it took in meanwhile (a new group, my being put in one) is compared with `joins-seen` / `groups-seen` and read from the beginning.
+- "Is this group gone?" and "is this channel empty?" count only signed in; the first is paged too.
+- The groups relay cuts every answer at 1000 events, newest first, with a real EOSE, whatever limit was asked: no page is ever the last one because of its size, only an empty one ends a read. Put in a group again after being taken out (a 9000 that names me, my own 9021, a member list that has me again): that group is read from its beginning, each time. When a guest becomes a member the marks are forgotten and everything is read from the beginning.
+- Asked again after the sign-in, a subscription has a new id on the wire (`live-main~1`): an end of the question asked before it, come late, ends nothing.
+- Tests: `SlowRelayTests` (a relay that answers after 7 s; one that breaks off in the middle; a late challenge).
+
 ### 19.106 Connected but not signed in (belfry-android's find; the lead, 2026-12-25)
 
 - A relay that never answers the signed AUTH event, or says "auth-required" and sends no challenge, left the socket open for good: it answered pings, and nothing private arrived until the network changed or the app started again.
 - 10 s after the signed answer went out without an OK (either way), or 10 s after "auth-required" without a challenge: the socket is dropped and opened again. The signer's own time is not counted; a signer that fails ends its wait itself. A newer challenge replaces an older one.
 - The waits grow (the reconnect steps) while connections open but are not signed in: opening alone does not start them over, signing in does; so do the app coming back, a network change and "Retry". The 15 s watchdog keeps to that wait; something to send connects at once.
-- Unchanged: a relay that answers "no" to the signed event keeps the socket (public events still come).
+- A relay that answers "no" to the signed event keeps the socket (public events still come) and is asked again on a new one: after 30 s, 2 min, then every 5 min; at once when the app comes back, on a network change and on "Retry". The first words of its reason stand in Diagnostics. Nobody is told they have no access because of it.
 
 ### 19.105 "Read since?" is asked before the lists are looked at (belfry-android, 2026-12-25; docs/encrypted.md §28)
 
 Whether an author's lists were read whole since a message came is asked BEFORE the lists held are looked at, and gaps are judged on those same lists. Asked after, a read that ended in between brought the new list and counted at once, while the verdict was still the older lists': refused for good. In a conversation, a group, both kinds of key and the packs. Tests `testAReadThatEndsWhileJudgingRefusesNothing`, `testSharedCases` (`vectors/new-device.json`, by belfry-android: 19 of 21; the two of `refused_before` are dated 1970, outside the second look's 30 days, which has its own test).
 - In a private group too, a message by a device on none of its author's lists is refused after that read. Before, it waited for good (never shown, judged again at every pass).
+- A group key refused after that read is judged again by the lists held only: its author's lists are not asked for again because of it. Before, they were read again every 10 minutes for as long as a message under that key stayed unopened.
 
 ### 19.101 The card about a new device says what it is (ENC-112, Xavier, 2026-12-25)
 

@@ -86,6 +86,9 @@ public final class EncEngine: @unchecked Sendable {
     private var envSeen = Set<String>()
     private var packSeen = Set<String>()
     private var opened = Set<String>()
+    /// A group key's envelopes refused after a fresh read (§28): judged again by the lists held, without
+    /// asking for them or waiting. Forgotten, they were asked for again at every pass, without end.
+    private var refusedKeys = Set<String>()
     private var listsRead = [String: (conn: Int, at: Double)]()
     /// When a message or a key was first held for its author's lists (`EncEngine.clock`); gone once decided.
     private var waitedFrom = [String: Double]()
@@ -367,16 +370,29 @@ public final class EncEngine: @unchecked Sendable {
         let since = max(0, (engine.db.get("enc-caught-up", as: Int.self) ?? 0) - 3600)
         let started = Int(Date().timeIntervalSince1970), began = EncEngine.clock()
         let ps = lock.withLock { Array(Set([me] + partners + wanted)) }
-        guard let got = await engine.queryPaged(.main, [
-            ["kinds": [Enc.list], "authors": [b], "#p": ps],
-            ["kinds": [Enc.key, Enc.msg, Enc.pack, Enc.ask, Enc.answer], "#p": [me], "since": since],
-        ], timeout: 8, maxPages: 1000, total: 60) else { lock.withLock { caughtUpOn = nil }; return }
+        guard let got = await engine.queryPaged(.main, [["kinds": [Enc.list], "authors": [b], "#p": ps]], timeout: 8, maxPages: 1000, total: 60) else { catchUpLater(conn); return }
         _ = engine.add(got)
         lock.withLock { for a in ps { listsRead[a] = (conn, began) } }
+        // a long one that breaks off goes on where it was (MSG-115)
+        let mine = me
+        guard await engine.readStream(.main, "enc", since: since, filters: { [["kinds": [Enc.key, Enc.msg, Enc.pack, Enc.ask, Enc.answer], "#p": [mine], "since": $0]] }) else {
+            catchUpLater(conn) // what did come is in the log and used from there
+            return
+        }
         engine.db.set("enc-caught-up", started)
         takeEnvelopes()
         onKeys?()
         readWanted()
+    }
+
+    /// Not complete: again after a minute on this connection (a new one does its own). Until then CONN
+    /// counts as asked: the pages that did come call `catchUp` again at once, and it went round without a pause.
+    private func catchUpLater(_ conn: Int) {
+        DispatchQueue.global().asyncAfter(deadline: .now() + SyncEngine.catchUpAgain) { [weak self] in
+            guard let self, self.engine.connection(.main) == conn else { return }
+            self.lock.withLock { if self.caughtUpOn == conn { self.caughtUpOn = nil } }
+            Task { await self.catchUp() }
+        }
     }
 
     /// Per private group: its 8571 and 8572 on the groups relay.
@@ -876,10 +892,19 @@ public final class EncEngine: @unchecked Sendable {
             let already = readAlready(env.id, g.account), lists = devices(g.account)
             looked?(env.id)
             let v = Enc.acceptGroupKey(g, devices: lists)
+            if lock.withLock({ refusedKeys.contains(env.id) }) {
+                if v == .ok { lock.withLock { _ = refusedKeys.remove(env.id) }; got = g; break }
+                continue
+            }
+            if v != .ok, settled(read: already, lists) {
+                decided(env.id)
+                lock.withLock { _ = refusedKeys.insert(env.id) }
+                continue
+            }
             if v == .wait { ask([g.account], for: env.id); continue }
             // a member's new device made it: their lists are asked for (nothing else asks for the lists
             // of somebody I only share a group with), and the key is judged again when they come
-            if v == .no, g.at <= Int(Date().timeIntervalSince1970) + Enc.future, newerListMayTurn(g.account), !settled(read: already, lists) { ask([g.account], for: env.id); continue }
+            if v == .no, g.at <= Int(Date().timeIntervalSince1970) + Enc.future, newerListMayTurn(g.account) { ask([g.account], for: env.id); continue }
             decided(env.id)
             if v == .ok { got = g; break }
         }
