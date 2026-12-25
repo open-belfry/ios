@@ -3323,7 +3323,7 @@ belfry.json `agents_run` (+ `agents_run_models`): the belfry holds these agents'
 - A newly learned group's history from 0 is owed until one complete answer (kept over restarts).
 - The belfry's relays always ask for the sign-in, so no answer before it ever counts, on a new install or after any number of lost connections: what is public is shown, but no mark moves, no read state goes out and nothing counts as gone or empty. A timer used to make the public answer count after 5 s. No challenge within 10 s of that answer: a new connection, with the waits of 19.106.
 - "Is this group gone?" and "is this channel empty?" count only signed in; the first is paged too.
-- The groups relay cuts every answer at 1000 events, newest first, with a real EOSE, whatever limit was asked: no page is ever the last one because of its size, only an empty one ends a read. When a guest becomes a member the marks are forgotten and everything is read from the beginning.
+- The groups relay cuts every answer at 1000 events, newest first, with a real EOSE, whatever limit was asked: no page is ever the last one because of its size, only an empty one ends a read. Put in a group again after being taken out (a 9000 that names me, my own 9021, a member list that has me again): that group is read from its beginning, each time. When a guest becomes a member the marks are forgotten and everything is read from the beginning.
 - Asked again after the sign-in, a subscription has a new id on the wire (`live-main~1`): an end of the question asked before it, come late, ends nothing.
 - Tests: `SlowRelayTests` (a relay that answers after 7 s; one that breaks off in the middle; a late challenge).
 

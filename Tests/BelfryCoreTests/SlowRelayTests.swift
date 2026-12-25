@@ -11,11 +11,15 @@ final class SlowRelayTests: XCTestCase {
         var delay: TimeInterval = 0
         var challengeDelay: TimeInterval = 0
         var cap = 300
+        /// Groups this reader is not in: nothing of them is given.
+        var closed = Set<String>()
         /// Paged questions ("until" in them) after which the connection breaks (nil: never).
         var breakAtPage: Int?
         private var pages = 0
         /// The "until" of every question that had one and no older than an hour's `since`.
         private(set) var untils = [Int]()
+        /// The "#h" of every question that had one.
+        private(set) var groupsAsked = [[String]]()
         init(_ events: [NostrEvent]) { self.events = events.sorted { $0.createdAt > $1.createdAt } }
 
         func relay() -> Relay {
@@ -29,6 +33,7 @@ final class SlowRelayTests: XCTestCase {
                 case "REQ":
                     guard let sub = a[1] as? String else { return }
                     let fs = a.dropFirst(2).compactMap { $0 as? [String: Any] }
+                    self.lock.withLock { self.groupsAsked += fs.compactMap { $0["#h"] as? [String] } }
                     if fs.contains(where: { $0["until"] != nil }) {
                         let breaks = self.lock.withLock { () -> Bool in self.pages += 1; for f in fs { if let u = f["until"] as? Int, (f["since"] as? Int ?? 0) == 0 { self.untils.append(u) } }; return self.breakAtPage.map { self.pages >= $0 } ?? false }
                         if breaks { self.later(0) { r.dropForTest() }; return }
@@ -48,7 +53,9 @@ final class SlowRelayTests: XCTestCase {
             let kinds = f["kinds"] as? [Int], authors = f["authors"] as? [String]
             let since = f["since"] as? Int ?? 0, until = f["until"] as? Int ?? Int.max
             let tags = f.filter { $0.key.hasPrefix("#") }.compactMapValues { $0 as? [String] }
-            let all = events.filter { e in
+            let shut = lock.withLock { closed }
+            let open = events.filter { e in e.tag("h").map { !shut.contains($0) } ?? true }
+            let all = open.filter { e in
                 (kinds?.contains(e.kind) ?? true) && (authors?.contains(e.pubkey) ?? true) && e.createdAt >= since && e.createdAt <= until
                     && tags.allSatisfy { t in t.value.contains { e.hasTag(String(t.key.dropFirst()), $0) } }
             }
@@ -146,6 +153,53 @@ final class SlowRelayTests: XCTestCase {
         // below where the first connection came to, never above it again (but for what is new since)
         let first = whole.lock.withLock { whole.untils }.first ?? Int.max
         XCTAssertLessThan(first, all[10].createdAt, "it started over")
+    }
+
+    /// Taken out of a group and put back later: what was written meanwhile lies before every mark, and is
+    /// read each time, in a closed channel and in a private group.
+    func testSomebodyWhoComesBackReadsWhatWasWrittenMeanwhile() async throws {
+        let me = try LocalSigner(secret: Keys.generateSecret()), relayKey = try LocalSigner(secret: Keys.generateSecret()), db = try Database.memory()
+        let meanwhile = try (1...6).map { try me.signNow(EventTemplate(kind: 9, content: "meanwhile\($0)", tags: [["h", "g"]], createdAt: now - $0 * 86400)) }
+        let secret = try (1...6).map { try me.signNow(EventTemplate(kind: Enc.msg, content: "x\($0)", tags: [["h", "g"]], createdAt: now - $0 * 86400)) }
+        let fake = FakeRelay(try messages(3, by: me, every: 60) + meanwhile + secret)
+        fake.closed = ["g"]
+        db.set("caught-up-private", ["g": now - 1000])
+        let e = engine({ _ in fake }, db: db, me)
+        defer { e.stop() }
+        e.encFilters = { t in t == .groups ? [["kinds": [Enc.key, Enc.msg], "#h": ["g"]]] : [] }
+        await e.connect(.groups)
+        let marked = try await until(8) { db.get(SyncEngine.caughtUpKey(.groups), as: Int.self) != nil }
+        XCTAssertTrue(marked)
+        try await Task.sleep(nanoseconds: 500_000_000)
+        func held() -> Int { e.snapshot().filter { $0.tag("h") == "g" && $0.kind != 9000 }.count }
+        XCTAssertEqual(held(), 0)
+        fake.lock.withLock { fake.closed = [] }
+        e.add([try relayKey.signNow(EventTemplate(kind: 9000, content: "", tags: [["h", "g"], ["p", me.pubkey]], createdAt: now))])
+        let got = try await until(10) { held() == 12 }
+        XCTAssertTrue(got, "\(held()) of 12")
+    }
+
+    /// By the member list alone: out of it, then in it again. In it all along: nothing is read again.
+    func testComingBackIsSeenInTheMemberList() async throws {
+        let me = try LocalSigner(secret: Keys.generateSecret()), relayKey = try LocalSigner(secret: Keys.generateSecret()), db = try Database.memory()
+        let fake = FakeRelay(try messages(3, by: me, every: 60))
+        let e = engine({ _ in fake }, db: db, me)
+        defer { e.stop() }
+        await e.connect(.groups)
+        let marked = try await until(8) { db.get(SyncEngine.caughtUpKey(.groups), as: Int.self) != nil }
+        XCTAssertTrue(marked)
+        func list(_ with: Bool, _ at: Int) throws -> NostrEvent {
+            try relayKey.signNow(EventTemplate(kind: 39002, content: "", tags: [["d", "g"]] + (with ? [["p", me.pubkey]] : []) + [["p", relayKey.pubkey]], createdAt: at))
+        }
+        func asked() -> Int { fake.lock.withLock { fake.groupsAsked.filter { $0 == ["g"] }.count } }
+        e.add([try list(true, now - 300)])
+        e.add([try list(true, now - 200)])
+        try await Task.sleep(nanoseconds: 300_000_000)
+        XCTAssertEqual(asked(), 0, "read again though nothing changed")
+        e.add([try list(false, now - 100)])
+        e.add([try list(true, now)])
+        let read = try await until(5) { asked() > 0 }
+        XCTAssertTrue(read)
     }
 
     /// The groups relay cuts every answer at 1000, newest first, and still ends it as if it were whole

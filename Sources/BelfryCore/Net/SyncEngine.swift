@@ -217,6 +217,20 @@ public final class SyncEngine: @unchecked Sendable {
             if (e.kind == Enc.key || e.kind == Enc.msg || e.kind == Enc.pack), e.createdAt > maxEncForMeAt, e.hasTag("p", me), e.tag("h") == nil { maxEncForMeAt = e.createdAt }
             if (e.kind == Enc.key || e.kind == Enc.msg), e.createdAt > maxEncGroupAt, e.tag("h") != nil { maxEncGroupAt = e.createdAt }
         }
+        // I was put in a group, the first time or again after I was taken out: what was written there
+        // meanwhile lies before the marks (MSG-115). Found by the act itself (9000 names me, my own 9021)
+        // or by a member list that has me again.
+        let lists = unseen.contains { $0.kind == 39002 && $0.hasTag("p", me) } ? events.values.filter { $0.kind == 39002 } : []
+        let back = unseen.compactMap { e -> String? in
+            switch e.kind {
+            case 9000 where e.hasTag("p", me): return e.tag("h")
+            case 9021 where e.pubkey == me: return e.tag("h")
+            case 39002 where e.hasTag("p", me):
+                guard let d = e.tag("d"), let was = lists.filter({ $0.id != e.id && $0.tag("d") == d && $0.createdAt <= e.createdAt }).max(by: { $0.createdAt < $1.createdAt }) else { return nil }
+                return was.hasTag("p", me) ? nil : d
+            default: return nil
+            }
+        }
         // groups this device hears of for the first time (added to a closed group, a new channel)
         var learned = [String]()
         for e in unseen where e.kind == 39000 { if let d = e.tag("d"), knownGroups.insert(d).inserted { learned.append(d) } }
@@ -232,6 +246,8 @@ public final class SyncEngine: @unchecked Sendable {
         changed()
         onNewEvents?(unseen)
         if askHistory { historyOf(learned) }
+        // (the first read from the beginning brings every old 9000: it reads those groups anyway)
+        if !back.isEmpty, !localOnly, db.get(SyncEngine.caughtUpKey(.groups), as: Int.self) != nil || unseen.contains(where: { $0.createdAt > madeAt - 300 }) { cameBack(Set(back)) }
         return unseen
     }
 
@@ -1586,7 +1602,7 @@ public final class SyncEngine: @unchecked Sendable {
         let marks = db.get(SyncEngine.privateMarks, as: [String: Int].self) ?? [:]
         // each group is a stream of its own, so one that breaks off costs the others nothing
         for id in todo {
-            let mark = marks[id]
+            let mark = marks[id], turn = lock.withLock { privateTurn[id] ?? 0 }
             let whole = await readStream(.groups, "private-" + id, since: mark.map { max(0, $0 - 3600) } ?? 0) { [["kinds": kinds, "#h": [id], "since": $0]] }
             guard whole else {
                 lock.withLock { for id in todo where privateDone[id] == conn { privateDone[id] = nil } }
@@ -1594,6 +1610,7 @@ public final class SyncEngine: @unchecked Sendable {
             }
             // the newest one held of these kinds, or the start: never past either
             let held = latestEncForGroups()
+            guard lock.withLock({ (privateTurn[id] ?? 0) == turn }) else { continue }
             marksLock.withLock {
                 var now = db.get(SyncEngine.privateMarks, as: [String: Int].self) ?? [:]
                 now[id] = max(now[id] ?? 0, held > 0 ? min(started, held) : 0)
@@ -1603,6 +1620,25 @@ public final class SyncEngine: @unchecked Sendable {
         return true
     }
     private let marksLock = NSLock()
+
+    /// Read these groups from their beginning, whatever their marks say.
+    private func cameBack(_ groups: Set<String>) {
+        marksLock.withLock {
+            var now = db.get(SyncEngine.privateMarks, as: [String: Int].self) ?? [:]
+            for id in groups { now[id] = nil; db.remove("catch-up-rest-private-" + id) }
+            db.set(SyncEngine.privateMarks, now)
+        }
+        lock.withLock { for id in groups { privateDone[id] = nil; privateTurn[id, default: 0] += 1 } }
+        historyOf(Array(groups))
+        guard let conn = connection(.groups) else { return } // the next connection does it
+        Task { [weak self] in
+            guard let self, await !self.catchUpPrivate() else { return }
+            self.catchUpLater(.groups, conn)
+        }
+    }
+    /// Counts the times a group's mark was forgotten: a read begun before must not set it again.
+    private var privateTurn = [String: Int]()
+    private let madeAt = Int(Date().timeIntervalSince1970)
 
     /// The groups whose history from 0 is still owed (kept until one complete answer).
     private lazy var historyOwed = Set(db.get("history-owed", as: [String].self) ?? [])
