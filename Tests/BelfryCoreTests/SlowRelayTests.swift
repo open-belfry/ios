@@ -126,6 +126,29 @@ final class SlowRelayTests: XCTestCase {
         XCTAssertLessThanOrEqual(db.get(SyncEngine.caughtUpKey(.groups), as: Int.self) ?? 0, now, "past what is held")
     }
 
+    /// A private group known only after the channels' catch-up has its own mark: read from the beginning,
+    /// not from the newest one held.
+    func testAPrivateGroupHasItsOwnMark() async throws {
+        let me = try LocalSigner(secret: Keys.generateSecret()), db = try Database.memory()
+        let all = try (0..<12).map { try me.signNow(EventTemplate(kind: Enc.msg, content: "x\($0)", tags: [["h", "g"]], createdAt: now - 60 - $0 * 86400)) }
+        let fake = FakeRelay(all)
+        fake.cap = 5
+        let e = engine({ _ in fake }, db: db, me)
+        defer { e.stop() }
+        await e.connect(.groups)
+        let first = try await until(8) { e.answeredAfterAuth(.groups) }
+        XCTAssertTrue(first)
+        try await Task.sleep(nanoseconds: 500_000_000) // the channels' own catch-up is over
+        XCTAssertTrue(e.snapshot().filter { $0.kind == Enc.msg }.isEmpty)
+        e.add([all[0]]) // a live one comes first
+        e.encFilters = { t in t == .groups ? [["kinds": [Enc.key, Enc.msg], "#h": ["g"], "since": all[0].createdAt - 3600]] : [] }
+        e.refreshFilters(.groups)
+        let got = try await until(10) { e.snapshot().filter { $0.kind == Enc.msg }.count == all.count }
+        XCTAssertTrue(got, "a hole: \(e.snapshot().filter { $0.kind == Enc.msg }.count) of \(all.count)")
+        let marked = try await until(3) { db.get("caught-up-private", as: [String: Int].self)?["g"] != nil }
+        XCTAssertTrue(marked)
+    }
+
     /// A relay known to ask for the sign-in, whose challenge comes late: its public answer never counts.
     func testALateChallengeIsNotAnOpenRelay() async throws {
         let was = SyncEngine.authGrace

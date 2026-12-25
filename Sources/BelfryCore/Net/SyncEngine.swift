@@ -1277,6 +1277,13 @@ public final class SyncEngine: @unchecked Sendable {
     public func refreshFilters(_ target: Target? = nil) {
         lock.lock(); let rs = relays; lock.unlock()
         for (t, r) in rs where r.isUp && (target == nil || target == t) { subscribe(t, r) }
+        // a private group known only now: its own catch-up on this connection
+        if !localOnly, target != .main, encFilters != nil, let conn = connection(.groups) {
+            Task { [weak self] in
+                guard let self, await !self.catchUpPrivate() else { return }
+                self.catchUpLater(.groups, conn)
+            }
+        }
     }
 
     private var livePartCount = [Target: Int]()
@@ -1475,16 +1482,15 @@ public final class SyncEngine: @unchecked Sendable {
     /// every page moves the mark.
     private var caughtUpOn = [Target: Int]()
     static func caughtUpKey(_ t: Target) -> String { "caught-up-" + t.rawValue }
-    /// How far back the first one goes (no mark yet: a new install, or a build without it).
-    static let firstCatchUp = 7 * 86400
     static var catchUpAgain: TimeInterval = 60
+    static let catchUpPages = 2000
+    private static let privateMarks = "caught-up-private"
 
-    func catchUpFilters(_ t: Target, since: Int) -> [[String: Any]] {
-        if t == .groups {
-            // the private groups' keys and messages (the engine's own filters, from the mark)
-            let enc = (encFilters?(t) ?? []).map { f -> [String: Any] in var f = f; f["since"] = since; return f }
-            return [["kinds": SyncEngine.kindsGroups, "since": since]] + enc
-        }
+    /// The channels, or the community relay's events, profiles and old-format messages. No mark: from the
+    /// beginning, once (MSG-115).
+    func catchUpFilters(_ t: Target, mark: Int?) -> [[String: Any]] {
+        let since = mark.map { max(0, $0 - 3600) } ?? 0
+        if t == .groups { return [["kinds": SyncEngine.kindsGroups, "since": since]] }
         return [
             ["kinds": SyncEngine.kindsMain, "since": since],
             ["kinds": [30078], "#d": [Derive.profileD], "since": since],
@@ -1500,15 +1506,23 @@ public final class SyncEngine: @unchecked Sendable {
               lock.withLock({ () -> Bool in if caughtUpOn[t] == conn { return false }; caughtUpOn[t] = conn; return true }) else { return }
         let started = Int.now
         let mark = db.get(SyncEngine.caughtUpKey(t), as: Int.self)
-        let since = max(0, (mark ?? started - SyncEngine.firstCatchUp) - 3600)
-        let got = await queryPaged(t, catchUpFilters(t, since: since), timeout: 15, maxPages: 200, total: 180) { [weak self] page in _ = self?.add(page) }
-        let paid = t == .groups ? await payHistory() : true
-        if got != nil {
-            // never past what is held: a phone clock that is ahead must not skip anything
-            let held = latest(t == .groups ? SyncEngine.kindsGroups + [Enc.key, Enc.msg] : SyncEngine.kindsMain + [1059, 4])
-            if held > 0 { db.set(SyncEngine.caughtUpKey(t), max(mark ?? 0, min(started, held))) }
+        let got = await queryPaged(t, catchUpFilters(t, mark: mark), timeout: 15, maxPages: SyncEngine.catchUpPages) { [weak self] page in _ = self?.add(page) }
+        if got != nil { setMark(t, mark, started: started) }
+        var whole = got != nil
+        if t == .groups {
+            let history = await payHistory(), secret = await catchUpPrivate()
+            whole = whole && history && secret
         }
-        guard got == nil || !paid else { return }
+        if !whole { catchUpLater(t, conn) }
+    }
+
+    /// Never past what is held: a phone clock that is ahead must not skip anything.
+    private func setMark(_ t: Target, _ mark: Int?, started: Int) {
+        let held = latest(t == .groups ? SyncEngine.kindsGroups : SyncEngine.kindsMain + [1059, 4])
+        if held > 0 { db.set(SyncEngine.caughtUpKey(t), max(mark ?? 0, min(started, held))) }
+    }
+
+    private func catchUpLater(_ t: Target, _ conn: Int) {
         arrivals.note("\(t.rawValue): catch-up not complete, again in \(Int(SyncEngine.catchUpAgain))s")
         DispatchQueue.global().asyncAfter(deadline: .now() + SyncEngine.catchUpAgain) { [weak self] in
             guard let self, self.connection(t) == conn else { return } // a new connection does its own
@@ -1517,12 +1531,44 @@ public final class SyncEngine: @unchecked Sendable {
         }
     }
 
+    /// The private groups' keys and messages: a mark per group, because which groups are private, and
+    /// that I am in them, is known later than the connection (asked again by `refreshFilters`).
+    private var privateDone = [String: Int]()
+    func catchUpPrivate() async -> Bool {
+        guard let conn = connection(.groups), let f = encFilters?(.groups).first, let kinds = f["kinds"] as? [Int], let ids = f["#h"] as? [String] else { return true }
+        let todo = lock.withLock { () -> [String] in
+            let l = ids.filter { privateDone[$0] != conn }
+            for id in l { privateDone[id] = conn }
+            return l
+        }
+        if todo.isEmpty { return true }
+        let started = Int.now
+        let marks = db.get(SyncEngine.privateMarks, as: [String: Int].self) ?? [:]
+        let known = todo.filter { marks[$0] != nil }, new = todo.filter { marks[$0] == nil }
+        var fs = [[String: Any]]()
+        if let from = known.compactMap({ marks[$0] }).min() { fs.append(["kinds": kinds, "#h": known, "since": max(0, from - 3600)]) }
+        if !new.isEmpty { fs.append(["kinds": kinds, "#h": new]) }
+        guard await queryPaged(.groups, fs, timeout: 15, maxPages: SyncEngine.catchUpPages, each: { [weak self] page in _ = self?.add(page) }) != nil else {
+            lock.withLock { for id in todo where privateDone[id] == conn { privateDone[id] = nil } }
+            return false
+        }
+        // the newest one held of these kinds, or the start: never past either
+        let held = latestEncForGroups()
+        marksLock.withLock {
+            var now = db.get(SyncEngine.privateMarks, as: [String: Int].self) ?? [:]
+            for id in todo { now[id] = max(now[id] ?? 0, held > 0 ? min(started, held) : 0) }
+            db.set(SyncEngine.privateMarks, now)
+        }
+        return true
+    }
+    private let marksLock = NSLock()
+
     /// The groups whose history from 0 is still owed (kept until one complete answer).
     private lazy var historyOwed = Set(db.get("history-owed", as: [String].self) ?? [])
     private func payHistory() async -> Bool {
         let ids = lock.withLock { historyOwed.sorted() }
         if ids.isEmpty { return true }
-        guard await queryPaged(.groups, SyncEngine.historyFilters(ids), timeout: 15, maxPages: 200, total: 120, each: { [weak self] page in _ = self?.add(page) }) != nil else { return false }
+        guard await queryPaged(.groups, SyncEngine.historyFilters(ids), timeout: 15, maxPages: SyncEngine.catchUpPages, each: { [weak self] page in _ = self?.add(page) }) != nil else { return false }
         let left = lock.withLock { () -> [String] in historyOwed.subtract(ids); return historyOwed.sorted() }
         db.set("history-owed", left)
         return true
