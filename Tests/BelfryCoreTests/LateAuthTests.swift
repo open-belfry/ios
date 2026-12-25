@@ -228,6 +228,28 @@ final class LateAuthTests: XCTestCase {
         XCTAssertEqual(e.backoff(.groups), SyncEngine.step(0))
     }
 
+    /// The relay says "no" to the sign-in: asked again after 30 s, 2 min, then every 5 min; signing in
+    /// starts over; the reason's first words go to Diagnostics, and nobody is told they have no access.
+    func testARefusedSignInIsTriedAgainSlowly() async throws {
+        let e = SyncEngine(config: .defaults(domain: "example.org"), db: try Database.memory(), signer: try LocalSigner(secret: Keys.generateSecret()),
+                           localOnly: true, attachmentsDir: URL(fileURLWithPath: NSTemporaryDirectory()))
+        let before = e.access
+        let frames = Frames(), r = Relay(url: "wss://groups-relay.example.org")
+        r.testSink = { frames.add($0) }
+        e.wireAnswers(r, .groups)
+        r.receiveForTest(#"["AUTH","c1"]"#)
+        let ids = try await authIds(frames, count: 1)
+        r.receiveForTest("[\"OK\",\"\(try XCTUnwrap(ids.first))\",false,\"restricted: Sam is not a member\"]")
+        let line = try XCTUnwrap(e.arrivals.lines().last)
+        XCTAssertTrue(line.contains("sign-in refused · restricted · again in 30s"), line)
+        XCTAssertFalse(line.contains("Sam"))
+        XCTAssertEqual(e.access, before)
+        XCTAssertEqual((0..<3).map { _ in e.signInRefused(.groups, "", nil) }, [120, 300, 300])
+        XCTAssertEqual(e.signInRefused(.main, "", nil), 30)
+        e.signedIn(.groups)
+        XCTAssertEqual(e.signInRefused(.groups, "", nil), 30)
+    }
+
     /// A group first learned of asks its own history from 0, by its id.
     func testHistoryFiltersOfANewGroup() {
         let f = SyncEngine.historyFilters(["garden-3f2a"])

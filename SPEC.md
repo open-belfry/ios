@@ -3321,7 +3321,7 @@ belfry.json `agents_run` (+ `agents_run_models`): the belfry holds these agents'
 - A relay that never answers the signed AUTH event, or says "auth-required" and sends no challenge, left the socket open for good: it answered pings, and nothing private arrived until the network changed or the app started again.
 - 10 s after the signed answer went out without an OK (either way), or 10 s after "auth-required" without a challenge: the socket is dropped and opened again. The signer's own time is not counted; a signer that fails ends its wait itself. A newer challenge replaces an older one.
 - The waits grow (the reconnect steps) while connections open but are not signed in: opening alone does not start them over, signing in does; so do the app coming back, a network change and "Retry". The 15 s watchdog keeps to that wait; something to send connects at once.
-- Unchanged: a relay that answers "no" to the signed event keeps the socket (public events still come).
+- A relay that answers "no" to the signed event keeps the socket (public events still come) and is asked again on a new one: after 30 s, 2 min, then every 5 min; at once when the app comes back, on a network change and on "Retry". The first words of its reason stand in Diagnostics. Nobody is told they have no access because of it.
 
 ### 19.105 "Read since?" is asked before the lists are looked at (belfry-android, 2026-12-25; docs/encrypted.md §28)
 

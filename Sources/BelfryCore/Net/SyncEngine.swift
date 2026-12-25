@@ -935,8 +935,36 @@ public final class SyncEngine: @unchecked Sendable {
         arrivals.note("\(t.rawValue): not signed in, no answer in \(Int(Relay.signInTimeout))s, reconnecting")
         lock.withLock { unsigned[t, default: 0] += 1 }
     }
+    /// How often in a row T's relay said "no" to the sign-in. It can pass by itself (a new member the
+    /// relay doesn't know yet, a clock that was off): asked again slowly, on a new connection, and at
+    /// once when the app comes back. Nobody is told they have no access because of it.
+    private var refused = [Target: Int]()
+    static func refusedDelay(_ n: Int) -> TimeInterval { n <= 1 ? 30 : n == 2 ? 120 : 300 }
+    /// The wait before the next try.
+    @discardableResult
+    func signInRefused(_ t: Target, _ reason: String, _ r: Relay?) -> TimeInterval {
+        let n = lock.withLock { () -> Int in
+            unsigned[t] = nil // it did answer
+            refused[t, default: 0] += 1
+            return refused[t] ?? 1
+        }
+        let delay = SyncEngine.refusedDelay(n)
+        arrivals.note("\(t.rawValue): sign-in refused · \(SyncEngine.reasonPrefix(reason)) · again in \(Int(delay))s")
+        DispatchQueue.global().asyncAfter(deadline: .now() + delay) { [weak self, weak r] in
+            guard let self, let r, !r.authed else { return }
+            let still = self.lock.withLock { () -> Bool in
+                guard !self.stopped, self.relays[t] === r else { return false }
+                self.relays[t] = nil
+                return true
+            }
+            guard still else { return }
+            r.close()
+            Task { await self.connect(t) }
+        }
+        return delay
+    }
     func opened(_ t: Target) { lock.withLock { attempts[t] = unsigned[t] ?? 0 } }
-    func signedIn(_ t: Target) { lock.withLock { unsigned[t] = nil; holdOff[t] = nil } }
+    func signedIn(_ t: Target) { lock.withLock { unsigned[t] = nil; holdOff[t] = nil; refused[t] = nil } }
     /// The watchdog may connect T now.
     func mayConnect(_ t: Target, now: Date = Date()) -> Bool { lock.withLock { holdOff[t].map { $0 <= now } ?? true } }
 
@@ -1381,6 +1409,7 @@ public final class SyncEngine: @unchecked Sendable {
     func wireAnswers(_ r: Relay, _ t: Target) {
         r.authSigner = signer
         r.onSignInLost = { [weak self] in self?.signInLost(t) }
+        r.onSignInRefused = { [weak self, weak r] reason in self?.signInRefused(t, reason, r) }
         r.onSignedIn = { [weak self] in self?.signedIn(t) }
         r.onEvent = { [weak self] _, ev in
             guard let self else { return }
@@ -1663,7 +1692,12 @@ public final class SyncEngine: @unchecked Sendable {
         attempts = [:]
         unsigned = [:]
         holdOff = [:]
+        // a relay that said "no" to the sign-in is asked again now, on a new connection
+        var no = [Relay]()
+        for t in refused.keys { if let r = relays[t], !r.authed { relays[t] = nil; no.append(r) } }
+        refused = [:]
         lock.unlock()
+        no.forEach { $0.close() }
         // a socket that looks up may have died while the app slept: ask each one now (5 s)
         checkSockets(idle: 0)
         Task {

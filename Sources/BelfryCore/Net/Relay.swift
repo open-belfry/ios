@@ -41,6 +41,8 @@ public final class Relay: NSObject, @unchecked Sendable, URLSessionWebSocketDele
     /// Connected but not signed in, and the relay said nothing for `signInTimeout`: called right
     /// before the socket is dropped (SPEC 19.106).
     public var onSignInLost: (() -> Void)?
+    /// The relay answered "no" to the signed answer, with its reason. The socket stays: what is public still comes.
+    public var onSignInRefused: ((String) -> Void)?
     /// How long the relay has to answer the signed AUTH event, or to send a challenge after "sign in
     /// first". The signer's own time is not in it: a signer that fails ends its wait itself.
     static var signInTimeout: TimeInterval = 10
@@ -356,6 +358,7 @@ public final class Relay: NSObject, @unchecked Sendable, URLSessionWebSocketDele
                     resubscribe()
                     w.forEach { $0.resume() }
                 } else {
+                    onSignInRefused?(reason)
                     w.forEach { $0.resume(throwing: BelfryError.relay(reason.isEmpty ? "restricted: sign-in refused" : reason)) }
                 }
                 return
