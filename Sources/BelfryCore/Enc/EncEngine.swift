@@ -376,9 +376,8 @@ public final class EncEngine: @unchecked Sendable {
         // a long one that breaks off goes on where it was (MSG-115)
         let mine = me
         guard await engine.readStream(.main, "enc", since: since, filters: { [["kinds": [Enc.key, Enc.msg, Enc.pack, Enc.ask, Enc.answer], "#p": [mine], "since": $0]] }) else {
+            // what did come is in the log and used from there; no `onKeys` here: it would ask again at once
             lock.withLock { caughtUpOn = nil }
-            takeEnvelopes() // what did come is used
-            onKeys?()
             return
         }
         engine.db.set("enc-caught-up", started)
