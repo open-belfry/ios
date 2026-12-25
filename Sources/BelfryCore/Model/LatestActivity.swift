@@ -70,7 +70,8 @@ extension Derive {
         func readable(_ h: String) -> Bool {
             if let c = can[h] { return c }
             let ok: Bool = {
-                guard !Derive.hiddenPlace(h), let g = group(h) else { return false }
+                // a place whose details have not arrived: not known if it is private, so not shown
+                guard !Derive.hiddenPlace(h), let g = group(h), g.named else { return false }
                 return !(g.closed || g.isPrivate) || g.members.contains(me)
             }()
             can[h] = ok
