@@ -250,6 +250,36 @@ final class EncNewDeviceTests: XCTestCase {
         XCTAssertEqual(enc.openGroupMessages().map(\.content), ["To the group"])
     }
 
+    /// A group key by a device on no list, or taken off: one fresh read, then its lists are not asked for
+    /// again, on a new connection either; a list that comes and names it still opens the message.
+    func testARefusedGroupKeyIsNotAskedForWithoutEnd() throws {
+        for takenOff in [false, true] {
+            let l = try list("lina", 1, ["lina-phone"], at: now - 9000)
+            let s1 = try list("sam", 1, takenOff ? ["sam-old", "sam-new"] : ["sam-old"], at: now - 8000)
+            let s2 = try list("sam", 2, takenOff ? ["sam-old"] : ["sam-old", "sam-tv"], prev: s1, at: now - 7000)
+            let s3 = try list("sam", 3, ["sam-old", "sam-new"], prev: s2, at: now - 100)
+            let (e, enc, _) = try lina([l, s1, s2])
+            enc.testConn = 1
+            enc.setWorld(EncEngine.World(privateIds: ["g"], members: ["g": [pk("sam"), pk("lina")]]))
+            let key = Enc.newKey()
+            func signed(_ t: EventTemplate) throws -> NostrEvent { try Enc.signWith(sk("sam"), kind: t.kind, createdAt: t.createdAt, tags: t.tags, content: t.content) }
+            let hash = Enc.listsHash([(account: pk("sam"), id: s3.id), (account: pk("lina"), id: l.id)])
+            let envs = try Enc.groupEnvelopes(maker: sk("sam-new"), k: key.k, group: "g", devices: [pk("lina-phone"), pk("sam-new")], lists: hash, fixed: Enc.Fixed(at: now - 50)).map(signed)
+            let r = NostrEvent(pubkey: pk("sam"), createdAt: now - 50, kind: 9, tags: [["h", "g"]], content: "To the group")
+            _ = e.add(try envs + [signed(Enc.groupMessage(device: sk("sam-new"), rumor: r, K: key.K, group: "g", fixed: Enc.Fixed(at: now - 50)))])
+            XCTAssertTrue(enc.openGroupMessages().isEmpty)
+            XCTAssertTrue(enc.listsFollowed.contains(pk("sam")), "the phone did not ask for the lists")
+            enc.readOver([pk("sam")], began: EncEngine.clock(), on: 1)
+            for conn in [1, 1, 1, 2, 2] {
+                enc.testConn = conn
+                XCTAssertTrue(enc.openGroupMessages().isEmpty)
+                XCTAssertTrue(enc.listsFollowed.isEmpty, "asked for again, connection \(conn), taken off: \(takenOff)")
+            }
+            _ = e.add([s3])
+            XCTAssertEqual(enc.openGroupMessages().map(\.content), ["To the group"])
+        }
+    }
+
     /// §28 (b): on a list held here, taken off by the newest one held, listed again since: it waits,
     /// in a people conversation and in a group (as the maker of the key too).
     func testADeviceListedAgainWaitsForItsList() async throws {

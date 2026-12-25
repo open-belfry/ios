@@ -3327,6 +3327,7 @@ belfry.json `agents_run` (+ `agents_run_models`): the belfry holds these agents'
 
 Whether an author's lists were read whole since a message came is asked BEFORE the lists held are looked at, and gaps are judged on those same lists. Asked after, a read that ended in between brought the new list and counted at once, while the verdict was still the older lists': refused for good. In a conversation, a group, both kinds of key and the packs. Tests `testAReadThatEndsWhileJudgingRefusesNothing`, `testSharedCases` (`vectors/new-device.json`, by belfry-android: 19 of 21; the two of `refused_before` are dated 1970, outside the second look's 30 days, which has its own test).
 - In a private group too, a message by a device on none of its author's lists is refused after that read. Before, it waited for good (never shown, judged again at every pass).
+- A group key refused after that read is judged again by the lists held only: its author's lists are not asked for again because of it. Before, they were read again every 10 minutes for as long as a message under that key stayed unopened.
 
 ### 19.101 The card about a new device says what it is (ENC-112, Xavier, 2026-12-25)
 

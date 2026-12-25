@@ -86,6 +86,9 @@ public final class EncEngine: @unchecked Sendable {
     private var envSeen = Set<String>()
     private var packSeen = Set<String>()
     private var opened = Set<String>()
+    /// A group key's envelopes refused after a fresh read (§28): judged again by the lists held, without
+    /// asking for them or waiting. Forgotten, they were asked for again at every pass, without end.
+    private var refusedKeys = Set<String>()
     private var listsRead = [String: (conn: Int, at: Double)]()
     /// When a message or a key was first held for its author's lists (`EncEngine.clock`); gone once decided.
     private var waitedFrom = [String: Double]()
@@ -876,10 +879,19 @@ public final class EncEngine: @unchecked Sendable {
             let already = readAlready(env.id, g.account), lists = devices(g.account)
             looked?(env.id)
             let v = Enc.acceptGroupKey(g, devices: lists)
+            if lock.withLock({ refusedKeys.contains(env.id) }) {
+                if v == .ok { lock.withLock { _ = refusedKeys.remove(env.id) }; got = g; break }
+                continue
+            }
+            if v != .ok, settled(read: already, lists) {
+                decided(env.id)
+                lock.withLock { _ = refusedKeys.insert(env.id) }
+                continue
+            }
             if v == .wait { ask([g.account], for: env.id); continue }
             // a member's new device made it: their lists are asked for (nothing else asks for the lists
             // of somebody I only share a group with), and the key is judged again when they come
-            if v == .no, g.at <= Int(Date().timeIntervalSince1970) + Enc.future, newerListMayTurn(g.account), !settled(read: already, lists) { ask([g.account], for: env.id); continue }
+            if v == .no, g.at <= Int(Date().timeIntervalSince1970) + Enc.future, newerListMayTurn(g.account) { ask([g.account], for: env.id); continue }
             decided(env.id)
             if v == .ok { got = g; break }
         }
