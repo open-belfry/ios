@@ -758,6 +758,13 @@ struct ConversationView: View {
     /// What the bar's middle shows; nil: the plain title.
     private enum BarKind { case outside, person(String), groupTodos, notes3, title }
 
+    /// A lock stands by the name: the conversation is encrypted, this device is not allowed yet, or
+    /// the belfry reads it (always said, encrypted here or not).
+    private func showsLock(_ sealed: SealedConv?) -> Bool {
+        if case .belfry = model.reads(conv) { return true }
+        return sealed != nil || model.sealed.notAllowed
+    }
+
     /// Which one (plain code: the same chain written as one toolbar builder could not be
     /// type-checked in reasonable time, Xcode 26.6 and 27; 2026-12-23).
     private func barKind(mail: Bool, notes: Bool, outside: Bool, sealed: SealedConv?) -> BarKind? {
@@ -773,7 +780,7 @@ struct ConversationView: View {
         // an e-mail thread names the address its replies go to under the subject (Xavier,
         // 2026-12-01: replies went to the thread's Gmail address and nothing said so)
         let mailThread = mail && !MailThreads.isNewMail(conv)
-        if sealed != nil || model.sealed.notAllowed || (notes && model.notesLocked) || mailThread || !mail { return .title }
+        if showsLock(sealed) || (notes && model.notesLocked) || mailThread || !mail { return .title }
         return nil
     }
 
@@ -813,7 +820,7 @@ struct ConversationView: View {
                             .buttonStyle(.plain)
                             .accessibilityHint("Opens the menu")
                             .accessibilityIdentifier("dm-header")
-                            if sealed != nil || model.sealed.notAllowed { ConvLock(conv: conv) { hideKeyboard(); place = .who }.frame(width: 18, height: 16) }
+                            if showsLock(sealed) { ConvLock(conv: conv) { hideKeyboard(); place = .who }.frame(width: 18, height: 16) }
                             menuCaret.padding(.leading, 4)
                         }
                         if writing {
@@ -846,7 +853,7 @@ struct ConversationView: View {
                 Text(convName(model, conv)).font(.subheadline.weight(.semibold)).lineLimit(1)
                     .contentShape(Rectangle()).onTapGesture { togglePull() }
                     .accessibilityAddTraits(.isButton).accessibilityIdentifier("dm-header")
-                if sealed != nil || model.sealed.notAllowed { ConvLock(conv: conv) { hideKeyboard(); place = .who }.frame(width: 18, height: 16) }
+                if showsLock(sealed) { ConvLock(conv: conv) { hideKeyboard(); place = .who }.frame(width: 18, height: 16) }
                 menuCaret.padding(.leading, 4).fixedSize()
             }
         }
@@ -863,7 +870,7 @@ struct ConversationView: View {
                     // MSG-103: an e-mail thread carries the through-the-belfry lock, never the end-to-end one
                     BelfryLockButton(kind: .mail(name: convName(model, conv), address: MailThreads.address(conv), team: false), size: 12,
                                      openAtStart: model.launch.screen == "maillock")
-                } else if sealed != nil || model.sealed.notAllowed || (notes && model.notesLocked) {
+                } else if showsLock(sealed) || (notes && model.notesLocked) {
                     ConvLock(conv: conv) { hideKeyboard(); place = .who }.frame(width: 24, height: mail ? 22 : 30)
                 }
                 if hasMenu { menuCaret }
