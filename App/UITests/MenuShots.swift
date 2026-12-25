@@ -672,9 +672,10 @@ final class MenuShots: XCTestCase {
         any("town-chip-garden-3f2a").tap()
         XCTAssertTrue(any("town-title").waitForExistence(timeout: 8), "the picked chip tapped again did not go back to All")
         // a message opens its thread, and back is All again
-        let rows = app.descendants(matching: .any).matching(identifier: "message-row")
+        // one in the middle of the screen: the topmost may lie under the bars
+        let rows = app.descendants(matching: .any).matching(NSPredicate(format: "identifier == 'message-row' AND label CONTAINS %@", "read it tonight"))
         guard let row = hittable(rows, timeout: 10) else { return XCTFail("no message to open") }
-        row.coordinate(withNormalizedOffset: CGVector(dx: 0.6, dy: 0.8)).tap()
+        row.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.75)).tap()
         sleep(2)
         shot("57c-town-thread")
         XCTAssertFalse(any("town-title").exists && any("town-title").isHittable, "a tap on a message opened nothing")
