@@ -1065,10 +1065,11 @@ struct PodApplySheet: View {
 /// "This message isn't available": a message link led to a message that is deleted, unknown or
 /// not readable for this person (board channels/message-link). Fixed words, never the link.
 struct MissingMessageLine: View {
+    @EnvironmentObject var model: AppModel
     var body: some View {
         HStack(spacing: 10) {
-            Image(systemName: "lock").foregroundStyle(.secondary)
-            Text("This message isn’t available").font(.subheadline).foregroundStyle(.secondary)
+            Image(systemName: "questionmark.circle").foregroundStyle(.secondary)
+            Text(model.missingText).font(.subheadline).foregroundStyle(.secondary)
             Spacer(minLength: 0)
         }
         .padding(.horizontal, 14).padding(.vertical, 10)

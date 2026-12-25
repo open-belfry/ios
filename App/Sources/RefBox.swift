@@ -219,7 +219,9 @@ struct RefBox: View {
                             Image(systemName: s.done ? "checkmark.square" : icon(s.kind)).font(.body).foregroundStyle(.secondary).frame(width: 24)
                         }
                         VStack(alignment: .leading, spacing: 2) {
-                            if s.kind == .unknown && !waited {
+                            if s.kind == .unknown, let words = model.missingWords(target) {
+                                Text(words).font(.subheadline.weight(.semibold)).foregroundStyle(.secondary).accessibilityIdentifier("ref-missing")
+                            } else if s.kind == .unknown && !waited {
                                 RoundedRectangle(cornerRadius: 4).fill(Color.secondary.opacity(0.25)).frame(width: 120, height: 14)
                                     .accessibilityLabel("Loading")
                             } else {
@@ -237,6 +239,22 @@ struct RefBox: View {
             .disabled(s.open == nil)
             .accessibilityIdentifier("ref-box")
             .task { if !waited { try? await Task.sleep(nanoseconds: 5_000_000_000); waited = true } }
+            .task(id: target) { await look() }
+        }
+    }
+
+    /// Not on this phone: asked of the relay while the box is on screen, again every 20 s until
+    /// there is a complete answer.
+    private func look() async {
+        let what: (group: String, id: String)
+        switch target {
+        case .message(let g?, _, let id): what = (g, id)
+        case .todo(let g, let id): what = (g, id)
+        default: return
+        }
+        while !Task.isCancelled, model.engine?.localOnly == false, model.derive.refShown(target).kind == .unknown {
+            if await model.findRef(group: what.group, id: what.id) != .unknown { return }
+            try? await Task.sleep(nanoseconds: 20_000_000_000)
         }
     }
 

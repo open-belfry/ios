@@ -80,6 +80,11 @@ final class AppModel: ObservableObject {
     @Published var todoDraft: TodoDraft?
     /// The channel a message link led to without finding its message ("This message isn't available").
     @Published var missingMessage: String?
+    /// Its words: the relay said it isn't there, or nothing is known.
+    var missingText = "This message isn’t available"
+    /// What links point to and this phone does not hold (`findRef`): said missing by the relay, when; being asked.
+    var refsMissing = [String: Date]()
+    var refsAsked = [String: Task<RefFinder.Found, Never>]()
     /// Events read through the belfry's API, by link (a minute).
     var remoteEvents = [String: (at: Date, event: ApiEvent)]()
     /// Text to put in a channel's composer (an event's URL after making it from the channel's ＋).
@@ -1085,6 +1090,8 @@ final class AppModel: ObservableObject {
         messageAuthor = nil
         showEvents = nil
         missingMessage = nil
+        refsMissing = [:]
+        refsAsked = [:]
         todoDraft = nil
         guestReading = false
         joinAsked = false

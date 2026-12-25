@@ -3324,7 +3324,7 @@ belfry.json `agents_run` (+ `agents_run_models`): the belfry holds these agents'
 
 The groups relay hides only groups that carry `private`; an open or a closed one is read by every member of the belfry. Every sentence about who reads a place comes from `WhoReads`. Test `testClosedIsNotPrivate`.
 
-A link to a message or a to-do of a closed place opens for every member (`Derive.mayRead`), read only: Ask to join stands where the field would be (`AppModel.readsOnly`, `AskToJoinFoot`). A private one stays shut. An e-mail thread's lock sheet says every member can read it, comments too, unless the channel is private.
+A link to a message or a to-do of a closed place opens for every member (`Derive.mayRead`), read only: Ask to join stands where the field would be (`AppModel.readsOnly`, `AskToJoinFoot`). A private one stays shut. What this phone does not hold is asked of the groups relay, after sign-in, by id with the group's `#h`, with its replies and edits (`RefFinder`, tests `RefFinderTests`); it shows when it comes, and only a complete answer without it says "This message can't be found." An e-mail thread's lock sheet says every member can read it, comments too, unless the channel is private.
 
 ### 19.95 No card for a device that came and went (ENC-111, Xavier, 2026-12-25)
 

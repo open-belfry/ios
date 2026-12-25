@@ -153,10 +153,28 @@ struct RootView: View {
             .task { try? await Task.sleep(nanoseconds: 1_500_000_000); checkWelcome() }
     }
 
-    private func openChat(_ id: String, _ linked: String?) {
+    /// A message link this phone holds nothing of: the relay is asked first, then it opens there,
+    /// or says why not.
+    private func lookFor(_ id: String, _ mid: String) {
+        Task { @MainActor in
+            let asking = Task { @MainActor in
+                try? await Task.sleep(nanoseconds: 500_000_000)
+                if !Task.isCancelled { model.showToast("Looking for the message…") }
+            }
+            let found = await model.findRef(group: id, id: mid)
+            asking.cancel()
+            // it is in the log now; the screens' snapshot follows
+            for _ in 0..<20 where found == .found && model.derive.messagePlace(id, mid) == .missing { try? await Task.sleep(nanoseconds: 100_000_000) }
+            model.missingText = found == .missing ? "This message can’t be found." : "This message isn’t available"
+            openChat(id, mid, asked: true)
+        }
+    }
+
+    private func openChat(_ id: String, _ linked: String?, asked: Bool = false) {
         // a message link (board channels/message-link): a message of the feed is scrolled to; a
-        // thread reply opens its thread; anything else says "This message isn't available"
+        // thread reply opens its thread; anything else is looked for, then said
         var message = linked
+        if let mid = linked, !asked, model.derive.messagePlace(id, mid) == .missing { lookFor(id, mid); return }
         if let mid = linked {
             switch model.derive.messagePlace(id, mid) {
             case .message: break
