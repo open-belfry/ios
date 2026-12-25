@@ -686,6 +686,41 @@ final class MenuShots: XCTestCase {
         XCTAssertTrue(any("town-title").waitForExistence(timeout: 8), "back did not return to Town")
     }
 
+    /// UI-111, UI-113: Today's empty to-do is written in place; the searches of Messages and Contacts
+    /// come when the list is pulled down.
+    func testTodayWritesATodoAndSearchComesWithAPull() {
+        var app = launch("home")
+        let field = app.textFields["home-todo-new"].firstMatch
+        XCTAssertTrue(field.waitForExistence(timeout: 20), "no empty to-do on Today")
+        shot("70a-today")
+        let latest = app.staticTexts["Latest activity"].firstMatch
+        for _ in 0..<4 where !latest.exists { app.swipeUp() }
+        XCTAssertTrue(latest.exists, "no Latest activity")
+        shot("70a-today-latest")
+        for _ in 0..<4 where !(field.exists && field.isHittable) { app.swipeDown() }
+        field.tap()
+        field.typeText("Water the hall's plants\n")
+        XCTAssertTrue(app.staticTexts["Water the hall's plants"].firstMatch.waitForExistence(timeout: 8), "the to-do is not in the list")
+        shot("70b-today-todo-added")
+        app.terminate()
+        app = launch("messagestab")
+        app.tabBars.buttons["Messages"].firstMatch.tap()
+        sleep(2)
+        for (tab, id) in [("Messages", "messages-search"), ("Contacts", "members-search")] {
+            app.tabBars.buttons[tab].firstMatch.tap()
+            sleep(2)
+            XCTAssertFalse(app.textFields[id].exists, "\(tab) shows its search at once")
+            shot("70c-\(id)-hidden")
+            let from = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.35))
+            from.press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.6)))
+            XCTAssertTrue(app.textFields[id].waitForExistence(timeout: 5), "\(tab): no search after a pull")
+            shot("70d-\(id)-pulled")
+        }
+        app.textFields["members-search"].tap()
+        app.textFields["members-search"].typeText("Lina")
+        XCTAssertTrue(app.staticTexts["Lina Moreau"].firstMatch.waitForExistence(timeout: 5), "Lina is not found")
+    }
+
     /// Where a tap on a short message lands, from its name down to its words, in Town and in a
     /// channel: the name opens the person, the words the thread (run 51711924977: a tap on the
     /// words opened the profile).
@@ -795,11 +830,16 @@ final class MenuShots: XCTestCase {
         shot("56b-today")
         XCTAssertTrue(reach(app, "home-mentions").exists, "Today has no All mentions")
         any(app, "today-account").tap()
-        let me = app.staticTexts["Me"].firstMatch
-        XCTAssertTrue(me.waitForExistence(timeout: 6), "Accounts has no Me")
-        shot("56c-accounts")
-        me.tap()
+        // UI-112: my picture opens my profile, its gear the settings, and there my other accounts
+        XCTAssertTrue(app.staticTexts["sam@demo.belfry.sh"].firstMatch.waitForExistence(timeout: 6), "my picture did not open my profile")
+        shot("56c-my-profile")
+        any(app, "profile-settings").tap()
         XCTAssertTrue(any(app, "me-belfry-settings").waitForExistence(timeout: 6), "a steward has no way to the belfry's settings")
+        shot("56c-settings")
+        XCTAssertTrue(reach(app, "me-accounts").exists, "the settings have no Accounts")
+        reach(app, "me-sent").tap()
+        XCTAssertTrue(app.navigationBars["Sent to the belfry"].waitForExistence(timeout: 6), "what was sent did not open")
+        shot("56c-sent")
         app.terminate()
         app = launch("messagestab")
         app.tabBars.buttons["Messages"].firstMatch.tap()

@@ -1814,6 +1814,8 @@ public final class Derive {
     private var tasksCache = [String: [TodoTask]]()
     /// Activity.swift: each channel's activity lines.
     var activitiesCache = [String: [Activity]]()
+    /// LatestActivity.swift: Today's Latest activity, once per snapshot.
+    var latestCache: [LatestActivity]?
     /// Charter.swift: the agreements, worked out once per snapshot.
     var charterCache: [Agreement]?
     /// MailInbox.swift: each channel's e-mail threads.

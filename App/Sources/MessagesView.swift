@@ -14,6 +14,9 @@ struct MessagesView: View {
     /// each comes later.
     @AppStorage("messages-filter") private var filterKey = "all"
     @State private var noAgentsShot = false
+    /// UI-113: the search, hidden until the list is pulled down.
+    @State private var query = ""
+    @State private var searching = false
 
     private var agentsOnly: Bool { filterKey == "agents" }
     private var groupsOnly: Bool { filterKey == "groups" }
@@ -38,13 +41,15 @@ struct MessagesView: View {
         // Notes to myself is its own first row, always (one-shape.md; boards messages/notes-list)
         let all = model.dms?.threads() ?? []
         let notes = Notes.conv(model.me)
-        let everything = all.filter { $0.conv != notes }
+        let q = query.jsTrim()
+        let found: Set<String> = q.isEmpty ? [] : (model.dms?.conversations(saying: q) ?? [])
+        let everything = all.filter { $0.conv != notes && (q.isEmpty || found.contains($0.conv) || convName(model, $0.conv).localizedStandardContains(q)) }
         let threads = noAgentsShot ? [] : agentsOnly ? everything.filter { withAgents($0.conv) }
             : groupsOnly ? [] : filterKey == "direct" ? everything.filter { !withAgents($0.conv) } : everything
-        let groups = filterKey == "all" || groupsOnly ? model.myGroups : []
+        let groups = (filterKey == "all" || groupsOnly ? model.myGroups : []).filter { q.isEmpty || $0.label.localizedStandardContains(q) }
         // the chip Groups: mine, then every other one I may see, with Join on the open ones
         let mineIds = Set(groups.map(\.id))
-        let otherGroups = groupsOnly ? model.derive.groups().filter { $0.isPod && !mineIds.contains($0.id) && !model.derive.isArchived($0.id) }
+        let otherGroups = groupsOnly ? model.derive.groups().filter { $0.isPod && !mineIds.contains($0.id) && !model.derive.isArchived($0.id) && (q.isEmpty || $0.label.localizedStandardContains(q)) }
             .sorted { $0.lastActivity > $1.lastActivity } : []
         let rows = (threads.map(Row.thread) + groups.map(Row.group)).sorted { $0.at > $1.at }
         // my agents I have not written with yet: a row each, so the filter shows every one of mine
@@ -54,6 +59,11 @@ struct MessagesView: View {
         let mayAdd = !model.derive.amGuest && !model.derive.isAgent(model.me)
         let reqs = model.outsideHere && !agentsOnly && !groupsOnly ? (model.dms?.requests() ?? []) : []
         List {
+            if searching || !q.isEmpty {
+                ListSearchField(text: $query, prompt: "Search messages", id: "messages-search")
+                    .listRowSeparator(.hidden)
+                    .listRowInsets(EdgeInsets(top: 4, leading: 16, bottom: 4, trailing: 16))
+            }
             filterChips
                 .listRowSeparator(.hidden)
                 .listRowInsets(EdgeInsets(top: 6, leading: 16, bottom: 2, trailing: 16))
@@ -89,7 +99,7 @@ struct MessagesView: View {
                 Button { navigate(OutsideRequestsScreen.route) } label: { OutsideRequestsRow(list: reqs).contentShape(Rectangle()) }
                     .buttonStyle(.plain)
             }
-            if !model.me.isEmpty, !agentsOnly, !groupsOnly {
+            if !model.me.isEmpty, !agentsOnly, !groupsOnly, q.isEmpty || found.contains(notes) || Notes.title.localizedStandardContains(q) {
                 Button { navigate(notes) } label: { NotesRow(last: all.first { $0.conv == notes }?.last).contentShape(Rectangle()) }
                     .buttonStyle(.plain)
                     .accessibilityIdentifier("notes-row")
@@ -104,7 +114,7 @@ struct MessagesView: View {
                         .frame(maxWidth: .infinity).padding(.vertical, 24).listRowSeparator(.hidden)
                 }
             } else if rows.isEmpty && !locked && !checking && model.sealed.added.isEmpty {
-                Text("No other messages yet. Write to anyone in the town with the pen.")
+                Text(q.isEmpty ? "No other messages yet. Write to anyone in the town with the pen." : "Nothing found.")
                     .font(.subheadline).foregroundStyle(.secondary).multilineTextAlignment(.center)
                     .frame(maxWidth: .infinity).padding(.vertical, 24)
                     .listRowSeparator(.hidden)
@@ -139,6 +149,8 @@ struct MessagesView: View {
             }
         }
         .listStyle(.plain)
+        .pullForSearch($searching)
+        .scrollDismissesKeyboard(.immediately)
         // large e-mails (kept on the file server) are fetched and opened when the list shows
         .task(id: threads.count) { await model.dms?.openLargeMails() }
         .navigationTitle("Messages")
@@ -173,7 +185,7 @@ struct MessagesView: View {
         .allChannelsItem()
         .sheet(isPresented: $newOne) { NewConversation() }
         .navigationDestination(isPresented: $how) { UnlockHowScreen() }
-        .onDisappear { model.messagesOpen = false }
+        .onDisappear { model.messagesOpen = false; if query.isEmpty { searching = false } }
         .onAppear {
             model.messagesOpen = true
             guard !didLaunch else { return }

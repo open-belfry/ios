@@ -9,6 +9,7 @@ import SwiftUI
 struct MembersDirectory: View {
     @EnvironmentObject var model: AppModel
     @State private var query = ""
+    @State private var searching = false
     @State private var list: [DirMember]?
     @State private var demo = false
     @State private var error: String?
@@ -24,9 +25,12 @@ struct MembersDirectory: View {
         List {
             // the search field is the list's first row, not the navigation bar's drawer: the bar's
             // field stayed in place over the page underneath during a back swipe (Xavier, 2026-12-07)
-            ListSearchField(text: $query, id: "members-search")
-                .listRowSeparator(.hidden)
-                .listRowInsets(EdgeInsets(top: 4, leading: 16, bottom: 4, trailing: 16))
+            // hidden until the list is pulled down (UI-113)
+            if searching || !query.isEmpty {
+                ListSearchField(text: $query, id: "members-search")
+                    .listRowSeparator(.hidden)
+                    .listRowInsets(EdgeInsets(top: 4, leading: 16, bottom: 4, trailing: 16))
+            }
             if query.isEmpty {
                 // what waits for me, only when something does (web 98c33fc)
                 RequestSections(error: $error) { pendingList = true }
@@ -40,6 +44,8 @@ struct MembersDirectory: View {
             }
         }
         .listStyle(.plain)
+        .pullForSearch($searching)
+        .onDisappear { if query.isEmpty { searching = false } }
         .sectionIndex()
         .navigationDestination(isPresented: $pendingList) { PendingRequestsScreen() }
         .navigationTitle(PlaceNames.contacts)

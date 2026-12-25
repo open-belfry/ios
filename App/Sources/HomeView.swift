@@ -25,7 +25,7 @@ private struct MemberHome: View {
     @EnvironmentObject var model: AppModel
     @Environment(\.openConversation) private var openConversation
     @State private var allTodos = false
-    @State private var adding = false
+    @State private var newTodo = ""
     @State private var giving: TodoRef?
     @State private var deleting: TodoRef?
 
@@ -73,7 +73,8 @@ private struct MemberHome: View {
                 } header: { title("Waiting for you") }
             }
             Section {
-                if mine.isEmpty { Text("Nothing on you.").foregroundStyle(.secondary) }
+                // always an empty one first, written in place; no + and no form (UI-111)
+                NewTodoRow(text: $newTodo)
                 ForEach(shown) { r in todo(r) }
                 if mine.count > shown.count {
                     Button("\(mine.count - shown.count) more") { withAnimation { allTodos = true } }
@@ -81,14 +82,7 @@ private struct MemberHome: View {
                 }
                 NavigationLink(value: PlaceRoute.todos) { Text("All open to-dos").foregroundStyle(.secondary) }
                     .accessibilityIdentifier("home-todos")
-            } header: {
-                HStack {
-                    title("Your to-dos")
-                    Spacer()
-                    Button { hideKeyboard(); adding = true } label: { Image(systemName: "plus").font(.body.weight(.semibold)) }
-                        .accessibilityLabel("Add a to-do").accessibilityIdentifier("home-todo-add")
-                }
-            }
+            } header: { title("Your to-dos") }
             if !next.isEmpty {
                 Section {
                     ForEach(next) { e in
@@ -106,19 +100,19 @@ private struct MemberHome: View {
                     }
                 }
             } header: { title("New for you") } }
+            // who did what across the belfry (UI-94, UI-111); a section with nothing in it isn't shown
+            let latest = d.latestActivity(limit: 5)
+            if !latest.isEmpty {
+                Section { ForEach(latest) { a in LatestActivityRow(a: a) } } header: { title("Latest activity") }
+            }
             Section {
                 NavigationLink(value: PlaceRoute.mentions) { Text("All mentions").foregroundStyle(.secondary) }
                     .accessibilityIdentifier("home-mentions")
-            } header: {
-                if news.isEmpty {
-                    let calm = mine.isEmpty && requests == 0 && toAgree.isEmpty && cohost.isEmpty && next.isEmpty
-                    Text(calm ? "Nothing needs you now." : "You have read everything meant for you.").font(.subheadline).textCase(nil)
-                }
             }
         }
         .listStyle(.insetGrouped)
         .listSectionSpacing(14)
-        .sheet(isPresented: $adding) { CreateSheet(kind: .todo, parent: PersonalTodos.place, choosePlace: true) }
+        .scrollDismissesKeyboard(.interactively)
         .sheet(item: $giving) { r in TodoAssignSheet(group: r.group, t: r.task) }
         .confirmationDialog("Delete this to-do?", isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } }),
                             titleVisibility: .visible, presenting: deleting) { r in

@@ -155,12 +155,18 @@ struct SearchScreen: View {
     }
 }
 
-/// Today's top right: your face, for the accounts and belfries on this phone, Me and the settings.
+/// Today's top right: your face opens your profile; its gear, the settings of your account, your
+/// other accounts and belfries (UI-112). A red ! while something of yours was refused (UI-114).
 struct AccountButton: View {
     @EnvironmentObject var model: AppModel
     var body: some View {
-        Button { hideKeyboard(); model.pushRoute = .accounts } label: { Avatar(pubkey: model.me, size: 30) }
-            .accessibilityLabel("Your account")
+        let refused = model.somethingRefused
+        // reading without an account: there is no profile to open
+        Button { hideKeyboard(); if model.guestReading || model.me.isEmpty { model.pushRoute = .accounts } else { model.openProfile = model.me } } label: {
+            Avatar(pubkey: model.me, size: 30)
+                .overlay(alignment: .topTrailing) { if refused { RefusedMark().font(.system(size: 15)).offset(x: 4, y: -4) } }
+        }
+            .accessibilityLabel(refused ? "Your profile. Something was not sent." : "Your profile")
             .accessibilityIdentifier("today-account")
     }
 }

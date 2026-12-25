@@ -680,6 +680,19 @@ public final class DirectMessages: @unchecked Sendable {
         return list.filter { !hidden.contains($0.rid) }.sorted { $0.at < $1.at }
     }
 
+    /// The conversations in which something shown contains WORDS (the search of Messages).
+    public func conversations(saying words: String) -> Set<String> {
+        lock.lock()
+        let hidden = hiddenOutside()
+        let list = items.values.filter { !hidden.contains($0.rid) }
+        lock.unlock()
+        var out = Set<String>()
+        for d in list where !out.contains(d.conv) {
+            if d.text.localizedStandardContains(words) || d.subject?.localizedStandardContains(words) == true { out.insert(d.conv) }
+        }
+        return out
+    }
+
     /// Map of e-mail address → latest sender display name across all mail conversations.
     public func mailSenderNames() -> [String: String] {
         lock.lock(); defer { lock.unlock() }

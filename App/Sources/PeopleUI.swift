@@ -318,7 +318,22 @@ struct ProfileView: View {
         }
         .navigationTitle("")
         .navigationBarTitleDisplayMode(.inline)
-        .toolbar { if me { ToolbarItem(placement: .topBarTrailing) { Button("Edit") { edit = true } } } }
+        .toolbar {
+            if me {
+                ToolbarItem(placement: .topBarTrailing) { Button("Edit") { edit = true } }
+                // UI-112: my account's settings, and from there my other accounts
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button {
+                        hideKeyboard()
+                        if pushed { model.pushRoute = .me } else { dismiss(); DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { model.pushRoute = .me } }
+                    } label: {
+                        Image(systemName: "gearshape")
+                            .overlay(alignment: .topTrailing) { if model.somethingRefused { RefusedMark().font(.system(size: 12)).offset(x: 5, y: -5) } }
+                    }
+                    .accessibilityLabel("Settings").accessibilityIdentifier("profile-settings")
+                }
+            }
+        }
         .sheet(isPresented: $edit) { EditProfileView() }
         .confirmationDialog("Remove this agent?", isPresented: $confirmRemove, titleVisibility: .visible) {
             Button("Remove", role: .destructive) { Task { error = await model.setMyAgent(pubkey, mine: false) } }
@@ -736,9 +751,22 @@ struct AccountSheet: View {
                     NavigationLink { DevicesView() } label: { ActionRow(icon: "iphone", title: "Devices", detail: "Where you're signed in") }
                     NavigationLink { PrivacyScreen() } label: { ActionRow(icon: "hand.raised", title: "Privacy") }
                         .accessibilityIdentifier("me-privacy")
-                    if !queued.isEmpty {
-                        ActionRow(icon: "tray.and.arrow.up", title: "\(queued.count) waiting to be sent",
-                                  detail: queued.contains { $0.status == .failed } ? "Some could not be sent: Retry or Discard them where they are" : nil)
+                    // UI-114: what this phone sent, with the red ! while something was refused
+                    NavigationLink { SentScreen() } label: {
+                        HStack {
+                            ActionRow(icon: "tray.and.arrow.up", title: "Sent to the belfry",
+                                      detail: model.somethingRefused ? "Something was refused" : queued.isEmpty ? nil : "\(queued.count) waiting to be sent")
+                            if model.somethingRefused { RefusedMark() }
+                        }
+                    }
+                    .accessibilityIdentifier("me-sent")
+                }
+                if pushed {
+                    Section {
+                        NavigationLink(value: PlaceRoute.accounts) {
+                            ActionRow(icon: "person.2.crop.square.stack", title: "Accounts", detail: "Your other accounts and belfries on this phone")
+                        }
+                        .accessibilityIdentifier("me-accounts")
                     }
                 }
                 // board home/mail-client-account: only once the belfry has it on, only for members
@@ -775,7 +803,7 @@ struct AccountSheet: View {
                     Text("Signing out ends this phone's session and removes this belfry's messages from it. Your key stays on the belfry.")
                 }
             }
-            .navigationTitle("You")
+            .navigationTitle("Settings")
             .navigationBarTitleDisplayMode(.inline)
             .confirmationDialog("Sign out of \(model.config.name)?", isPresented: $confirm, titleVisibility: .visible) {
                 Button("Sign out", role: .destructive) { dismiss(); Task { await model.signOutEverywhere() } }
