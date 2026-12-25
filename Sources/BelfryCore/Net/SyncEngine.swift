@@ -1520,13 +1520,21 @@ public final class SyncEngine: @unchecked Sendable {
     /// Reads the stream KEY whole from SINCE to now: the newest page first, each page stored as it comes.
     /// One that breaks off goes on where it was; first comes what is new since it began. True when every
     /// part ended with the relay's own end: only then may the caller move the stream's mark.
-    func readStream(_ t: Target, _ key: String, since: Int, filters: (_ since: Int) -> [[String: Any]]) async -> Bool {
+    /// STILL: false once the stream was forgotten meanwhile; then this read saves no position any more.
+    func readStream(_ t: Target, _ key: String, since: Int, still: @escaping () -> Bool = { true }, filters: (_ since: Int) -> [[String: Any]]) async -> Bool {
         let restKey = "catch-up-rest-" + key, started = Int.now
+        // asked and saved in one step, under the lock `cameBack` forgets under
+        func keep(_ r: Rest?) {
+            marksLock.withLock {
+                guard still() else { return }
+                if let r { db.set(restKey, r) } else { db.remove(restKey) }
+            }
+        }
         var rest = db.get(restKey, as: Rest.self) ?? Rest(top: started, down: [:])
         if !rest.down.isEmpty {
             guard await queryPaged(t, filters(max(0, rest.top - 3600)), timeout: 15, maxPages: SyncEngine.catchUpPages, each: { [weak self] in _ = self?.add($0) }) != nil else { return false }
             rest.top = started
-            db.set(restKey, rest)
+            keep(rest)
         }
         for (i, f) in filters(since).enumerated() where rest.down[i] != -1 {
             var down = rest.down
@@ -1534,13 +1542,13 @@ public final class SyncEngine: @unchecked Sendable {
                 guard let self else { return }
                 self.add(page)
                 if let oldest = page.map(\.createdAt).min() { down[i] = min(down[i] ?? Int.max, oldest) }
-                self.db.set(restKey, Rest(top: rest.top, down: down))
+                keep(Rest(top: rest.top, down: down))
             }
             guard got != nil else { return false }
             rest.down[i] = -1
-            db.set(restKey, rest)
+            keep(rest)
         }
-        db.remove(restKey)
+        keep(nil)
         return true
     }
 
@@ -1599,19 +1607,20 @@ public final class SyncEngine: @unchecked Sendable {
         }
         if todo.isEmpty { return true }
         let started = Int.now
-        let marks = db.get(SyncEngine.privateMarks, as: [String: Int].self) ?? [:]
         // each group is a stream of its own, so one that breaks off costs the others nothing
         for id in todo {
-            let mark = marks[id], turn = lock.withLock { privateTurn[id] ?? 0 }
-            let whole = await readStream(.groups, "private-" + id, since: mark.map { max(0, $0 - 3600) } ?? 0) { [["kinds": kinds, "#h": [id], "since": $0]] }
+            // the mark and its turn together: a mark forgotten right after goes with an old turn
+            let (mark, turn) = marksLock.withLock { ((db.get(SyncEngine.privateMarks, as: [String: Int].self) ?? [:])[id], lock.withLock { privateTurn[id] ?? 0 }) }
+            let same = { [weak self] () -> Bool in self.map { e in e.lock.withLock { (e.privateTurn[id] ?? 0) == turn } } ?? false }
+            let whole = await readStream(.groups, "private-" + id, since: mark.map { max(0, $0 - 3600) } ?? 0, still: same) { [["kinds": kinds, "#h": [id], "since": $0]] }
             guard whole else {
                 lock.withLock { for id in todo where privateDone[id] == conn { privateDone[id] = nil } }
                 return false
             }
             // the newest one held of these kinds, or the start: never past either
             let held = latestEncForGroups()
-            guard lock.withLock({ (privateTurn[id] ?? 0) == turn }) else { continue }
             marksLock.withLock {
+                guard same() else { return } // put back in meanwhile: the read from the beginning sets it
                 var now = db.get(SyncEngine.privateMarks, as: [String: Int].self) ?? [:]
                 now[id] = max(now[id] ?? 0, held > 0 ? min(started, held) : 0)
                 db.set(SyncEngine.privateMarks, now)
@@ -1624,11 +1633,12 @@ public final class SyncEngine: @unchecked Sendable {
     /// Read these groups from their beginning, whatever their marks say.
     private func cameBack(_ groups: Set<String>) {
         marksLock.withLock {
+            // in one step: from here on an older read saves neither its position nor the mark
+            lock.withLock { for id in groups { privateDone[id] = nil; privateTurn[id, default: 0] += 1 } }
             var now = db.get(SyncEngine.privateMarks, as: [String: Int].self) ?? [:]
             for id in groups { now[id] = nil; db.remove("catch-up-rest-private-" + id) }
             db.set(SyncEngine.privateMarks, now)
         }
-        lock.withLock { for id in groups { privateDone[id] = nil; privateTurn[id, default: 0] += 1 } }
         historyOf(Array(groups))
         guard let conn = connection(.groups) else { return } // the next connection does it
         Task { [weak self] in

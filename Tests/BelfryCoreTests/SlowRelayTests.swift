@@ -16,6 +16,7 @@ final class SlowRelayTests: XCTestCase {
         /// Paged questions ("until" in them) after which the connection breaks (nil: never).
         var breakAtPage: Int?
         private var pages = 0
+        var pagesSoFar: Int { pages }
         /// The "until" of every question that had one and no older than an hour's `since`.
         private(set) var untils = [Int]()
         /// The "#h" of every question that had one.
@@ -178,6 +179,34 @@ final class SlowRelayTests: XCTestCase {
         let got = try await until(10) { held() == 12 }
         XCTAssertTrue(got, "\(held()) of 12")
     }
+
+    /// A read forgotten while it runs saves no position: the next one would go on from there and skip
+    /// what it was to read again (belfry-encryption's find).
+    func testAForgottenReadSavesNoPosition() async throws {
+        let me = try LocalSigner(secret: Keys.generateSecret()), db = try Database.memory()
+        let fake = FakeRelay(try messages(20, by: me, every: 600))
+        fake.cap = 5
+        let e = engine({ _ in fake }, db: db, me)
+        defer { e.stop() }
+        await e.connect(.main)
+        let signedIn = try await until(5) { e.connection(.main) != nil }
+        XCTAssertTrue(signedIn)
+        let filter: (Int) -> [[String: Any]] = { [["kinds": [9], "since": $0]] }
+        // breaks off after two pages: its position is kept
+        fake.lock.withLock { fake.breakAtPage = fake.pagesSoFar + 2 }
+        let broke = await e.readStream(.main, "t1", since: 0, filters: filter)
+        XCTAssertFalse(broke)
+        XCTAssertNotNil(db.get("catch-up-rest-t1", as: [String: JSONAny].self))
+        // the same, forgotten meanwhile: nothing is kept
+        fake.lock.withLock { fake.breakAtPage = nil }
+        let back = try await until(10) { e.connection(.main) != nil }
+        XCTAssertTrue(back)
+        fake.lock.withLock { fake.breakAtPage = fake.pagesSoFar + 2 }
+        let forgotten = await e.readStream(.main, "t2", since: 0, still: { false }, filters: filter)
+        XCTAssertFalse(forgotten)
+        XCTAssertNil(db.get("catch-up-rest-t2", as: [String: JSONAny].self), "the next read would go on from there")
+    }
+    private struct JSONAny: Decodable { init(from decoder: Decoder) throws {} }
 
     /// By the member list alone: out of it, then in it again. In it all along: nothing is read again.
     func testComingBackIsSeenInTheMemberList() async throws {
