@@ -3316,6 +3316,13 @@ Vectors `forms.json` and `groupkeys.json` = open-belfry/chat faaa1c4, unchanged 
 
 belfry.json `agents_run` (+ `agents_run_models`): the belfry holds these agents' keys and sends their conversations to a model provider. A conversation with one of them shows the single lock and the "Through your belfry" sheet (readers: me, the belfry, the agent by its name with its model), never the double lock; Who can read this and the empty conversation say the belfry can read it. A member's own agent (`agents`) keeps the double lock. When belfry.json was never read on this phone (or only by a build that did not look at `agents_run`), a conversation with any agent has no lock and no promise. The rule holds for a private group's members too (`BelfryConfig.reads`); this app shows no lock on groups. Until 2026-12-25 this app showed the double lock for both. Tests `testAgentsTheBelfryRuns`, `testAnAgentTheBelfryRunsIsNotEndToEnd`.
 
+### 19.106 Connected but not signed in (belfry-android's find; the lead, 2026-12-25)
+
+- A relay that never answers the signed AUTH event, or says "auth-required" and sends no challenge, left the socket open for good: it answered pings, and nothing private arrived until the network changed or the app started again.
+- 10 s after the signed answer went out without an OK (either way), or 10 s after "auth-required" without a challenge: the socket is dropped and opened again. The signer's own time is not counted; a signer that fails ends its wait itself. A newer challenge replaces an older one.
+- The waits grow (the reconnect steps) while connections open but are not signed in: opening alone does not start them over, signing in does; so do the app coming back, a network change and "Retry". The 15 s watchdog keeps to that wait; something to send connects at once.
+- Unchanged: a relay that answers "no" to the signed event keeps the socket (public events still come).
+
 ### 19.105 "Read since?" is asked before the lists are looked at (belfry-android, 2026-12-25; docs/encrypted.md §28)
 
 Whether an author's lists were read whole since a message came is asked BEFORE the lists held are looked at, and gaps are judged on those same lists. Asked after, a read that ended in between brought the new list and counted at once, while the verdict was still the older lists': refused for good. In a conversation, a group, both kinds of key and the packs. Tests `testAReadThatEndsWhileJudgingRefusesNothing`, `testSharedCases` (`vectors/new-device.json`, by belfry-android: 19 of 21; the two of `refused_before` are dated 1970, outside the second look's 30 days, which has its own test).

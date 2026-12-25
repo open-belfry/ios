@@ -122,6 +122,112 @@ final class LateAuthTests: XCTestCase {
         XCTAssertEqual(r2.refilter?("live-groups")?[0]["since"] as? Int, 1_800_000_000 - 3600)
     }
 
+    /// SPEC 19.106: connected, answering pings, never signed in: the socket is dropped.
+    private func silentRelay(_ frames: Frames) throws -> (Relay, () -> Int) {
+        let r = Relay(url: "wss://groups-relay.example.org")
+        r.authSigner = try LocalSigner(secret: Keys.generateSecret())
+        r.testSink = { frames.add($0) }
+        let drops = Frames()
+        r.onDisconnect = { drops.add("drop") }
+        return (r, { drops.all.count })
+    }
+    private func authIds(_ frames: Frames, count: Int) async throws -> [String] {
+        var ids = [String]()
+        for _ in 0..<250 {
+            ids = frames.all.filter { $0.hasPrefix("[\"AUTH\"") }.compactMap { ((JSON.parse($0) as? [Any])?.last as? [String: Any])?["id"] as? String }
+            if ids.count >= count { break }
+            try await Task.sleep(nanoseconds: 20_000_000)
+        }
+        return ids
+    }
+
+    func testNoAnswerToTheSignedChallengeDropsTheSocket() async throws {
+        let was = Relay.signInTimeout
+        Relay.signInTimeout = 2
+        defer { Relay.signInTimeout = was }
+        // no OK at all
+        let f1 = Frames(), (silent, silentDrops) = try silentRelay(f1)
+        silent.receiveForTest(#"["AUTH","c1"]"#)
+        // "sign in first", and no challenge
+        let f2 = Frames(), (mute, muteDrops) = try silentRelay(f2)
+        mute.subscribe("live-groups", filters: [["kinds": [9]]])
+        mute.receiveForTest(#"["CLOSED","live-groups","auth-required: sign in first"]"#)
+        mute.receiveForTest(#"["CLOSED","live-groups","auth-required: sign in first"]"#)
+        // answered in time: kept, whatever else is refused later
+        let f3 = Frames(), (good, goodDrops) = try silentRelay(f3)
+        good.receiveForTest(#"["CLOSED","live-groups","auth-required: sign in first"]"#)
+        good.receiveForTest(#"["AUTH","c1"]"#)
+        let first = try await authIds(f3, count: 1)
+        good.receiveForTest("[\"OK\",\"\(try XCTUnwrap(first.first))\",true,\"\"]")
+        // refused: an answer too, the socket stays
+        let f4 = Frames(), (refused, refusedDrops) = try silentRelay(f4)
+        refused.receiveForTest(#"["AUTH","c1"]"#)
+        let no = try await authIds(f4, count: 1)
+        refused.receiveForTest("[\"OK\",\"\(try XCTUnwrap(no.first))\",false,\"restricted: not a member\"]")
+        let sent = try await authIds(f1, count: 1)
+        XCTAssertEqual(sent.count, 1)
+        XCTAssertEqual(silentDrops(), 0, "dropped before its time")
+        try await Task.sleep(nanoseconds: 4_000_000_000)
+        XCTAssertEqual(silentDrops(), 1)
+        XCTAssertEqual(silent.state, .down)
+        XCTAssertEqual(muteDrops(), 1, "once, however often it says so")
+        XCTAssertEqual(goodDrops(), 0)
+        XCTAssertTrue(good.authed)
+        XCTAssertEqual(refusedDrops(), 0)
+    }
+
+    /// The signer's time is its own: nothing is dropped while it signs.
+    func testASlowSignerIsNotTheRelaysSilence() async throws {
+        final class Slow: Signer, @unchecked Sendable {
+            let inner: LocalSigner
+            init(_ s: LocalSigner) { inner = s }
+            var pubkey: String { inner.pubkey }
+            func sign(_ t: EventTemplate) async throws -> NostrEvent {
+                try await Task.sleep(nanoseconds: 2_500_000_000)
+                return try await inner.sign(t)
+            }
+            func nip44Encrypt(peer: String, plaintext: String) async throws -> String { try await inner.nip44Encrypt(peer: peer, plaintext: plaintext) }
+            func nip44Decrypt(peer: String, payload: String) async throws -> String { try await inner.nip44Decrypt(peer: peer, payload: payload) }
+        }
+        let was = Relay.signInTimeout
+        Relay.signInTimeout = 1
+        defer { Relay.signInTimeout = was }
+        let frames = Frames(), (r, drops) = try silentRelay(frames)
+        r.authSigner = Slow(try LocalSigner(secret: Keys.generateSecret()))
+        r.receiveForTest(#"["CLOSED","live-groups","auth-required: sign in first"]"#)
+        r.receiveForTest(#"["AUTH","c1"]"#)
+        let ids = try await authIds(frames, count: 1)
+        XCTAssertEqual(ids.count, 1, "the signed answer never went out")
+        XCTAssertEqual(drops(), 0, "dropped while the signer was at work")
+        r.receiveForTest("[\"OK\",\"\(try XCTUnwrap(ids.first))\",true,\"\"]")
+        XCTAssertTrue(r.authed)
+    }
+
+    /// The waits grow while no connection is signed in; signing in starts them over.
+    func testTheWaitsGrowUntilSignedIn() throws {
+        let e = SyncEngine(config: .defaults(domain: "example.org"), db: try Database.memory(), signer: try LocalSigner(secret: Keys.generateSecret()),
+                           localOnly: true, attachmentsDir: URL(fileURLWithPath: NSTemporaryDirectory()))
+        var waits = [TimeInterval]()
+        for _ in 0..<4 {
+            e.opened(.groups)
+            e.signInLost(.groups)
+            waits.append(e.backoff(.groups))
+        }
+        XCTAssertEqual(waits, (0..<4).map(SyncEngine.step))
+        XCTAssertGreaterThan(waits[3], waits[0])
+        e.opened(.groups)
+        e.signInLost(.groups)
+        e.retryLater(.groups)
+        XCTAssertFalse(e.mayConnect(.groups), "the watchdog does not wait")
+        XCTAssertTrue(e.mayConnect(.groups, now: Date().addingTimeInterval(600)))
+        XCTAssertTrue(e.mayConnect(.main))
+        e.opened(.groups)
+        e.signedIn(.groups)
+        XCTAssertTrue(e.mayConnect(.groups))
+        e.opened(.groups)
+        XCTAssertEqual(e.backoff(.groups), SyncEngine.step(0))
+    }
+
     /// A group first learned of asks its own history from 0, by its id.
     func testHistoryFiltersOfANewGroup() {
         let f = SyncEngine.historyFilters(["garden-3f2a"])
