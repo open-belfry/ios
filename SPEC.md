@@ -3342,6 +3342,13 @@ Today: the first row of Your to-dos is always an empty one, written in place (Re
 - Nothing stands top right of a channel, a group or a conversation but the caret of its menu; Search and Notifications are rows of that menu, for guests Search too. An application's thread and a hosts' group have both rows as well (the bar had them). A proposal's Search is in its ⋯ menu. Town on All keeps its search.
 - A message over about 600 characters or 12 lines is shortened to 8 lines from the first time it is seen, with Show more. Opened, it stays open until the app is closed, also scrolled away and back. E-mails are untouched. Tests `testLongMessageIsShortenedAtOnce`, `testChannelMenuOrder`.
 
+### 19.106 Connected but not signed in (belfry-android's find; the lead, 2026-12-25)
+
+- A relay that never answers the signed AUTH event, or says "auth-required" and sends no challenge, left the socket open for good: it answered pings, and nothing private arrived until the network changed or the app started again.
+- 10 s after the signed answer went out without an OK (either way), or 10 s after "auth-required" without a challenge: the socket is dropped and opened again. The signer's own time is not counted; a signer that fails ends its wait itself. A newer challenge replaces an older one.
+- The waits grow (the reconnect steps) while connections open but are not signed in: opening alone does not start them over, signing in does; so do the app coming back, a network change and "Retry". The 15 s watchdog keeps to that wait; something to send connects at once.
+- Unchanged: a relay that answers "no" to the signed event keeps the socket (public events still come).
+
 ### 19.105 "Read since?" is asked before the lists are looked at (belfry-android, 2026-12-25; docs/encrypted.md §28)
 
 Whether an author's lists were read whole since a message came is asked BEFORE the lists held are looked at, and gaps are judged on those same lists. Asked after, a read that ended in between brought the new list and counted at once, while the verdict was still the older lists': refused for good. In a conversation, a group, both kinds of key and the packs. Tests `testAReadThatEndsWhileJudgingRefusesNothing`, `testSharedCases` (`vectors/new-device.json`, by belfry-android: 19 of 21; the two of `refused_before` are dated 1970, outside the second look's 30 days, which has its own test).

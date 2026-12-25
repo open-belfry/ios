@@ -533,7 +533,7 @@ public final class SyncEngine: @unchecked Sendable {
 
     /// "Not sent yet · Retry": every socket asked now, the backoff forgotten, a fresh 30 s, a pass at once.
     public func retryNow() {
-        lock.lock(); attempts = [:]; retryStep = 0; lock.unlock()
+        lock.lock(); attempts = [:]; unsigned = [:]; holdOff = [:]; retryStep = 0; lock.unlock()
         trace.restart()
         wake()
     }
@@ -912,8 +912,9 @@ public final class SyncEngine: @unchecked Sendable {
             r.close()
             throw BelfryError.relay("connection closed")
         }
-        relays[t] = r; attempts[t] = 0; connNumber[t, default: 0] += 1
+        relays[t] = r; connNumber[t, default: 0] += 1
         lock.unlock()
+        opened(t)
         subscribe(t, r)
         return r
     }
@@ -925,10 +926,25 @@ public final class SyncEngine: @unchecked Sendable {
         return SyncEngine.step(n)
     }
 
+    /// Connections in a row that opened but were never signed in (SPEC 19.106): opening alone does not
+    /// start the waits over, signing in does.
+    private var unsigned = [Target: Int]()
+    /// Until when the 15 s watchdog leaves such a relay alone.
+    private var holdOff = [Target: Date]()
+    func signInLost(_ t: Target) {
+        arrivals.note("\(t.rawValue): not signed in, no answer in \(Int(Relay.signInTimeout))s, reconnecting")
+        lock.withLock { unsigned[t, default: 0] += 1 }
+    }
+    func opened(_ t: Target) { lock.withLock { attempts[t] = unsigned[t] ?? 0 } }
+    func signedIn(_ t: Target) { lock.withLock { unsigned[t] = nil; holdOff[t] = nil } }
+    /// The watchdog may connect T now.
+    func mayConnect(_ t: Target, now: Date = Date()) -> Bool { lock.withLock { holdOff[t].map { $0 <= now } ?? true } }
+
     func retryLater(_ t: Target) {
         lock.lock(); let isStopped = stopped; lock.unlock()
         if isStopped { return }
         let delay = backoff(t)
+        lock.withLock { if unsigned[t] != nil { holdOff[t] = Date().addingTimeInterval(delay) } }
         DispatchQueue.global().asyncAfter(deadline: .now() + delay) { [weak self] in
             Task { await self?.connect(t) }
         }
@@ -1364,6 +1380,8 @@ public final class SyncEngine: @unchecked Sendable {
     /// connection: a reconnect or the next launch asks again from 0 once AUTH succeeds).
     func wireAnswers(_ r: Relay, _ t: Target) {
         r.authSigner = signer
+        r.onSignInLost = { [weak self] in self?.signInLost(t) }
+        r.onSignedIn = { [weak self] in self?.signedIn(t) }
         r.onEvent = { [weak self] _, ev in
             guard let self else { return }
             // typing indicators are never kept (SPEC 19.66): handed over, signature checked
@@ -1643,6 +1661,8 @@ public final class SyncEngine: @unchecked Sendable {
         lock.lock()
         if stopped { lock.unlock(); return }
         attempts = [:]
+        unsigned = [:]
+        holdOff = [:]
         lock.unlock()
         // a socket that looks up may have died while the app slept: ask each one now (5 s)
         checkSockets(idle: 0)
@@ -1675,7 +1695,7 @@ public final class SyncEngine: @unchecked Sendable {
         let down = [Target.groups, .main].filter { relays[$0]?.isUp != true }
         lock.unlock()
         guard !isStopped else { return }
-        if isOnline { for t in down { Task { await connect(t) } } }
+        if isOnline { for t in down where mayConnect(t) { Task { await connect(t) } } }
         checkSockets()
         if outboxItems().contains(where: { $0.status != .failed }) { flushSoon() }
     }

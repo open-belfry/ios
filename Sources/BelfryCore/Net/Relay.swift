@@ -36,6 +36,17 @@ public final class Relay: NSObject, @unchecked Sendable, URLSessionWebSocketDele
     public var challenged: Bool { lock.lock(); defer { lock.unlock() }; return challengedFlag }
     public var authed: Bool { lock.lock(); defer { lock.unlock() }; return authEventId == "done" }
     private var challengedFlag = false
+    /// The relay took the signed answer: signed in on this connection.
+    public var onSignedIn: (() -> Void)?
+    /// Connected but not signed in, and the relay said nothing for `signInTimeout`: called right
+    /// before the socket is dropped (SPEC 19.106).
+    public var onSignInLost: (() -> Void)?
+    /// How long the relay has to answer the signed AUTH event, or to send a challenge after "sign in
+    /// first". The signer's own time is not in it: a signer that fails ends its wait itself.
+    static var signInTimeout: TimeInterval = 10
+    /// Counts the challenges: only the newest one is answered and waited for.
+    private var challengeNumber = 0
+    private var waitsForChallenge = false
     /// Tests: frames that would go to the socket.
     var testSink: ((String) -> Void)?
 
@@ -62,7 +73,7 @@ public final class Relay: NSObject, @unchecked Sendable, URLSessionWebSocketDele
         cfg.timeoutIntervalForRequest = 86400
         let s = URLSession(configuration: cfg, delegate: self, delegateQueue: nil)
         let t = s.webSocketTask(with: u)
-        lock.lock(); session = s; task = t; opened = false; authEventId = nil; challengedFlag = false; lastHeard = Date(); lock.unlock()
+        lock.lock(); session = s; task = t; opened = false; authEventId = nil; challengedFlag = false; waitsForChallenge = false; lastHeard = Date(); lock.unlock()
         t.resume()
         receive(t)
         let key = UUID().uuidString
@@ -340,6 +351,7 @@ public final class Relay: NSObject, @unchecked Sendable, URLSessionWebSocketDele
                 authWaiters = [:]
                 lock.unlock()
                 if ok {
+                    onSignedIn?()
                     set(.up)
                     resubscribe()
                     w.forEach { $0.resume() }
@@ -350,26 +362,38 @@ public final class Relay: NSObject, @unchecked Sendable, URLSessionWebSocketDele
             }
             let c = pendingOK.removeValue(forKey: id)
             lock.unlock()
+            if !ok { signInFirst(reason) }
             if ok { c?.resume() } else { c?.resume(throwing: BelfryError.relay(reason.isEmpty ? "error: refused" : reason)) }
         case "CLOSED":
             if arr.count >= 2, let sub = arr[1] as? String {
                 // a one-off question the relay closed: over at once, and NOT a complete answer
                 lock.lock(); let q = queries[sub]; lock.unlock()
                 q?.finish()
-                onClosed?(sub, arr.count > 2 ? (arr[2] as? String ?? "") : "")
+                let reason = arr.count > 2 ? (arr[2] as? String ?? "") : ""
+                signInFirst(reason)
+                onClosed?(sub, reason)
             }
         case "AUTH":
             guard arr.count >= 2, let challenge = arr[1] as? String, let signer = authSigner else { return }
-            lock.lock(); challengedFlag = true; let cur = task; lock.unlock()
+            lock.lock(); challengedFlag = true; challengeNumber += 1; let number = challengeNumber; let cur = task; lock.unlock()
             set(.auth)
             Task {
                 do {
                     let ev = try await signer.sign(Actions.relayAuth(relay: self.url, challenge: challenge))
                     self.lock.lock()
-                    let alive = self.task === cur || self.testSink != nil
+                    // a newer challenge replaced this one: its answer is the one that counts
+                    let alive = (self.task === cur || self.testSink != nil) && self.challengeNumber == number
                     if alive { self.authEventId = ev.id }
                     self.lock.unlock()
-                    if alive { self.sendRaw("[\"AUTH\",\(ev.json)]") }
+                    guard alive else { return }
+                    self.sendRaw("[\"AUTH\",\(ev.json)]")
+                    self.expire(after: Relay.signInTimeout) { [weak self] in
+                        guard let self else { return }
+                        self.lock.lock()
+                        let silent = self.authEventId == ev.id && self.challengeNumber == number
+                        self.lock.unlock()
+                        if silent { self.signInLost(cur) }
+                    }
                 } catch {
                     self.lock.lock(); let w = Array(self.authWaiters.values); self.authWaiters = [:]; lock.unlock()
                     w.forEach { $0.resume(throwing: error) }
@@ -382,6 +406,33 @@ public final class Relay: NSObject, @unchecked Sendable, URLSessionWebSocketDele
         default:
             break
         }
+    }
+
+    /// The relay refused something with "auth-required": a challenge must come (it may be on its way).
+    /// None in time: this socket would stay connected, answer pings and never show anything private.
+    private func signInFirst(_ reason: String) {
+        guard reason.hasPrefix("auth-required"), authSigner != nil else { return }
+        lock.lock()
+        let watch = !challengedFlag && !waitsForChallenge
+        if watch { waitsForChallenge = true }
+        let cur = task
+        lock.unlock()
+        guard watch else { return }
+        expire(after: Relay.signInTimeout) { [weak self] in
+            guard let self else { return }
+            self.lock.lock()
+            let silent = self.task === cur && !self.challengedFlag
+            self.lock.unlock()
+            if silent { self.signInLost(cur) }
+        }
+    }
+
+    /// Connected but not signed in, and no answer: the socket is dropped, its owner connects again.
+    private func signInLost(_ t: URLSessionWebSocketTask?) {
+        lock.lock(); let same = task === t; let test = testSink != nil; lock.unlock()
+        guard same, t != nil || test else { return }
+        onSignInLost?()
+        if let t { dropSocket(t) } else { dropped(); onDisconnect?() } // tests have no socket
     }
 
     /// One-off query up to EOSE (or the timeout).
