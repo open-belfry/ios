@@ -2238,8 +2238,8 @@ Same wire format as Android SPEC 19.40 (written there the same day; this section
 - **An answer before AUTH is not the relay's answer** (the lead, 2026-11-18; web chat 458704e): a
   relay may answer the first REQ (public events only) before it asks for NIP-42 AUTH. Its newest
   public event must not move `since` past older members-only events: after AUTH succeeds, the live
-  subscription is sent again from 0; an EOSE that came before AUTH, while AUTH was asked (or
-  within 5 s of it, in case it is), neither ends a pending catch-up nor starts the deleted-by-absence
+  subscription is sent again from 0; an EOSE that came before AUTH, asked yet or not (19.107),
+  neither ends a pending catch-up nor starts the deleted-by-absence
   check. Metadata (39000–39003) and the charter (2100 / 2101) are asked without `since` anyway.
   (iOS: `Relay.refilter`, `Relay.challenged / authed`, `SyncEngine.eose(_:_:relay:)`, `LateAuthTests`.)
   **From 0 once per run of the app, after the first authed answer** (the lead, 2026-11-19:
@@ -3321,7 +3321,7 @@ belfry.json `agents_run` (+ `agents_run_models`): the belfry holds these agents'
 - Only the relay's own EOSE on a signed-in connection says "that is everything". A read that ran out of time, a CLOSED or a lost connection = not known. (Already so: device lists, group members before a private send, envelopes, anchors, the §28 read.)
 - **The catch-up mark.** The live subscription asks from the newest event held; an answer cut off half-way (newest first) or at the relay's own limit left a hole before it that was never asked for again; in private groups also after a restart. Now, once per connection after the sign-in, everything since the last complete catch-up less an hour (3 days more for gift wraps) is read in pages until an empty one (a second with more events than a page holds is stepped over, and Diagnostics says it was cut); only when every page ended with the relay's EOSE does the mark move, never past the newest event held. Not complete: again after 60 s, or on the next connection. Marks (MSG-115): private messages (`enc-caught-up`), one per private group, the channels, the community relay. No mark yet: once from the beginning; the newest page first, and one that breaks off goes on where it was (`catch-up-rest-<stream>`), after what is new since. What is dated before the read marks stays read; nothing of it notifies.
 - A newly learned group's history from 0 is owed until one complete answer (kept over restarts).
-- A relay that asked for the sign-in once is never "answered" before it: a challenge later than 5 s no longer makes the public answer count (read state published, the first catch-up done, "is this group gone?"). It gets the 10 s of 19.106. Five connections in a row without a challenge or an "auth-required": it no longer asks, and is not expected to.
+- The belfry's relays always ask for the sign-in, so no answer before it ever counts, on a new install or after any number of lost connections: what is public is shown, but no mark moves, no read state goes out and nothing counts as gone or empty. A timer used to make the public answer count after 5 s. No challenge within 10 s of that answer: a new connection, with the waits of 19.106.
 - "Is this group gone?" and "is this channel empty?" count only signed in.
 - Asked again after the sign-in, a subscription has a new id on the wire (`live-main~1`): an end of the question asked before it, come late, ends nothing.
 - Tests: `SlowRelayTests` (a relay that answers after 7 s; one that breaks off in the middle; a late challenge).

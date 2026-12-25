@@ -169,22 +169,6 @@ final class SlowRelayTests: XCTestCase {
         XCTAssertTrue(e.arrivals.lines().contains { $0.contains("in one second, cut") })
     }
 
-    /// A relay that no longer asks for the sign-in is not dropped for ever: five connections without a word
-    /// about it, and it is not expected any more. One "auth-required" in between starts the count over.
-    func testARelayThatStoppedAskingIsForgotten() throws {
-        let db = try Database.memory()
-        db.set("relay-asks-signin", ["groups", "main"])
-        let e = SyncEngine(config: .defaults(domain: "example.org"), db: db, signer: try LocalSigner(secret: Keys.generateSecret()),
-                           localOnly: true, attachmentsDir: URL(fileURLWithPath: NSTemporaryDirectory()))
-        func kept() -> [String] { db.get("relay-asks-signin", as: [String].self) ?? [] }
-        for _ in 0..<4 { e.signInLost(.main, neverAsked: true) }
-        e.signInLost(.main, neverAsked: false)
-        for _ in 0..<4 { e.signInLost(.main, neverAsked: true) }
-        XCTAssertEqual(kept(), ["groups", "main"])
-        e.signInLost(.main, neverAsked: true)
-        XCTAssertEqual(kept(), ["groups"])
-    }
-
     /// A private group known only after the channels' catch-up has its own mark: read from the beginning,
     /// not from the newest one held.
     func testAPrivateGroupHasItsOwnMark() async throws {
@@ -208,23 +192,44 @@ final class SlowRelayTests: XCTestCase {
         XCTAssertTrue(marked)
     }
 
-    /// A relay known to ask for the sign-in, whose challenge comes late: its public answer never counts.
+    /// The challenge comes late, on a new install too: the public answer before it is shown but never counts.
     func testALateChallengeIsNotAnOpenRelay() async throws {
-        let was = SyncEngine.authGrace
-        SyncEngine.authGrace = 0.3
-        defer { SyncEngine.authGrace = was }
         let me = try LocalSigner(secret: Keys.generateSecret()), db = try Database.memory()
-        db.set("relay-asks-signin", ["main"])
-        let fake = FakeRelay([])
-        fake.challengeDelay = 2
+        let fake = FakeRelay(try messages(1, by: me, every: 60))
+        fake.challengeDelay = 6
         let e = engine({ _ in fake }, db: db, me)
         defer { e.stop() }
         final class Seen: @unchecked Sendable { let lock = NSLock(); var list = [Bool]() }
         let seen = Seen()
         e.onEOSE = { [weak e] t in let signedIn = e?.connection(t) != nil; seen.lock.withLock { seen.list.append(signedIn) } }
-        await e.connect(.main)
-        let answered = try await until(10) { seen.lock.withLock { !seen.list.isEmpty } }
+        await e.connect(.groups)
+        let shown = try await until(3) { !e.snapshot().isEmpty }
+        XCTAssertTrue(shown, "what is public is not shown")
+        XCTAssertNil(db.get(SyncEngine.caughtUpKey(.groups), as: Int.self), "a mark moved without the sign-in")
+        let answered = try await until(15) { seen.lock.withLock { !seen.list.isEmpty } }
         XCTAssertTrue(answered, "never answered")
         XCTAssertFalse(seen.lock.withLock { seen.list }.contains(false), "the answer before the sign-in counted")
+    }
+
+    /// Connections lost before a challenge, however many: a public answer still counts for nothing.
+    func testLostConnectionsNeverMakeAPublicAnswerCount() async throws {
+        let was = Relay.signInTimeout
+        Relay.signInTimeout = 0.3
+        defer { Relay.signInTimeout = was }
+        let me = try LocalSigner(secret: Keys.generateSecret()), db = try Database.memory()
+        let mute = FakeRelay(try messages(1, by: me, every: 60))
+        mute.challengeDelay = 3600
+        final class Count: @unchecked Sendable { let lock = NSLock(); var opened = 0, answers = 0 }
+        let count = Count()
+        let e = engine({ _ in count.lock.withLock { count.opened += 1 }; return mute }, db: db, me)
+        defer { e.stop() }
+        e.onEOSE = { _ in count.lock.withLock { count.answers += 1 } }
+        for _ in 0..<8 { e.signInLost(.groups) } // a bad night
+        e.wake() // the app comes back: the waits start over
+        let again = try await until(12) { count.lock.withLock { count.opened } >= 5 }
+        XCTAssertTrue(again, "it gave up")
+        XCTAssertEqual(count.lock.withLock { count.answers }, 0)
+        XCTAssertNil(db.get(SyncEngine.caughtUpKey(.groups), as: Int.self))
+        XCTAssertFalse(e.answeredAfterAuth(.groups))
     }
 }

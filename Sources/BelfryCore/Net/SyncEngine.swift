@@ -931,19 +931,9 @@ public final class SyncEngine: @unchecked Sendable {
     /// Connections in a row that opened but were never signed in (SPEC 19.106): opening alone does not
     /// start the waits over, signing in does.
     private var unsigned = [Target: Int]()
-    private var silentRelays = [Target: Int]()
     /// Until when the 15 s watchdog leaves such a relay alone.
     private var holdOff = [Target: Date]()
-    /// NEVERASKED: the relay neither sent a challenge nor said "auth-required" on that connection. Five
-    /// times in a row: it no longer asks for the sign-in, and is not expected to (its answers count again).
-    func signInLost(_ t: Target, neverAsked: Bool = false) {
-        let forget = lock.withLock { () -> [String]? in
-            silentRelays[t] = neverAsked ? (silentRelays[t] ?? 0) + 1 : 0
-            guard (silentRelays[t] ?? 0) >= 5, asksSignIn.remove(t.rawValue) != nil else { return nil }
-            silentRelays[t] = 0
-            return asksSignIn.sorted()
-        }
-        if let forget { db.set("relay-asks-signin", forget) }
+    func signInLost(_ t: Target) {
         arrivals.note("\(t.rawValue): not signed in, no answer in \(Int(Relay.signInTimeout))s, reconnecting")
         lock.withLock { unsigned[t, default: 0] += 1 }
     }
@@ -976,12 +966,8 @@ public final class SyncEngine: @unchecked Sendable {
         return delay
     }
     func opened(_ t: Target) { lock.withLock { attempts[t] = unsigned[t] ?? 0 } }
-    /// The relays that asked for the sign-in once (kept): an answer without it is never theirs.
-    private lazy var asksSignIn = Set(db.get("relay-asks-signin", as: [String].self) ?? [])
     func signedIn(_ t: Target) {
-        let first = lock.withLock { asksSignIn.insert(t.rawValue).inserted ? asksSignIn.sorted() : nil }
-        if let first { db.set("relay-asks-signin", first) }
-        lock.withLock { unsigned[t] = nil; holdOff[t] = nil; refused[t] = nil; silentRelays[t] = nil }
+        lock.withLock { unsigned[t] = nil; holdOff[t] = nil; refused[t] = nil }
     }
     /// The watchdog may connect T now.
     func mayConnect(_ t: Target, now: Date = Date()) -> Bool { lock.withLock { holdOff[t].map { $0 <= now } ?? true } }
@@ -1439,7 +1425,7 @@ public final class SyncEngine: @unchecked Sendable {
     /// connection: a reconnect or the next launch asks again from 0 once AUTH succeeds).
     func wireAnswers(_ r: Relay, _ t: Target) {
         r.authSigner = signer
-        r.onSignInLost = { [weak self, weak r] in self?.signInLost(t, neverAsked: r.map { !$0.challenged && !$0.saidSignInFirst } ?? false) }
+        r.onSignInLost = { [weak self] in self?.signInLost(t) }
         r.onSignInRefused = { [weak self, weak r] reason in self?.signInRefused(t, reason, r) }
         r.onSignedIn = { [weak self] in self?.signedIn(t) }
         r.onEvent = { [weak self] _, ev in
@@ -1676,19 +1662,14 @@ public final class SyncEngine: @unchecked Sendable {
     }
 
     /// An end of stored events from relay R. Before AUTH the answer holds only public events: it
-    /// is not "the relay's answer" (no catch-up done, no deleted-by-absence check) while AUTH is
-    /// asked or may still be; the subscription sent again after AUTH (from 0) answers instead. A
-    /// relay that never asks for AUTH within 5 s: that first answer counts.
+    /// is not "the relay's answer" (no catch-up done, no deleted-by-absence check) before
+    /// the sign-in; the subscription sent again after AUTH (from 0) answers instead.
     func eose(_ t: Target, _ sub: String, relay r: Relay) {
         if sub.hasPrefix("live-"), r.authSigner != nil, !r.authed {
-            if r.challenged { return }
-            // it asks for the sign-in as a rule: its challenge is only late (a slow relay), and this
-            // answer held what is public. No timer makes it the relay's answer (SPEC 19.107).
-            if lock.withLock({ asksSignIn.contains(t.rawValue) }) { r.expectChallenge(); return }
-            DispatchQueue.global().asyncAfter(deadline: .now() + SyncEngine.authGrace) { [weak self, weak r] in
-                guard let self, let r, !r.challenged, !r.authed else { return }
-                self.eose(t, sub)
-            }
+            // the belfry's relays always ask for the sign-in: no challenge yet means it is late or lost
+            // (a slow relay, a bad network, a server starting), and this answer held only what is
+            // public. It is shown, and no timer makes it the relay's answer (MSG-115, SPEC 19.107).
+            if !r.challenged { r.expectChallenge() }
             return
         }
         if sub.hasPrefix("live-"), r.authed {
@@ -1707,7 +1688,6 @@ public final class SyncEngine: @unchecked Sendable {
         }
         eose(t, sub)
     }
-    static var authGrace: TimeInterval = 5
 
     func eose(_ t: Target, _ sub: String) {
         if sub.hasPrefix("live-") {
