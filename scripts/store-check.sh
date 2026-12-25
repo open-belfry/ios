@@ -15,9 +15,10 @@ step() { # number, app, what
   local data; data=$(xcrun simctl get_app_container "$UDID" "$BUNDLE" data)
   rm -f "$data"/Documents/store-*.json
   xcrun simctl launch "$UDID" "$BUNDLE" -store "$3"
+  if [ "$3" = look ]; then sleep 1; xcrun simctl io "$UDID" screenshot "$OUT/store-$1-early.png"; fi
   sleep 40 # 2 to start, up to 12 for the encryption (twice with "more"), 5 to write
   xcrun simctl io "$UDID" screenshot "$OUT/store-$1.png"
-  for f in found after; do
+  for f in found after time left; do
     [ -f "$data/Documents/store-$f.json" ] && cp "$data/Documents/store-$f.json" "$OUT/store-$1-$f.json" && echo "STORE $1 $f: $(cat "$data/Documents/store-$f.json")"
   done
   return 0
@@ -50,4 +51,33 @@ assert len(added["waiting"]) == 2 and len(added["drafts"]) == 2, ("the new versi
 for n in ("3-old-found", "4-new-found"):
     assert r(n) == added, (n + " lost something", added, r(n))
 print("STORE CHECK OK: both ways: session, messages, drafts, waiting messages, device key, conversation keys, device lists, encrypted messages opened again")
+P
+# what a person sees when a conversation is opened before the encryption has started: a message that
+# came while the app was closed must be there by itself, never marked unreadable; and how long each
+# start takes, old against new
+step 5-new "$NEW" late
+for n in 6-old 7-new 8-old 9-new 10-old 11-new; do
+  case $n in *old) step $n "$OLD" look ;; *) step $n "$NEW" look ;; esac
+  swift scripts/read-picture.swift "$OUT/store-$n.png" > "$OUT/store-$n.txt"
+done
+python3 -I - "$OUT" <<'P'
+import json, os, statistics, sys
+out = sys.argv[1]
+def r(n): return json.load(open(f"{out}/store-{n}-time.json"))
+for n in ("1b-old", "2-new", "3-old", "4-new", "5-new"): print("START", n, "encryption after", r(n).get("encryption_after"), "s")
+bad, took = [], {"old": [], "new": []}
+for i, n in enumerate(("6-old", "7-new", "8-old", "9-new", "10-old", "11-new")):
+    t, screen = r(n), " ".join(open(f"{out}/store-{n}.txt").read().split())
+    print("START", n, "encryption after", t.get("encryption_after"), "s, the message in the conversation after", t.get("shown_after"), "s, on screen:", t["expected"] in screen, t)
+    if t["expected"] != f"Arrived while closed {i + 1}" or not t.get("first_look_without_it"): bad.append((n, "NO COMPARISON: the message was not left unopened", t))
+    if "shown_after" not in t: bad.append((n, "the message did not open by itself", t))
+    elif t["expected"] not in screen: bad.append((n, "the message is not on the screen", screen[:300]))
+    if t["marked_unreadable"]: bad.append((n, "marked unreadable while it waited", t))
+    if "shown_after" in t: took[n.split("-")[1]].append(t["shown_after"])
+if took["old"] and took["new"]:
+    old, new = statistics.median(took["old"]), statistics.median(took["new"])
+    print("START median: old", old, "s, new", new, "s")
+    if new > old * 1.3 + 0.3: bad.append(("SLOWER", old, new))
+assert not bad, bad
+print("START CHECK OK")
 P

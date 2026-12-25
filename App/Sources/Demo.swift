@@ -174,6 +174,11 @@ enum Demo {
         msg(ps["dev"]!, "general", now - 5400, "Reminder: repair café today. Bring lamps, bikes, toasters…\n\n- coffee is on us\n- spare parts welcome")
         let budget = msg(ps["emma"]!, "general", now - 3000, "Draft budget for 2027 is in the shared folder. Comments before Friday please, nostr:\(Bech32.npub(me)!)")
         msg(ps["ana"]!, "general", now - 1200, "Thanks Emma! I'll read it tonight.")
+        // "taprows": one line that starts with a mention, one that starts with a link (where a tap lands)
+        if ProcessInfo.processInfo.arguments.contains("taprows") {
+            msg(ps["dev"]!, "general", now - 50, "nostr:\(Bech32.npub(ps["ana"]!.pubkey)!) has the key")
+            msg(ps["ben"]!, "general", now - 40, "https://toolshare.example/ladders has one")
+        }
         // a thread on the ladder message, its latest reply after later messages: it resurfaces
         func reply(_ who: LocalSigner, _ root: NostrEvent, _ at: Int, _ text: String) {
             let d = Actions.postThreadReply("general", rootId: root.id, rootPubkey: root.pubkey, text: text)

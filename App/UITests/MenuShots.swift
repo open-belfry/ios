@@ -709,6 +709,36 @@ final class MenuShots: XCTestCase {
         }
     }
 
+    /// What keeps its own tap on a one-line message now that the row has a single gesture: the name
+    /// and the picture (the person), a mention, a link; a hold opens the menu, on the name too.
+    func testTheNameAMentionAndALinkKeepTheirTap() {
+        // X in points from the row's text or face, Y as a part of the row's height
+        func at(_ words: String, _ x: CGFloat, _ dy: CGFloat, _ name: String, hold: Bool = false) -> XCUIApplication? {
+            let app = launch("town", ["taprows"])
+            let rows = app.descendants(matching: .any).matching(NSPredicate(format: "identifier == 'message-row' AND label CONTAINS %@", words))
+            guard let row = hittable(rows, timeout: 20) else { XCTFail("\(name): no message"); return nil }
+            waitStill(row)
+            let f = row.frame
+            let p = app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: x, dy: f.minY + f.height * dy))
+            shot("57g-\(name)-before")
+            if hold { p.press(forDuration: 1.5) } else { p.tap() }
+            sleep(3)
+            shot("57g-\(name)-after")
+            print("TAP \(name) at \(Int(x)), \(Int(f.minY + f.height * dy)) of \(f)")
+            return app
+        }
+        func person(_ app: XCUIApplication?, _ who: String) -> Bool { app?.staticTexts["\(who)@demo.belfry.sh"].firstMatch.waitForExistence(timeout: 5) == true }
+        XCTAssertTrue(person(at("has the key", 85, 0.25, "name"), "dev"), "a tap on the name did not open the person")
+        XCTAssertTrue(person(at("has the key", 34, 0.4, "picture"), "dev"), "a tap on the picture did not open the person")
+        XCTAssertTrue(person(at("has the key", 95, 0.8, "mention"), "ana"), "a tap on a mention did not open who it names")
+        if let app = at("has one", 130, 0.8, "link") {
+            XCTAssertTrue(app.state != .runningForeground || app.webViews.firstMatch.exists, "a tap on a link did not open it")
+            XCTAssertFalse(app.state == .runningForeground && app.navigationBars["Thread"].exists, "a tap on a link opened the thread")
+        }
+        XCTAssertTrue(at("has the key", 200, 0.8, "holdwords", hold: true)?.buttons["Reply"].waitForExistence(timeout: 6) == true, "a hold on the words opened no menu")
+        XCTAssertTrue(at("has the key", 85, 0.25, "holdname", hold: true)?.buttons["Reply"].waitForExistence(timeout: 6) == true, "a hold on the name opened no menu")
+    }
+
     /// The ways in that had no test: a guest's, someone logged in but no member yet, a category's ＋.
     func testWaysInForGuestsAndNewcomers() {
         var app = XCUIApplication()

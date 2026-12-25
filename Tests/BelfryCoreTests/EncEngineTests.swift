@@ -339,6 +339,30 @@ final class EncEngineTests: XCTestCase {
         XCTAssertEqual(again.v1Writes(now: t.addingTimeInterval(25)), .allowed)
     }
 
+    /// Read before the encryption has started (a cold start): the message waits, is not counted as
+    /// one this device can't read, and opens by itself once it runs.
+    func testAMessageReadBeforeTheEncryptionStartsOpensAfterIt() async throws {
+        let (samEngine, samEnc) = try samOn()
+        let cfg = samEngine.config
+        let engine = SyncEngine(config: cfg, db: try Database.memory(), signer: try LocalSigner(secret: sk("lina")), localOnly: true,
+                                attachmentsDir: URL(fileURLWithPath: NSTemporaryDirectory()))
+        _ = engine.add(try ["L1", "L2", "L3", "LC1"].map(list), verify: false)
+        let rumor = Enc.withId(NostrEvent(pubkey: K["sam"]!, createdAt: Int.now, kind: 14, tags: [["p", K["lina"]!]], content: "Before the start"))
+        let made = try await samEnc.encrypt(rumor, people: [K["lina"]!])
+        let out = try XCTUnwrap(made).events.filter { $0.hasTag("p", K["lina"]!) }
+        _ = engine.add(out, verify: false)
+        let dms = DirectMessages(engine: engine), conv = "n:" + K["sam"]!
+        await dms.process()
+        XCTAssertTrue(dms.thread(conv).isEmpty)
+        XCTAssertEqual(dms.lockedWraps, 0, "counted as unreadable before the encryption ran")
+        let enc = EncEngine(engine: engine, deviceSecret: sk("c1"))
+        enc.assumeRead = true
+        dms.enc = enc
+        await dms.process()
+        XCTAssertEqual(dms.thread(conv).map(\.text), ["Before the start"])
+        XCTAssertEqual(dms.lockedWraps, 0)
+    }
+
     func testFormat3MessageFiresOnMessageAndFilterSinceIsScoped() async throws {
         let (samEngine, samEnc) = try samOn()
         // Lina on device c1

@@ -17,6 +17,8 @@ enum StoreSeed {
         let args = ProcessInfo.processInfo.arguments
         guard let i = args.firstIndex(of: "-store"), i + 1 < args.count else { return }
         let what = args[i + 1]
+        if what != "seed" { watch(model, what, from: Date()) }
+        if what == "late" || what == "look" { return }
         DispatchQueue.main.asyncAfter(deadline: .now() + 2) {
             Task { @MainActor in
                 if what == "seed" { seed(model) } else { await say(model, "found") }
@@ -30,6 +32,54 @@ enum StoreSeed {
     }
 
     #if targetEnvironment(simulator)
+    // What a person sees before the encryption has started (the lead, 2026-12-25). `-store late`:
+    // at its end an encrypted message of Lina's is put on the disk only, so this run never opens
+    // it. `-store look`: opens Lina's conversation right after a cold start, touches nothing, and
+    // says after how many seconds that message was in it by itself; then leaves the next one.
+    private static func lateText(_ n: Int) -> String { "Arrived while closed \(n)" }
+
+    /// Every start but the first: how long until the encryption runs (from the app's first line).
+    @MainActor private static func watch(_ model: AppModel, _ what: String, from start: Date) {
+        let n = UserDefaults.standard.integer(forKey: "store-late")
+        let lina = Enc.pub(secret("lina"))
+        Task { @MainActor in
+            var out: [String: Any] = ["what": what], locked = 0, asked: Date?
+            func since() -> Double { (Date().timeIntervalSince(start) * 100).rounded() / 100 }
+            while since() < 25 {
+                if out["encryption_after"] == nil, model.encEngine != nil { out["encryption_after"] = since() }
+                if what == "look" {
+                    // set once more when the screen was not there yet to take it
+                    if model.phase == .ready, since() > 0.5, asked == nil || (model.messageAuthor != nil && Date().timeIntervalSince(asked!) > 1) {
+                        model.messageAuthor = nil
+                        await Task.yield()
+                        model.messageAuthor = lina
+                        asked = Date()
+                    }
+                    locked = max(locked, model.dms?.lockedWraps ?? 0)
+                    let texts = (model.dms?.thread("n:" + lina) ?? []).map(\.text)
+                    if out["first_look_without_it"] == nil, model.dms != nil { out["first_look_without_it"] = !texts.contains(lateText(n)) }
+                    if texts.contains(lateText(n)) { out["shown_after"] = since(); break }
+                } else if out["encryption_after"] != nil { break }
+                try? await Task.sleep(nanoseconds: 50_000_000)
+            }
+            out["expected"] = lateText(n)
+            out["marked_unreadable"] = locked
+            write(out, "time")
+            guard what == "late" || what == "look" else { return }
+            try? await Task.sleep(nanoseconds: 3_000_000_000)
+            let next = made(model, from: "lina", lateText(n + 1), at: Int(Date().timeIntervalSince1970))
+            guard !next.isEmpty, model.engine?.db.add(next).count == next.count else { return }
+            UserDefaults.standard.set(n + 1, forKey: "store-late")
+            write(["left": lateText(n + 1)], "left")
+        }
+    }
+
+    private static func write(_ out: [String: Any], _ suffix: String) {
+        let u = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0].appendingPathComponent("store-\(suffix).json")
+        try? FileManager.default.createDirectory(at: u.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try? JSONSerialization.data(withJSONObject: out, options: [.sortedKeys]).write(to: u)
+    }
+
     private static let relay = String(repeating: "f", count: 64), ben = String(repeating: "b", count: 64)
     private static func secret(_ name: String) -> Data { Crypto.sha256(Data(("belfry-store-check:" + name).utf8)) }
 
@@ -41,17 +91,21 @@ enum StoreSeed {
 
     /// WHO writes TEXT to me with a new key of the conversation: its envelope and my copy.
     @MainActor private static func write(_ model: AppModel, from who: String, _ text: String, at: Int) {
-        guard let e = model.engine else { return }
+        _ = model.engine?.add(made(model, from: who, text, at: at))
+        model.encNews()
+    }
+
+    @MainActor private static func made(_ model: AppModel, from who: String, _ text: String, at: Int) -> [NostrEvent] {
+        guard let e = model.engine else { return [] }
         let account = Enc.pub(secret(who)), device = secret(who + "-device"), me = e.me
         func current(_ a: String) -> Enc.Chain? { Enc.chainOf(e.snapshot().filter { $0.kind == Enc.list }, belfry: Enc.pub(secret("belfry")), account: a) }
-        guard let mine = current(me), let theirs = current(account) else { return }
+        guard let mine = current(me), let theirs = current(account) else { return [] }
         let key = Enc.newKey()
         let made = Enc.keyRumor(maker: Enc.pub(device), k: key.k, people: [(account, theirs.current.id), (me, mine.current.id)], at: at)
         let rumor = NostrEvent(pubkey: account, createdAt: at, kind: 14, tags: [["p", me]], content: text)
         let envelopes = (try? Enc.peopleEnvelopes(maker: device, rumor: made, people: [(me, mine.current.devices)])) ?? []
         let copies = (try? Enc.peopleMessage(device: device, rumor: rumor, K: key.K, people: [me], me: account)) ?? []
-        _ = e.add(envelopes + copies)
-        model.encNews()
+        return envelopes + copies
     }
 
     @MainActor private static func seed(_ model: AppModel) {
@@ -139,9 +193,7 @@ enum StoreSeed {
             "opened": opened.sorted(),
             "read": (model.dms?.threads() ?? []).flatMap { model.dms?.thread($0.conv) ?? [] }.map(\.text).filter { $0.hasPrefix("Encrypted by") }.sorted(),
         ]
-        let u = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0].appendingPathComponent("store-\(suffix).json")
-        try? FileManager.default.createDirectory(at: u.deletingLastPathComponent(), withIntermediateDirectories: true)
-        try? JSONSerialization.data(withJSONObject: out, options: [.sortedKeys]).write(to: u)
+        write(out, suffix)
     }
     #endif
 }
