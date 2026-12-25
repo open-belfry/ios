@@ -68,6 +68,7 @@ public final class Relay: NSObject, @unchecked Sendable, URLSessionWebSocketDele
     public func connect(timeout: TimeInterval = 15) async throws {
         if isUp { return }
         guard let u = URL(string: url) else { throw BelfryError.relay("bad relay url") }
+        if testSink != nil { set(.up); return } // tests: no socket
         set(.connecting)
         let cfg = URLSessionConfiguration.default
         // a web socket task fails with "timed out" when nothing arrives for this long: a quiet
@@ -430,6 +431,11 @@ public final class Relay: NSObject, @unchecked Sendable, URLSessionWebSocketDele
         }
     }
 
+    /// This relay has asked for the sign-in before: a challenge must come on this connection too.
+    func expectChallenge() { signInFirst("auth-required") }
+    /// Tests: the connection breaks.
+    func dropForTest() { dropped(); onDisconnect?() }
+
     /// Connected but not signed in, and no answer: the socket is dropped, its owner connects again.
     private func signInLost(_ t: URLSessionWebSocketTask?) {
         lock.lock(); let same = task === t; let test = testSink != nil; lock.unlock()
@@ -460,7 +466,7 @@ public final class Relay: NSObject, @unchecked Sendable, URLSessionWebSocketDele
                 self.lock.lock(); self.queries[id] = nil; self.lock.unlock()
                 self.send(["CLOSE", id])
             }
-            self.lock.lock(); self.queries[id] = box; let connected = self.task != nil; self.lock.unlock()
+            self.lock.lock(); self.queries[id] = box; let connected = self.task != nil || self.testSink != nil; self.lock.unlock()
             if !connected { box.finish(); return }
             self.send(["REQ", id] + filters)
             self.expire(after: timeout) { box.finish() }

@@ -3316,6 +3316,15 @@ Vectors `forms.json` and `groupkeys.json` = open-belfry/chat faaa1c4, unchanged 
 
 belfry.json `agents_run` (+ `agents_run_models`): the belfry holds these agents' keys and sends their conversations to a model provider. A conversation with one of them shows the single lock and the "Through your belfry" sheet (readers: me, the belfry, the agent by its name with its model), never the double lock; Who can read this and the empty conversation say the belfry can read it. A member's own agent (`agents`) keeps the double lock. When belfry.json was never read on this phone (or only by a build that did not look at `agents_run`), a conversation with any agent has no lock and no promise. The rule holds for a private group's members too (`BelfryConfig.reads`); this app shows no lock on groups. Until 2026-12-25 this app showed the double lock for both. Tests `testAgentsTheBelfryRuns`, `testAnAgentTheBelfryRunsIsNotEndToEnd`.
 
+### 19.107 Time ran out is not an answer (the web's find; the lead, 2026-12-25)
+
+- Only the relay's own EOSE on a signed-in connection says "that is everything". A read that ran out of time, a CLOSED or a lost connection = not known. (Already so: device lists, group members before a private send, envelopes, anchors, the §28 read.)
+- **The catch-up mark.** The live subscription asks from the newest event held; an answer cut off half-way (newest first) or at the relay's own limit left a hole before it that was never asked for again; in private groups also after a restart. Now, once per connection after the sign-in, everything since the last complete catch-up less an hour (3 days more for gift wraps) is read in pages of 300; only when every page ended with the relay's EOSE does the mark move, never past the newest event held. Not complete: again after 60 s, or on the next connection. No mark yet: 7 days back.
+- A newly learned group's history from 0 is owed until one complete answer (kept over restarts).
+- A relay that asked for the sign-in once is never "answered" before it: a challenge later than 5 s no longer makes the public answer count (read state published, the first catch-up done, "is this group gone?"). It gets the 10 s of 19.106.
+- "Is this group gone?" and "is this channel empty?" count only signed in.
+- Tests: `SlowRelayTests` (a relay that answers after 7 s; one that breaks off in the middle; a late challenge).
+
 ### 19.106 Connected but not signed in (belfry-android's find; the lead, 2026-12-25)
 
 - A relay that never answers the signed AUTH event, or says "auth-required" and sends no challenge, left the socket open for good: it answered pings, and nothing private arrived until the network changed or the app started again.

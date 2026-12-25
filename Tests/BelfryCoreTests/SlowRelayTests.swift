@@ -1,0 +1,148 @@
+import Foundation
+import XCTest
+@testable import BelfryCore
+
+/// SPEC 19.107: only the relay's own end of stored events is an answer; time running out is not.
+final class SlowRelayTests: XCTestCase {
+    /// A relay without a socket: signs in, answers from EVENTS newest first, at most CAP per filter, after DELAY.
+    private final class FakeRelay: @unchecked Sendable {
+        let lock = NSLock()
+        let events: [NostrEvent]
+        var delay: TimeInterval = 0
+        var challengeDelay: TimeInterval = 0
+        var cap = 300
+        /// Paged questions ("until" in them) after which the connection breaks (nil: never).
+        var breakAtPage: Int?
+        private var pages = 0
+        init(_ events: [NostrEvent]) { self.events = events.sorted { $0.createdAt > $1.createdAt } }
+
+        func relay() -> Relay {
+            let r = Relay(url: "wss://relay.example.org")
+            r.testSink = { [weak self, weak r] text in
+                guard let self, let r, let a = JSON.parse(text) as? [Any], let what = a.first as? String else { return }
+                switch what {
+                case "AUTH", "EVENT":
+                    guard let id = (a.last as? [String: Any])?["id"] as? String else { return }
+                    self.later(0) { r.receiveForTest("[\"OK\",\"\(id)\",true,\"\"]") }
+                case "REQ":
+                    guard let sub = a[1] as? String else { return }
+                    let fs = a.dropFirst(2).compactMap { $0 as? [String: Any] }
+                    if fs.contains(where: { $0["until"] != nil }) {
+                        let breaks = self.lock.withLock { () -> Bool in self.pages += 1; return self.breakAtPage.map { self.pages >= $0 } ?? false }
+                        if breaks { self.later(0) { r.dropForTest() }; return }
+                    }
+                    self.later(self.delay) {
+                        for f in fs { for e in self.found(f) { r.receiveForTest("[\"EVENT\",\"\(sub)\",\(e.json)]") } }
+                        r.receiveForTest("[\"EOSE\",\"\(sub)\"]")
+                    }
+                default: break
+                }
+            }
+            later(challengeDelay + 0.05) { r.receiveForTest(#"["AUTH","c1"]"#) }
+            return r
+        }
+        private func later(_ s: TimeInterval, _ f: @escaping () -> Void) { DispatchQueue.global().asyncAfter(deadline: .now() + s, execute: f) }
+        private func found(_ f: [String: Any]) -> [NostrEvent] {
+            let kinds = f["kinds"] as? [Int], authors = f["authors"] as? [String]
+            let since = f["since"] as? Int ?? 0, until = f["until"] as? Int ?? Int.max
+            let tags = f.filter { $0.key.hasPrefix("#") }.compactMapValues { $0 as? [String] }
+            let all = events.filter { e in
+                (kinds?.contains(e.kind) ?? true) && (authors?.contains(e.pubkey) ?? true) && e.createdAt >= since && e.createdAt <= until
+                    && tags.allSatisfy { t in t.value.contains { e.hasTag(String(t.key.dropFirst()), $0) } }
+            }
+            return Array(all.prefix(min(cap, f["limit"] as? Int ?? cap)))
+        }
+    }
+
+    private let now = Int(Date().timeIntervalSince1970)
+    private func engine(_ fake: @escaping (Target) -> FakeRelay, db: Database, _ me: LocalSigner) -> SyncEngine {
+        var cfg = BelfryConfig.defaults(domain: "example.org")
+        cfg.belfryKey = Enc.pub(Crypto.sha256(Data("belfry".utf8))) // else the lists are not even asked for
+        let e = SyncEngine(config: cfg, db: db, signer: me, localOnly: false,
+                           attachmentsDir: URL(fileURLWithPath: NSTemporaryDirectory()))
+        e.makeRelay = { fake($0).relay() }
+        return e
+    }
+    private func until(_ seconds: TimeInterval, _ ok: () -> Bool) async throws -> Bool {
+        let end = Date().addingTimeInterval(seconds)
+        while Date() < end { if ok() { return true }; try await Task.sleep(nanoseconds: 20_000_000) }
+        return ok()
+    }
+    private func messages(_ n: Int, by s: LocalSigner, every: Int) throws -> [NostrEvent] {
+        try (0..<n).map { try s.signNow(EventTemplate(kind: 9, content: "m\($0)", tags: [["h", "general"]], createdAt: now - 60 - $0 * every)) }
+    }
+
+    /// The relay answers after 7 s: a read that waits 5 s knows nothing; one that waits longer has it all.
+    func testARelayThatAnswersAfterSevenSeconds() async throws {
+        let me = try LocalSigner(secret: Keys.generateSecret())
+        let fake = FakeRelay(try messages(3, by: me, every: 60))
+        fake.delay = 7
+        let e = engine({ _ in fake }, db: try Database.memory(), me)
+        defer { e.stop() }
+        final class Count: @unchecked Sendable { let lock = NSLock(); var n = 0; func up() { lock.withLock { n += 1 } } }
+        let answers = Count()
+        e.onEOSE = { _ in answers.up() }
+        await e.connect(.groups)
+        await e.connect(.main)
+        let signedIn = try await until(5) { e.connection(.groups) != nil && e.connection(.main) != nil }
+        XCTAssertTrue(signedIn)
+        let enc = EncEngine(engine: e, deviceSecret: Crypto.sha256(Data("slow".utf8)))
+        async let authed = e.queryAuthed(.groups, [["kinds": [9]]], timeout: 5)
+        async let paged = e.queryPaged(.groups, [["kinds": [9]]], timeout: 5)
+        async let listed = enc.stillListed(String(repeating: "a", count: 64))
+        async let patient = e.queryAuthed(.groups, [["kinds": [9]]], timeout: 20)
+        let a = await authed, p = await paged, l = await listed
+        XCTAssertNil(a, "time ran out, taken for an answer")
+        XCTAssertNil(p, "time ran out, taken for a whole read")
+        XCTAssertNil(l, "time ran out, taken for a device that is gone")
+        XCTAssertEqual(answers.lock.withLock { answers.n }, 0, "the live subscription counted as answered")
+        XCTAssertNil(e.db.get(SyncEngine.caughtUpKey(.groups), as: Int.self), "the mark moved without an answer")
+        let whole = await patient
+        XCTAssertEqual(whole?.count, 3)
+    }
+
+    /// The connection breaks in the middle of the catch-up: the mark stays, and the next connection
+    /// brings what lay before the newest messages. The relay gives five events per answer.
+    func testAnAnswerCutOffLeavesNoHole() async throws {
+        let me = try LocalSigner(secret: Keys.generateSecret()), db = try Database.memory()
+        let all = try messages(24, by: me, every: 3 * 3600)
+        let old = now - 5 * 86400
+        db.set(SyncEngine.caughtUpKey(.groups), old)
+        let cut = FakeRelay(all), whole = FakeRelay(all)
+        cut.cap = 5; whole.cap = 5
+        cut.breakAtPage = 2
+        final class Turn: @unchecked Sendable { let lock = NSLock(); var n = 0; func next() -> Int { lock.withLock { n += 1; return n } } }
+        let turn = Turn()
+        let e = engine({ _ in turn.next() == 1 ? cut : whole }, db: db, me)
+        defer { e.stop() }
+        await e.connect(.groups)
+        func held() -> Int { e.snapshot().filter { $0.kind == 9 && $0.content.hasPrefix("m") }.count }
+        let broke = try await until(8) { turn.lock.withLock { turn.n } >= 2 }
+        XCTAssertTrue(broke, "it never connected again")
+        let got = try await until(15) { held() == all.count }
+        XCTAssertTrue(got, "a hole: \(held()) of \(all.count)")
+        let moved = try await until(5) { (db.get(SyncEngine.caughtUpKey(.groups), as: Int.self) ?? 0) > old }
+        XCTAssertTrue(moved)
+        XCTAssertLessThanOrEqual(db.get(SyncEngine.caughtUpKey(.groups), as: Int.self) ?? 0, now, "past what is held")
+    }
+
+    /// A relay known to ask for the sign-in, whose challenge comes late: its public answer never counts.
+    func testALateChallengeIsNotAnOpenRelay() async throws {
+        let was = SyncEngine.authGrace
+        SyncEngine.authGrace = 0.3
+        defer { SyncEngine.authGrace = was }
+        let me = try LocalSigner(secret: Keys.generateSecret()), db = try Database.memory()
+        db.set("relay-asks-signin", ["main"])
+        let fake = FakeRelay([])
+        fake.challengeDelay = 2
+        let e = engine({ _ in fake }, db: db, me)
+        defer { e.stop() }
+        final class Seen: @unchecked Sendable { let lock = NSLock(); var list = [Bool]() }
+        let seen = Seen()
+        e.onEOSE = { [weak e] t in let signedIn = e?.connection(t) != nil; seen.lock.withLock { seen.list.append(signedIn) } }
+        await e.connect(.main)
+        let answered = try await until(10) { seen.lock.withLock { !seen.list.isEmpty } }
+        XCTAssertTrue(answered, "never answered")
+        XCTAssertFalse(seen.lock.withLock { seen.list }.contains(false), "the answer before the sign-in counted")
+    }
+}

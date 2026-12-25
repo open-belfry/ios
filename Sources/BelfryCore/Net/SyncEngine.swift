@@ -887,8 +887,10 @@ public final class SyncEngine: @unchecked Sendable {
         return try await o.value
     }
 
+    /// Tests: a relay without a socket.
+    var makeRelay: ((Target) -> Relay)?
     private func open(_ t: Target) async throws -> Relay {
-        let r = Relay(url: url(t))
+        let r = makeRelay?(t) ?? Relay(url: url(t))
         wireAnswers(r, t)
         r.onClosed = { [weak self] sub, reason in self?.closed(t, sub, reason) }
         r.onState = { [weak self] s in
@@ -964,7 +966,13 @@ public final class SyncEngine: @unchecked Sendable {
         return delay
     }
     func opened(_ t: Target) { lock.withLock { attempts[t] = unsigned[t] ?? 0 } }
-    func signedIn(_ t: Target) { lock.withLock { unsigned[t] = nil; holdOff[t] = nil; refused[t] = nil } }
+    /// The relays that asked for the sign-in once (kept): an answer without it is never theirs.
+    private lazy var asksSignIn = Set(db.get("relay-asks-signin", as: [String].self) ?? [])
+    func signedIn(_ t: Target) {
+        let first = lock.withLock { asksSignIn.insert(t.rawValue).inserted ? asksSignIn.sorted() : nil }
+        if let first { db.set("relay-asks-signin", first) }
+        lock.withLock { unsigned[t] = nil; holdOff[t] = nil; refused[t] = nil }
+    }
     /// The watchdog may connect T now.
     func mayConnect(_ t: Target, now: Date = Date()) -> Bool { lock.withLock { holdOff[t].map { $0 <= now } ?? true } }
 
@@ -1235,7 +1243,7 @@ public final class SyncEngine: @unchecked Sendable {
 
     /// A read paged past the relay's cap (300 per answer; the web's queryPaged): each filter from the
     /// newest back, on an authenticated socket. Nil: any page failed, or past MAXPAGES / TOTAL.
-    public func queryPaged(_ t: Target, _ filters: [[String: Any]], timeout: TimeInterval = 8, maxPages: Int = 100, total: TimeInterval? = nil) async -> [NostrEvent]? {
+    public func queryPaged(_ t: Target, _ filters: [[String: Any]], timeout: TimeInterval = 8, maxPages: Int = 100, total: TimeInterval? = nil, each: (([NostrEvent]) -> Void)? = nil) async -> [NostrEvent]? {
         let page = 300
         let deadline = total.map { Date().addingTimeInterval($0) }
         var out = [String: NostrEvent]()
@@ -1251,6 +1259,7 @@ public final class SyncEngine: @unchecked Sendable {
                 guard let got = await queryAuthed(t, [q], timeout: min(timeout, left)) else { return nil }
                 let fresh = got.filter { out[$0.id] == nil }
                 for e in fresh { out[e.id] = e }
+                if !fresh.isEmpty { each?(fresh) }
                 let oldest = got.map(\.createdAt).min() ?? 0
                 if fresh.isEmpty {
                     if got.count >= page, oldest > 0, got.allSatisfy({ $0.createdAt == oldest }) { until = oldest - 1; continue }
@@ -1457,14 +1466,75 @@ public final class SyncEngine: @unchecked Sendable {
         [["kinds": kindsGroups, "#h": groups, "limit": 2000]]
     }
 
+    // ---- the catch-up (SPEC 19.107) -----------------------------------------------------------------
+
+    /// The live subscription asks from the newest event held. That says nothing about the ones before
+    /// it: an answer cut off half-way, or cut at the relay's own limit, brings the newest first, and
+    /// what lay before them was never asked for again. So once per connection, after the sign-in,
+    /// everything since the last COMPLETE catch-up is read in pages; only an end from the relay for
+    /// every page moves the mark.
+    private var caughtUpOn = [Target: Int]()
+    static func caughtUpKey(_ t: Target) -> String { "caught-up-" + t.rawValue }
+    /// How far back the first one goes (no mark yet: a new install, or a build without it).
+    static let firstCatchUp = 7 * 86400
+    static var catchUpAgain: TimeInterval = 60
+
+    func catchUpFilters(_ t: Target, since: Int) -> [[String: Any]] {
+        if t == .groups {
+            // the private groups' keys and messages (the engine's own filters, from the mark)
+            let enc = (encFilters?(t) ?? []).map { f -> [String: Any] in var f = f; f["since"] = since; return f }
+            return [["kinds": SyncEngine.kindsGroups, "since": since]] + enc
+        }
+        return [
+            ["kinds": SyncEngine.kindsMain, "since": since],
+            ["kinds": [30078], "#d": [Derive.profileD], "since": since],
+            // wraps are dated up to two days back
+            ["kinds": [1059], "#p": [me], "since": max(0, since - 3 * 86400)],
+            ["kinds": [4], "#p": [me], "since": since],
+            ["kinds": [4], "authors": [me], "since": since],
+        ]
+    }
+
+    func catchUp(_ t: Target) async {
+        guard !localOnly, let conn = connection(t),
+              lock.withLock({ () -> Bool in if caughtUpOn[t] == conn { return false }; caughtUpOn[t] = conn; return true }) else { return }
+        let started = Int.now
+        let mark = db.get(SyncEngine.caughtUpKey(t), as: Int.self)
+        let since = max(0, (mark ?? started - SyncEngine.firstCatchUp) - 3600)
+        let got = await queryPaged(t, catchUpFilters(t, since: since), timeout: 15, maxPages: 200, total: 180) { [weak self] page in _ = self?.add(page) }
+        let paid = t == .groups ? await payHistory() : true
+        if got != nil {
+            // never past what is held: a phone clock that is ahead must not skip anything
+            let held = latest(t == .groups ? SyncEngine.kindsGroups + [Enc.key, Enc.msg] : SyncEngine.kindsMain + [1059, 4])
+            if held > 0 { db.set(SyncEngine.caughtUpKey(t), max(mark ?? 0, min(started, held))) }
+        }
+        guard got == nil || !paid else { return }
+        arrivals.note("\(t.rawValue): catch-up not complete, again in \(Int(SyncEngine.catchUpAgain))s")
+        DispatchQueue.global().asyncAfter(deadline: .now() + SyncEngine.catchUpAgain) { [weak self] in
+            guard let self, self.connection(t) == conn else { return } // a new connection does its own
+            self.lock.withLock { if self.caughtUpOn[t] == conn { self.caughtUpOn[t] = nil } }
+            Task { await self.catchUp(t) }
+        }
+    }
+
+    /// The groups whose history from 0 is still owed (kept until one complete answer).
+    private lazy var historyOwed = Set(db.get("history-owed", as: [String].self) ?? [])
+    private func payHistory() async -> Bool {
+        let ids = lock.withLock { historyOwed.sorted() }
+        if ids.isEmpty { return true }
+        guard await queryPaged(.groups, SyncEngine.historyFilters(ids), timeout: 15, maxPages: 200, total: 120, each: { [weak self] page in _ = self?.add(page) }) != nil else { return false }
+        let left = lock.withLock { () -> [String] in historyOwed.subtract(ids); return historyOwed.sorted() }
+        db.set("history-owed", left)
+        return true
+    }
+
     /// A group first learned from the metadata after this run's from-0 answer: its own history
     /// is asked from 0 (the live subscription asks from `since`, which is past it).
     func historyOf(_ groups: [String]) {
         if localOnly { return }
-        Task { [weak self] in
-            guard let self else { return }
-            self.add(await self.query(.groups, SyncEngine.historyFilters(groups), timeout: 15))
-        }
+        let owed = lock.withLock { () -> [String] in historyOwed.formUnion(groups); return historyOwed.sorted() }
+        db.set("history-owed", owed)
+        Task { [weak self] in _ = await self?.payHistory() } // no answer: with the next catch-up
     }
 
     /// Every gift wrap addressed to me, from the start (after a device was given keys: what it
@@ -1521,6 +1591,9 @@ public final class SyncEngine: @unchecked Sendable {
     func eose(_ t: Target, _ sub: String, relay r: Relay) {
         if sub.hasPrefix("live-"), r.authSigner != nil, !r.authed {
             if r.challenged { return }
+            // it asks for the sign-in as a rule: its challenge is only late (a slow relay), and this
+            // answer held what is public. No timer makes it the relay's answer (SPEC 19.107).
+            if lock.withLock({ asksSignIn.contains(t.rawValue) }) { r.expectChallenge(); return }
             DispatchQueue.global().asyncAfter(deadline: .now() + SyncEngine.authGrace) { [weak self, weak r] in
                 guard let self, let r, !r.challenged, !r.authed else { return }
                 self.eose(t, sub)
@@ -1539,6 +1612,7 @@ public final class SyncEngine: @unchecked Sendable {
                 return true
             }
             guard done else { return }
+            Task { [weak self] in await self?.catchUp(t) }
         }
         eose(t, sub)
     }

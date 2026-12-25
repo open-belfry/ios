@@ -30,7 +30,7 @@ extension AppModel {
         for id in ids { presenceAsked[id] = .now }
         var now = groupsAbsent
         for q in GroupPresence.questions(ids) {
-            let answer = await engine.queryComplete(.groups, GroupPresence.filters(q), timeout: 8)
+            let answer = await engine.queryAuthed(.groups, GroupPresence.filters(q), timeout: 8) // signed in: else a private group looks gone
             guard self.engine === engine else { return } // signed out or switched meanwhile
             if let answer, !answer.isEmpty { engine.add(answer) }
             if let next = derive.presenceAfter(asked: q, answer: answer, was: now) { now = next }
@@ -73,7 +73,7 @@ extension AppModel {
         if derive.hasContent(id) { return false }
         guard let engine else { return nil }
         if engine.localOnly { return true }
-        let answer = await engine.query(.groups, ChannelContent.filters(id), timeout: 8)
+        guard let answer = await engine.queryAuthed(.groups, ChannelContent.filters(id), timeout: 8) else { return nil }
         guard self.engine === engine else { return nil }
         if derive.hasContent(id) { return false }
         return ChannelContent.empty(id, answer: answer)
