@@ -6,6 +6,10 @@ import Foundation
 // messages, a draft and a message waiting to go out, on a belfry that never answers. `-store more`:
 // says what it found, then adds a draft and a waiting message. `-store say`: only says it.
 // The script puts this same file into the older version before it builds it.
+//
+// The encryption too (the lead, 2026-12-25: the loss nobody could repair): this device's key, a
+// chain of my device lists, two people who write to me with keys of their own, an older format's
+// secret. Compared as hashes of the values, never printed; the stored messages are opened again.
 
 enum StoreSeed {
     @MainActor static func schedule(_ model: AppModel) {
@@ -14,24 +18,54 @@ enum StoreSeed {
         guard let i = args.firstIndex(of: "-store"), i + 1 < args.count else { return }
         let what = args[i + 1]
         DispatchQueue.main.asyncAfter(deadline: .now() + 2) {
-            if what == "seed" { seed(model) } else { say(model) }
-            if what == "more" { more(model) }
-            // what it added is written by then
-            if what != "say" { DispatchQueue.main.asyncAfter(deadline: .now() + 3) { say(model, "after") } }
+            Task { @MainActor in
+                if what == "seed" { seed(model) } else { await say(model, "found") }
+                if what == "more" { more(model) }
+                guard what != "say" else { return }
+                try? await Task.sleep(nanoseconds: 5_000_000_000) // what it added is written by then
+                await say(model, "after")
+            }
         }
         #endif
     }
 
     #if targetEnvironment(simulator)
     private static let relay = String(repeating: "f", count: 64), ben = String(repeating: "b", count: 64)
+    private static func secret(_ name: String) -> Data { Crypto.sha256(Data(("belfry-store-check:" + name).utf8)) }
+
+    /// ACCOUNT's device list number N, as the belfry signs it.
+    private static func list(_ account: String, _ n: Int, _ devices: [String], prev: String? = nil, at: Int) -> NostrEvent {
+        let tags: [Tag] = [["p", account], ["n", "\(n)"]] + (prev.map { [["prev", $0]] } ?? []) + devices.sorted().map { ["device", $0] }
+        return try! Enc.signWith(secret("belfry"), kind: Enc.list, createdAt: at, tags: tags, content: "")
+    }
+
+    /// WHO writes TEXT to me with a new key of the conversation: its envelope and my copy.
+    @MainActor private static func write(_ model: AppModel, from who: String, _ text: String, at: Int) {
+        guard let e = model.engine else { return }
+        let account = Enc.pub(secret(who)), device = secret(who + "-device"), me = e.me
+        func current(_ a: String) -> Enc.Chain? { Enc.chainOf(e.snapshot().filter { $0.kind == Enc.list }, belfry: Enc.pub(secret("belfry")), account: a) }
+        guard let mine = current(me), let theirs = current(account) else { return }
+        let key = Enc.newKey()
+        let made = Enc.keyRumor(maker: Enc.pub(device), k: key.k, people: [(account, theirs.current.id), (me, mine.current.id)], at: at)
+        let rumor = NostrEvent(pubkey: account, createdAt: at, kind: 14, tags: [["p", me]], content: text)
+        let envelopes = (try? Enc.peopleEnvelopes(maker: device, rumor: made, people: [(me, mine.current.devices)])) ?? []
+        let copies = (try? Enc.peopleMessage(device: device, rumor: rumor, K: key.K, people: [me], me: account)) ?? []
+        _ = e.add(envelopes + copies)
+        model.encNews()
+    }
 
     @MainActor private static func seed(_ model: AppModel) {
         guard let signer = try? LocalSigner(secret: Demo.meSecret) else { return }
+        let device = secret("my-device")
         let s = StoredSession(domain: "store-check.invalid", bunkerURL: "bunker://\(relay)?relay=wss://relay.store-check.invalid",
-                              clientSecret: Demo.meSecret.hex, pubkey: signer.pubkey)
+                              clientSecret: device.hex, pubkey: signer.pubkey)
         Keychain.save(s)
+        // a secret of the older format, in its own Keychain item
+        OwnedKeyStore(raw: KeychainSecret(slot: Keychain.slot), owner: { signer.pubkey }).save(KeyChain(keys: [Enc.pub(secret("older-format")): secret("older-format").hex]))
         var cfg = BelfryConfig.defaults(domain: s.domain)
         cfg.name = "Store check"
+        cfg.belfryKey = Enc.pub(secret("belfry"))
+        cfg.encryptedFormat = 3
         model.open(s, config: cfg)
         let t = Int(Date().timeIntervalSince1970) - 3600
         var n = 0
@@ -48,20 +82,52 @@ enum StoreSeed {
         _ = model.engine?.add(list, verify: false)
         Drafts.set("c:garden", "A draft from the first version")
         model.post("Waiting since the first version", in: "general")
+        // my chain: another device first, then this one too; Lina's and Ben's
+        let l1 = list(signer.pubkey, 1, [Enc.pub(secret("my-other-device"))], at: t - 100)
+        let l2 = list(signer.pubkey, 2, [Enc.pub(secret("my-other-device")), Enc.pub(device)], prev: l1.id, at: t - 90)
+        let theirs = ["lina", "ben"].map { list(Enc.pub(secret($0)), 1, [Enc.pub(secret($0 + "-device"))], at: t - 80) }
+        _ = model.engine?.add([l1, l2] + theirs)
+        write(model, from: "lina", "Encrypted by Lina for the first version", at: t + 10)
+        write(model, from: "ben", "Encrypted by Ben for the first version", at: t + 20)
     }
 
     @MainActor private static func more(_ model: AppModel) {
         Drafts.set("c:general", "A draft from the second version")
         model.post("Waiting since the second version", in: "garden")
+        // a key that only the second version has taken in
+        write(model, from: "lina", "Encrypted by Lina for the second version", at: Int(Date().timeIntervalSince1970) - 60)
     }
 
-    /// What this version finds, as JSON beside the store.
-    @MainActor private static func say(_ model: AppModel, _ suffix: String = "found") {
+    private static func hash<T: Encodable>(_ v: T?) -> String {
+        let e = JSONEncoder()
+        e.outputFormatting = [.sortedKeys]
+        guard let v, let d = try? e.encode(v) else { return "nothing" }
+        return Crypto.sha256(d).hex
+    }
+
+    /// What this version finds, as JSON beside the store: secrets only as hashes.
+    @MainActor private static func say(_ model: AppModel, _ suffix: String) async {
+        let e = model.engine, me = e?.me ?? ""
+        let keys = (e?.db.get("enc-keys", as: [EncEngine.KeyRec].self) ?? []).sorted { $0.held.K < $1.held.K }
+        // every stored encrypted message opened again with the keys this version loaded
+        var opened = [String]()
+        for m in (e?.snapshot() ?? []) where m.kind == Enc.msg && m.hasTag("p", me) {
+            if case .rumor(let r, _, _)? = await model.encEngine?.open(m) { opened.append(r.content) }
+        }
+        let lists = (e?.snapshot() ?? []).filter { $0.kind == Enc.list }.map { $0.id + $0.sig }.sorted()
+        let v1 = OwnedKeyStore(raw: KeychainSecret(slot: Keychain.slot), owner: { me }).load().keys
         let out: [String: Any] = [
             "signed_in": model.phase == .ready, "domain": model.config.domain, "belfry": model.config.name,
             "messages": model.derive.messages("general").count + model.derive.messages("garden").count,
-            "waiting": (model.engine?.outboxItems() ?? []).filter { $0.kind == 9 && $0.status == .queued }.map(\.content).sorted(),
+            "waiting": (e?.outboxItems() ?? []).filter { $0.kind == 9 && $0.status == .queued }.map(\.content).sorted(),
             "drafts": [Drafts.get("c:garden") ?? "", Drafts.get("c:general") ?? ""].filter { !$0.isEmpty },
+            "device_key": hash(Keychain.load()?.clientSecret),
+            "older_keys": v1.count, "older_keys_hash": hash(v1),
+            "conversation_keys": keys.count, "conversation_keys_hash": hash(keys),
+            "conversations_hash": hash(e?.db.get("enc-convs", as: [String: Int].self)), "first_list": e?.db.get("enc-first-n", as: Int.self) ?? 0,
+            "device_lists": lists.count, "device_lists_hash": hash(lists),
+            "opened": opened.sorted(),
+            "read": (model.dms?.threads() ?? []).flatMap { model.dms?.thread($0.conv) ?? [] }.map(\.text).filter { $0.hasPrefix("Encrypted by") }.sorted(),
         ]
         let u = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0].appendingPathComponent("store-\(suffix).json")
         try? FileManager.default.createDirectory(at: u.deletingLastPathComponent(), withIntermediateDirectories: true)
