@@ -86,7 +86,10 @@ public final class EncEngine: @unchecked Sendable {
     private var envSeen = Set<String>()
     private var packSeen = Set<String>()
     private var opened = Set<String>()
-    private var listsRead = [String: (conn: Int, at: Int)]()
+    private var listsRead = [String: (conn: Int, at: Double)]()
+    /// When a message or a group key was first held for its author's lists (this phone's clock).
+    private var waitedFrom = [String: Double]()
+    private var askingAgain = Set<String>()
     private var wanted = Set<String>()
     public private(set) var partners = [String]()
     private var dRead = [String: (at: Date, found: Bool, tries: Int)]()
@@ -364,8 +367,7 @@ public final class EncEngine: @unchecked Sendable {
             ["kinds": [Enc.key, Enc.msg, Enc.pack, Enc.ask, Enc.answer], "#p": [me], "since": since],
         ], timeout: 8, maxPages: 1000, total: 60) else { lock.withLock { caughtUpOn = nil }; return }
         _ = engine.add(got)
-        let readAt = Int(Date().timeIntervalSince1970)
-        lock.withLock { for a in ps { listsRead[a] = (conn, readAt) } }
+        lock.withLock { for a in ps { listsRead[a] = (conn, Double(started)) } }
         engine.db.set("enc-caught-up", started)
         takeEnvelopes()
         onKeys?()
@@ -383,23 +385,60 @@ public final class EncEngine: @unchecked Sendable {
 
     /// Tests: every list counts as read whole on this connection (a local-only engine has none).
     var assumeRead = false
-    private func readOnThisConnection(_ a: String, after eventAt: Int? = nil) -> Bool {
+    private func readOnThisConnection(_ a: String) -> Bool {
         if assumeRead { return true }
         guard let c = engine.connection(.main) else { return false }
         lock.lock(); defer { lock.unlock() }
-        guard let rec = listsRead[a], rec.conn == c else { return false }
-        if let eventAt { return rec.at > eventAt + Enc.skew }
-        return true
+        return listsRead[a]?.conn == c
+    }
+    /// DEVICE is on none of ACCOUNT's lists held here: they may be behind (somebody just signed in on
+    /// a new device), so this is never yet a no, whatever the dates say.
+    private func unlisted(_ device: String, _ account: String) -> Bool {
+        guard let c = chain(account) else { return false }
+        return !c.lists.contains { $0.devices.contains(device) || $0.readers.contains(device) }
+    }
+    /// ACCOUNT's lists were read whole in a read that began after ID was first held for them. By this
+    /// phone's clock alone: judged by the message's date, a sender's slow clock or this phone's fast
+    /// one made an older read count, and the message was dropped for good.
+    private func readSinceHeld(_ id: String, _ account: String) -> Bool {
+        let now = Date().timeIntervalSince1970
+        lock.lock()
+        let first = waitedFrom[id] ?? now
+        if waitedFrom[id] == nil { waitedFrom[id] = now }
+        lock.unlock()
+        if assumeRead { return true }
+        guard let c = engine.connection(.main) else { return false }
+        return lock.withLock { listsRead[account].map { $0.conn == c && $0.at > first } ?? false }
     }
     /// Read ACCOUNTS' lists whole on this connection; true when the read completed (after AUTH only).
     func readLists(_ accounts: [String], timeout: TimeInterval) async -> Bool {
         guard let b = belfry, !accounts.isEmpty, let conn = engine.connection(.main) else { return false }
+        let readAt = Date().timeIntervalSince1970 // when it began: what is listed later may not be in it
         guard let got = await engine.queryPaged(.main, [["kinds": [Enc.list], "authors": [b], "#p": accounts]], timeout: timeout, maxPages: 20, total: timeout) else { return false }
         _ = engine.add(got)
-        let readAt = Int(Date().timeIntervalSince1970)
         lock.lock(); for a in accounts { listsRead[a] = (conn, readAt) }; lock.unlock()
         return true
     }
+    /// ID can't be judged with the lists of ACCOUNTS held here: this device asks for them itself, at
+    /// once (§28); those already read whole since ID was first held have said all they know.
+    private func ask(_ accounts: [String], for id: String) {
+        let need = accounts.filter { devices($0) != .service && !readSinceHeld(id, $0) }
+        if !need.isEmpty { want(need) }
+    }
+    /// One more read of ACCOUNT's lists after SECONDS: the last one began before what waits for it
+    /// came, or got no answer.
+    private func askAgain(_ accounts: [String], in seconds: Double) {
+        let fresh = lock.withLock { accounts.filter { askingAgain.insert($0).inserted } }
+        guard !fresh.isEmpty else { return }
+        DispatchQueue.global().asyncAfter(deadline: .now() + seconds) { [weak self] in
+            guard let self else { return }
+            self.lock.withLock { self.askingAgain.subtract(fresh) }
+            // off line: the next connection reads them (`catchUp`)
+            if self.engine.connection(.main) != nil { self.want(fresh) }
+        }
+    }
+    /// The accounts whose lists the live subscription follows (tests).
+    var listsFollowed: Set<String> { lock.withLock { wanted } }
     private func want(_ accounts: [String]) {
         let now = Date()
         lock.lock()
@@ -411,13 +450,15 @@ public final class EncEngine: @unchecked Sendable {
         }
         for a in toFetch { listFetchAt[a] = now }
         lock.unlock()
+        let later = accounts.filter { Enc.isKey($0) && !toFetch.contains($0) }
+        if !later.isEmpty { askAgain(later, in: 10.5) }
         if !fresh.isEmpty { engine.refreshFilters(.main) }
         if !toFetch.isEmpty {
             Task {
                 if await readLists(toFetch, timeout: 5) {
                     takeEnvelopes()
                     onKeys?()
-                }
+                } else { askAgain(toFetch, in: 30) }
             }
         }
     }
@@ -448,7 +489,7 @@ public final class EncEngine: @unchecked Sendable {
             checkEntries(e)
             guard let o else { lock.lock(); envSeen.insert(e.id); lock.unlock(); continue }
             let v = Enc.acceptKeyRumor(o.rumor, receiver: m, devices: devices)
-            if v == .wait { want(Enc.values(o.rumor.tags, "p")); continue }
+            if v == .wait { ask(Enc.values(o.rumor.tags, "p"), for: e.id); continue }
             lock.lock(); envSeen.insert(e.id); lock.unlock()
             guard v == .ok, let K = o.rumor.tag("K") else { continue }
             let r = o.rumor
@@ -502,12 +543,14 @@ public final class EncEngine: @unchecked Sendable {
             return .keep(unreadable: r?.found ?? false, why: (r?.found ?? false) ? "its key has no entry for this device" : "its key is not here yet")
         }
         guard let o = try? Enc.openPeopleMessage(k: key.held.k, e) else { return .drop }
-        let v = Enc.acceptPeopleMessage(outer: e, seal: o.seal, rumor: o.rumor, keyPeople: key.held.conv, devices: devices(o.rumor.pubkey))
+        var v = Enc.acceptPeopleMessage(outer: e, seal: o.seal, rumor: o.rumor, keyPeople: key.held.conv, devices: devices(o.rumor.pubkey))
+        // dated before the newest list held here, by a device on none of them: the next list may have it (§21's grace)
+        if v == .no, Enc.peopleOf(o.rumor) == key.held.conv, o.rumor.createdAt <= e.createdAt + Enc.skew, unlisted(o.seal.pubkey, o.rumor.pubkey) { v = .wait }
         if v == .wait {
-            // Only drop if lists were fetched AFTER this message could have been created on this connection;
+            // Dropped only when a complete read that BEGAN after it was first held here finds no such device (§28);
             // otherwise a newly added device whose 8572 arrived before its 8570 would be permanently dropped.
-            if readOnThisConnection(o.rumor.pubkey, after: e.createdAt), let c = chain(o.rumor.pubkey), !c.gaps, !c.lists.contains(where: { $0.devices.contains(o.seal.pubkey) }) { return .drop }
-            want([o.rumor.pubkey])
+            if readSinceHeld(e.id, o.rumor.pubkey), let c = chain(o.rumor.pubkey), !c.gaps, unlisted(o.seal.pubkey, o.rumor.pubkey) { return .drop }
+            ask([o.rumor.pubkey], for: e.id)
             return .keep(unreadable: false, why: "waiting for the sender's device list")
         }
         if v == .no { return .drop }
@@ -744,7 +787,10 @@ public final class EncEngine: @unchecked Sendable {
         for env in localEnvs {
             guard let g = try? Enc.openGroupEnvelope(device: device, env, group: h) else { continue }
             let v = Enc.acceptGroupKey(g, devices: devices(g.account))
-            if v == .wait { want([g.account]); continue }
+            if v == .wait { ask([g.account], for: env.id); continue }
+            // a member's new device made it: their lists are asked for (nothing else asks for the lists
+            // of somebody I only share a group with), and the key is judged again when they come
+            if v == .no, unlisted(g.maker, g.account), !readSinceHeld(env.id, g.account) { ask([g.account], for: env.id); continue }
             if v == .ok { got = g; break }
         }
         guard let g = got else { return nil }
@@ -764,8 +810,10 @@ public final class EncEngine: @unchecked Sendable {
             if lock.withLock({ opened.contains(e.id) }) { continue }
             guard let h = e.tag("h"), let K = Enc.named(e), encryptedGroup(h), let key = groupKey(h, K) else { continue }
             guard let o = try? Enc.openGroupMessage(k: key.held.k, e) else { lock.withLock { _ = opened.insert(e.id) }; continue }
-            let v = Enc.acceptGroupMessage(outer: e, seal: o.seal, rumor: o.rumor, group: h, devices: devices(o.rumor.pubkey))
-            if v == .wait { want([o.rumor.pubkey]); continue }
+            var v = Enc.acceptGroupMessage(outer: e, seal: o.seal, rumor: o.rumor, group: h, devices: devices(o.rumor.pubkey))
+            if v == .no, e.pubkey == o.rumor.pubkey, o.rumor.tag("h") == h, o.rumor.createdAt <= e.createdAt + Enc.skew,
+               unlisted(o.seal.pubkey, o.rumor.pubkey), !readSinceHeld(e.id, o.rumor.pubkey) { v = .wait }
+            if v == .wait { ask([o.rumor.pubkey], for: e.id); continue }
             lock.withLock { _ = opened.insert(e.id) }
             guard v == .ok, !privileged(o.rumor) else { continue }
             lock.withLock { noteConv("g:" + h, key.held.at) }
@@ -946,10 +994,9 @@ public final class EncEngine: @unchecked Sendable {
         for e in engine.snapshot() where e.kind == Enc.pack && e.hasTag("d", devicePub) {
             if lock.withLock({ packSeen.contains(e.id) }) { continue }
             guard let o = Enc.openPack(device: device, account: m, e, chain: c) else {
-                // Only permanently mark seen if our own list chain was fetched fresh after this pack;
-                // otherwise wait for the latest 8570 chain so we don't drop a valid pack forever.
-                if readOnThisConnection(m, after: e.createdAt) { lock.withLock { _ = packSeen.insert(e.id) } }
-                else { want([m]) }
+                // Marked seen only once my own lists were read since it came (§28), never by its date.
+                if readSinceHeld(e.id, m) { lock.withLock { _ = packSeen.insert(e.id) } }
+                else { ask([m], for: e.id) }
                 continue
             }
             lock.withLock { _ = packSeen.insert(e.id) }
