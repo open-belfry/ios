@@ -233,7 +233,8 @@ private struct EmptyWords: View {
 
 struct ChannelRead {
     let words: String
-    /// The channel's public page or its e-mail address.
+    /// The channel's public page. Never its e-mail address: that lives in Settings, E-mail only
+    /// (Xavier, 2026-11-22; docs/one-shape.md).
     let address: String?
     let icon: AnyView
     /// Encrypted for its members: who reads it.
@@ -251,7 +252,7 @@ extension AppModel {
             return ChannelRead(words: words, address: nil, icon: single ? AnyView(BelfryLockIcon(size: 18)) : AnyView(DoubleLockIcon(size: 18)), reads: r)
         }
         if derive.isPublic(g) { return ChannelRead(words: "Public", address: ChannelView.publicAddress(self, g), icon: AnyView(Image(systemName: "globe")), reads: nil) }
-        return ChannelRead(words: "Only members can read this", address: g.isPod || mailOff(id) || guestReading ? nil : channelAddress(id),
+        return ChannelRead(words: "Only members can read this", address: nil,
                            icon: AnyView(Image(systemName: g.isPrivate || g.closed ? "lock" : "person.2")), reads: nil)
     }
 
@@ -288,7 +289,7 @@ struct ChannelWhoScreen: View {
                     Text("Everything posted here is public: anyone can read it" + (r?.address.map { " at " + $0 } ?? "") + ".")
                 } else {
                     Text(g?.isPod == true ? "The people in this group can read it." : "Everyone with a pass in \(model.config.name) can read it.")
-                    if let a = r?.address { Text(inbox ? "Anyone can write to \(a): their mail lands here." : "Members can write to \(a).") }
+                    if inbox { Text("Anyone can write to it by e-mail: their mail lands here.") }
                 }
             }
         }
