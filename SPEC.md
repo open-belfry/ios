@@ -3387,6 +3387,14 @@ Diagnostics, "This start": seconds from the app's first line to "Messages loaded
 - Signing out says what would be lost: "2 messages or changes have not been sent and 1 recording has not been posted. Signing out deletes them." On a printed card's screen too, where nothing was asked before.
 - Tests: `AccountPlaceTests`; `scripts/places-check.sh` on a store made by the released version: two accounts and a third that signed out, there and back; the same with a database that can't be read; signing out and a new person in the freed place.
 
+### 19.112 A device removed while it was closed (the lead, 2026-12-26; docs/encrypted.md §16.6)
+
+- An ended session is not let in at the relay any more, so the fresh read of the device list this check wanted never came: the app looked signed in for good, with its messages on the phone.
+- `GET /sessions/removed`, signed by the device's own key, is asked at the start, when the app comes back, every 5 minutes while it runs, and at once when a list that no longer names this device comes in; after no answer, or "removed" without proof, again after 10 s, doubling to 5 minutes. No relay is needed for any of it.
+- Cleared only on `removed: true` AND a list signed by the belfry for this account that does not name the device, with a higher `n` than a held one that does: held here, in the answer (`list`), or read from the relay when it still can (`Enc.provesRemoved`). Named with any marker is named; a newer list that can't be read leaves it open; a device no held list ever named is not cleared.
+- The answer counts for the account it was asked for, not for one opened meanwhile. An account that is not open on this phone is asked about when it is opened.
+- Tests `testOnlyANewerSignedListProvesARemoval`, `testARemovedDeviceLearnsItWithoutTheRelay`.
+
 ### 19.106 Connected but not signed in (belfry-android's find; the lead, 2026-12-25)
 
 - A relay that never answers the signed AUTH event, or says "auth-required" and sends no challenge, left the socket open for good: it answered pings, and nothing private arrived until the network changed or the app started again.

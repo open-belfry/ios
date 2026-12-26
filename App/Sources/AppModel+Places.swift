@@ -43,7 +43,7 @@ extension AppModel {
         let caches = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
         try? FileManager.default.removeItem(at: caches.appendingPathComponent("link-previews", isDirectory: true))
         for k in AccountPlace.shared { UserDefaults.standard.removeObject(forKey: k) }
-        MailFace.empty()
+        MailFaces.empty()
     }
 
     /// The copies made to open a file in the viewer.
