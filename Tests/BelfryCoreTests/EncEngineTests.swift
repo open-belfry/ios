@@ -537,7 +537,7 @@ final class EncEngineTests: XCTestCase {
     func testOnlyANewerSignedListProvesARemoval() throws {
         let b = try XCTUnwrap(v.str("belfry"))
         func proved(_ names: [String], _ device: String = "d1", account: String = "sam") throws -> Bool {
-            Enc.provesRemoved(try names.map(list), belfry: b, account: K[account]!, device: Enc.pub(sk(device)))
+            Enc.removalProof(try names.map(list), belfry: b, account: K[account]!, device: Enc.pub(sk(device))) != nil
         }
         XCTAssertTrue(try proved(["L1", "L2", "L3"]))
         XCTAssertTrue(try proved(["L1", "L3"]), "a list between them may be missing")
@@ -549,10 +549,11 @@ final class EncEngineTests: XCTestCase {
         XCTAssertFalse(try proved(["L1", "L2", "L3"], account: "lina"), "another account's lists")
         XCTAssertFalse(try proved(["L1", "other_signer"]), "not signed by the belfry")
         XCTAssertFalse(try proved(["L2", "wrong_prev_fork"]), "the same n is not newer")
+        XCTAssertFalse(try proved(["L1", "L2", "wrong_prev_fork", "L3"]), "a fork below the newest: nothing is cleared")
         XCTAssertFalse(try proved(["L1", "content_not_empty"]), "a list that can't be read proves nothing")
         XCTAssertFalse(try proved(["L1", "bad_reader_tag"]), "named with a marker not known here is named")
         var forged = try list("L3"); forged.content = "x"
-        XCTAssertFalse(Enc.provesRemoved([try list("L1"), forged], belfry: b, account: K["sam"]!, device: Enc.pub(sk("d1"))), "changed after signing")
+        XCTAssertNil(Enc.removalProof([try list("L1"), forged], belfry: b, account: K["sam"]!, device: Enc.pub(sk("d1"))), "changed after signing")
     }
 
     /// No relay at all, as for a session that ended while the app was closed.
@@ -562,18 +563,25 @@ final class EncEngineTests: XCTestCase {
         let l3 = v.dict("lists").dict("valid").dict("L3").dict("event"), l2 = v.dict("lists").dict("valid").dict("L2").dict("event")
         let (_, d1) = try samOn("d1", lists: ["L1", "L2"])
         StubBelfry.reset()
-        try answer(["removed": true, "at": 1_800_000_000, "by_name": " Sam's Mac ", "list": l3])
+        try answer(["removed": true, "why": "you", "at": 1_800_000_000, "by_name": " Sam's Mac ", "list": l3])
         var said = await d1.checkRemoved(http)
-        XCTAssertEqual(said, .removed(at: 1_800_000_000, by: "Sam's Mac"), "the list in the answer is the proof")
+        XCTAssertEqual(said, .removed(at: 1_800_000_000, by: "Sam's Mac", others: true), "the list in the answer is the proof")
         let asked = try XCTUnwrap(StubBelfry.take())
         XCTAssertTrue(asked.url.hasSuffix("/sessions/removed"))
         XCTAssertTrue(asked.authorization.hasPrefix("Nostr "))
-        try answer(["removed": true, "at": 1_800_000_000])
+        try answer(["removed": true, "why": "you", "at": 1_800_000_000])
         said = await d1.checkRemoved(http)
         XCTAssertEqual(said, .unproved, "the answer alone clears nothing")
-        try answer(["removed": true, "at": 1_800_000_000, "list": l2])
+        try answer(["removed": true, "why": "you", "at": 1_800_000_000, "list": l2])
         said = await d1.checkRemoved(http)
         XCTAssertEqual(said, .unproved, "a list that names it")
+        for why in ["app_off", "belfry", nil] as [String?] {
+            var o: [String: Any] = ["removed": true, "at": 1_800_000_000, "list": l3]
+            o["why"] = why
+            try answer(o)
+            said = await d1.checkRemoved(http)
+            XCTAssertEqual(said, .ended, "not the person's own request (\(why ?? "not said")): nothing is cleared")
+        }
         try answer(["removed": false, "list": l3])
         said = await d1.checkRemoved(http)
         XCTAssertEqual(said, .no, "a list alone clears nothing")
@@ -585,12 +593,12 @@ final class EncEngineTests: XCTestCase {
         // removed while it was open: the newer list came by the relay, the answer needs none
         let (_, open) = try samOn("d1", lists: ["L1", "L2", "L3"])
         XCTAssertTrue(open.droppedByLists())
-        try answer(["removed": true, "at": 5])
+        try answer(["removed": true, "why": "you", "at": 5])
         said = await open.checkRemoved(http)
-        XCTAssertEqual(said, .removed(at: 5, by: nil))
+        XCTAssertEqual(said, .removed(at: 5, by: nil, others: true))
         // a device on the newest list, told it was removed by mistake
         let (_, d2) = try samOn("d2", lists: ["L1", "L2", "L3"])
-        try answer(["removed": true, "at": 5, "list": l3])
+        try answer(["removed": true, "why": "you", "at": 5, "list": l3])
         said = await d2.checkRemoved(http)
         XCTAssertEqual(said, .unproved)
         StubBelfry.reset()

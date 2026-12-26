@@ -1479,20 +1479,26 @@ public final class EncEngine: @unchecked Sendable {
         case no
         /// no answer, or one that says nothing: asked again later
         case unknown
-        /// "removed", without a list that proves it (the next one may be on its way): asked again soon
+        /// "removed" by the person, without a list that proves it (the next one may be on its way): asked again soon
         case unproved
-        case removed(at: Int, by: String?)
+        /// the session ended, but not by the person's own request (`why` is not "you"): nothing is
+        /// cleared, nobody else may destroy what a person keeps
+        case ended
+        /// OTHERS: the newest list names another device of the account
+        case removed(at: Int, by: String?, others: Bool)
     }
 
     /// Do the lists held here already say that this device was taken off?
-    public func droppedByLists(_ more: [NostrEvent] = []) -> Bool {
-        guard let b = belfry else { return false }
-        return Enc.provesRemoved(engine.snapshot().filter { $0.kind == Enc.list } + more, belfry: b, account: me, device: devicePub)
+    public func droppedByLists() -> Bool { removalProof() != nil }
+    private func removalProof(_ more: [NostrEvent] = []) -> Enc.DeviceList? {
+        guard let b = belfry else { return nil }
+        return Enc.removalProof(engine.snapshot().filter { $0.kind == Enc.list } + more, belfry: b, account: me, device: devicePub)
     }
 
     /// §16.6: removed by another device? GET /sessions/removed signed by this device's own key (an
     /// ended session can sign nothing else, and reads nothing on the relay any more). Cleared only on
-    /// the belfry's word AND a list that proves it: held here, in the answer, or still readable.
+    /// the belfry's word that the person did it (`why`: "you") AND lists that prove it: held here, in
+    /// the answer, or still readable.
     public func checkRemoved(_ http: URLSession = .shared) async -> Removal {
         let url = engine.config.apiBase + "/sessions/removed"
         guard let auth = try? Enc.signWith(device, kind: 27235, createdAt: Int(Date().timeIntervalSince1970), tags: [["u", url], ["method", "GET"]], content: ""),
@@ -1502,12 +1508,14 @@ public final class EncEngine: @unchecked Sendable {
         guard let (data, resp) = try? await http.data(for: req), (resp as? HTTPURLResponse)?.statusCode == 200,
               let d = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any], let said = d["removed"] as? Bool else { return .unknown }
         guard said else { return .no }
+        guard d["why"] as? String == "you" else { return .ended }
         let given = (d["list"] as? [String: Any]).flatMap { try? JSONSerialization.data(withJSONObject: $0) }.flatMap { try? JSONDecoder().decode(NostrEvent.self, from: $0) }
-        if !droppedByLists(given.map { [$0] } ?? []) {
-            guard await readLists([me], timeout: 5), droppedByLists() else { return .unproved }
-        }
+        let more = given.map { [$0] } ?? []
+        var proof = removalProof(more)
+        if proof == nil, await readLists([me], timeout: 5) { proof = removalProof(more) }
+        guard let proof else { return .unproved }
         let at = (d["at"] as? NSNumber)?.intValue ?? (d["at"] as? String).flatMap { ISO8601DateFormatter().date(from: $0) }.map { Int($0.timeIntervalSince1970) } ?? 0
         let by = (d["by_name"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-        return .removed(at: at, by: by.isEmpty ? nil : String(by.prefix(80)))
+        return .removed(at: at, by: by.isEmpty ? nil : String(by.prefix(80)), others: !proof.devices.isEmpty)
     }
 }
