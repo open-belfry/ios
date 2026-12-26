@@ -3368,6 +3368,13 @@ Names and titles of channels, groups, events and proposals follow the same rule 
 
 Diagnostics, "This start": seconds from the app's first line to "Messages loaded", "App in front", "Encryption started" and "First message shown", and how often the app's state changed in the first ten seconds. Also in what Copy copies. Times and a count only. `StartMarks`. The store check (`scripts/store-check.sh`) names each change with its time, in both versions.
 
+### 19.110 Group keys in a key pack (the lead, 2026-12-26; docs/encrypted.md §7.5)
+
+- Sharing earlier messages gives the keys of my conversations and of the groups this account is in NOW: the groups relay's own member list (39002), read after AUTH when Share is tapped. No answer: nothing is sent (never a partial pack).
+- A group key that comes in a pack is set aside (kv `enc-keys-aside`): it opens nothing, encrypts nothing and is never given on, until that group's list was read after AUTH. On the list: held. Not on it: dropped. The relay says nothing of the group, or does not answer: it stays aside, asked again on the next connection, a minute after no answer, or when this account comes into the group.
+- Keys taken from packs by earlier versions are judged the same way, once. A key from the group's own envelope needs none of this.
+- Tests `testAGroupKeyFromAPackWaitsForTheMembers`, `testKeysTakenBeforeTheRuleAreJudged`, `testAPackHoldsOnlyCurrentGroups`.
+
 ### 19.106 Connected but not signed in (belfry-android's find; the lead, 2026-12-25)
 
 - A relay that never answers the signed AUTH event, or says "auth-required" and sends no challenge, left the socket open for good: it answered pings, and nothing private arrived until the network changed or the app started again.
