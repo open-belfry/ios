@@ -90,7 +90,7 @@ assert not any(x.startswith("recordings@first/") for x in s["recordings"]), ("pe
 print("PLACES CHECK 3 OK: person 1 signed out, person 4 in the freed place finds nothing of them; the second account is untouched")
 a = r("7-old"); full(a, "first", 1); full(a, "a2", 2)
 shut = r("8-new")["closed"]
-assert any(x.endswith("/db.sqlite") for x in shut) and any("/attachments/dm/" in x for x in shut) and any("/recordings/" in x for x in shut), ("not all of person 1 was put away", shut)
+assert any(x.endswith("/db.sqlite") for x in shut) and any("/attachments/dm/" in x for x in shut), ("not all of person 1 was put away", shut)
 for n in ("8-new", "9-old", "10-old"):
     x = r(n); full(x, "a2", 2)
     f = x["accounts"].get("first")

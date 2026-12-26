@@ -24,7 +24,8 @@ extension AppModel {
         try? fm.removeItem(at: Recorder.path(slot))
         // earlier versions' recordings, of all accounts together: nothing says whose each one is, so they
         // go only with the last account
-        if !(loadAccounts()?.accounts ?? []).contains(where: { $0.slot != slot }) { try? fm.removeItem(at: Recorder.shared) }
+        // (one signed out elsewhere counts: what is on this phone is kept for it)
+        if !(loadAccounts()?.accounts ?? []).contains(where: { $0.slot != slot }), !hasClosed { try? fm.removeItem(at: Recorder.shared) }
     }
 
     /// What is in no place: notifications and Lock Screen cards of SLOT, copies of opened files,

@@ -770,7 +770,7 @@ final class EncEngineTests: XCTestCase {
         XCTAssertEqual(back as? [String: String], ["belfry-draft:c:garden": "A draft", "belfry-last-tab": "town"], "not what belonged to the old session")
         XCTAssertEqual(try Database(path: support.appendingPathComponent("belfry-example.net.sqlite").path).get("kept", as: [String].self), [mine])
         XCTAssertTrue(fm.fileExists(atPath: files.appendingPathComponent(mine).path))
-        XCTAssertTrue(fm.fileExists(atPath: support.appendingPathComponent("recordings/recording-1.caf").path))
+        XCTAssertTrue(fm.fileExists(atPath: support.appendingPathComponent("recordings@first/recording-1.caf").path))
         XCTAssertThrowsError(try ClosedPlace.putAway("p2", slot: "a9", domain: "x", support: URL(fileURLWithPath: "/dev/null/x"), settings: [:]), "no room: said, nothing removed")
 
         var e = AccountEntry(slot: "a2", domain: "example.org", pubkey: K["sam"])

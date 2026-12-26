@@ -52,7 +52,7 @@ public struct ClosedPlace: Codable, Hashable, Sendable, Identifiable {
             unsent = db.outbox().filter { $0.dm == nil && $0.target == .groups && [9, 1111].contains($0.kind) }.count
                 + (db.get("dm-items", as: [Dm].self) ?? []).filter { $0.mine && $0.sharedBy == nil && [14, 1301, DmFiles.kind].contains($0.kind) && ($0.pending == true || $0.failed != nil) }.count
         }
-        let rec = support.appendingPathComponent(AccountPlace.folder("recordings", slot: slot))
+        let rec = support.appendingPathComponent(AccountPlace.recordings(slot))
         if fm.fileExists(atPath: rec.path) { try fm.copyItem(at: rec, to: dir.appendingPathComponent("recordings")) }
         var mine = [String: Any]()
         for (k, v) in settings { if let n = rename(k, from: slot, to: ""), !ofTheSession.contains(n) { mine[n] = v } }
@@ -70,7 +70,7 @@ public struct ClosedPlace: Codable, Hashable, Sendable, Identifiable {
             if fm.fileExists(atPath: database(support, id).path + p) { try fm.copyItem(atPath: database(support, id).path + p, toPath: to.path + p) }
         }
         try copyFiles(dir.appendingPathComponent("attachments"), support.appendingPathComponent("attachments")) { _ in true }
-        let rec = dir.appendingPathComponent("recordings"), recTo = support.appendingPathComponent(AccountPlace.folder("recordings", slot: slot))
+        let rec = dir.appendingPathComponent("recordings"), recTo = support.appendingPathComponent(AccountPlace.recordings(slot))
         if fm.fileExists(atPath: rec.path) {
             try? fm.removeItem(at: recTo)
             try fm.copyItem(at: rec, to: recTo)

@@ -16,6 +16,11 @@ extension AppModel {
                 : "\n\nIf that was a mistake, sign in again.")
     }
 
+    /// Is an account signed out elsewhere kept on this phone (as stored, before the model is there)?
+    static var hasClosed: Bool {
+        UserDefaults.standard.data(forKey: "belfry-closed").flatMap { try? JSONDecoder().decode([ClosedPlace].self, from: $0) }?.isEmpty == false
+    }
+
     private static func closedKey(_ id: String) -> String { "closed-" + id }
 
     /// The account whose signed-out screen shows now.
@@ -177,6 +182,7 @@ extension AppModel {
         clearing = p.id
         dropClosed(p)
         AppModel.forgetTraces("closed", last: accounts.accounts.isEmpty)
+        if accounts.accounts.isEmpty, closedPlaces.isEmpty { try? FileManager.default.removeItem(at: Recorder.shared) }
         guard shown else { return }
         nativeFlow.cancel()
         pendingCode = nil
