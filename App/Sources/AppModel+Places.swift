@@ -21,8 +21,10 @@ extension AppModel {
         for f in (try? fm.contentsOfDirectory(atPath: supportDir.path)) ?? [] where AccountPlace.slot(ofFile: f) == slot {
             try? fm.removeItem(at: supportDir.appendingPathComponent(f))
         }
-        handOverRecordings(of: slot)
         try? fm.removeItem(at: Recorder.path(slot))
+        // earlier versions' recordings, of all accounts together: nothing says whose each one is, so they
+        // go only with the last account
+        if !(loadAccounts()?.accounts ?? []).contains(where: { $0.slot != slot }) { try? fm.removeItem(at: Recorder.shared) }
     }
 
     /// What is in no place: notifications and Lock Screen cards of SLOT, copies of opened files,
@@ -94,37 +96,15 @@ extension AppModel {
 
     private static let tidiedKey = "belfry-places-tidied"
 
-    /// Recordings earlier versions made with several accounts on the phone: one folder for all, and nothing
-    /// says whose each one is. Their names, noted once.
-    private static let sharedRecordingsKey = "belfry-recordings-shared"
-    private func noteSharedRecordings() {
-        let ud = UserDefaults.standard
-        guard ud.object(forKey: AppModel.sharedRecordingsKey) == nil else { return }
-        let names = accounts.accounts.count > 1 ? (try? FileManager.default.contentsOfDirectory(atPath: Recorder.path("").path)) ?? [] : []
-        ud.set(names, forKey: AppModel.sharedRecordingsKey)
-    }
-    /// The account in SLOT goes: a recording that may be another one's is not deleted with it, it goes to
-    /// the next account on the phone.
-    private static func handOverRecordings(of slot: String) {
-        let shared = UserDefaults.standard.stringArray(forKey: sharedRecordingsKey) ?? [], fm = FileManager.default
-        guard !shared.isEmpty, let next = loadAccounts()?.accounts.first(where: { $0.slot != slot }) else { return }
-        let from = Recorder.path(slot), to = Recorder.path(next.slot)
-        for n in shared where fm.fileExists(atPath: from.appendingPathComponent(n).path) {
-            try? fm.createDirectory(at: to, withIntermediateDirectories: true)
-            try? fm.moveItem(at: from.appendingPathComponent(n), to: to.appendingPathComponent(n))
-        }
-    }
     /// How many recordings signing out of SLOT deletes.
     private func recordingsLost(_ slot: String) -> Int {
-        guard accounts.accounts.contains(where: { $0.slot != slot }) else { return Recorder.waiting(slot) }
-        return Recorder.waiting(slot, but: UserDefaults.standard.stringArray(forKey: AppModel.sharedRecordingsKey) ?? [])
+        Recorder.waiting(Recorder.path(slot)) + (accounts.accounts.contains { $0.slot != slot } ? 0 : Recorder.waiting(Recorder.shared))
     }
 
     /// Earlier versions left the files and settings of accounts that signed out. What no account on the
     /// list speaks of goes. Only when every one of them can be read here; else at the next start.
     /// Nothing is moved: an older version finds everything where it was.
     func tidyPlaces() {
-        noteSharedRecordings()
         let ud = UserDefaults.standard, fm = FileManager.default
         guard !ud.bool(forKey: AppModel.tidiedKey), UIApplication.shared.isProtectedDataAvailable else { return }
         var mentions = [Set<String>]()
@@ -143,12 +123,9 @@ extension AppModel {
                 if ud.object(forKey: k) == nil, let v = ud.object(forKey: base) { ud.set(v, forKey: k) }
             }
         }
-        // what accounts no longer on this phone left; recordings with no account to go to stay with the first
+        // what accounts no longer on this phone left
         let gone = Set([""] + (2..<max(2, accounts.nextSlot)).map { "a\($0)" }).subtracting(slots)
         for slot in gone {
-            if slot.isEmpty, let first = accounts.accounts.first, fm.fileExists(atPath: Recorder.path("").path), !fm.fileExists(atPath: Recorder.path(first.slot).path) {
-                try? fm.moveItem(at: Recorder.path(""), to: Recorder.path(first.slot))
-            }
             AppModel.emptyPlace(slot)
             Keychain.clear(slot: slot)
         }

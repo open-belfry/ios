@@ -31,6 +31,13 @@ final class AccountPlaceTests: XCTestCase {
         XCTAssertEqual(found.subtracting(AccountPlace.settings), [], "kept per account and never emptied")
     }
 
+    /// Every account has its own, the first too; the folder earlier versions shared is nobody's.
+    func testRecordingsLieWithTheirAccount() {
+        let all = ["", "a2", "a3"].map(AccountPlace.recordings)
+        XCTAssertEqual(all, ["recordings@first", "recordings@a2", "recordings@a3"])
+        XCTAssertFalse(all.contains(AccountPlace.sharedRecordings))
+    }
+
     func testATextPutBack() {
         XCTAssertEqual(AccountPlace.putBack("Hello", into: nil), "Hello")
         XCTAssertEqual(AccountPlace.putBack("Hello", into: "Hello "), "Hello")
