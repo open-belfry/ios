@@ -237,7 +237,7 @@ struct TodoPreviewCard: View {
                 QuickTick(done: t.done) { model.todo(t, in: group, t.done ? "undone" : "done") }
                 OpenArea(open: { model.openTodo = TodoKey(group: group, task: t.id) }) {
                     VStack(alignment: .leading, spacing: 2) {
-                        Text(t.title).font(.subheadline.weight(.semibold)).strikethrough(t.done).lineLimit(2)
+                        Text(model.derive.shownWords(t.title)).font(.subheadline.weight(.semibold)).strikethrough(t.done).lineLimit(2)
                         Text(t.everybody ? "Everybody" : t.assignee.map { model.name($0) } ?? "Unassigned").font(.footnote).foregroundStyle(.secondary)
                     }
                 }

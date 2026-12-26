@@ -670,7 +670,7 @@ struct ApplicantThread: View {
                             Text(verbatim: c.mine ? "You" : c.name).font(.subheadline.weight(.semibold))
                             if c.at > 0 { Text(Format.short(c.at)).font(.caption).foregroundStyle(.secondary) }
                         }
-                        Text(verbatim: c.text).font(.body).textSelection(.enabled)
+                        Text(verbatim: NoKeys.words(c.text) { _ in "" }).font(.body).textSelection(.enabled)
                     }
                     Spacer(minLength: 0)
                 }

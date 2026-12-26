@@ -97,8 +97,16 @@ extension Derive {
     /// named, addresses stay.
     public func plainRefs(_ text: String, npub: String = "@…", links: Bool = true) -> String {
         if !links { return ChannelRefs.plain(text, npub: npub) { self.group($0)?.name } }
-        if !text.contains("nostr:") && !text.contains("https://") { return text }
-        return References.plain(text, domain: ctx.domain, npub: npub) { self.plainName($0) }
+        var t = text
+        if t.contains("nostr:") {
+            // somebody known reads as in the message itself, "@Lina Moreau" (UI-120)
+            t = ChannelRefs.replaceAll(Derive.mentionOrAddressRx, in: t) { m in
+                guard let npub = m[1], let pk = Bech32.pubkey(npub: npub), case let n = self.realName(pk), !n.isEmpty else { return m.whole }
+                return "@" + n
+            }
+        }
+        if t.contains("nostr:") || t.contains("https://") { t = References.plain(t, domain: ctx.domain, npub: npub) { self.plainName($0) } }
+        return shownWords(t)
     }
 
     /// A message's words for a title or a one-line preview: references and mentions by name
@@ -107,6 +115,7 @@ extension Derive {
     public func plainLine(_ text: String, npub: String = "@…") -> String {
         Derive.lineSpacesRx.replace(Markdown.unmarked(plainRefs(text, npub: npub)), with: " ").jsTrim()
     }
+    private static let mentionOrAddressRx = Rx("https?://[^\\s<>()]+|nostr:(npub1[02-9ac-hj-np-z]{58})")
     private static let lineSpacesRx = Rx("\\s+")
 
     private static let channelWordsRx = Rx("[\\s_-]+")

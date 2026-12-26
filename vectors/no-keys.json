@@ -1,0 +1,263 @@
+{
+ "about": "UI-120: a key or an event id (npub, nprofile, naddr, nevent, note, nsec, 64 hex characters) is never shown as text. people: whom this belfry knows. addresses: what an address shows, whole, before an app's own shortening (hide first, cut afterwards). messages: in = Markdown; out = the words shown, marks gone and addresses whole; taps = the words that open a person's profile; line = the same message as a one-line text (a list, a title, a quoted message). A one-line text has no code: there only 64 hex characters stay. cards: a link's preview; its tags keep the page's words. kept: what is saved, sent or copied never changes. A nostr: reference to a channel, event or to-do is in references.json and channel-refs.json, not here. Made by belfry-android, tools/no-keys-vectors.py.",
+ "people": [
+  {
+   "npub": "npub1zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyrst9zhxy",
+   "pubkey": "1111111111111111111111111111111111111111111111111111111111111107",
+   "name": "Lina Moreau"
+  }
+ ],
+ "addresses": [
+  {
+   "name": "npub in the path",
+   "in": "https://preview.belfry.example/p/npub1zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyrst9zhxy",
+   "out": "https://preview.belfry.example/p/…"
+  },
+  {
+   "name": "somebody known: in an address still cut, never a name",
+   "in": "https://a.example.org/u/npub1zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyrst9zhxy/posts",
+   "out": "https://a.example.org/u/…/posts"
+  },
+  {
+   "name": "npub of somebody unknown",
+   "in": "https://a.example.org/npub1yg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zygysr8698d",
+   "out": "https://a.example.org/…"
+  },
+  {
+   "name": "with a name after it",
+   "in": "https://preview.belfry.example/p/npub1yg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zygysr8698d@garden",
+   "out": "https://preview.belfry.example/p/…@garden"
+  },
+  {
+   "name": "nprofile",
+   "in": "https://a.example.org/nprofile1qqspzyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zpcppamhxue69uhhytn90psk6urvv5tqrkr4",
+   "out": "https://a.example.org/…"
+  },
+  {
+   "name": "naddr",
+   "in": "https://a.example.org/a/naddr1qqrxwctjv3jkuq3qyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zygysxpqqqp65wepjtae",
+   "out": "https://a.example.org/a/…"
+  },
+  {
+   "name": "note",
+   "in": "https://a.example.org/note1xvenxvenxvenxvenxvenxvenxvenxvenxvenxvenxvenxvenxvesq7p6ma",
+   "out": "https://a.example.org/…"
+  },
+  {
+   "name": "nevent in the query",
+   "in": "https://a.example.org/x?e=nevent1qqsrxvenxvenxvenxvenxvenxvenxvenxvenxvenxvenxvenxvenxvcppamhxue69uhhytn90psk6urvv50d7twh&b=1",
+   "out": "https://a.example.org/x?e=…&b=1"
+  },
+  {
+   "name": "npub after the #",
+   "in": "https://a.example.org/#/u/npub1zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyrst9zhxy",
+   "out": "https://a.example.org/#/u/…"
+  },
+  {
+   "name": "64 hex characters, the ending stays",
+   "in": "https://files.example.org/abababababababababababababababababababababababababababababababab.jpg",
+   "out": "https://files.example.org/….jpg"
+  },
+  {
+   "name": "64 hex characters in the query",
+   "in": "https://a.example.org/m?id=abababababababababababababababababababababababababababababababab",
+   "out": "https://a.example.org/m?id=…"
+  },
+  {
+   "name": "64 hex characters after the #",
+   "in": "https://chat.example.org/#/c/garden/m/abababababababababababababababababababababababababababababababab",
+   "out": "https://chat.example.org/#/c/garden/m/…"
+  },
+  {
+   "name": "capitals",
+   "in": "https://files.example.org/ABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABAB",
+   "out": "https://files.example.org/…"
+  },
+  {
+   "name": "a key in the site's name",
+   "in": "https://npub1yg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zygysr8698d.sites.example/x",
+   "out": "https://….sites.example/x"
+  },
+  {
+   "name": "two in one address",
+   "in": "https://a.example.org/npub1zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyrst9zhxy/note1xvenxvenxvenxvenxvenxvenxvenxvenxvenxvenxvenxvenxvesq7p6ma",
+   "out": "https://a.example.org/…/…"
+  },
+  {
+   "name": "nsec",
+   "in": "https://a.example.org/?k=nsec1g3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zqgx89c7",
+   "out": "https://a.example.org/?k=…"
+  },
+  {
+   "name": "an ordinary long address stays",
+   "in": "https://www.example.org/a/very/long/path/that/goes/on/and/on?with=more&and=even-more#and-a-part",
+   "out": "https://www.example.org/a/very/long/path/that/goes/on/and/on?with=more&and=even-more#and-a-part"
+  },
+  {
+   "name": "words that only start like one stay",
+   "in": "https://example.org/npub1-guide/note1",
+   "out": "https://example.org/npub1-guide/note1"
+  },
+  {
+   "name": "63 and 65 hex characters stay",
+   "in": "https://example.org/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+   "out": "https://example.org/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+  }
+ ],
+ "messages": [
+  {
+   "name": "somebody known",
+   "in": "Ask npub1zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyrst9zhxy about it.",
+   "out": "Ask @Lina Moreau about it.",
+   "taps": [
+    "@Lina Moreau"
+   ],
+   "line": "Ask @Lina Moreau about it."
+  },
+  {
+   "name": "an nprofile of somebody known",
+   "in": "Ask nprofile1qqspzyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zpcppamhxue69uhhytn90psk6urvv5tqrkr4, please",
+   "out": "Ask @Lina Moreau, please",
+   "taps": [
+    "@Lina Moreau"
+   ],
+   "line": "Ask @Lina Moreau, please"
+  },
+  {
+   "name": "with an @ before it",
+   "in": "@npub1zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyrst9zhxy hello",
+   "out": "@Lina Moreau hello",
+   "taps": [
+    "@Lina Moreau"
+   ],
+   "line": "@Lina Moreau hello"
+  },
+  {
+   "name": "a mention stays a mention",
+   "in": "nostr:npub1zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyrst9zhxy hello",
+   "out": "@Lina Moreau hello",
+   "taps": [
+    "@Lina Moreau"
+   ],
+   "line": "@Lina Moreau hello"
+  },
+  {
+   "name": "somebody unknown",
+   "in": "Ask npub1yg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zygysr8698d or nprofile1qqszyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyzgd2pfa7.",
+   "out": "Ask … or ….",
+   "taps": [],
+   "line": "Ask … or …."
+  },
+  {
+   "name": "other keys",
+   "in": "See note1xvenxvenxvenxvenxvenxvenxvenxvenxvenxvenxvenxvenxvesq7p6ma and nevent1qqsrxvenxvenxvenxvenxvenxvenxvenxvenxvenxvenxvenxvenxvcppamhxue69uhhytn90psk6urvv50d7twh and naddr1qqrxwctjv3jkuq3qyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zygysxpqqqp65wepjtae",
+   "out": "See … and … and …",
+   "taps": [],
+   "line": "See … and … and …"
+  },
+  {
+   "name": "a checksum stays as written",
+   "in": "sha256 abababababababababababababababababababababababababababababababab",
+   "out": "sha256 abababababababababababababababababababababababababababababababab",
+   "taps": [],
+   "line": "sha256 abababababababababababababababababababababababababababababababab"
+  },
+  {
+   "name": "a secret key",
+   "in": "Never post nsec1g3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zqgx89c7!",
+   "out": "Never post …!",
+   "taps": [],
+   "line": "Never post …!"
+  },
+  {
+   "name": "an address in a sentence",
+   "in": "See https://preview.belfry.example/p/npub1zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyrst9zhxy, it is new.",
+   "out": "See https://preview.belfry.example/p/…, it is new.",
+   "taps": [],
+   "line": "See https://preview.belfry.example/p/…, it is new."
+  },
+  {
+   "name": "a file's address",
+   "in": "https://files.example.org/abababababababababababababababababababababababababababababababab.jpg",
+   "out": "https://files.example.org/….jpg",
+   "taps": [],
+   "line": "https://files.example.org/….jpg"
+  },
+  {
+   "name": "in bold",
+   "in": "**npub1zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyrst9zhxy** and *npub1yg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zygysr8698d*",
+   "out": "@Lina Moreau and …",
+   "taps": [
+    "@Lina Moreau"
+   ],
+   "line": "@Lina Moreau and …"
+  },
+  {
+   "name": "in a link's own words: a name is plain text there",
+   "in": "[see npub1zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyrst9zhxy](https://example.org/x) and [this npub1yg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zygysr8698d](https://example.org/y)",
+   "out": "see @Lina Moreau and this …",
+   "taps": [],
+   "line": "see @Lina Moreau and this …"
+  },
+  {
+   "name": "a link's own words that are an address",
+   "in": "[https://example.org/npub1zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyrst9zhxy](https://example.org/x)",
+   "out": "https://example.org/…",
+   "taps": [],
+   "line": "https://example.org/…"
+  },
+  {
+   "name": "in code everything stays",
+   "in": "Run `get npub1yg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zygysr8698d abababababababababababababababababababababababababababababababab` now",
+   "out": "Run get npub1yg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zygysr8698d abababababababababababababababababababababababababababababababab now",
+   "taps": [],
+   "line": "Run get … abababababababababababababababababababababababababababababababab now"
+  },
+  {
+   "name": "but never a secret key",
+   "in": "`export KEY=nsec1g3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zqgx89c7`",
+   "out": "export KEY=…",
+   "taps": [],
+   "line": "export KEY=…"
+  },
+  {
+   "name": "part of a word stays",
+   "in": "npub1-guide, my_note1, anpub1abc",
+   "out": "npub1-guide, my_note1, anpub1abc",
+   "taps": [],
+   "line": "npub1-guide, my_note1, anpub1abc"
+  },
+  {
+   "name": "no key at all",
+   "in": "The garden opens at 9. https://example.org/a",
+   "out": "The garden opens at 9. https://example.org/a",
+   "taps": [],
+   "line": "The garden opens at 9. https://example.org/a"
+  }
+ ],
+ "cards": [
+  {
+   "name": "a preview card",
+   "title": "Profile of npub1yg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zygysr8698d",
+   "description": "npub1zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyrst9zhxy on the garden, sha256 abababababababababababababababababababababababababababababababab",
+   "address": "https://a.example.org/npub1yg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zygysr8698d",
+   "shown": {
+    "title": "Profile of …",
+    "description": "@Lina Moreau on the garden, sha256 abababababababababababababababababababababababababababababababab",
+    "address": "https://a.example.org/…"
+   }
+  }
+ ],
+ "kept": [
+  {
+   "name": "a to-do made from a message keeps the address",
+   "in": "Look at https://preview.belfry.example/p/npub1yg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zygysr8698d",
+   "saved": "Look at https://preview.belfry.example/p/npub1yg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zygysr8698d"
+  },
+  {
+   "name": "Copy text gives the message as it was written",
+   "in": "npub1yg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zygysr8698d and note1xvenxvenxvenxvenxvenxvenxvenxvenxvenxvenxvenxvenxvesq7p6ma",
+   "saved": "npub1yg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zygysr8698d and note1xvenxvenxvenxvenxvenxvenxvenxvenxvenxvenxvenxvenxvesq7p6ma"
+  }
+ ]
+}

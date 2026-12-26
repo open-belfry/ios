@@ -3358,6 +3358,11 @@ A key or a message by a device that by the author's lists held here was not in f
 - Asked again after the sign-in, a subscription has a new id on the wire (`live-main~1`): an end of the question asked before it, come late, ends nothing.
 - Tests: `SlowRelayTests` (a relay that answers after 7 s; one that breaks off in the middle; a late challenge).
 
+### 19.108 A key is never shown as text (UI-120, the lead, 2026-12-26)
+
+`NoKeys` (vectors/no-keys.json, made by Android, the same file on web, iPhone and Android). In what is drawn, an npub or nprofile of somebody known reads as their name, like a mention (in a link's own words as plain text); any other npub, nprofile, naddr, nevent, note and every nsec reads "…". 64 hex characters stay where they are a word (a checksum) and are cut inside an address: "https://a.example.org/p/…". Code stays as written but for an nsec. One-line texts (`plainRefs`, `plainLine`) read the same, only plain; they have no code. An address is hidden first and shortened afterwards (`Links.shown`); a preview card's title, description and site line too; a notification's words.
+Never for what is saved, sent, edited or copied: a to-do made from a message (`todoText`), Copy text (`plainRefs` with `links: false`), the tags of a preview, the address a tap opens. Tests `NoKeysTests`.
+
 ### 19.106 Connected but not signed in (belfry-android's find; the lead, 2026-12-25)
 
 - A relay that never answers the signed AUTH event, or says "auth-required" and sends no challenge, left the socket open for good: it answered pings, and nothing private arrived until the network changed or the app started again.

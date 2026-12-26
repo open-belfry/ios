@@ -9,7 +9,7 @@ struct MarkdownText: View {
     let text: String
 
     var body: some View {
-        let blocks = Markdown.parse(text)
+        let blocks = Markdown.shown(text) { model.realName($0) }
         VStack(alignment: .leading, spacing: 6) {
             ForEach(Array(blocks.enumerated()), id: \.offset) { _, b in block(b) }
         }
@@ -165,16 +165,16 @@ struct MarkdownText: View {
     }
 
     /// Plain text (a to-do's title, a comment) with its addresses as links, nothing else.
-    static func plainLinks(_ text: String) -> AttributedString {
+    static func plainLinks(_ text: String, _ model: AppModel) -> AttributedString {
         let ns = text as NSString
         var out = AttributedString()
         var at = 0
         for m in Links.urlRx.matches(text) {
-            out += AttributedString(ns.substring(with: NSRange(location: at, length: m.range.location - at)))
+            out += AttributedString(NoKeys.words(ns.substring(with: NSRange(location: at, length: m.range.location - at))) { model.realName($0) })
             out += linked(AttributedString(Links.shown(m.whole)), m.whole)
             at = m.range.location + m.range.length
         }
-        out += AttributedString(ns.substring(from: at))
+        out += AttributedString(NoKeys.words(ns.substring(from: at)) { model.realName($0) })
         return out
     }
 

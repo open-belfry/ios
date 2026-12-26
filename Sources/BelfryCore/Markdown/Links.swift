@@ -69,8 +69,10 @@ extension Links {
     /// How a bare address reads in a text (UI-98, Xavier 21 Dec): without `https://`, `http://` and
     /// `www.`, without a lone ending "/", and short enough for one line of a phone (MAX characters,
     /// cut at the end with "…": a run inside a wrapping text cannot be held to a line any other
-    /// way). The site's name comes first. Opening and copying use the full address.
+    /// way). The site's name comes first. Opening and copying use the full address. A key in it is
+    /// "…" (UI-120), before anything is cut.
     public static func shown(_ url: String, max: Int = 34) -> String {
+        let url = NoKeys.address(url)
         var s = url
         let low = s.lowercased()
         if low.hasPrefix("https://") { s = String(s.dropFirst(8)) } else if low.hasPrefix("http://") { s = String(s.dropFirst(7)) } else { return url }

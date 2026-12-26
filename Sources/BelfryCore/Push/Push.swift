@@ -71,10 +71,10 @@ public enum Push {
               let domain = o["domain"] as? String, !domain.isEmpty else { return nil }
         func s(_ k: String) -> String? { (o[k] as? String).flatMap { $0.isEmpty ? nil : $0 } }
         let type = s("type") ?? "message"
-        let title = (s("title") ?? domain).sliceUnits(120)
+        let title = NoKeys.words(s("title") ?? domain) { _ in "" }.sliceUnits(120)
         // an address of something of the belfry never shows: its generic word (nothing is known
         // by name in the extension; SPEC 19.61)
-        let body = References.plain(s("body") ?? "New notification", domain: domain) { _ in nil }.sliceUnits(180)
+        let body = NoKeys.words(References.plain(s("body") ?? "New notification", domain: domain) { _ in nil }) { _ in "" }.sliceUnits(180)
         return PushContent(domain: domain, type: type, title: title, body: body, channel: s("channel"),
                            event: s("event").flatMap { isHex64($0) ? $0 : nil }, from: s("from").flatMap { isHex64($0) ? $0 : nil }, url: s("url"))
     }
