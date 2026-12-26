@@ -32,8 +32,8 @@ final class Recorder: NSObject, ObservableObject, AVAudioRecorderDelegate {
         return d
     }
     /// Recordings of SLOT neither posted nor discarded (one cut by a crash too).
-    static func waiting(_ slot: String) -> Int {
-        let names = (try? FileManager.default.contentsOfDirectory(atPath: path(slot).path)) ?? []
+    static func waiting(_ slot: String, but others: [String] = []) -> Int {
+        let names = Set((try? FileManager.default.contentsOfDirectory(atPath: path(slot).path)) ?? []).subtracting(others)
         return Set(names.filter { $0.hasPrefix("recording-") }.map { ($0 as NSString).deletingPathExtension }).count
     }
 
