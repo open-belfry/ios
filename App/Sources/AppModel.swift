@@ -455,10 +455,22 @@ final class AppModel: ObservableObject {
     var encRemovedCheckedAt = Date.distantPast
     /// When the accounts that are not open were last asked about (§16.6).
     var othersAskedAt = Date.distantPast
+    /// The closed account being cleared (`dropClosed` keeps any other whose key is still here).
+    var clearing: String?
+    /// Accounts signed out elsewhere, put away (`ClosedPlace`). Their list is read once, before anything opens.
+    @Published var closedPlaces: [ClosedPlace] = (UserDefaults.standard.data(forKey: "belfry-closed")).flatMap { try? JSONDecoder().decode([ClosedPlace].self, from: $0) } ?? [] {
+        didSet { UserDefaults.standard.set(try? JSONEncoder().encode(closedPlaces), forKey: "belfry-closed") }
+    }
+    /// The one whose screen shows.
+    @Published var closedShown: String? = UserDefaults.standard.string(forKey: "belfry-closed-shown") {
+        didSet { UserDefaults.standard.set(closedShown, forKey: "belfry-closed-shown") }
+    }
     /// "Log in" was tapped on the screen of an account signed out elsewhere.
     @Published var closedLogin = false
-    /// Messages that could not be sealed again after signing in again (encrypted/signed-out-unsent).
+    /// After signing in again (encrypted/signed-out-unsent): messages that could not be sealed again,
+    /// and those written before that go now.
     @Published var lostAnew = 0
+    @Published var lateAnew = 0
     var encRemovedAsking = false
     var encRemovedTask: Task<Void, Never>?
     @Published var removedNotice: String?
@@ -473,6 +485,7 @@ final class AppModel: ObservableObject {
     init() {
         // ENC-17: a session made here is named by the phone's model
         NativeSignIn.deviceModel = AppModel.deviceModel
+        StoreSeed.close = { $0.closeAccount("", .belfry) }
         StoreSeed.schedule(self)
         if LoopWatch.on { watchChanges = objectWillChange.sink { _ in LoopWatch.tick("model.objectWillChange") } }
         // screenshots and tests start clean: a card left from another launch never shows
@@ -693,8 +706,12 @@ final class AppModel: ObservableObject {
         let d = DirectMessages(engine: e)
         // signed in again on what this account kept here: nothing sealed by the old device key is sent
         if !s.demo, let key = Data(hex: s.clientSecret), let device = try? Keys.publicKeyHex(secret: key) {
-            if RemovedDevice.renew(db, device: device) { db.set("anew-lost", d.sealAnew()) }
+            if RemovedDevice.renew(db, device: device) {
+                let n = d.sealAnew()
+                db.set("anew-lost", n.lost); db.set("anew-late", n.late)
+            }
             lostAnew = db.get("anew-lost", as: Int.self) ?? 0
+            lateAnew = db.get("anew-late", as: Int.self) ?? 0
         }
         e.onChange = { [weak self] in DispatchQueue.main.async { self?.changed() } }
         e.onCallDone = { [weak self] call, _ in DispatchQueue.main.async { self?.callDone(call) } }
@@ -858,6 +875,7 @@ final class AppModel: ObservableObject {
         // rest of the history once, from the start (SPEC 19.42); a guest's store waits for becameMember
         if !s.demo, s.reading != true, s.guestChannel == nil, kinds[e.me] != "guest" { e.catchUpOnceAsMember() }
         e.start()
+        if !s.demo { watchRemoved(e) }
         updateAddress()
         Task { await self.checkPush() }
     }
@@ -985,6 +1003,8 @@ final class AppModel: ObservableObject {
             open(s)
             return
         }
+        // one signed out elsewhere waits here: its screen, not an empty sign-in
+        if !wasDemo, let p = closedPlaces.first { showClosed(p); return }
         Keychain.slot = ""
         activeSlot = ""
         phase = .signedOut
@@ -1078,7 +1098,7 @@ final class AppModel: ObservableObject {
         configCheckedAt = .distantPast
         configReadAt = .distantPast
         encRemovedCheckedAt = .distantPast
-        lostAnew = 0
+        lostAnew = 0; lateAnew = 0
         encRemovedAsking = false
         encRemovedTask?.cancel(); encRemovedTask = nil
         agentNames = [:]

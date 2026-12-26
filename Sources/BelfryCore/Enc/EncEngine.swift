@@ -1484,9 +1484,6 @@ public final class EncEngine: @unchecked Sendable {
     /// §16.6: was this device removed? Cleared only on the belfry's word that the person did it AND
     /// lists that prove it: held here, in the answer, or still readable.
     public func checkRemoved(_ http: URLSession = .shared) async -> RemovedDevice.Verdict {
-        let a = await RemovedDevice.ask(apiBase: engine.config.apiBase, device: device, http)
-        let said = RemovedDevice.judge(a, lists: heldLists, belfry: belfry, account: me, device: devicePub)
-        guard case .closed(.you, _) = said, await readLists([me], timeout: 5) else { return said }
-        return RemovedDevice.judge(a, lists: heldLists, belfry: belfry, account: me, device: devicePub)
+        await RemovedDevice.check(engine, device: device, http, read: { await self.readLists([self.me], timeout: 5) })
     }
 }

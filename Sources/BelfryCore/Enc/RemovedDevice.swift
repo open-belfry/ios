@@ -51,6 +51,17 @@ public enum RemovedDevice {
         return .removed(at: a.at, by: a.by, others: !proof.devices.isEmpty)
     }
 
+    /// For the open account of ENGINE, a guest's too. READ: reads its lists on the relay; false: it can't.
+    public static func check(_ engine: SyncEngine, device: Data, _ http: URLSession = .shared, read: () async -> Bool = { false }) async -> Verdict {
+        let a = await ask(apiBase: engine.config.apiBase, device: device, http)
+        func now() -> Verdict {
+            judge(a, lists: engine.snapshot().filter { $0.kind == Enc.list }, belfry: engine.config.belfryKey, account: engine.me, device: Enc.pub(device))
+        }
+        let said = now()
+        guard case .closed(.you, _) = said, await read() else { return said }
+        return now()
+    }
+
     // ---- signed in again: a new device key on the same store ---------------------------------------
 
     /// The device DB was last used by is another one than DEVICE: what that one alone could use is

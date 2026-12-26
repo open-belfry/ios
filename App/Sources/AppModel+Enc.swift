@@ -50,7 +50,6 @@ extension AppModel {
         updateEncWorld(derive, data: deriveData)
         e.refreshFilters()
         encNews()
-        watchRemoved(enc)
         // the sessions (names, how many chat devices: §17.4)
         Task { @MainActor in
             if case .success(let list) = await sessions() {
@@ -63,13 +62,15 @@ extension AppModel {
     /// Asks at the start and every 5 minutes while the app runs, without the relay: an ended session
     /// is not let in there, so nothing from it would ever start the question. Sooner after no answer:
     /// 10 s, doubling.
-    func watchRemoved(_ enc: EncEngine) {
+    func watchRemoved(_ e: SyncEngine) {
         encRemovedTask?.cancel()
         encRemovedAsking = false
-        encRemovedTask = Task { @MainActor [weak self, weak enc] in
+        encRemovedTask = Task { @MainActor [weak self, weak e] in
+            // the start's own work first
+            try? await Task.sleep(nanoseconds: 2_000_000_000)
             var wait = 10.0
             while !Task.isCancelled {
-                guard let self, let enc, self.encEngine === enc else { return }
+                guard let self, let e, self.engine === e else { return }
                 let next: Double
                 switch await self.checkEncRemoved(gap: 0) {
                 case .unknown: next = wait; wait = min(300, wait * 2)
@@ -82,16 +83,19 @@ extension AppModel {
 
     /// §16.6: removed by another of my devices: signed out here (its messages deleted with the
     /// account's database), and said once (encrypted/removed-device). Ended in any other way, or
-    /// without a proof: closed, everything kept (ClosedScreen).
+    /// without a proof: closed, everything kept (ClosedScreen). Guests too: the belfry ends their
+    /// sessions when their time is over.
     /// GAP: not when it was asked less than so many seconds ago.
     @discardableResult
     func checkEncRemoved(gap: TimeInterval) async -> RemovedDevice.Verdict {
-        guard let enc = encEngine, !encRemovedAsking, Date().timeIntervalSince(encRemovedCheckedAt) >= gap else { return .unknown }
+        guard !isDemo, let e = engine, let s = session, let device = Data(hex: s.clientSecret), !e.me.isEmpty,
+              !encRemovedAsking, Date().timeIntervalSince(encRemovedCheckedAt) >= gap else { return .unknown }
         encRemovedCheckedAt = Date()
         encRemovedAsking = true
-        let said = await enc.checkRemoved()
+        let said: RemovedDevice.Verdict
+        if let enc = encEngine { said = await enc.checkRemoved() } else { said = await RemovedDevice.check(e, device: device) }
         // another account was opened meanwhile: the answer is not about that one
-        guard encEngine === enc else { return .unknown }
+        guard engine === e else { return .unknown }
         encRemovedAsking = false
         switch said {
         case .no, .unknown: break

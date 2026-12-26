@@ -49,11 +49,21 @@ struct AccountsSheet: View {
                         if !isOpen { model.switchAccount(a.slot) }
                         if !pushed { dismiss() }
                     } label: {
-                        row(name: a.name.isEmpty ? a.domain : a.name, line: a.closed != nil ? "Signed out" : a.placeLine, picture: a.picture, open: isOpen, initial: a.pubkey ?? a.domain,
+                        row(name: a.name.isEmpty ? a.domain : a.name, line: a.placeLine, picture: a.picture, open: isOpen, initial: a.pubkey ?? a.domain,
                             news: !isOpen && news.contains(a.slot))
                     }
                     .buttonStyle(.plain)
                     .accessibilityAddTraits(isOpen ? .isSelected : [])
+                }
+                ForEach(model.closedPlaces) { p in
+                    Button {
+                        if !pushed { dismiss() }
+                        model.showClosed(p)
+                    } label: {
+                        row(name: p.entry.name.isEmpty ? p.entry.domain : p.entry.name, line: "Signed out · " + AccountSwitch.title(p.entry), picture: p.entry.picture,
+                            open: false, initial: p.entry.pubkey ?? p.entry.domain, news: false)
+                    }
+                    .buttonStyle(.plain)
                 }
             } header: { Text("On this phone") } footer: {
                 Text("Each account has its own messages and notifications. One is open at a time; a red dot means news in another one.")

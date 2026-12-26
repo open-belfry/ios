@@ -32,10 +32,10 @@ struct BelfryApp: App {
                         if model.pendingCode == nil, !model.inviteSignInFirst, let invite = model.pendingInvite {
                             if let p = model.inviteProblem { InviteProblemScreen(problem: p) }
                             else { OpeningScreen(opening: Opening()).onAppear { model.openInvite(invite) } }
-                        } else if let e = model.closedEntry {
+                        } else if let p = model.closedNow {
                             // signed out elsewhere: its messages wait here for the same account
-                            if model.closedLogin || model.pendingCode != nil { SignInView(domainHint: e.domain, onCancel: { model.cancelClosedLogin() }, community: e.community) }
-                            else { ClosedScreen(entry: e) }
+                            if model.closedLogin || model.pendingCode != nil { SignInView(domainHint: p.entry.domain, onCancel: { model.cancelClosedLogin() }, community: p.entry.community) }
+                            else { ClosedScreen(place: p).id(p.id) }
                         } else {
                             SignInView(domainHint: model.signInDomainHint ?? model.pendingInvite?.domain)
                         }

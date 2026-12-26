@@ -3357,10 +3357,13 @@ Names and titles of channels, groups, events and proposals follow the same rule 
 
 - `removed: true` without the person's own request or without a proof (also for a device no held list ever named): the account **closes**. Nothing of it runs, connects, sends or notifies; everything it kept stays, hidden by the app (not encrypted by it). Screen: "You were signed out on this phone.", Log in, Clear everything here (asked once; "Your messages stay on your other devices." only when the newest list held names another device, else "This is the only device with your messages…"). Other accounts on the phone are reached from the community's name on that screen.
 - Every account on the phone is asked about at each start and when the app comes back, closed ones too; its own device key signs the question, no session is opened. A closed one that turns out to be removed by the person, proved, is cleared.
-- It opens again only when the same account (its key, in the same belfry under any of its names) signs in: a new session with a new device key; the old key is overwritten. Another person gets a place of their own.
+- It opens again only when the same account (its key, in the same belfry under any of its names) signs in: a new session with a new device key; the old key is deleted. Another person gets a place of their own.
 - **Nothing the old device key sealed or signed is sent** (`RemovedDevice.renew`, `DirectMessages.sealAnew`): messages wait as held ones and are sealed by the new key once it is listed; reactions, to-do steps and files wait in `dm-anew`; receipts, envelopes, packs, asks and answers of the old device are dropped. What has nothing kept to make it from is counted: "1 message wasn't sent. Send it again if you still want to." on top of Messages. What is sealed only when it leaves (group messages) goes on as it is.
-- Guests' sessions are not asked about.
-- Tests `testWhatWaitedIsSealedByTheNewDevice`, `testAnAccountThatIsNotOpenIsJudgedFromItsStore`, `testAClosedAccountStaysOnTheList`.
+- Guests' sessions too: the belfry ends them when their time is over (`belfry`), and the guest's phone closes.
+- **Put away, not marked** (`ClosedPlace`): database, files, recordings, drafts, settings and older-format keys are copied to `closed/<id>`, the account is listed under `belfry-closed`, then it is removed from the accounts and from its place. A stop in between is finished at the next start. An earlier version sees no such account: it neither opens nor clears it. Coming back is a copy too; the folder goes once the new session is stored.
+- While closed, the old device key signs the question to `/sessions/removed` and nothing else; it is deleted before the new session is stored.
+- Messages written before that go only now are said on the same line: "1 message you wrote before is being sent now."
+- Tests `testWhatWaitedIsSealedByTheNewDevice`, `testAnAccountThatIsNotOpenIsJudgedFromItsStore`, `testAClosedAccountIsPutAwayAndComesBack`.
 
 ### 19.112 A device removed while it was closed (the lead, 2026-12-26; docs/encrypted.md §16.6)
 

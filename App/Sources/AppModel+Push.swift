@@ -113,7 +113,7 @@ extension AppModel {
             UserDefaults.standard.set(hex, forKey: AccountList.defaultsKey("belfry-push-token-registered", slot: slot))
         }
         // refresh other signed-in accounts whose registered token is out of date (e.g. after APNs rotation)
-        let others = accounts.accounts.filter { $0.slot != slot && $0.closed == nil }
+        let others = accounts.accounts.filter { $0.slot != slot }
         let group = keychainGroup
         for entry in others {
             let regKey = AccountList.defaultsKey("belfry-push-token-registered", slot: entry.slot)
@@ -171,7 +171,6 @@ extension AppModel {
         // find the target account by slot, or by domain if slot wasn't present
         let targetSlot = slot.flatMap { accounts.entry($0)?.slot }
             ?? domain.flatMap { d in accounts.accounts.first { $0.domain.lowercased() == d.lowercased() }?.slot }
-        if let targetSlot, accounts.entry(targetSlot)?.closed != nil { return } // signed out elsewhere: it says nothing
         if let targetSlot, targetSlot != Keychain.slot {
             switchAccount(targetSlot)
         }

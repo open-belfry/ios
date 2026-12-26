@@ -30,16 +30,12 @@ extension AppModel {
             accounts = AccountList.migrated(existing: old.map { ($0.domain, $0.pubkey) })
             saveAccounts()
         }
+        finishClosing()
         tidyPlaces()
+        // one signed out elsewhere was on screen: again, nothing else is opened over it
+        if let id = closedShown, closedPlaces.contains(where: { $0.id == id }) { return nil }
         while let open = accounts.open ?? accounts.accounts.first {
             accounts.current = open.slot
-            if open.closed != nil {
-                // signed out elsewhere: its screen (ClosedScreen), nothing of it is opened
-                Keychain.slot = open.slot
-                activeSlot = open.slot
-                saveAccounts()
-                return nil
-            }
             if let s = Keychain.load(slot: open.slot) {
                 Keychain.slot = open.slot
                 saveAccounts()
@@ -48,6 +44,7 @@ extension AppModel {
             _ = accounts.remove(open.slot)
             saveAccounts()
         }
+        closedShown = closedPlaces.first?.id
         return nil
     }
 
@@ -56,12 +53,8 @@ extension AppModel {
     /// NAMES: every name of its belfry (belfry.json `domains`). The same key in the same belfry
     /// under another name is the account that is here already: nothing is stored, that account is
     /// opened with "You're already signed in as …", and the answer is false (don't open S).
-    @discardableResult func store(_ s0: StoredSession, names: Set<String> = []) -> Bool {
-        var s = s0
-        if let pk = s.pubkey, let e = accounts.have(pubkey: pk, domain: s.domain, names: names), e.closed != nil {
-            // signed out elsewhere and back, maybe under another name of its belfry: its own store opens
-            s.domain = e.domain
-        } else if let pk = s.pubkey, let e = accounts.have(pubkey: pk, domain: s.domain, names: names), e.domain != s.domain, Keychain.load(slot: e.slot) != nil {
+    @discardableResult func store(_ s: StoredSession, names: Set<String> = []) -> Bool {
+        if let pk = s.pubkey, let e = accounts.have(pubkey: pk, domain: s.domain, names: names), e.domain != s.domain, Keychain.load(slot: e.slot) != nil {
             straySession = s.bunkerURL.flatMap { BunkerURL($0)?.remotePubkey }
             alreadyHere(e)
             Task { await revokeStraySession() }
@@ -72,13 +65,16 @@ extension AppModel {
             // whatever another account left under this slot, or an answer wrote after it had gone
             AppModel.emptyPlace(got.slot)
         }
-        if !names.isEmpty { accounts.setNames(got.slot, names) }
-        // the old device key goes with the session replaced here; what it had sealed: `RemovedDevice.renew`
-        accounts.setClosed(got.slot, nil)
+        // signed out elsewhere and back: what it kept, in its new place
+        let back = got.isNew ? closedPlaces.first { $0.opens(for: s.pubkey, domain: s.domain, names: names) } : nil
+        if let back { bringBack(back, slot: got.slot, domain: s.domain) }
+        closedShown = nil
         closedLogin = false
+        if !names.isEmpty { accounts.setNames(got.slot, names) }
         Keychain.slot = got.slot
         Keychain.save(s, slot: got.slot)
         saveAccounts()
+        if let back { dropClosed(back) }
         addingAccount = false
         return true
     }
@@ -113,7 +109,7 @@ extension AppModel {
         guard !isDemo, session?.reading != true, let engine else { return }
         await revokeStraySession()
         let slot = Keychain.slot
-        let dups = accounts.duplicates(of: slot).filter { $0.closed == nil }
+        let dups = accounts.duplicates(of: slot)
         guard !dups.isEmpty else { return }
         guard let live = try? await api.sessions(), self.engine === engine, Keychain.slot == slot else { return }
         func bunker(_ slot: String) -> String? { Keychain.load(slot: slot)?.bunkerURL.flatMap { BunkerURL($0)?.remotePubkey } }
@@ -155,7 +151,7 @@ extension AppModel {
     }
 
     /// Forgets an account that is NOT the open one: its session, its store, its settings, its keys.
-    func forgetAccount(_ e: AccountEntry) {
+    private func forgetAccount(_ e: AccountEntry) {
         guard e.slot != Keychain.slot else { return }
         Keychain.clear(slot: e.slot)
         AppModel.emptyPlace(e.slot)
@@ -191,13 +187,9 @@ extension AppModel {
 
     /// Opens another account on this device.
     func switchAccount(_ slot: String) {
-        if accounts.entry(slot)?.closed != nil {
-            closeLive()
-            showClosed(slot)
-            return
-        }
         guard slot != Keychain.slot || session == nil, let s = Keychain.load(slot: slot) else { return }
         closeLive()
+        closedShown = nil
         accounts.current = slot
         Keychain.slot = slot
         saveAccounts()

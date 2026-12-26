@@ -4,6 +4,8 @@
 # 1. OLD: persons 1 and 2 with everything a person can have waiting, person 3 signed out again. NEW over
 #    it: all of 1 and 2 is there, only what 3 left is gone. OLD again (going back), NEW again.
 # 2. The same, but person 2's database can't be read: nothing at all is removed.
+# 4. The belfry ended person 1's session: closed, person 2 untouched. OLD over it (going back): person 1 is not
+#    signed in and nothing of them goes, also when person 4 signs in there. NEW, person 1 signs in again: all is there.
 # 3. Person 1 signs out, person 4 signs in in the freed place: nothing of 1 is left, 2 is untouched.
 set -euo pipefail
 OLD=$1; NEW=$2; OUT=$3; BUNDLE=sh.belfry.app
@@ -38,6 +40,12 @@ step 3-new "$NEW" report
 step 4-old "$OLD" report
 step 5-new "$NEW" report
 step 6-new "$NEW" swap
+xcrun simctl uninstall "$UDID" "$BUNDLE"
+step 7-old "$OLD" two
+step 8-new "$NEW" close
+step 9-old "$OLD" report
+step 10-old "$OLD" fourth
+step 11-new "$NEW" back
 tesseract "$OUT/places-6-new.png" stdout > "$OUT/places-6-new.txt" 2>/dev/null || echo "the picture could not be read" > "$OUT/places-6-new.txt"
 python3 -I - "$OUT" <<'P'
 import json, sys
@@ -79,4 +87,22 @@ assert "person 1" not in json.dumps({k: s[k] for k in ("accounts", "files", "key
 words = " ".join(open(f"{out}/places-6-new.txt").read().split())
 assert "person 4" in words and "person 1" not in words and "person 2" not in words, ("the screen", words)
 print("PLACES CHECK 3 OK: person 1 signed out, person 4 in the freed place finds nothing of them; the second account is untouched")
+a = r("7-old"); full(a, "first", 1); full(a, "a2", 2)
+shut = r("8-new")["closed"]
+assert any(x.endswith("/db.sqlite") for x in shut) and any("/attachments/dm/" in x for x in shut) and any("/recordings/" in x for x in shut), ("not all of person 1 was put away", shut)
+for n in ("8-new", "9-old", "10-old"):
+    x = r(n); full(x, "a2", 2)
+    f = x["accounts"].get("first")
+    assert (f is None) == (n != "10-old"), (n + ": person 1 is signed in", x["accounts"])
+    assert "person 1" not in json.dumps(x["accounts"]), (n + ": something of person 1 shows", x["accounts"])
+    assert set(shut) <= set(x["closed"]), (n + ": what person 1 kept is not whole", sorted(set(shut) - set(x["closed"])))
+assert r("10-old")["accounts"]["first"]["said"] == ["Kept by person 4"], r("10-old")["accounts"]["first"]
+z = r("11-new"); full(z, "a2", 2)
+assert z["accounts"]["first"]["said"] == ["Kept by person 4"] and "person 1" not in json.dumps(z["accounts"]["first"]), z["accounts"]["first"]
+again = [k for k, v in z["accounts"].items() if v["said"] == ["Kept by person 1"]]
+assert len(again) == 1, ("person 1 signed in again and is not there", z["accounts"])
+full(z, again[0], 1)
+assert z["accounts"][again[0]] == a["accounts"]["first"], ("person 1 changed", a["accounts"]["first"], z["accounts"][again[0]])
+assert not z["closed"], ("still put away", z["closed"])
+print("PLACES CHECK 4 OK: closed, kept whole through the released version and a new person there, and all back for the same person")
 P

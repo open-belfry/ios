@@ -31,6 +31,15 @@ public final class Database: @unchecked Sendable {
 
     deinit { sqlite3_close(db) }
 
+    /// For good: what is still under way reads and writes nothing more (its file is about to be copied).
+    public func close() {
+        lock.lock(); defer { lock.unlock() }
+        guard db != nil else { return }
+        sqlite3_exec(db, "PRAGMA wal_checkpoint(TRUNCATE)", nil, nil, nil)
+        sqlite3_close_v2(db)
+        db = nil
+    }
+
     private func exec(_ sql: String) throws {
         guard sqlite3_exec(db, sql, nil, nil, nil) == SQLITE_OK else {
             throw BelfryError.invalid("database: " + String(cString: sqlite3_errmsg(db)))
@@ -39,6 +48,7 @@ public final class Database: @unchecked Sendable {
 
     private func run(_ sql: String, _ binds: [Any?], _ row: ((OpaquePointer) -> Void)? = nil) {
         lock.lock(); defer { lock.unlock() }
+        guard db != nil else { return }
         var stmt: OpaquePointer?
         guard sqlite3_prepare_v2(db, sql, -1, &stmt, nil) == SQLITE_OK else { return }
         defer { sqlite3_finalize(stmt) }
@@ -75,7 +85,7 @@ public final class Database: @unchecked Sendable {
 
     private func insert(_ events: [NostrEvent]) -> [NostrEvent]? {
         lock.lock(); defer { lock.unlock() }
-        guard sqlite3_exec(db, "BEGIN", nil, nil, nil) == SQLITE_OK else { return nil }
+        guard db != nil, sqlite3_exec(db, "BEGIN", nil, nil, nil) == SQLITE_OK else { return nil }
         var fresh = [NostrEvent](), stmt: OpaquePointer?
         var ok = sqlite3_prepare_v2(db, "INSERT OR IGNORE INTO events (id, kind, created_at, json) VALUES (?, ?, ?, ?)", -1, &stmt, nil) == SQLITE_OK
         for e in events where ok {
@@ -126,6 +136,7 @@ public final class Database: @unchecked Sendable {
     public func deleteEvents(_ ids: [String]) {
         guard !ids.isEmpty else { return }
         lock.lock()
+        guard db != nil else { lock.unlock(); return }
         sqlite3_exec(db, "BEGIN", nil, nil, nil)
         var stmt: OpaquePointer?
         sqlite3_prepare_v2(db, "DELETE FROM events WHERE id = ?", -1, &stmt, nil)
@@ -160,6 +171,7 @@ public final class Database: @unchecked Sendable {
     public func setBatch(_ pairs: [(String, Data)]) {
         guard !pairs.isEmpty else { return }
         lock.lock()
+        guard db != nil else { lock.unlock(); return }
         sqlite3_exec(db, "BEGIN", nil, nil, nil)
         var stmt: OpaquePointer?
         sqlite3_prepare_v2(db, "INSERT OR REPLACE INTO kv (key, value) VALUES (?, ?)", -1, &stmt, nil)
@@ -185,6 +197,7 @@ public final class Database: @unchecked Sendable {
     /// The first column of each row SQL gives, as text. False: it could not be read to the end.
     func eachRow(_ sql: String, _ f: (String) -> Void) -> Bool {
         lock.lock(); defer { lock.unlock() }
+        guard db != nil else { return false }
         var stmt: OpaquePointer?
         guard sqlite3_prepare_v2(db, sql, -1, &stmt, nil) == SQLITE_OK, let stmt else { return false }
         defer { sqlite3_finalize(stmt) }

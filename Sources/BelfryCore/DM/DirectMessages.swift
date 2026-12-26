@@ -1586,9 +1586,10 @@ public final class DirectMessages: @unchecked Sendable {
 
     /// What waited was sealed by a device key that is gone (`RemovedDevice.renew`): those events are
     /// thrown away, never sent. A message is held as one that couldn't be encrypted (`retryHeld` seals
-    /// it with the new key); a reaction, a to-do step or a file waits in `anew`. Returns how many had
-    /// nothing here to make them again from. Before the engine starts.
-    public func sealAnew() -> Int {
+    /// it with the new key); a reaction, a to-do step or a file waits in `anew`. LOST: messages with nothing
+    /// here to make them again from. LATE: messages written before that go now (also those no device key
+    /// is in, the old kind of wrap). Before the engine starts.
+    public func sealAnew() -> (lost: Int, late: Int) {
         let old = engine.outboxItems().filter { RemovedDevice.byDevice($0, account: me) }
         let rids = Set(old.compactMap(\.dm))
         for o in old { engine.cancel(o.localId) }
@@ -1601,13 +1602,15 @@ public final class DirectMessages: @unchecked Sendable {
                 items[rid]?.failed = json == nil ? DirectMessages.noCopy : DirectMessages.sealAgain
                 if d.rumor == nil { items[rid]?.rumor = json }
                 if json == nil { lost += 1 }
-            } else if let json { anew[rid] = json } else { lost += 1 }
+            } else if let json { anew[rid] = json } else if items[rid] != nil { lost += 1 }
         }
         let list = anew
         lock.unlock()
         db.set("dm-anew", list)
         save()
-        return lost
+        let waiting = Set(engine.outboxItems().compactMap(\.dm)).union(list.keys)
+        let late = lock.withLock { items.values.filter { $0.mine && ($0.failed == DirectMessages.sealAgain || waiting.contains($0.rid)) }.count }
+        return (lost, late)
     }
     var waitingAnew: Set<String> { lock.withLock { Set(anew.keys) } }
 

@@ -632,7 +632,9 @@ final class EncEngineTests: XCTestCase {
         XCTAssertFalse(RemovedDevice.renew(db, device: Enc.pub(sk("d3"))), "once")
         XCTAssertNil(db.get("enc-first-n", as: Int.self))
         XCTAssertNil(db.get("session-device", as: String.self), "the new session is named again")
-        XCTAssertEqual(d.sealAnew(), 1, "the one of which nothing was kept")
+        let n = d.sealAnew()
+        XCTAssertEqual(n.lost, 1, "the one of which nothing was kept")
+        XCTAssertEqual(n.late, 1, "written before, sent now: said")
         XCTAssertEqual(e.outboxItems().map(\.localId), [note], "nothing sealed by the old key is left; what is sealed when it goes stays")
         XCTAssertEqual(d.item(message.id)?.failed, DirectMessages.sealAgain)
         XCTAssertTrue(d.item(message.id).map(d.heldByEncryption) == true, "held: tried again like any held message")
@@ -649,6 +651,12 @@ final class EncEngineTests: XCTestCase {
         let env = try XCTUnwrap(out.events.first { $0.kind == Enc.key && $0.hasTag("p", lina) })
         let k = try XCTUnwrap(try Enc.openPeopleEnvelope(device: sk("c1"), env)).rumor
         XCTAssertEqual(k.pubkey, Enc.pub(sk("d3")), "never a key the old device made")
+        // a group: a key made for a set with the old device is not picked for the set that names the new one
+        let l = Enc.pub(sk("c1")), oldSet = Enc.deviceSet([Enc.pub(sk("d2")), l]), nk = Enc.newKey()
+        let held = [Enc.HeldKey(K: nk.K, k: nk.k, conv: "g:garden", mine: true, lists: oldSet, group: true, at: Int.now),
+                    Enc.HeldKey(K: Enc.newKey().K, k: nk.k, conv: "g:garden", mine: false, lists: "", group: true, at: Int.now)]
+        XCTAssertNotNil(Enc.pickKey(held, conv: "g:garden", lists: oldSet, now: Int.now), "the control")
+        XCTAssertNil(Enc.pickKey(held, conv: "g:garden", lists: Enc.deviceSet([Enc.pub(sk("d3")), l]), now: Int.now))
         XCTAssertEqual(try Enc.openPeopleMessage(k: k.content, try XCTUnwrap(out.events.first { $0.kind == Enc.msg && $0.hasTag("p", lina) })).rumor.id, message.id)
     }
 
@@ -672,14 +680,42 @@ final class EncEngineTests: XCTestCase {
                                            lists: [], belfry: b, account: K["sam"]!, device: d1), .closed(why: .you, at: 0))
     }
 
-    func testAClosedAccountStaysOnTheList() throws {
-        var l = AccountList.migrated(existing: ("example.org", K["sam"]))
-        l.setClosed("", .belfry)
-        let back = try JSONDecoder().decode(AccountList.self, from: JSONEncoder().encode(l))
-        XCTAssertEqual(back.open?.closed, .belfry)
-        XCTAssertEqual(l.adopt(domain: "example.org", pubkey: K["sam"]).slot, "", "the same account finds its place")
-        XCTAssertTrue(l.adopt(domain: "example.org", pubkey: K["lina"]).isNew, "another person never opens it")
-        let older = #"{"accounts":[{"slot":"","domain":"example.org","name":"","address":"","community":"","picture":"","guest":false}],"current":"","nextSlot":2}"#
-        XCTAssertNil(try JSONDecoder().decode(AccountList.self, from: Data(older.utf8)).open?.closed)
+    /// A closed account lies where no earlier version looks, and comes back whole into another place.
+    func testAClosedAccountIsPutAwayAndComesBack() throws {
+        let fm = FileManager.default, support = fm.temporaryDirectory.appendingPathComponent("closed-" + Crypto.random(4).hex)
+        defer { try? fm.removeItem(at: support) }
+        let files = support.appendingPathComponent("attachments/dm")
+        try fm.createDirectory(at: files, withIntermediateDirectories: true)
+        let mine = String(repeating: "a", count: 64), other = String(repeating: "b", count: 64)
+        for n in [mine, other] { try Data(n.utf8).write(to: files.appendingPathComponent(n)) }
+        try fm.createDirectory(at: support.appendingPathComponent("recordings@a2"), withIntermediateDirectories: true)
+        try Data("sound".utf8).write(to: support.appendingPathComponent("recordings@a2/recording-1.caf"))
+        let db = try Database(path: support.appendingPathComponent("belfry-example.org@a2.sqlite").path)
+        db.set("kept", [mine])
+        db.close()
+        db.set("late", 1) // after the close: nothing happens
+        XCTAssertNil(db.get("kept", as: [String].self))
+        let settings: [String: Any] = ["belfry-draft@a2:c:garden": "A draft", "belfry-last-tab@a2": "town", "belfry-push-token-registered@a2": "t",
+                                       "belfry-draft:c:garden": "another's", "belfry-last-tab": "home"]
+        try ClosedPlace.putAway("p1", slot: "a2", domain: "example.org", support: support, settings: settings)
+        let inside = try fm.subpathsOfDirectory(atPath: support.appendingPathComponent("closed").path)
+        XCTAssertTrue(inside.contains("p1/attachments/dm/" + mine)); XCTAssertFalse(inside.contains("p1/attachments/dm/" + other), "another account's file")
+        XCTAssertNil(AccountPlace.slot(ofFile: "closed"), "no version's emptying touches it")
+        // the place was emptied; another belfry name, another slot
+        for f in ["belfry-example.org@a2.sqlite", "attachments/dm/" + mine, "recordings@a2"] { try fm.removeItem(at: support.appendingPathComponent(f)) }
+        let back = try ClosedPlace.bringBack("p1", slot: "", domain: "example.net", support: support)
+        XCTAssertEqual(back as? [String: String], ["belfry-draft:c:garden": "A draft", "belfry-last-tab": "town"], "not what belonged to the old session")
+        XCTAssertEqual(try Database(path: support.appendingPathComponent("belfry-example.net.sqlite").path).get("kept", as: [String].self), [mine])
+        XCTAssertTrue(fm.fileExists(atPath: files.appendingPathComponent(mine).path))
+        XCTAssertTrue(fm.fileExists(atPath: support.appendingPathComponent("recordings/recording-1.caf").path))
+        XCTAssertThrowsError(try ClosedPlace.putAway("p2", slot: "a9", domain: "x", support: URL(fileURLWithPath: "/dev/null/x"), settings: [:]), "no room: said, nothing removed")
+
+        var e = AccountEntry(slot: "a2", domain: "example.org", pubkey: K["sam"])
+        e.names = ["example.org", "example.net"]
+        let p = ClosedPlace(entry: e, why: .belfry)
+        XCTAssertEqual(try JSONDecoder().decode(ClosedPlace.self, from: JSONEncoder().encode(p)), p)
+        XCTAssertTrue(p.opens(for: K["sam"], domain: "example.net", names: []))
+        XCTAssertFalse(p.opens(for: K["lina"], domain: "example.org", names: []), "another person never opens it")
+        XCTAssertFalse(p.opens(for: nil, domain: "example.org", names: []))
     }
 }

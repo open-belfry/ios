@@ -10,7 +10,7 @@ extension AppModel {
     func requestCode(_ address: String) async -> SessionError? {
         signInError = nil
         // the same person in the same belfry, under any of its names: the account that is here
-        if let have = accounts.have(address: address.trimmingCharacters(in: .whitespaces)), have.closed == nil, Keychain.load(slot: have.slot) != nil {
+        if let have = accounts.have(address: address.trimmingCharacters(in: .whitespaces)), Keychain.load(slot: have.slot) != nil {
             alreadyHere(have)
             return nil
         }
@@ -79,7 +79,7 @@ extension AppModel {
     /// and the code screen says whose code to confirm.
     func logIn(with a: MemberAddress) async {
         let address = a.description
-        if let have = accounts.have(address: address), have.closed == nil {
+        if let have = accounts.have(address: address) {
             if phase == .ready, !isDemo, have.slot == Keychain.slot { showToast("You’re logged in as \(address)"); return }
             switchAccount(have.slot)
             return
