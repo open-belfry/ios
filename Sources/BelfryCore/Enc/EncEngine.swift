@@ -90,6 +90,8 @@ public final class EncEngine: @unchecked Sendable {
     /// The connection a group's members were last asked on for a key set aside.
     private var asideAsked = [String: Int]()
     private var asideLater = false
+    /// Keys held by a pack's word whose envelopes were looked for in this run.
+    private var packOnlyTried = Set<String>()
     /// conversations known to be encrypted here, with their first key's date (people id, or "g:<id>")
     private var convs = [String: Int]()
     private var envSeen = Set<String>()
@@ -236,7 +238,7 @@ public final class EncEngine: @unchecked Sendable {
         answeredAt = engine.db.get("enc-answered-at", as: [String: Int].self) ?? [:]
         asked = engine.db.get("enc-asked", as: AskedRec.self)
         if engine.config.encryptedFormat == 3 { engine.db.set("enc-format3", true) }
-        if moved { save() }
+        if moved { keepEnveloped(); save() }
         engine.db.set("enc-aside-moved", true)
     }
 
@@ -876,6 +878,11 @@ public final class EncEngine: @unchecked Sendable {
     private func groupKey(_ h: String, _ K: String) -> KeyRec? {
         if var held = lock.withLock({ keys[K] }) {
             guard held.held.conv == "g:" + h else { return nil }
+            // taken from a pack first: the group's own envelope, once here, says what it was made for
+            if EncEngine.onlyFromPack(held), lock.withLock({ packOnlyTried.insert(K).inserted }) {
+                let envs = envelopes(h, K)
+                if !envs.isEmpty, let better = fromEnvelopes(h, K, envs) { save(); return better }
+            }
             // Re-check multi-chunk 8571 set if earlier check couldn't add up (e.g. chunk 2 arrived later)
             if held.claimed != nil && held.held.lists.isEmpty && held.unconfirmedGroup == nil {
                 let envs = envelopes(h, K)
@@ -911,6 +918,13 @@ public final class EncEngine: @unchecked Sendable {
             }
             return nil
         }
+        guard let rec = fromEnvelopes(h, K, localEnvs) else { return nil }
+        save()
+        return rec
+    }
+
+    /// The key as the group's own ENVELOPES give it to this device, judged and held (not saved yet).
+    private func fromEnvelopes(_ h: String, _ K: String, _ localEnvs: [NostrEvent]) -> KeyRec? {
         var got: Enc.GroupKey?
         for env in localEnvs {
             guard let g = try? Enc.openGroupEnvelope(device: device, env, group: h) else { continue }
@@ -938,9 +952,11 @@ public final class EncEngine: @unchecked Sendable {
         let mine = chain(me)?.lists.contains { $0.devices.contains(g.maker) } ?? false
         var rec = KeyRec(held: Enc.HeldKey(K: K, k: g.k, conv: "g:" + h, mine: mine, service: g.account == groupsKey || g.account == belfry, lists: "", group: true, at: g.at), claimed: g.set)
         judgeSet(h, &rec, localEnvs)
-        lock.withLock { _ = holdKey(rec) }
-        save()
-        return rec
+        return lock.withLock { () -> KeyRec? in
+            _ = holdKey(rec)
+            aside[K] = nil // its own word is enough, whatever a pack said
+            return keys[K]
+        }
     }
 
     /// The private groups' 8572s opened: their rumors are the group's events (§6). Clear-list kinds and
@@ -1102,6 +1118,7 @@ public final class EncEngine: @unchecked Sendable {
         let groupCount = snap.filter { $0.kind == Enc.msg && !Enc.silent($0) }
             .filter { e in
                 guard let h = e.tag("h"), encryptedGroup(h), let K = Enc.named(e) else { return false }
+                // one under a key set aside waits for the relay's word: asking my other devices again would not open it
                 return lock.withLock { keys[K] == nil && aside[K] == nil }
             }.count
         return dmCount + groupCount
@@ -1184,6 +1201,21 @@ public final class EncEngine: @unchecked Sendable {
         if keys[a.K] == nil, aside[a.K] == nil { aside[a.K] = a }
     }
 
+    /// A key set aside that also came in the group's own envelope is held by that, now: such a key
+    /// always stays, also in a group this account has left (belfry-encryption, 2026-12-26).
+    @discardableResult private func keepEnveloped() -> Bool {
+        var any = false
+        for a in lock.withLock({ Array(aside.values) }) {
+            let envs = envelopes(a.group, a.K)
+            if !envs.isEmpty, fromEnvelopes(a.group, a.K, envs) != nil { any = true }
+        }
+        return any
+    }
+    /// Whether an envelope of the group holds this key for this device, judged already or not.
+    private func hasEnvelope(_ a: Aside) -> Bool {
+        envelopes(a.group, a.K).contains { ((try? Enc.openGroupEnvelope(device: device, $0, group: a.group)) ?? nil) != nil }
+    }
+
     /// Something set aside that was not asked about on this connection yet.
     private func asideWaits() -> Bool {
         guard !lock.withLock({ aside.isEmpty }), let conn = groupsConnection() else { return false }
@@ -1195,7 +1227,9 @@ public final class EncEngine: @unchecked Sendable {
     private func groupsConnection() -> Int? { readMembers != nil ? 0 : engine.connection(.groups) }
 
     /// The members of GROUPS as the groups relay lists them NOW (39002, its own signature, asked after
-    /// AUTH and answered to the end). A group it says nothing of is not in the answer; nil: not known.
+    /// AUTH and answered to the end); nil: not known. A private group's 39002 is served to its members
+    /// only, its 39000 to everybody: a 39000 without a 39002 says this account is not one of them
+    /// (no members here). A group it says nothing at all of is not in the answer.
     private func membersNow(_ groups: [String]) async -> [String: Set<String>]? {
         if groups.isEmpty { return [:] }
         if let readMembers { return await readMembers(groups) }
@@ -1203,17 +1237,24 @@ public final class EncEngine: @unchecked Sendable {
         var out = [String: Set<String>]()
         for i in stride(from: 0, to: groups.count, by: 100) {
             let some = Array(groups[i..<min(i + 100, groups.count)])
-            guard let got = await engine.queryPaged(.groups, [["kinds": [39002], "#d": some]], timeout: 5, total: 15) else { return nil }
+            guard let got = await engine.queryPaged(.groups, [["kinds": [39000, 39002], "#d": some]], timeout: 5, total: 15) else { return nil }
             _ = engine.add(got)
-            for g in some { if let m = EncEngine.membersFrom(got, group: g, relayKey: rk) { out[g] = m } }
+            for g in some { if let m = EncEngine.saidOf(got, group: g, relayKey: rk) { out[g] = m } }
         }
         return out
     }
+    /// What a complete answer (39000 and 39002) says of group H's members to this account: the list;
+    /// none, when only its 39000 came; nil, when nothing did.
+    static func saidOf(_ got: [NostrEvent], group h: String, relayKey: String) -> Set<String>? {
+        if let m = membersFrom(got, group: h, relayKey: relayKey) { return m }
+        return got.contains { $0.kind == 39000 && $0.tag("d") == h && $0.pubkey == relayKey && $0.isValid } ? [] : nil
+    }
 
     /// The keys set aside: held once the relay's list, read after AUTH, says this account is in the
-    /// group; dropped when the list says it is not. No list, no answer: they stay aside, unused, and
+    /// group; dropped when it is not in it. Nothing said, no answer: they stay aside, unused, and
     /// are asked about again (a minute later, on the next connection, or when I come into the group).
     func judgeAside() async {
+        if keepEnveloped() { save(); onKeys?() }
         guard let conn = groupsConnection() else { return }
         let groups = lock.withLock { () -> [String] in
             let l = Set(aside.values.map(\.group)).filter { asideAsked[$0] != conn }
@@ -1235,10 +1276,12 @@ public final class EncEngine: @unchecked Sendable {
     }
     private func settleAside(_ members: [String: Set<String>]) {
         let m = me
+        // an envelope that waits for its maker's lists: never dropped before it is judged
+        let enveloped = Set(lock.withLock { Array(aside.values) }.filter { members[$0.group].map { !$0.contains(m) } ?? false }.filter(hasEnvelope).map(\.K))
         let (held, changed) = lock.withLock { () -> (Bool, Bool) in
             var held = false, changed = false
             for a in Array(aside.values) {
-                guard let list = members[a.group] else { continue }
+                guard let list = members[a.group], !enveloped.contains(a.K) else { continue }
                 aside[a.K] = nil
                 changed = true
                 guard list.contains(m) else { continue }

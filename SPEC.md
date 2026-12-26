@@ -3336,10 +3336,11 @@ Names and titles of channels, groups, events and proposals follow the same rule 
 
 ### 19.110 Group keys in a key pack (the lead, 2026-12-26; docs/encrypted.md §7.5)
 
-- Sharing earlier messages gives the keys of my conversations and of the groups this account is in NOW: the groups relay's own member list (39002), read after AUTH when Share is tapped. No answer: nothing is sent (never a partial pack).
-- A group key that comes in a pack is set aside (kv `enc-keys-aside`): it opens nothing, encrypts nothing and is never given on, until that group's list was read after AUTH. On the list: held. Not on it: dropped. The relay says nothing of the group, or does not answer: it stays aside, asked again on the next connection, a minute after no answer, or when this account comes into the group.
-- Keys taken from packs by earlier versions are judged the same way, once. A key from the group's own envelope needs none of this.
-- Tests `testAGroupKeyFromAPackWaitsForTheMembers`, `testKeysTakenBeforeTheRuleAreJudged`, `testAPackHoldsOnlyCurrentGroups`.
+- Sharing earlier messages gives the keys of my conversations and of the groups this account is in NOW: the groups relay's own member list (39002), read after AUTH when Share is tapped. The other groups' keys are left out and the rest goes. No complete read: nothing is sent.
+- A group key that comes in a pack is set aside (kv `enc-keys-aside`): it opens nothing, encrypts nothing and is never given on, until that group's 39000 and 39002 were read to the end after AUTH. In the 39002: held. Not in it: dropped. A 39000 and no 39002: not a member (the relay serves a private group's 39002 to its members only), dropped. Nothing at all of the group, or no complete answer: it stays aside, asked again on the next connection, a minute after no answer, or when this account comes into the group.
+- A key that also came in the group's own envelope always stays, whatever a pack or a member list says, also when an earlier version took it from a pack first: the envelopes are looked at before a key is set aside and before it is dropped; one still waiting for its maker's lists keeps the key aside.
+- Keys taken from packs by earlier versions are judged the same way, once.
+- Tests `testAGroupKeyFromAPackWaitsForTheMembers`, `testKeysTakenBeforeTheRuleAreJudged`, `testAKeyInTheGroupsOwnEnvelopeStays`, `testWhatTheRelaySaysOfAGroup`, `testAPackHoldsOnlyCurrentGroups`.
 
 ### 19.106 Connected but not signed in (belfry-android's find; the lead, 2026-12-25)
 

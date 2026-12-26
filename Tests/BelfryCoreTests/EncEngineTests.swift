@@ -284,6 +284,42 @@ final class EncEngineTests: XCTestCase {
         XCTAssertEqual(EncEngine(engine: e, deviceSecret: sk("d2")).keyCount, 1)
     }
 
+    /// A key an earlier version took from a pack first, that the group's own envelope gave this device
+    /// too: it stays, also when this account has left the group.
+    func testAKeyInTheGroupsOwnEnvelopeStays() async throws {
+        let (e, _) = try samOn()
+        let g = "pod-garden", x = Enc.newKey(), devs = [K["d2"]!, K["c1"]!]
+        let maker = try LocalSigner(secret: sk("sam"))
+        for t in try Enc.groupEnvelopes(maker: sk("d2"), k: x.k, group: g, devices: devs, lists: Enc.listsHash([(account: K["sam"]!, id: try list("L3").id)])) {
+            _ = e.add([try maker.signNow(t)], verify: true)
+        }
+        e.db.set("enc-keys", [EncEngine.KeyRec(held: Enc.HeldKey(K: x.K, k: x.k, conv: "g:" + g, mine: false, lists: "", group: true, at: 100))])
+        e.db.set("enc-aside-moved", false)
+        let enc = EncEngine(engine: e, deviceSecret: sk("d2"))
+        enc.assumeRead = true
+        XCTAssertEqual(enc.asideCount, 0, "a key with an envelope of its own was set aside")
+        XCTAssertEqual(enc.keyCount, 1)
+        enc.readMembers = { _ in [g: []] }
+        await enc.judgeAside()
+        XCTAssertEqual(enc.keyCount, 1, "history read as a member is lost")
+        let kept = try XCTUnwrap(e.db.get("enc-keys", as: [EncEngine.KeyRec].self)?.first)
+        XCTAssertNotNil(kept.claimed, "its envelope's word was not taken up")
+        XCTAssertEqual(enc.packKeys(groups: []), [], "the key of a group left was given on")
+    }
+
+    /// Only the groups relay's own word counts; a private group's 39000 without its 39002 is a no.
+    func testWhatTheRelaySaysOfAGroup() throws {
+        let relay = try LocalSigner(secret: sk("groups-relay")), other = try LocalSigner(secret: sk("other"))
+        func ev(_ by: LocalSigner, _ kind: Int, _ d: String, _ tags: [Tag] = []) throws -> NostrEvent {
+            try by.signNow(EventTemplate(kind: kind, content: "", tags: [["d", d]] + tags, createdAt: 100))
+        }
+        let got = [try ev(relay, 39000, "in"), try ev(relay, 39002, "in", [["p", K["sam"]!]]), try ev(relay, 39000, "out"), try ev(other, 39000, "forged")]
+        XCTAssertEqual(EncEngine.saidOf(got, group: "in", relayKey: relay.pubkey), [K["sam"]!])
+        XCTAssertEqual(EncEngine.saidOf(got, group: "out", relayKey: relay.pubkey), [])
+        XCTAssertNil(EncEngine.saidOf(got, group: "forged", relayKey: relay.pubkey))
+        XCTAssertNil(EncEngine.saidOf(got, group: "unknown", relayKey: relay.pubkey))
+    }
+
     /// A new device is given only the keys of the groups this account is in now.
     func testAPackHoldsOnlyCurrentGroups() throws {
         let (e, _) = try samOn()
