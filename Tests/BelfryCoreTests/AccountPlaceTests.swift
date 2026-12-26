@@ -47,18 +47,37 @@ final class AccountPlaceTests: XCTestCase {
         XCTAssertEqual(([mine, marks] + copies).unsentIds, [mine.localId, "rumor"])
     }
 
-    /// The old shared folder: a file goes to every account whose database speaks of it, to no other.
-    func testTheSharedFolderIsSorted() throws {
+    /// The folder all accounts share: a file stays while any account's database speaks of it.
+    func testFilesNobodySpeaksOf() throws {
         let one = String(repeating: "1a", count: 32), two = String(repeating: "2b", count: 32), nobody = String(repeating: "3c", count: 32)
+        let roof = "0011223344556677-roof.jpg"
         let db = try Database.memory()
         db.set("dm-items", ["a": "{\"ox\":\"\(one)\"}"])
         db.putOutbox(OutboxItem(target: .groups, kind: 9, content: "", tags: [], createdAt: 1,
-                                attachments: [Attachment(file: "0011223344556677-roof.jpg", name: "roof.jpg", mime: "image/jpeg", size: 1, width: nil, height: nil)]))
-        let m = db.fileMentions()
-        XCTAssertTrue(m.isSuperset(of: [one, "0011223344556677-roof.jpg"]))
-        let sorted = AccountPlace.sort([one, two + ".eml", nobody, "0011223344556677-roof.jpg"], mentions: ["": m, "a2": [one, two]])
-        XCTAssertEqual(sorted[""], [one, "0011223344556677-roof.jpg"])
-        XCTAssertEqual(sorted["a2"], [one, two + ".eml"])
+                                attachments: [Attachment(file: roof, name: "roof.jpg", mime: "image/jpeg", size: 1, width: nil, height: nil)]))
+        let m = try XCTUnwrap(db.fileMentions())
+        XCTAssertTrue(m.isSuperset(of: [one, roof]))
+        let names = [one, two + ".eml", nobody, roof]
+        XCTAssertEqual(AccountPlace.strays(names, mentions: [m, [two]]), [nobody])
+        XCTAssertEqual(AccountPlace.strays(names, mentions: [m]), [two + ".eml", nobody])
+        XCTAssertEqual(AccountPlace.strays(names, mentions: []), names)
+    }
+
+    /// A damaged database says "not known", never "speaks of nothing": its files would be deleted.
+    func testADamagedDatabaseSaysNothing() throws {
+        let path = NSTemporaryDirectory() + "belfry-damaged-\(UUID().uuidString).sqlite"
+        defer { for s in ["", "-wal", "-shm"] { try? FileManager.default.removeItem(atPath: path + s) } }
+        do {
+            let db = try Database(path: path)
+            for i in 0..<200 { db.set("k\(i)", String(repeating: "x", count: 3000)) }
+            XCTAssertNotNil(db.fileMentions())
+        }
+        var bytes = try Data(contentsOf: URL(fileURLWithPath: path))
+        XCTAssertGreaterThan(bytes.count, 200_000, "the test's database is not in its file")
+        bytes.replaceSubrange(20_000..<(bytes.count - 20_000), with: Data(repeating: 0x5a, count: bytes.count - 40_000))
+        try bytes.write(to: URL(fileURLWithPath: path))
+        for s in ["-wal", "-shm"] { try? FileManager.default.removeItem(atPath: path + s) }
+        XCTAssertNil((try? Database(path: path))?.fileMentions())
     }
 
     /// An answer that comes after its account was closed is not handed on.

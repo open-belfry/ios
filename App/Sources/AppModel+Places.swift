@@ -9,8 +9,10 @@ import UserNotifications
 // and every way of signing out takes everything of the account with it.
 
 extension AppModel {
-    /// Everything kept under SLOT but its session: settings, drafts, keys, database, files.
-    static func emptyPlace(_ slot: String) {
+    /// Everything kept under SLOT but its session: settings, drafts, keys, database, files. STRAYS: files
+    /// no other account's database speaks of go too (what was sent long ago; no account may be open).
+    static func emptyPlace(_ slot: String, strays: Bool = false) {
+        removeFiles(of: slot, strays: strays)
         let ud = UserDefaults.standard
         for k in ud.dictionaryRepresentation().keys where AccountPlace.slot(ofKey: k) == slot { ud.removeObject(forKey: k) }
         PushKeyStore.clear(group: Bundle.main.object(forInfoDictionaryKey: "BelfryKeychainGroup") as? String, slot: slot)
@@ -19,7 +21,6 @@ extension AppModel {
         for f in (try? fm.contentsOfDirectory(atPath: supportDir.path)) ?? [] where AccountPlace.slot(ofFile: f) == slot {
             try? fm.removeItem(at: supportDir.appendingPathComponent(f))
         }
-        try? fm.removeItem(at: attachmentsPath(slot))
         try? fm.removeItem(at: Recorder.path(slot))
     }
 
@@ -54,48 +55,53 @@ extension AppModel {
         }
     }
 
-    static func attachmentsPath(_ slot: String) -> URL { supportDir.appendingPathComponent(AccountPlace.folder("attachments", slot: slot), isDirectory: true) }
+    /// The names in the folder all accounts share, with the folder each lies in.
+    private static func allFiles() -> [(dir: URL, name: String)] {
+        ["", "dm", "mail"].flatMap { sub -> [(dir: URL, name: String)] in
+            let dir = sub.isEmpty ? attachmentsDir : attachmentsDir.appendingPathComponent(sub, isDirectory: true)
+            return ((try? FileManager.default.contentsOfDirectory(atPath: dir.path)) ?? [])
+                .filter { !(sub.isEmpty && ["dm", "mail"].contains($0)) }.map { (dir, $0) }
+        }
+    }
+    /// What the database of the account in SLOT speaks of; nil: it can't be read now.
+    private static func mentions(_ slot: String) -> Set<String>? {
+        guard let s = Keychain.load(slot: slot) else { return nil }
+        let file = dbURL(s.domain, slot: slot).path
+        guard FileManager.default.fileExists(atPath: file) else { return [] }
+        return (try? Database(path: file))?.fileMentions()
+    }
+    /// The files of the account in SLOT, before its database goes. Never one another account speaks of;
+    /// while another one can't be read, only those SLOT's own database names.
+    private static func removeFiles(of slot: String, strays: Bool) {
+        var mine = Set<String>()
+        for f in (try? FileManager.default.contentsOfDirectory(atPath: supportDir.path)) ?? [] where AccountPlace.slot(ofFile: f) == slot && f.hasSuffix(".sqlite") {
+            mine.formUnion((try? Database(path: supportDir.appendingPathComponent(f).path))?.fileMentions() ?? [])
+        }
+        let others = (loadAccounts()?.accounts ?? []).filter { $0.slot != slot }.map { mentions($0.slot) }
+        let known = others.compactMap { $0 }, all = strays && known.count == others.count
+        for f in allFiles() where !AccountPlace.strays([f.name], mentions: known).isEmpty && (all || AccountPlace.speaks(mine, of: f.name)) {
+            try? FileManager.default.removeItem(at: f.dir.appendingPathComponent(f.name))
+        }
+    }
 
     // ---- once, at the first start of this version -------------------------------------------------
 
     private static let tidiedKey = "belfry-places-tidied"
 
-    /// Earlier versions kept every account's files in one folder and left things of accounts that
-    /// signed out. Each account gets the files its own database speaks of; the rest goes. Only when
-    /// every account on the list can be read here; else at the next start.
+    /// Earlier versions left the files and settings of accounts that signed out. What no account on the
+    /// list speaks of goes. Only when every one of them can be read here; else at the next start.
+    /// Nothing is moved: an older version finds everything where it was.
     func tidyPlaces() {
         let ud = UserDefaults.standard, fm = FileManager.default
         guard !ud.bool(forKey: AppModel.tidiedKey), UIApplication.shared.isProtectedDataAvailable else { return }
-        var mentions = [String: Set<String>]()
+        var mentions = [Set<String>]()
         for e in accounts.accounts {
-            guard let s = Keychain.load(slot: e.slot) else { return }
-            let file = AppModel.dbURL(s.domain, slot: e.slot).path
-            if fm.fileExists(atPath: file) {
-                guard let db = try? Database(path: file) else { return }
-                mentions[e.slot] = db.fileMentions()
-            } else { mentions[e.slot] = [] }
+            guard let m = AppModel.mentions(e.slot) else { return }
+            mentions.append(m)
         }
         let slots = Set(accounts.accounts.map(\.slot))
-        // the shared folder, sorted: linked into each account's own, then out of the first one's
-        let old = AppModel.attachmentsPath("")
-        for sub in ["", "dm", "mail"] {
-            let from = sub.isEmpty ? old : old.appendingPathComponent(sub, isDirectory: true)
-            let names = ((try? fm.contentsOfDirectory(atPath: from.path)) ?? []).filter { !(sub.isEmpty && ["dm", "mail"].contains($0)) }
-            let sorted = AccountPlace.sort(names, mentions: mentions)
-            for (slot, mine) in sorted where !slot.isEmpty && !mine.isEmpty {
-                let to = sub.isEmpty ? AppModel.attachmentsPath(slot) : AppModel.attachmentsPath(slot).appendingPathComponent(sub, isDirectory: true)
-                try? fm.createDirectory(at: to, withIntermediateDirectories: true)
-                for n in mine {
-                    let there = to.appendingPathComponent(n)
-                    if fm.fileExists(atPath: there.path) { continue }
-                    do { try fm.linkItem(at: from.appendingPathComponent(n), to: there) } catch {
-                        // nothing is taken from the old folder before everybody has theirs
-                        guard (try? fm.copyItem(at: from.appendingPathComponent(n), to: there)) != nil else { return }
-                    }
-                }
-            }
-            let first = Set(sorted[""] ?? [])
-            for n in names where !first.contains(n) { try? fm.removeItem(at: from.appendingPathComponent(n)) }
+        for f in AppModel.allFiles() where !AccountPlace.strays([f.name], mentions: mentions).isEmpty {
+            try? fm.removeItem(at: f.dir.appendingPathComponent(f.name))
         }
         // settings that were the phone's and are an account's now
         for slot in slots where !slot.isEmpty {

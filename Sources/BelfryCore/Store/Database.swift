@@ -173,8 +173,17 @@ public final class Database: @unchecked Sendable {
         return try? JSONDecoder().decode(T.self, from: Data(text.utf8))
     }
 
-    /// Every stored value's text (`fileMentions`).
-    func eachValue(_ f: (String) -> Void) { withoutActuallyEscaping(f) { f in run("SELECT value FROM kv", []) { s in f(Database.text(s, 0)) } } }
+    /// The first column of each row SQL gives, as text. False: it could not be read to the end.
+    func eachRow(_ sql: String, _ f: (String) -> Void) -> Bool {
+        lock.lock(); defer { lock.unlock() }
+        var stmt: OpaquePointer?
+        guard sqlite3_prepare_v2(db, sql, -1, &stmt, nil) == SQLITE_OK, let stmt else { return false }
+        defer { sqlite3_finalize(stmt) }
+        while true {
+            let r = sqlite3_step(stmt)
+            if r == SQLITE_ROW { f(Database.text(stmt, 0)) } else { return r == SQLITE_DONE }
+        }
+    }
 
     public func remove(_ key: String) { run("DELETE FROM kv WHERE key = ?", [key]) }
 }
