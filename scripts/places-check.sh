@@ -12,6 +12,11 @@ OLD=$1; NEW=$2; OUT=$3; BUNDLE=sh.belfry.app
 mkdir -p "$OUT"
 : "${UDID:?a booted simulator}"
 data() { xcrun simctl get_app_container "$UDID" "$BUNDLE" data; }
+fresh() { # the Keychain outlives the app: without this the last part's person is still signed in
+  xcrun simctl terminate "$UDID" "$BUNDLE" 2>/dev/null || true
+  xcrun simctl uninstall "$UDID" "$BUNDLE" 2>/dev/null || true
+  xcrun simctl keychain "$UDID" reset
+}
 step() { # name, app, what
   xcrun simctl terminate "$UDID" "$BUNDLE" 2>/dev/null || true
   xcrun simctl install "$UDID" "$2"
@@ -23,8 +28,7 @@ step() { # name, app, what
   xcrun simctl io "$UDID" screenshot "$OUT/places-$1.png"
   cp "$d/Documents/store-report.json" "$OUT/places-$1.json" && echo "PLACES $1: $(cat "$OUT/places-$1.json")"
 }
-xcrun simctl terminate "$UDID" "$BUNDLE" 2>/dev/null || true
-xcrun simctl uninstall "$UDID" "$BUNDLE" 2>/dev/null || true
+fresh
 step b1-old "$OLD" two
 # not a database any more; before anything of the new version has run
 xcrun simctl terminate "$UDID" "$BUNDLE" 2>/dev/null || true
@@ -33,14 +37,14 @@ DB="$(data)/Library/Application Support/belfry-store-check.invalid@a2.sqlite"
 rm -f "$DB-wal" "$DB-shm"
 head -c 8192 /dev/zero | tr '\0' 'x' > "$DB"
 step b2-new "$NEW" files
-xcrun simctl uninstall "$UDID" "$BUNDLE"
+fresh
 step 1-old "$OLD" two
 step 2-old "$OLD" report
 step 3-new "$NEW" report
 step 4-old "$OLD" report
 step 5-new "$NEW" report
 step 6-new "$NEW" swap
-xcrun simctl uninstall "$UDID" "$BUNDLE"
+fresh
 step 7-old "$OLD" two
 step 8-new "$NEW" close
 step 9-old "$OLD" report
@@ -65,17 +69,18 @@ def left(rep, n, slot): # what person N left in SLOT
 one = r("1-old"); full(one, "first", 1); full(one, "a2", 2)
 two = r("2-old"); full(two, "first", 1); full(two, "a2", 2)
 assert two["accounts"] == one["accounts"], ("NO COMPARISON: the released version does not find its own accounts again", one, two)
-assert left(two, 3, "a3"), ("NO COMPARISON: person 3 left nothing behind", two)
+# a released version from before 4544175 leaves person 3's things behind, a later one clears them itself
+behind = left(two, 3, "a3")
 for n in ("3-new", "4-old", "5-new"):
     x = r(n); full(x, "first", 1); full(x, "a2", 2)
     assert x["accounts"] == one["accounts"], (n + ": an account changed", one["accounts"], x["accounts"])
     assert not left(x, 3, "a3"), (n + ": something of person 3 is still there", left(x, 3, "a3"))
-print("PLACES CHECK 1 OK: both accounts whole in the new version, back in the released one, and again; only person 3's things went")
+print("PLACES CHECK 1 OK: both accounts whole in the new version, back in the released one, and again; " + ("only person 3's things went" if behind else "person 3 had left nothing in the released version: the clearing was NOT compared"))
 b, c = r("b1-old"), r("b2-new")
 full(b, "first", 1); full(b, "a2", 2); full(c, "first", 1)
 for k in ("files", "recordings", "keys", "databases"):
     assert set(b[k]) <= set(c[k]), ("a database that can't be read, and something was removed", k, sorted(set(b[k]) - set(c[k])))
-assert left(c, 3, "a3"), "person 3's things went although person 2's database can't be read"
+assert set(left(b, 3, "a3")) <= set(left(c, 3, "a3")), "person 3's things went although person 2's database can't be read"
 print("PLACES CHECK 2 OK: one database can't be read: nothing was removed")
 s = r("6-new"); full(s, "a2", 2)
 assert s["accounts"]["a2"] == one["accounts"]["a2"], ("the second account changed", one["accounts"]["a2"], s["accounts"]["a2"])
