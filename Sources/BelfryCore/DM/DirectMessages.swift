@@ -1587,10 +1587,10 @@ public final class DirectMessages: @unchecked Sendable {
     public static let tooOld = "Not sent: it was written more than a day before you signed in again. Try again sends it."
     /// Only what was written less than this before goes by itself (the lead, 2026-12-26).
     static let anewWithin = 86400
-    /// What a late send can't harm: reactions and deletions, and things made (a to-do, a comment, a poll,
+    /// What a late send can't harm: reactions, deletions, an edit of one's own message, and things made (a to-do, a comment, a poll,
     /// a group). Everything else but messages sets something to a state (a to-do step, an event answer, a
     /// vote, settings): sent late it would beat what others did meanwhile.
-    static let mayGoLate: Set<Int> = [5, 7, 1068, 2100, 2103, 9007]
+    static let mayGoLate: Set<Int> = [5, 7, 1010, 1068, 2100, 2103, 9007]
     static let staleState = "older than a day when you signed in again: it could undo what others did meanwhile"
 
     /// Signed in again (`RemovedDevice.renew`), before the engine starts. What the old device key sealed is

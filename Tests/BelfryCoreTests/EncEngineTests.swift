@@ -687,7 +687,7 @@ final class EncEngineTests: XCTestCase {
             let r = Enc.withId(NostrEvent(pubkey: sam, createdAt: now - age, kind: kind, tags: [["p", lina]], content: name))
             return (r.id, Sealed.json(r))
         }))
-        for (name, kind, age) in [("answer", 31925, 3 * 86400), ("fresh answer", 31925, 3600), ("group reaction", 7, 3 * 86400)] {
+        for (name, kind, age) in [("answer", 31925, 3 * 86400), ("fresh answer", 31925, 3600), ("group reaction", 7, 3 * 86400), ("edit", 1010, 3 * 86400)] {
             old.put(OutboxItem(localId: "local-" + name, target: .groups, kind: kind, content: "", tags: [["h", "g1"]], createdAt: now - age))
         }
         // out to Lina long ago, only this account's own copy was left
@@ -709,7 +709,7 @@ final class EncEngineTests: XCTestCase {
         XCTAssertNil(d.item(sent.rid)?.failed, "what the others have is not marked")
         XCTAssertEqual(e.pending("local-new")?.status, .queued)
         XCTAssertEqual(e.pending("local-old")?.status, .failed)
-        XCTAssertEqual(Set(e.outboxItems().map(\.localId)), ["local-new", "local-old", "local-fresh answer", "local-group reaction"],
+        XCTAssertEqual(Set(e.outboxItems().map(\.localId)), ["local-new", "local-old", "local-fresh answer", "local-group reaction", "local-edit"],
                        "nothing the old key sealed, and no answer that could beat a newer one")
         XCTAssertEqual(d.waitingAnew, [ids["fresh step"]!, ids["reaction"]!], "an old step is dropped, a reaction goes")
         d.retryHeld()
