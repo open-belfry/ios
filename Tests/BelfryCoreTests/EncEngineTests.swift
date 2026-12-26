@@ -690,6 +690,10 @@ final class EncEngineTests: XCTestCase {
         for (name, kind, age) in [("answer", 31925, 3 * 86400), ("fresh answer", 31925, 3600), ("group reaction", 7, 3 * 86400), ("edit", 1010, 3 * 86400)] {
             old.put(OutboxItem(localId: "local-" + name, target: .groups, kind: kind, content: "", tags: [["h", "g1"]], createdAt: now - age))
         }
+        // a group made on this phone, waiting too; and changes to one that is there
+        for (i, x) in [("made", 9007, "g2"), ("name", 9002, "g2"), ("person", 9000, "g2"), ("renamed", 9002, "g2"), ("other name", 9002, "g1"), ("other person", 9000, "g1")].enumerated() {
+            old.put(OutboxItem(localId: "local-" + x.0, target: .groups, kind: x.1, content: "", tags: [["h", x.2]], createdAt: now - 3 * 86400 + i))
+        }
         // out to Lina long ago, only this account's own copy was left
         var sent = Dm(rid: String(repeating: "c", count: 64), conv: "n:" + lina, from: sam, mine: true, at: now - 5 * 86400, kind: 14, text: "sent")
         sent.pending = false
@@ -709,7 +713,8 @@ final class EncEngineTests: XCTestCase {
         XCTAssertNil(d.item(sent.rid)?.failed, "what the others have is not marked")
         XCTAssertEqual(e.pending("local-new")?.status, .queued)
         XCTAssertEqual(e.pending("local-old")?.status, .failed)
-        XCTAssertEqual(Set(e.outboxItems().map(\.localId)), ["local-new", "local-old", "local-fresh answer", "local-group reaction", "local-edit"],
+        XCTAssertEqual(Set(e.outboxItems().map(\.localId)), ["local-new", "local-old", "local-fresh answer", "local-group reaction", "local-edit",
+                                                             "local-made", "local-name", "local-person"],
                        "nothing the old key sealed, and no answer that could beat a newer one")
         XCTAssertEqual(d.waitingAnew, [ids["fresh step"]!, ids["reaction"]!], "an old step is dropped, a reaction goes")
         d.retryHeld()
