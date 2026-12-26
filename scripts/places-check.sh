@@ -78,6 +78,6 @@ assert not left(s, 1, ""), ("files of person 1 are still there", left(s, 1, ""))
 assert "person 1" not in json.dumps({k: s[k] for k in ("accounts", "files", "keys")}), s
 words = " ".join(open(f"{out}/places-6-new.txt").read().split())
 assert "person 4" in words and "person 1" not in words and "person 2" not in words, ("the screen", words)
-assert not any(x.startswith("recordings/") for x in s["recordings"]), ("person 4 finds a recording in the freed place", s["recordings"])
+assert not any(x.startswith("recordings@first/") for x in s["recordings"]), ("person 4 finds a recording in the freed place", s["recordings"])
 print("PLACES CHECK 3 OK: person 1 signed out, person 4 in the freed place finds nothing of them; the second account is untouched")
 P
