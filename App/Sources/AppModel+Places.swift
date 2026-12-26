@@ -27,6 +27,19 @@ extension AppModel {
     /// What is in no place: notifications and Lock Screen cards of SLOT, copies of opened files,
     /// kept pictures (they carry no account's name, so all go), what was seen on this phone.
     static func forgetTraces(_ slot: String, last: Bool) {
+        forgetNotices(slot, last: last)
+        removeCopies()
+        ImageCache.shared.empty()
+        URLCache.shared.removeAllCachedResponses()
+        let caches = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
+        try? FileManager.default.removeItem(at: caches.appendingPathComponent("link-previews", isDirectory: true))
+        for k in AccountPlace.shared { UserDefaults.standard.removeObject(forKey: k) }
+        SeenLong.empty()
+        MailFaces.empty()
+    }
+
+    /// The notifications and Lock Screen cards of SLOT's account.
+    static func forgetNotices(_ slot: String, last: Bool) {
         let center = UNUserNotificationCenter.current()
         if last { center.removeAllDeliveredNotifications() } else {
             center.getDeliveredNotifications { list in
@@ -37,14 +50,6 @@ extension AppModel {
         for a in ActivityKit.Activity<EventLiveAttributes>.activities where last || a.attributes.account == slot {
             Task { await a.end(nil, dismissalPolicy: .immediate) }
         }
-        removeCopies()
-        ImageCache.shared.empty()
-        URLCache.shared.removeAllCachedResponses()
-        let caches = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
-        try? FileManager.default.removeItem(at: caches.appendingPathComponent("link-previews", isDirectory: true))
-        for k in AccountPlace.shared { UserDefaults.standard.removeObject(forKey: k) }
-        SeenLong.empty()
-        MailFaces.empty()
     }
 
     /// The copies made to open a file in the viewer.

@@ -32,6 +32,10 @@ struct BelfryApp: App {
                         if model.pendingCode == nil, !model.inviteSignInFirst, let invite = model.pendingInvite {
                             if let p = model.inviteProblem { InviteProblemScreen(problem: p) }
                             else { OpeningScreen(opening: Opening()).onAppear { model.openInvite(invite) } }
+                        } else if let e = model.closedEntry {
+                            // signed out elsewhere: its messages wait here for the same account
+                            if model.closedLogin || model.pendingCode != nil { SignInView(domainHint: e.domain, onCancel: { model.cancelClosedLogin() }, community: e.community) }
+                            else { ClosedScreen(entry: e) }
                         } else {
                             SignInView(domainHint: model.signInDomainHint ?? model.pendingInvite?.domain)
                         }
@@ -58,6 +62,10 @@ struct BelfryApp: App {
                 }
             }
             .animation(.snappy, value: model.toast)
+            // over whatever comes after: the next account, the sign-in, a closed account
+            .alert("This device was removed", isPresented: Binding(get: { model.removedNotice != nil }, set: { if !$0 { model.removedNotice = nil } })) {
+                Button("OK", role: .cancel) {}
+            } message: { Text(model.removedNotice ?? "") }
             .environmentObject(model)
             .tint(Theme.accent)
             .onOpenURL { model.handle(url: $0) }

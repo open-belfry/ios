@@ -3353,14 +3353,23 @@ Names and titles of channels, groups, events and proposals follow the same rule 
 - Signing out says what would be lost: "2 messages or changes have not been sent and 1 recording has not been posted. Signing out deletes them." On a printed card's screen too, where nothing was asked before.
 - Tests: `AccountPlaceTests`; `scripts/places-check.sh` on a store made by the released version: two accounts and a third that signed out, there and back; the same with a database that can't be read; signing out and a new person in the freed place.
 
+### 19.113 Signed out elsewhere: closed, not cleared (the lead, 2026-12-26; docs/encrypted.md §16.6; boards encrypted/signed-out*)
+
+- `removed: true` without the person's own request or without a proof (also for a device no held list ever named): the account **closes**. Nothing of it runs, connects, sends or notifies; everything it kept stays, hidden by the app (not encrypted by it). Screen: "You were signed out on this phone.", Log in, Clear everything here (asked once; "Your messages stay on your other devices." only when the newest list held names another device, else "This is the only device with your messages…"). Other accounts on the phone are reached from the community's name on that screen.
+- Every account on the phone is asked about at each start and when the app comes back, closed ones too; its own device key signs the question, no session is opened. A closed one that turns out to be removed by the person, proved, is cleared.
+- It opens again only when the same account (its key, in the same belfry under any of its names) signs in: a new session with a new device key; the old key is overwritten. Another person gets a place of their own.
+- **Nothing the old device key sealed or signed is sent** (`RemovedDevice.renew`, `DirectMessages.sealAnew`): messages wait as held ones and are sealed by the new key once it is listed; reactions, to-do steps and files wait in `dm-anew`; receipts, envelopes, packs, asks and answers of the old device are dropped. What has nothing kept to make it from is counted: "1 message wasn't sent. Send it again if you still want to." on top of Messages. What is sealed only when it leaves (group messages) goes on as it is.
+- Guests' sessions are not asked about.
+- Tests `testWhatWaitedIsSealedByTheNewDevice`, `testAnAccountThatIsNotOpenIsJudgedFromItsStore`, `testAClosedAccountStaysOnTheList`.
+
 ### 19.112 A device removed while it was closed (the lead, 2026-12-26; docs/encrypted.md §16.6)
 
 - An ended session is not let in at the relay any more, so the fresh read of the device list this check wanted never came: the app looked signed in for good, with its messages on the phone.
 - `GET /sessions/removed`, signed by the device's own key, is asked at the start, when the app comes back, every 5 minutes while it runs, and at once when a list that no longer names this device comes in; after no answer, or "removed" without proof, again after 10 s, doubling to 5 minutes. No relay is needed for any of it.
 - Cleared only on `removed: true` with `why: "you"` (the person's own request) AND lists that prove it: those held, the one in the answer (`list`) and what the relay still gives, judged as one chain signed by the belfry for this account, where an earlier list names the device and the newest doesn't (`Enc.removalProof`). A fork at any `n`, or a newer list that can't be read: not cleared. Named with any marker is named.
-- Any other `why`, or none: nothing is cleared. NOT BUILT YET: such a session should CLOSE (signed-out screen, sends nothing, keeps its data for the same account); until then it looks signed in, as before.
+- Any other `why`, or no proof: closed, nothing deleted (19.113).
 - "They're still on your other devices" is said only when the newest list names another device.
-- The answer counts for the account it was asked for, not for one opened meanwhile. An account that is not open on this phone is asked about when it is opened.
+- The answer counts for the account it was asked for, not for one opened meanwhile.
 - Tests `testOnlyANewerSignedListProvesARemoval`, `testARemovedDeviceLearnsItWithoutTheRelay`.
 
 ### 19.106 Connected but not signed in (belfry-android's find; the lead, 2026-12-25)

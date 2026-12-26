@@ -21,6 +21,10 @@ public struct AccountEntry: Codable, Hashable, Sendable, Identifiable {
     /// last read; nil before that. One belfry under two names is one belfry.
     public var names: [String]?
 
+    /// Its session was ended elsewhere (docs/encrypted.md §16.6): what it keeps stays, hidden, until
+    /// the same account signs in again. Nil: it works.
+    public var closed: RemovedDevice.Why?
+
     public init(slot: String, domain: String, pubkey: String?) {
         self.slot = slot; self.domain = domain; self.pubkey = pubkey
     }
@@ -129,6 +133,12 @@ public struct AccountList: Codable, Hashable, Sendable {
         guard let i = accounts.firstIndex(where: { $0.slot == slot }) else { return }
         let l = names.map { $0.lowercased() }.sorted()
         if accounts[i].names != l { accounts[i].names = l }
+    }
+
+    /// SLOT's session ended elsewhere (WHY), or it is signed in again (nil).
+    public mutating func setClosed(_ slot: String, _ why: RemovedDevice.Why?) {
+        guard let i = accounts.firstIndex(where: { $0.slot == slot }) else { return }
+        accounts[i].closed = why
     }
 
     /// Takes SLOT off the list without changing which account is open (a duplicate merged away).

@@ -453,6 +453,12 @@ final class AppModel: ObservableObject {
     var configReadAt = Date.distantPast
     /// Format 3: when the removed check last ran, and what to say after a removal (encrypted/removed-device)
     var encRemovedCheckedAt = Date.distantPast
+    /// When the accounts that are not open were last asked about (§16.6).
+    var othersAskedAt = Date.distantPast
+    /// "Log in" was tapped on the screen of an account signed out elsewhere.
+    @Published var closedLogin = false
+    /// Messages that could not be sealed again after signing in again (encrypted/signed-out-unsent).
+    @Published var lostAnew = 0
     var encRemovedAsking = false
     var encRemovedTask: Task<Void, Never>?
     @Published var removedNotice: String?
@@ -499,7 +505,9 @@ final class AppModel: ObservableObject {
             pendingInvite = nil
         } else if let s = restoreAccounts() {
             open(s)
+            Task { await askOtherAccounts() }
         } else {
+            Task { await askOtherAccounts() }
             pendingCode = nativeFlow.pending
             // a guest link kept from before: the loading screen at once
             if pendingCode == nil, let inv = pendingInvite { openInvite(inv) }
@@ -683,6 +691,11 @@ final class AppModel: ObservableObject {
         // `-holdsends 40`: for 40 seconds from the first thing held, then everything is accepted
         if let i = launchArgs.firstIndex(of: "-holdsends"), i + 1 < launchArgs.count, let n = TimeInterval(launchArgs[i + 1]) { e.localHoldSeconds = n }
         let d = DirectMessages(engine: e)
+        // signed in again on what this account kept here: nothing sealed by the old device key is sent
+        if !s.demo, let key = Data(hex: s.clientSecret), let device = try? Keys.publicKeyHex(secret: key) {
+            if RemovedDevice.renew(db, device: device) { db.set("anew-lost", d.sealAnew()) }
+            lostAnew = db.get("anew-lost", as: Int.self) ?? 0
+        }
         e.onChange = { [weak self] in DispatchQueue.main.async { self?.changed() } }
         e.onCallDone = { [weak self] call, _ in DispatchQueue.main.async { self?.callDone(call) } }
         d.onChange = { [weak self] in DispatchQueue.main.async { self?.changed() } }
@@ -1065,6 +1078,7 @@ final class AppModel: ObservableObject {
         configCheckedAt = .distantPast
         configReadAt = .distantPast
         encRemovedCheckedAt = .distantPast
+        lostAnew = 0
         encRemovedAsking = false
         encRemovedTask?.cancel(); encRemovedTask = nil
         agentNames = [:]
@@ -1612,7 +1626,7 @@ final class AppModel: ObservableObject {
     func wake() {
         engine?.wake()
         // removed while the app slept (§16.6): iOS keeps it for days without a new start
-        Task { await checkEncRemoved(gap: 15) }
+        Task { await checkEncRemoved(gap: 15); await askOtherAccounts() }
         if engine?.online == true {
             dms?.retryHeld()
             dms?.resumeFiles()

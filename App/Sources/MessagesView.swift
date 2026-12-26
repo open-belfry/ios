@@ -43,6 +43,10 @@ struct MessagesView: View {
             filterChips
                 .listRowSeparator(.hidden)
                 .listRowInsets(EdgeInsets(top: 6, leading: 16, bottom: 2, trailing: 16))
+            // signed in again: what could not be sealed anew (encrypted/signed-out-unsent)
+            if model.lostAnew > 0 {
+                LostAnewLine().listRowSeparator(.hidden).listRowInsets(EdgeInsets(top: 8, leading: 16, bottom: 4, trailing: 16))
+            }
             // a device added without a prompt here: said on top until answered (sealed.md 5.2 step 2a)
             if !model.sealed.added.isEmpty {
                 AddedSessionsBubble()

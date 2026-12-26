@@ -49,7 +49,7 @@ struct AccountsSheet: View {
                         if !isOpen { model.switchAccount(a.slot) }
                         if !pushed { dismiss() }
                     } label: {
-                        row(name: a.name.isEmpty ? a.domain : a.name, line: a.placeLine, picture: a.picture, open: isOpen, initial: a.pubkey ?? a.domain,
+                        row(name: a.name.isEmpty ? a.domain : a.name, line: a.closed != nil ? "Signed out" : a.placeLine, picture: a.picture, open: isOpen, initial: a.pubkey ?? a.domain,
                             news: !isOpen && news.contains(a.slot))
                     }
                     .buttonStyle(.plain)

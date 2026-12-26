@@ -1474,48 +1474,19 @@ public final class EncEngine: @unchecked Sendable {
         }
     }
 
-    /// What the belfry and its signed lists say about this device (§16.6).
-    public enum Removal: Equatable, Sendable {
-        case no
-        /// no answer, or one that says nothing: asked again later
-        case unknown
-        /// "removed" by the person, without a list that proves it (the next one may be on its way): asked again soon
-        case unproved
-        /// the session ended, but not by the person's own request (`why` is not "you"): nothing is
-        /// cleared, nobody else may destroy what a person keeps
-        case ended
-        /// OTHERS: the newest list names another device of the account
-        case removed(at: Int, by: String?, others: Bool)
-    }
-
     /// Do the lists held here already say that this device was taken off?
-    public func droppedByLists() -> Bool { removalProof() != nil }
-    private func removalProof(_ more: [NostrEvent] = []) -> Enc.DeviceList? {
-        guard let b = belfry else { return nil }
-        return Enc.removalProof(engine.snapshot().filter { $0.kind == Enc.list } + more, belfry: b, account: me, device: devicePub)
+    public func droppedByLists() -> Bool {
+        guard let b = belfry else { return false }
+        return Enc.removalProof(heldLists, belfry: b, account: me, device: devicePub) != nil
     }
+    private var heldLists: [NostrEvent] { engine.snapshot().filter { $0.kind == Enc.list } }
 
-    /// §16.6: removed by another device? GET /sessions/removed signed by this device's own key (an
-    /// ended session can sign nothing else, and reads nothing on the relay any more). Cleared only on
-    /// the belfry's word that the person did it (`why`: "you") AND lists that prove it: held here, in
-    /// the answer, or still readable.
-    public func checkRemoved(_ http: URLSession = .shared) async -> Removal {
-        let url = engine.config.apiBase + "/sessions/removed"
-        guard let auth = try? Enc.signWith(device, kind: 27235, createdAt: Int(Date().timeIntervalSince1970), tags: [["u", url], ["method", "GET"]], content: ""),
-              let u = URL(string: url) else { return .unknown }
-        var req = URLRequest(url: u, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 15)
-        req.setValue("Nostr " + Data(auth.json.utf8).base64EncodedString(), forHTTPHeaderField: "Authorization")
-        guard let (data, resp) = try? await http.data(for: req), (resp as? HTTPURLResponse)?.statusCode == 200,
-              let d = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any], let said = d["removed"] as? Bool else { return .unknown }
-        guard said else { return .no }
-        guard d["why"] as? String == "you" else { return .ended }
-        let given = (d["list"] as? [String: Any]).flatMap { try? JSONSerialization.data(withJSONObject: $0) }.flatMap { try? JSONDecoder().decode(NostrEvent.self, from: $0) }
-        let more = given.map { [$0] } ?? []
-        var proof = removalProof(more)
-        if proof == nil, await readLists([me], timeout: 5) { proof = removalProof(more) }
-        guard let proof else { return .unproved }
-        let at = (d["at"] as? NSNumber)?.intValue ?? (d["at"] as? String).flatMap { ISO8601DateFormatter().date(from: $0) }.map { Int($0.timeIntervalSince1970) } ?? 0
-        let by = (d["by_name"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-        return .removed(at: at, by: by.isEmpty ? nil : String(by.prefix(80)), others: !proof.devices.isEmpty)
+    /// §16.6: was this device removed? Cleared only on the belfry's word that the person did it AND
+    /// lists that prove it: held here, in the answer, or still readable.
+    public func checkRemoved(_ http: URLSession = .shared) async -> RemovedDevice.Verdict {
+        let a = await RemovedDevice.ask(apiBase: engine.config.apiBase, device: device, http)
+        let said = RemovedDevice.judge(a, lists: heldLists, belfry: belfry, account: me, device: devicePub)
+        guard case .closed(.you, _) = said, await readLists([me], timeout: 5) else { return said }
+        return RemovedDevice.judge(a, lists: heldLists, belfry: belfry, account: me, device: devicePub)
     }
 }

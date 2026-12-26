@@ -12,6 +12,8 @@ struct SignInView: View {
     var domainHint: String?
     /// "Add an account" (SPEC 19.24): over the app, with Cancel; the open account stays meanwhile.
     var onCancel: (() -> Void)? = nil
+    /// An account signed out elsewhere logs in again: its community's name, for the title.
+    var community: String? = nil
     /// The screens pushed from "Find your community" (kept while a code is typed).
     @State private var path: [NoLinkStep] = []
 
@@ -31,7 +33,7 @@ struct SignInView: View {
                 } else if finds {
                     FindScreen(path: $path)
                 } else {
-                    AddressScreen(domainHint: domainHint, adding: onCancel != nil)
+                    AddressScreen(domainHint: domainHint, adding: onCancel != nil, again: community)
                 }
             }
             .navigationDestination(for: NoLinkStep.self) { step in
@@ -119,6 +121,8 @@ struct AddressScreen: View {
     var adding = false
     /// "Log in" from a belfry's Welcome: its name on top; a bare name gets its address.
     var community: BelfryConfig? = nil
+    /// Logging in again to an account signed out elsewhere (its community's name).
+    var again: String? = nil
     @AppStorage("last-address") private var address = ""
     @State private var auth = WebAuth()
     @State private var error: String?
@@ -134,9 +138,9 @@ struct AddressScreen: View {
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 8) {
                 // ONB-91 (Xavier's words): the start screen, Add an account, or a belfry's own Log in
-                Text(community.map { "Log in to \($0.name)" } ?? (adding ? "Add an account" : "Open Belfry"))
+                Text((community?.name ?? again).map { $0.isEmpty ? "Log in" : "Log in to \($0)" } ?? (adding ? "Add an account" : "Open Belfry"))
                     .font(.largeTitle.bold())
-                if community != nil {
+                if community != nil || again != nil {
                     Text("Type your address in your community. A 6-digit code goes to your e-mail; no password.")
                         .foregroundStyle(.secondary)
                 } else if adding {

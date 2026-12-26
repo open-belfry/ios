@@ -571,16 +571,16 @@ final class EncEngineTests: XCTestCase {
         XCTAssertTrue(asked.authorization.hasPrefix("Nostr "))
         try answer(["removed": true, "why": "you", "at": 1_800_000_000])
         said = await d1.checkRemoved(http)
-        XCTAssertEqual(said, .unproved, "the answer alone clears nothing")
+        XCTAssertEqual(said, .closed(why: .you, at: 1_800_000_000), "the answer alone clears nothing")
         try answer(["removed": true, "why": "you", "at": 1_800_000_000, "list": l2])
         said = await d1.checkRemoved(http)
-        XCTAssertEqual(said, .unproved, "a list that names it")
+        XCTAssertEqual(said, .closed(why: .you, at: 1_800_000_000), "a list that names it")
         for why in ["app_off", "belfry", nil] as [String?] {
             var o: [String: Any] = ["removed": true, "at": 1_800_000_000, "list": l3]
             o["why"] = why
             try answer(o)
             said = await d1.checkRemoved(http)
-            XCTAssertEqual(said, .ended, "not the person's own request (\(why ?? "not said")): nothing is cleared")
+            XCTAssertEqual(said, .closed(why: why == "app_off" ? .appOff : .belfry, at: 1_800_000_000), "not the person's own request (\(why ?? "not said")): nothing is cleared")
         }
         try answer(["removed": false, "list": l3])
         said = await d1.checkRemoved(http)
@@ -600,7 +600,86 @@ final class EncEngineTests: XCTestCase {
         let (_, d2) = try samOn("d2", lists: ["L1", "L2", "L3"])
         try answer(["removed": true, "why": "you", "at": 5, "list": l3])
         said = await d2.checkRemoved(http)
-        XCTAssertEqual(said, .unproved)
+        XCTAssertEqual(said, .closed(why: .you, at: 5))
         StubBelfry.reset()
+    }
+
+    /// Signed in again with a new device key (d3) on the store d2 left: nothing d2 sealed is sent.
+    func testWhatWaitedIsSealedByTheNewDevice() async throws {
+        let (old, d2) = try samOn("d2", lists: ["L1", "L2", "L3", "LC1"])
+        let db = old.db, sam = K["sam"]!, lina = K["lina"]!
+        old.localHold = true // nothing leaves
+        XCTAssertFalse(RemovedDevice.renew(db, device: d2.devicePub), "a store of an earlier version is only marked")
+        db.set("enc-first-n", 2); db.set("session-device", "iPhone")
+        func rumor(_ kind: Int, _ text: String) -> NostrEvent {
+            Enc.withId(NostrEvent(pubkey: sam, createdAt: Int.now, kind: kind, tags: [["p", lina]], content: text))
+        }
+        func row(_ r: NostrEvent) -> Dm { var d = Dm(rid: r.id, conv: "n:" + lina, from: sam, mine: true, at: r.createdAt, kind: 14, text: r.content); d.pending = true; return d }
+        let message = rumor(14, "Bread on Saturday?"), reaction = rumor(7, "👍"), bare = rumor(14, "Nothing kept of this")
+        var kept = row(message); kept.rumor = Sealed.json(message)
+        db.set("dm-items", [kept, row(bare)])
+        db.set("dm-queued", [reaction.id: Sealed.json(reaction)])
+        for r in [message, reaction, bare] {
+            let made = try await d2.encrypt(r, people: [lina])
+            for e in try XCTUnwrap(made).events { old.enqueueSigned(e, target: .main, dm: r.id) }
+        }
+        let note = old.enqueue(Draft(.groups, kind: 9, content: "In a group", tags: [["h", "g1"]]))
+
+        let e = SyncEngine(config: old.config, db: db, signer: try LocalSigner(secret: sk("sam")), localOnly: true, attachmentsDir: URL(fileURLWithPath: NSTemporaryDirectory()))
+        e.localHold = true
+        let d = DirectMessages(engine: e)
+        XCTAssertTrue(RemovedDevice.renew(db, device: Enc.pub(sk("d3"))))
+        XCTAssertFalse(RemovedDevice.renew(db, device: Enc.pub(sk("d3"))), "once")
+        XCTAssertNil(db.get("enc-first-n", as: Int.self))
+        XCTAssertNil(db.get("session-device", as: String.self), "the new session is named again")
+        XCTAssertEqual(d.sealAnew(), 1, "the one of which nothing was kept")
+        XCTAssertEqual(e.outboxItems().map(\.localId), [note], "nothing sealed by the old key is left; what is sealed when it goes stays")
+        XCTAssertEqual(d.item(message.id)?.failed, DirectMessages.sealAgain)
+        XCTAssertTrue(d.item(message.id).map(d.heldByEncryption) == true, "held: tried again like any held message")
+        XCTAssertEqual(d.item(bare.id)?.failed, DirectMessages.noCopy)
+        XCTAssertEqual(d.waitingAnew, [reaction.id])
+        XCTAssertEqual(DirectMessages(engine: e).waitingAnew, [reaction.id], "kept over a start")
+
+        // on the list (L5 names d3): the same message, with a new key made by d3, opens at Lina's
+        _ = e.add([try list("L4"), try list("L5")], verify: false)
+        let d3 = EncEngine(engine: e, deviceSecret: sk("d3"))
+        d3.assumeRead = true
+        let again = try await d3.encrypt(message, people: [lina])
+        let out = try XCTUnwrap(again)
+        let env = try XCTUnwrap(out.events.first { $0.kind == Enc.key && $0.hasTag("p", lina) })
+        let k = try XCTUnwrap(try Enc.openPeopleEnvelope(device: sk("c1"), env)).rumor
+        XCTAssertEqual(k.pubkey, Enc.pub(sk("d3")), "never a key the old device made")
+        XCTAssertEqual(try Enc.openPeopleMessage(k: k.content, try XCTUnwrap(out.events.first { $0.kind == Enc.msg && $0.hasTag("p", lina) })).rumor.id, message.id)
+    }
+
+    /// An account that is not open: judged from its store alone.
+    func testAnAccountThatIsNotOpenIsJudgedFromItsStore() throws {
+        let db = try Database.memory()
+        _ = db.add([try list("L1"), try list("L2"), try list("LC1")])
+        let lists = db.events(kind: Enc.list), b = v.str("belfry"), d1 = Enc.pub(sk("d1"))
+        XCTAssertEqual(lists.count, 3)
+        func said(_ o: [String: Any]) throws -> RemovedDevice.Verdict {
+            RemovedDevice.judge(RemovedDevice.read(try JSONSerialization.data(withJSONObject: o)), lists: lists, belfry: b, account: K["sam"]!, device: d1)
+        }
+        let l3 = v.dict("lists").dict("valid").dict("L3").dict("event")
+        XCTAssertEqual(try said(["removed": true, "why": "you", "at": 7, "list": l3]), .removed(at: 7, by: nil, others: true))
+        XCTAssertEqual(try said(["removed": true, "why": "app_off", "at": 7, "list": l3]), .closed(why: .appOff, at: 7))
+        XCTAssertEqual(try said(["removed": true, "why": "you", "at": 7]), .closed(why: .you, at: 7))
+        XCTAssertEqual(try said(["removed": false]), .no)
+        XCTAssertEqual(try said(["error": "signer"]), .unknown)
+        // never listed: closed, not cleared
+        XCTAssertEqual(RemovedDevice.judge(RemovedDevice.read(try JSONSerialization.data(withJSONObject: ["removed": true, "why": "you", "list": l3])),
+                                           lists: [], belfry: b, account: K["sam"]!, device: d1), .closed(why: .you, at: 0))
+    }
+
+    func testAClosedAccountStaysOnTheList() throws {
+        var l = AccountList.migrated(existing: ("example.org", K["sam"]))
+        l.setClosed("", .belfry)
+        let back = try JSONDecoder().decode(AccountList.self, from: JSONEncoder().encode(l))
+        XCTAssertEqual(back.open?.closed, .belfry)
+        XCTAssertEqual(l.adopt(domain: "example.org", pubkey: K["sam"]).slot, "", "the same account finds its place")
+        XCTAssertTrue(l.adopt(domain: "example.org", pubkey: K["lina"]).isNew, "another person never opens it")
+        let older = #"{"accounts":[{"slot":"","domain":"example.org","name":"","address":"","community":"","picture":"","guest":false}],"current":"","nextSlot":2}"#
+        XCTAssertNil(try JSONDecoder().decode(AccountList.self, from: Data(older.utf8)).open?.closed)
     }
 }

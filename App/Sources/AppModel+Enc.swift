@@ -61,8 +61,8 @@ extension AppModel {
     }
 
     /// Asks at the start and every 5 minutes while the app runs, without the relay: an ended session
-    /// is not let in there, so nothing from it would ever start the question. Sooner after no answer,
-    /// or one that is not proved yet: 10 s, doubling.
+    /// is not let in there, so nothing from it would ever start the question. Sooner after no answer:
+    /// 10 s, doubling.
     func watchRemoved(_ enc: EncEngine) {
         encRemovedTask?.cancel()
         encRemovedAsking = false
@@ -72,7 +72,7 @@ extension AppModel {
                 guard let self, let enc, self.encEngine === enc else { return }
                 let next: Double
                 switch await self.checkEncRemoved(gap: 0) {
-                case .unknown, .unproved: next = wait; wait = min(300, wait * 2)
+                case .unknown: next = wait; wait = min(300, wait * 2)
                 default: next = 300; wait = 10
                 }
                 try? await Task.sleep(nanoseconds: UInt64(next * 1_000_000_000))
@@ -81,10 +81,11 @@ extension AppModel {
     }
 
     /// §16.6: removed by another of my devices: signed out here (its messages deleted with the
-    /// account's database), and said once on the sign-in screen (encrypted/removed-device).
+    /// account's database), and said once (encrypted/removed-device). Ended in any other way, or
+    /// without a proof: closed, everything kept (ClosedScreen).
     /// GAP: not when it was asked less than so many seconds ago.
     @discardableResult
-    func checkEncRemoved(gap: TimeInterval) async -> EncEngine.Removal {
+    func checkEncRemoved(gap: TimeInterval) async -> RemovedDevice.Verdict {
         guard let enc = encEngine, !encRemovedAsking, Date().timeIntervalSince(encRemovedCheckedAt) >= gap else { return .unknown }
         encRemovedCheckedAt = Date()
         encRemovedAsking = true
@@ -92,13 +93,13 @@ extension AppModel {
         // another account was opened meanwhile: the answer is not about that one
         guard encEngine === enc else { return .unknown }
         encRemovedAsking = false
-        guard case .removed(let at, let name, let others) = said else { return said }
-        let by = name.map { "\($0) removed it" } ?? "Another of your devices removed it"
-        let when = at > 0 ? " " + (Calendar.current.isDateInToday(Date(timeIntervalSince1970: TimeInterval(at))) ? "today at " + Format.time(at) : "on " + Format.day(at)) : ""
-        removedNotice = "\(by)\(when). Your messages were deleted from this device."
-            + (others ? " They're still on your other devices.\n\nIf that was a mistake, sign in again. Your other devices will be asked to share earlier messages."
-                : "\n\nIf that was a mistake, sign in again.")
-        signOut()
+        switch said {
+        case .no, .unknown: break
+        case .removed(let at, let name, let others):
+            removedNotice = AppModel.removedText(at: at, by: name, others: others)
+            signOut()
+        case .closed(let why, _): closeAccount(Keychain.slot, why)
+        }
         return said
     }
 

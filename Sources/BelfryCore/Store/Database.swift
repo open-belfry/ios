@@ -105,6 +105,15 @@ public final class Database: @unchecked Sendable {
         return out
     }
 
+    public func events(kind: Int) -> [NostrEvent] {
+        var out = [NostrEvent]()
+        let decoder = JSONDecoder()
+        run("SELECT json FROM events WHERE kind = ?", [kind]) { s in
+            if let data = Database.utf8Data(s, 0), let e = try? decoder.decode(NostrEvent.self, from: data) { out.append(e) }
+        }
+        return out
+    }
+
     // ---- outbox ---------------------------------------------------------------------------------
 
     public func putOutbox(_ item: OutboxItem) {

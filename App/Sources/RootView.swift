@@ -341,9 +341,6 @@ struct RootView: View {
         .onChange(of: model.openProfile) { _, v in if v != nil { hideKeyboard() } }
         .onChange(of: model.openEvent) { _, v in if v != nil { hideKeyboard() } }
         .onChange(of: model.joinAsked) { _, v in if v { hideKeyboard() } }
-        .alert("This device was removed", isPresented: Binding(get: { model.removedNotice != nil }, set: { if !$0 { model.removedNotice = nil } })) {
-            Button("OK", role: .cancel) {}
-        } message: { Text(model.removedNotice ?? "") }
         .alert(model.website ?? "", isPresented: Binding(get: { model.website != nil }, set: { if !$0 { model.website = nil } })) {
             Button("OK") { model.website = nil }
         }

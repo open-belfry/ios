@@ -203,6 +203,7 @@ public final class DirectMessages: @unchecked Sendable {
         waitingReactions = db.get("dm-waiting-reactions", as: [String: Waiting].self) ?? [:]
         waitingReceipts = db.get("dm-waiting-receipts", as: [String: Waiting].self) ?? [:]
         channelMail = db.get("dm-channel-mail", as: [String: String].self) ?? [:]
+        anew = db.get("dm-anew", as: [String: String].self) ?? [:]
         refileOutside()
         adoptOrphans()
         // from the first moment: every queued wrap is looked at before it leaves
@@ -1561,6 +1562,7 @@ public final class DirectMessages: @unchecked Sendable {
     /// since its last try; the backoff stays the fallback. Only WHEN changes: `retry` sends it
     /// through `deliver` with every check of the first send.
     public func retryHeld() {
+        sendAnew()
         let stamp = enc?.changeStamp()
         lock.lock()
         let now = Date()
@@ -1573,6 +1575,60 @@ public final class DirectMessages: @unchecked Sendable {
         for d in held { heldTries[d.rid] = (now, (heldTries[d.rid]?.n ?? -1) + 1) }
         lock.unlock()
         for d in held where heldByEncryption(d) { retry(d) }
+    }
+
+    // ---- signed in again with a new device key (docs/encrypted.md §16.6; SPEC 19.113) ----------------
+
+    public static let sealAgain = "Not sent yet: you signed in again. It goes as soon as this phone is ready."
+    /// Reactions, to-do steps and files waiting to be sealed by the new key, by rumor id (kv `dm-anew`).
+    private var anew = [String: String]()
+    private var anewRunning = false
+
+    /// What waited was sealed by a device key that is gone (`RemovedDevice.renew`): those events are
+    /// thrown away, never sent. A message is held as one that couldn't be encrypted (`retryHeld` seals
+    /// it with the new key); a reaction, a to-do step or a file waits in `anew`. Returns how many had
+    /// nothing here to make them again from. Before the engine starts.
+    public func sealAnew() -> Int {
+        let old = engine.outboxItems().filter { RemovedDevice.byDevice($0, account: me) }
+        let rids = Set(old.compactMap(\.dm))
+        for o in old { engine.cancel(o.localId) }
+        var lost = 0
+        lock.lock()
+        for rid in rids {
+            let json = queued[rid].map(Sealed.json) ?? items[rid]?.rumor
+            if let d = items[rid], d.kind == 14 || d.kind == 1301 {
+                items[rid]?.pending = false
+                items[rid]?.failed = json == nil ? DirectMessages.noCopy : DirectMessages.sealAgain
+                if d.rumor == nil { items[rid]?.rumor = json }
+                if json == nil { lost += 1 }
+            } else if let json { anew[rid] = json } else { lost += 1 }
+        }
+        let list = anew
+        lock.unlock()
+        db.set("dm-anew", list)
+        save()
+        return lost
+    }
+    var waitingAnew: Set<String> { lock.withLock { Set(anew.keys) } }
+
+    /// Each as at its first send, with every check; what can't go yet waits for the next change.
+    private func sendAnew() {
+        lock.lock()
+        guard !anew.isEmpty, !anewRunning else { lock.unlock(); return }
+        anewRunning = true
+        let list = anew.compactMap { NostrEvent.from(json: $0.value) }.sorted { $0.createdAt < $1.createdAt }
+        lock.unlock()
+        Task {
+            for r in list {
+                let others = Array(Set(r.tags.filter { $0.count > 1 && $0[0] == "p" }.map { $0[1] })).filter { $0 != me && isHex64($0) }.sorted()
+                let conv = item(r.id)?.conv ?? MailThreads.nostrConv(author: me, pTags: others.isEmpty ? [me] : others, me: me)
+                let silent: ((String) -> Bool)? = PersonalTodos.kinds.contains(r.kind) ? { p in ConvTodos.silentCopy(r, recipient: p) } : nil
+                do { try await deliver(r, to: others, conv: conv, silentFor: silent) } catch { continue }
+                let left = lock.withLock { () -> [String: String] in anew[r.id] = nil; return anew }
+                db.set("dm-anew", left)
+            }
+            lock.withLock { anewRunning = false }
+        }
     }
 
     /// Delete on a message that was never sent: gone from this device.
