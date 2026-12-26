@@ -676,6 +676,20 @@ final class EncEngineTests: XCTestCase {
             for e in try XCTUnwrap(made).events { old.enqueueSigned(e, target: .main, dm: r.id) }
             old.put(OutboxItem(localId: "local-" + name, target: .groups, kind: 9, content: name, tags: [["h", "g1"]], createdAt: now - age))
         }
+        // a to-do step and a reaction in the conversation, an answer to an event and a reaction in a group
+        for (name, kind, age) in [("step", 2101, 3 * 86400), ("fresh step", 2101, 3600), ("reaction", 7, 3 * 86400)] {
+            let r = Enc.withId(NostrEvent(pubkey: sam, createdAt: now - age, kind: kind, tags: [["p", lina]], content: name))
+            ids[name] = r.id
+            let made = try await d2.encrypt(r, people: [lina])
+            for e in try XCTUnwrap(made).events { old.enqueueSigned(e, target: .main, dm: r.id) }
+        }
+        db.set("dm-queued", Dictionary(uniqueKeysWithValues: try [("step", 2101, 3 * 86400), ("fresh step", 2101, 3600), ("reaction", 7, 3 * 86400)].map { name, kind, age in
+            let r = Enc.withId(NostrEvent(pubkey: sam, createdAt: now - age, kind: kind, tags: [["p", lina]], content: name))
+            return (r.id, Sealed.json(r))
+        }))
+        for (name, kind, age) in [("answer", 31925, 3 * 86400), ("fresh answer", 31925, 3600), ("group reaction", 7, 3 * 86400)] {
+            old.put(OutboxItem(localId: "local-" + name, target: .groups, kind: kind, content: "", tags: [["h", "g1"]], createdAt: now - age))
+        }
         // out to Lina long ago, only this account's own copy was left
         var sent = Dm(rid: String(repeating: "c", count: 64), conv: "n:" + lina, from: sam, mine: true, at: now - 5 * 86400, kind: 14, text: "sent")
         sent.pending = false
@@ -695,7 +709,9 @@ final class EncEngineTests: XCTestCase {
         XCTAssertNil(d.item(sent.rid)?.failed, "what the others have is not marked")
         XCTAssertEqual(e.pending("local-new")?.status, .queued)
         XCTAssertEqual(e.pending("local-old")?.status, .failed)
-        XCTAssertEqual(e.outboxItems().count, 2, "nothing the old key sealed")
+        XCTAssertEqual(Set(e.outboxItems().map(\.localId)), ["local-new", "local-old", "local-fresh answer", "local-group reaction"],
+                       "nothing the old key sealed, and no answer that could beat a newer one")
+        XCTAssertEqual(d.waitingAnew, [ids["fresh step"]!, ids["reaction"]!], "an old step is dropped, a reaction goes")
         d.retryHeld()
         XCTAssertEqual(d.item(ids["old"]!)?.failed, DirectMessages.tooOld, "never by itself")
         d.retry(try XCTUnwrap(d.item(ids["old"]!)))

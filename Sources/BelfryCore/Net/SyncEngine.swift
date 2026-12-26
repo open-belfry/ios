@@ -563,6 +563,9 @@ public final class SyncEngine: @unchecked Sendable {
     /// Removes a queued item that has not gone out (a reaction taken back before it was sent).
     public func cancel(_ localId: String) { log.cancelled(localId); drop(localId) }
 
+    /// Takes ITEM out without sending it, with a record in the log.
+    func dropWithRecord(_ item: OutboxItem, reason: String) { log.dropped(item, reason: reason); drop(item.localId) }
+
     public func flushSoon() { Task { await self.flush() } }
 
     /// "Not sent yet · Retry": every socket asked now, the backoff forgotten, a fresh 30 s, a pass at once.

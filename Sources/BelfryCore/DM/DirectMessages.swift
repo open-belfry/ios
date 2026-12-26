@@ -1587,11 +1587,17 @@ public final class DirectMessages: @unchecked Sendable {
     public static let tooOld = "Not sent: it was written more than a day before you signed in again. Try again sends it."
     /// Only what was written less than this before goes by itself (the lead, 2026-12-26).
     static let anewWithin = 86400
+    /// What a late send can't harm: reactions and deletions, and things made (a to-do, a comment, a poll,
+    /// a group). Everything else but messages sets something to a state (a to-do step, an event answer, a
+    /// vote, settings): sent late it would beat what others did meanwhile.
+    static let mayGoLate: Set<Int> = [5, 7, 1068, 2100, 2103, 9007]
+    static let staleState = "older than a day when you signed in again: it could undo what others did meanwhile"
 
     /// Signed in again (`RemovedDevice.renew`), before the engine starts. What the old device key sealed is
     /// thrown away, never sent. A message written less than a day ago goes by itself: held as one that
     /// couldn't be encrypted (`retryHeld` seals it with the new key), a reaction, a to-do step or a file in
-    /// `anew`. An older message is not sent: it stays where it was written with Try again, in a group too.
+    /// `anew`. An older message is not sent: it stays where it was written with Try again, in a group too;
+    /// an older step, answer or setting is dropped with a record in the log, and not counted.
     /// LOST: messages that don't go by themselves, or have nothing here to make them again from. LATE:
     /// messages that go now.
     public func sealAnew(now: Int = .now) -> (lost: Int, late: Int) {
@@ -1627,11 +1633,24 @@ public final class DirectMessages: @unchecked Sendable {
                 items[rid]?.pending = false
             }
         }
-        // reactions and to-do steps: no messages of their own, they go
-        for rid in rids where items[rid] == nil { if let r = queued[rid] { anew[rid] = Sealed.json(r) } }
+        // reactions and to-do steps: no messages of their own
+        var stale = Set<String>()
+        for rid in Set(jobs.compactMap(\.dm)) where items[rid] == nil {
+            guard let r = queued[rid] ?? wraps[rid].flatMap(NostrEvent.from(json:)) else { continue }
+            if now - r.createdAt >= DirectMessages.anewWithin, !DirectMessages.mayGoLate.contains(r.kind) { stale.insert(rid) }
+            else if rids.contains(rid) { anew[rid] = Sealed.json(r) }
+        }
         let list = anew
         lock.unlock()
+        for rid in stale {
+            let all = jobs.filter { $0.dm == rid }
+            if let first = all.first { engine.dropWithRecord(first, reason: DirectMessages.staleState) }
+            gone += all.dropFirst().map(\.localId)
+            gone.removeAll { $0 == all.first?.localId }
+        }
         for id in Set(gone) { engine.cancel(id) }
+        for o in jobs where o.dm == nil && o.http == nil && o.signed == nil && now - o.createdAt >= DirectMessages.anewWithin
+            && ![9, 1111].contains(o.kind) && !DirectMessages.mayGoLate.contains(o.kind) { engine.dropWithRecord(o, reason: DirectMessages.staleState) }
         for var o in jobs where o.dm == nil && o.target == .groups && [9, 1111].contains(o.kind) && o.status == .queued && now - o.createdAt >= DirectMessages.anewWithin {
             o.status = .failed
             o.error = DirectMessages.tooOld
