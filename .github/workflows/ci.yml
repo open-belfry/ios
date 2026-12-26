@@ -19,7 +19,7 @@ on:
         description: On the branch panes only - "yes" uploads this build to TestFlight (internal group; ask the lead before)
         default: ''
       stores:
-        description: Say "yes" to check that main and this branch can read what the other one stored (scripts/store-check.sh)
+        description: Say "yes" to check that main and this branch read what the other one stored, several accounts, and the start times; or "places" for all but the start times
         default: ''
 
 # Concurrency is per job (below), not for the whole run: a newer push stops the older run's tests,
@@ -191,9 +191,9 @@ jobs:
   stores:
     name: Stores (main and this branch, both ways)
     needs: [plan]
-    if: github.event_name == 'workflow_dispatch' && inputs.stores == 'yes'
+    if: github.event_name == 'workflow_dispatch' && inputs.stores != ''
     runs-on: xcode-27
-    timeout-minutes: 60
+    timeout-minutes: 100
     steps:
       - uses: actions/checkout@v4
         with:
@@ -239,9 +239,14 @@ jobs:
                 | tee xcodebuild.log | grep -E "error:|BUILD (SUCCEEDED|FAILED)" )
           done
       - name: Old, new, old, new
+        env:
+          STARTS: ${{ inputs.stores == 'yes' && 'yes' || 'no' }}
         run: |
+          set -euo pipefail
           brew install tesseract   # reads the words on a picture; Vision has no model on this machine
           scripts/store-check.sh ../main-app/build/Build/Products/Release-iphonesimulator/Belfry.app \
+            build/Build/Products/Release-iphonesimulator/Belfry.app stores
+          scripts/places-check.sh ../main-app/build/Build/Products/Release-iphonesimulator/Belfry.app \
             build/Build/Products/Release-iphonesimulator/Belfry.app stores
       - uses: actions/upload-artifact@v4
         if: always()

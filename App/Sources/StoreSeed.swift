@@ -1,6 +1,7 @@
 import BelfryCore
 import Combine
 import Foundation
+import UIKit
 
 // scripts/store-check.sh only (simulator builds): is what one version keeps on the phone still
 // there in the other one, both ways? `-store seed`: an account that is not the demo, with channels,
@@ -18,6 +19,10 @@ enum StoreSeed {
         let args = ProcessInfo.processInfo.arguments
         guard let i = args.firstIndex(of: "-store"), i + 1 < args.count else { return }
         let what = args[i + 1]
+        if ["two", "report", "files", "swap"].contains(what) {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 2) { Task { @MainActor in await places(model, what) } }
+            return
+        }
         if args.contains("-profile") {
             // everything is loaded now: the script's profiler takes hold here, then the start goes on
             write(["at": Date().timeIntervalSince1970], "started")
@@ -38,6 +43,111 @@ enum StoreSeed {
     }
 
     #if targetEnvironment(simulator)
+    // Several accounts on one phone (scripts/places-check.sh; SPEC 19.111). `-store two`: persons 1 and 2
+    // with a waiting photo, a private file waiting, one received, an e-mail kept, a recording, a draft and
+    // settings each, and person 3 with the same, signed out again by this version. `report`: opens
+    // each account and says what it finds, and what lies on the phone; `files`: the same without opening
+    // another account. `swap`: signs person 1 out, and person 4 signs in in the freed place.
+    @MainActor private static func places(_ model: AppModel, _ what: String) async {
+        func pause(_ s: Double) async { try? await Task.sleep(nanoseconds: UInt64(s * 1_000_000_000)) }
+        if what == "two" {
+            for n in 1...3 { enter(model, n); await pause(1); await belongings(model, n); await pause(1) }
+            model.signOut()
+            await pause(1)
+            model.switchAccount("")
+            await pause(1)
+        }
+        if what == "swap" {
+            model.signOut()
+            await pause(1)
+            enter(model, 4)
+            await pause(1)
+        }
+        var found = [String: Any]()
+        for e in model.accounts.accounts where what != "files" || e.slot == Keychain.slot {
+            if e.slot != Keychain.slot { model.switchAccount(e.slot) }
+            await pause(2.5)
+            found[e.slot.isEmpty ? "first" : e.slot] = one(model)
+        }
+        if what != "files", Keychain.slot != "", model.accounts.entry("") != nil { model.switchAccount(""); await pause(1) }
+        model.tab = .town
+        await pause(3)
+        let support = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+        func under(_ prefix: String) -> [String] {
+            ((try? FileManager.default.subpathsOfDirectory(atPath: support.path)) ?? []).filter { p in
+                var dir: ObjCBool = false
+                return p.hasPrefix(prefix) && FileManager.default.fileExists(atPath: support.appendingPathComponent(p).path, isDirectory: &dir) && !dir.boolValue
+            }.sorted()
+        }
+        let ud = UserDefaults.standard
+        var names = [String: Any]()
+        for n in 1...4 { names["\(n)"] = ud.stringArray(forKey: "store-names-\(n)") ?? [] }
+        write(["accounts": found, "names": names, "files": under("attachments/"), "recordings": under("recordings"), "databases": under("belfry-").filter { $0.hasSuffix(".sqlite") },
+               "keys": ud.dictionaryRepresentation().keys.filter { $0.hasPrefix("belfry-") || $0.hasPrefix("invited-") }.sorted()], "report")
+    }
+
+    @MainActor private static func enter(_ model: AppModel, _ n: Int) {
+        guard let me = try? LocalSigner(secret: n == 1 ? Demo.meSecret : secret("person-\(n)")) else { return }
+        let s = StoredSession(domain: "store-check.invalid", bunkerURL: "bunker://\(relay)?relay=wss://relay.store-check.invalid",
+                              clientSecret: secret("device-of-\(n)").hex, pubkey: me.pubkey)
+        guard model.store(s) else { return }
+        var cfg = BelfryConfig.defaults(domain: s.domain)
+        cfg.name = "Store check"
+        model.open(s, config: cfg)
+        let t = Int(Date().timeIntervalSince1970) - 3600
+        func ev(_ k: Int, _ pk: String, _ kind: Int, _ tags: [Tag], _ c: String = "") -> NostrEvent {
+            NostrEvent(id: String(format: "%064x", 880_000 + n * 100 + k), pubkey: pk, createdAt: t + k, kind: kind, tags: tags, content: c)
+        }
+        _ = model.engine?.add([ev(1, relay, 39000, [["d", "general"], ["name", "general"]]), ev(2, relay, 39002, [["d", "general"], ["p", me.pubkey], ["p", ben]]),
+                               ev(3, relay, 39000, [["d", "garden"], ["name", "Garden"]]), ev(4, relay, 39002, [["d", "garden"], ["p", me.pubkey], ["p", ben]]),
+                               ev(5, ben, 9, [["h", "general"]], "Kept by person \(n)")], verify: false)
+    }
+
+    private static var attachments: URL { FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent("attachments") }
+
+    @MainActor private static func belongings(_ model: AppModel, _ n: Int) async {
+        var names = [String]()
+        let photo = UIGraphicsImageRenderer(size: CGSize(width: 40, height: 40)).jpegData(withCompressionQuality: 0.9) { c in
+            UIColor(hue: CGFloat(n) / 5, saturation: 1, brightness: 1, alpha: 1).setFill()
+            c.fill(CGRect(x: 0, y: 0, width: 40, height: 40))
+        }
+        if let a = model.saveAttachment(photo, name: "photo-\(n).jpg", mime: "image/jpeg", width: 40, height: 40) {
+            model.post("Waiting photo of person \(n)", in: "general", attachments: [a])
+            names.append("attachments/" + a.file)
+        }
+        let file = Data("A private file of person \(n)".utf8)
+        try? await model.dms?.sendFiles([OutgoingFile(data: file, mime: "text/plain", name: "file-\(n).txt")], in: "n:" + Enc.pub(secret("lina")))
+        names.append("attachments/dm/" + Crypto.sha256(file).hex)
+        // one received and opened, and an e-mail kept: the database speaks of them by their ids
+        let got = Data("Received by person \(n)".utf8), mail = Crypto.sha256(Data("An e-mail of person \(n)".utf8)).hex
+        for (dir, name, data) in [("dm", Crypto.sha256(got).hex, got), ("mail", mail + ".eml", Data("Subject: \(n)".utf8))] {
+            let d = attachments.appendingPathComponent(dir)
+            try? FileManager.default.createDirectory(at: d, withIntermediateDirectories: true)
+            try? data.write(to: d.appendingPathComponent(name))
+            names.append("attachments/\(dir)/\(name)")
+        }
+        model.engine?.db.set("store-check-kept", [Crypto.sha256(got).hex, mail])
+        let rec = attachments.deletingLastPathComponent().appendingPathComponent("recordings")
+        try? FileManager.default.createDirectory(at: rec, withIntermediateDirectories: true)
+        try? Data("sound \(n)".utf8).write(to: rec.appendingPathComponent("recording-2026-01-0\(n)-1200.caf"))
+        Drafts.set("c:garden", "A draft of person \(n)")
+        model.keepChannelAddress("garden", "garden-\(n)@store-check.invalid")
+        model.setDirectoryCount(10 + n)
+        UserDefaults.standard.set(names, forKey: "store-names-\(n)")
+    }
+
+    /// The open account as a person finds it.
+    @MainActor private static func one(_ model: AppModel) -> [String: Any] {
+        func there(_ path: String) -> String { (try? Data(contentsOf: attachments.appendingPathComponent(path))).map { Crypto.sha256($0).hex } ?? "missing" }
+        let waiting = (model.engine?.outboxItems() ?? []).filter { $0.kind == 9 }
+        let files = (model.dms?.thread("n:" + Enc.pub(secret("lina"))) ?? []).compactMap { $0.file?.ox }
+        let kept = model.engine?.db.get("store-check-kept", as: [String].self) ?? []
+        return ["waiting": waiting.map(\.content).sorted(), "photos": waiting.flatMap(\.attachments).map { there($0.file) }.sorted(),
+                "private": files.map { there("dm/" + $0) }.sorted(), "kept": kept.map { k in [there("dm/" + k), there("mail/" + k + ".eml")].filter { $0 != "missing" }.first ?? "missing" },
+                "said": (model.engine?.snapshot() ?? []).map(\.content).filter { $0.hasPrefix("Kept by") }.sorted(),
+                "draft": Drafts.get("c:garden") ?? "", "address": model.channelAddresses["garden"] ?? "", "people": model.directoryCount ?? 0]
+    }
+
     // What a person sees before the encryption has started (the lead, 2026-12-25). `-store late`:
     // at its end an encrypted message of Lina's is put on the disk only, so this run never opens
     // it. `-store look`: opens Lina's conversation right after a cold start, touches nothing, and

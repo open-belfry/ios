@@ -59,6 +59,8 @@ for n in ("3-old-found", "4-new-found"):
     assert r(n) == added, (n + " lost something", added, r(n))
 print("STORE CHECK OK: both ways: session, messages, drafts, waiting messages, device key, conversation keys, device lists, encrypted messages opened again")
 P
+# the start times take half an hour more
+[ "${STARTS:-yes}" = yes ] || exit 0
 # what a person sees when a conversation is opened before the encryption has started: a message that
 # came while the app was closed must be there by itself, never marked unreadable; and how long each
 # start takes, old against new
