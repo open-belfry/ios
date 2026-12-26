@@ -1,0 +1,82 @@
+#!/bin/bash
+# Several accounts on one phone, on a store made by the released version (the lead, 2026-12-26; SPEC 19.111):
+#   scripts/places-check.sh OLD.app NEW.app OUT
+# 1. OLD: persons 1 and 2 with everything a person can have waiting, person 3 signed out again. NEW over
+#    it: all of 1 and 2 is there, only what 3 left is gone. OLD again (going back), NEW again.
+# 2. The same, but person 2's database can't be read: nothing at all is removed.
+# 3. Person 1 signs out, person 4 signs in in the freed place: nothing of 1 is left, 2 is untouched.
+set -euo pipefail
+OLD=$1; NEW=$2; OUT=$3; BUNDLE=sh.belfry.app
+mkdir -p "$OUT"
+: "${UDID:?a booted simulator}"
+data() { xcrun simctl get_app_container "$UDID" "$BUNDLE" data; }
+step() { # name, app, what
+  xcrun simctl terminate "$UDID" "$BUNDLE" 2>/dev/null || true
+  xcrun simctl install "$UDID" "$2"
+  local d; d=$(data)
+  rm -f "$d"/Documents/store-*.json
+  xcrun simctl launch "$UDID" "$BUNDLE" -store "$3"
+  for _ in $(seq 90); do [ -f "$d/Documents/store-report.json" ] && break; sleep 1; done
+  sleep 2
+  xcrun simctl io "$UDID" screenshot "$OUT/places-$1.png"
+  cp "$d/Documents/store-report.json" "$OUT/places-$1.json" && echo "PLACES $1: $(cat "$OUT/places-$1.json")"
+}
+xcrun simctl terminate "$UDID" "$BUNDLE" 2>/dev/null || true
+xcrun simctl uninstall "$UDID" "$BUNDLE" 2>/dev/null || true
+step b1-old "$OLD" two
+# not a database any more; before anything of the new version has run
+xcrun simctl terminate "$UDID" "$BUNDLE" 2>/dev/null || true
+DB="$(data)/Library/Application Support/belfry-store-check.invalid@a2.sqlite"
+[ -f "$DB" ] || { echo "no database of person 2: $(ls "$(dirname "$DB")")"; exit 1; }
+rm -f "$DB-wal" "$DB-shm"
+head -c 8192 /dev/zero | tr '\0' 'x' > "$DB"
+step b2-new "$NEW" files
+xcrun simctl uninstall "$UDID" "$BUNDLE"
+step 1-old "$OLD" two
+step 2-old "$OLD" report
+step 3-new "$NEW" report
+step 4-old "$OLD" report
+step 5-new "$NEW" report
+step 6-new "$NEW" swap
+tesseract "$OUT/places-6-new.png" stdout > "$OUT/places-6-new.txt" 2>/dev/null || echo "the picture could not be read" > "$OUT/places-6-new.txt"
+python3 -I - "$OUT" <<'P'
+import json, sys
+out = sys.argv[1]
+def r(n): return json.load(open(f"{out}/places-{n}.json"))
+def full(rep, slot, n):
+    a = rep["accounts"][slot]
+    assert a["waiting"] == [f"Waiting photo of person {n}"] and a["said"] == [f"Kept by person {n}"] and a["draft"] == f"A draft of person {n}", (slot, a)
+    assert a["address"] == f"garden-{n}@store-check.invalid" and a["people"] == 10 + n, (slot, a)
+    assert len(a["photos"]) == 1 and len(a["private"]) == 1 and len(a["kept"]) == 2 and "missing" not in a["photos"] + a["private"] + a["kept"], (slot, a)
+    names = rep["names"][str(n)]
+    assert len(names) == 4 and set(names) <= set(rep["files"]), ("files gone", n, names, rep["files"])
+    assert any(f"-01-0{n}-" in x for x in rep["recordings"]), ("recording gone", n, rep["recordings"])
+def left(rep, n, slot): # what person N left in SLOT
+    return [x for x in rep["names"][str(n)] if x in rep["files"]] + ([k for k in rep["keys"] if k.endswith("@" + slot)] if slot else [])
+# the control: the released version made what is compared, and person 3 left things behind
+one = r("1-old"); full(one, "first", 1); full(one, "a2", 2)
+two = r("2-old"); full(two, "first", 1); full(two, "a2", 2)
+assert two["accounts"] == one["accounts"], ("NO COMPARISON: the released version does not find its own accounts again", one, two)
+assert left(two, 3, "a3"), ("NO COMPARISON: person 3 left nothing behind", two)
+for n in ("3-new", "4-old", "5-new"):
+    x = r(n); full(x, "first", 1); full(x, "a2", 2)
+    assert x["accounts"] == one["accounts"], (n + ": an account changed", one["accounts"], x["accounts"])
+    assert not left(x, 3, "a3"), (n + ": something of person 3 is still there", left(x, 3, "a3"))
+print("PLACES CHECK 1 OK: both accounts whole in the new version, back in the released one, and again; only person 3's things went")
+b, c = r("b1-old"), r("b2-new")
+full(b, "first", 1); full(b, "a2", 2); full(c, "first", 1)
+for k in ("files", "recordings", "keys", "databases"):
+    assert set(b[k]) <= set(c[k]), ("a database that can't be read, and something was removed", k, sorted(set(b[k]) - set(c[k])))
+assert left(c, 3, "a3"), "person 3's things went although person 2's database can't be read"
+print("PLACES CHECK 2 OK: one database can't be read: nothing was removed")
+s = r("6-new"); full(s, "a2", 2)
+assert s["accounts"]["a2"] == one["accounts"]["a2"], ("the second account changed", one["accounts"]["a2"], s["accounts"]["a2"])
+f = s["accounts"]["first"]
+assert f["said"] == ["Kept by person 4"], ("person 4 is not in the freed place", f)
+assert not f["waiting"] and not f["private"] and not f["kept"] and not f["draft"] and not f["address"] and f["people"] == 0, ("person 4 finds something of person 1", f)
+assert not left(s, 1, ""), ("files of person 1 are still there", left(s, 1, ""))
+assert "person 1" not in json.dumps({k: s[k] for k in ("accounts", "files", "keys")}), s
+words = " ".join(open(f"{out}/places-6-new.txt").read().split())
+assert "person 4" in words and "person 1" not in words and "person 2" not in words, ("the screen", words)
+print("PLACES CHECK 3 OK: person 1 signed out, person 4 in the freed place finds nothing of them; the second account is untouched")
+P

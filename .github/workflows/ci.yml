@@ -15,6 +15,9 @@ on:
       tsan:
         description: Core tests to run with the Thread Sanitizer (a filter, e.g. "CarryTests|SnapshotLineTests"); empty = none
         default: ''
+      stores:
+        description: Say "yes" to check that main and this branch read what the other one stored, several accounts, and the start times; or "places" for all but the start times
+        default: ''
 
 # Concurrency is per job (below), not for the whole run: a newer push stops the older run's tests,
 # but never a TestFlight upload that has started (run 44402826705's simulator jobs were cancelled by
@@ -181,6 +184,72 @@ jobs:
         with:
           name: screenshots-${{ matrix.part.name }}
           path: screenshots
+
+  stores:
+    name: Stores (main and this branch, both ways)
+    needs: [plan]
+    if: github.event_name == 'workflow_dispatch' && inputs.stores != ''
+    runs-on: xcode-27
+    timeout-minutes: 100
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Xcode 27 and a simulator
+        run: |
+          XCODE=$(ls -d /Applications/Xcode_27*.app 2>/dev/null | grep -v -i beta | grep -E 'Xcode_27(\.[0-9]+)?\.app$' | sort -V | tail -1)
+          [ -n "$XCODE" ] || { echo "no Xcode 27 on this runner"; exit 1; }
+          sudo xcode-select -s "$XCODE" && xcodebuild -version
+          UDID=$(xcrun simctl list devices available -j | python3 -c '
+          import json, sys
+          d = json.load(sys.stdin)["devices"]
+          for want in ["iPhone 17 Pro", "iPhone 16 Pro", "iPhone 17", "iPhone 16"]:
+              for rt, devs in sorted(d.items(), reverse=True):
+                  for x in devs:
+                      if x["name"] == want and "iOS" in rt:
+                          print(x["udid"]); sys.exit(0)
+          ')
+          xcrun simctl boot "$UDID" || true
+          echo "UDID=$UDID" >> "$GITHUB_ENV"
+          brew install xcodegen
+      - name: Build both versions
+        run: |
+          set -euo pipefail
+          git worktree add ../main-app origin/main
+          # the released version with the same small seed (it has none of its own)
+          cp App/Sources/StoreSeed.swift ../main-app/App/Sources/
+          python3 - <<'P'
+          p = "../main-app/App/Sources/AppModel.swift"
+          s = open(p).read()
+          if "StoreSeed.schedule" not in s:
+              a = "        NativeSignIn.deviceModel = AppModel.deviceModel\n"
+              assert s.count(a) == 1
+              open(p, "w").write(s.replace(a, a + "        StoreSeed.schedule(self)\n"))
+          P
+          # signed to run locally: the Keychain needs it. Release: what people get; a Debug build's
+          # start says little about theirs
+          for d in ../main-app .; do
+            ( cd "$d" && xcodegen generate && xcodebuild -project Belfry.xcodeproj -scheme Belfry -configuration Release \
+                -sdk iphonesimulator -destination "id=$UDID" -derivedDataPath build \
+                -skipPackagePluginValidation -skipMacroValidation ONLY_ACTIVE_ARCH=YES \
+                CODE_SIGN_STYLE=Manual CODE_SIGN_IDENTITY=- PROVISIONING_PROFILE_SPECIFIER= DEVELOPMENT_TEAM= build 2>&1 \
+                | tee xcodebuild.log | grep -E "error:|BUILD (SUCCEEDED|FAILED)" )
+          done
+      - name: Old, new, old, new
+        env:
+          STARTS: ${{ inputs.stores == 'yes' && 'yes' || 'no' }}
+        run: |
+          set -euo pipefail
+          brew install tesseract   # reads the words on a picture; Vision has no model on this machine
+          scripts/store-check.sh ../main-app/build/Build/Products/Release-iphonesimulator/Belfry.app \
+            build/Build/Products/Release-iphonesimulator/Belfry.app stores
+          scripts/places-check.sh ../main-app/build/Build/Products/Release-iphonesimulator/Belfry.app \
+            build/Build/Products/Release-iphonesimulator/Belfry.app stores
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: stores
+          path: stores
 
   screenshots:
     name: Screenshots (one artifact)
