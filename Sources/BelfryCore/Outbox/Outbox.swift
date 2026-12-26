@@ -139,13 +139,17 @@ public struct OutboxItem: Codable, Hashable, Sendable, Identifiable {
     /// A version-1 KEY event (roster 8560, the anchor, a device's name, a request 8562, or a wrap
     /// of 8561 / 8563 / 8564): it leaves only while the format is known to be 1 (`SyncEngine.v1Writes`).
     public var v1key: Bool?
+    /// With `wrapTo`: it goes the old way because somebody is taken for a guest (SPEC 19.114), which
+    /// the belfry confirms before it leaves. False: for another reason. Nil: queued before 19.114.
+    public var asGuest: Bool?
 
     public var id: String { localId }
 
     public init(localId: String = "local-" + Crypto.random(8).hex, target: Target, kind: Int, content: String, tags: [Tag], createdAt: Int,
                 attachments: [Attachment] = [], status: Status = .queued, tries: Int = 0, error: String? = nil, signed: NostrEvent? = nil, dm: String? = nil,
-                http: HttpCall? = nil, encryptToMe: Bool? = nil, wrapTo: String? = nil, v1key: Bool? = nil) {
+                http: HttpCall? = nil, encryptToMe: Bool? = nil, wrapTo: String? = nil, v1key: Bool? = nil, asGuest: Bool? = nil) {
         self.v1key = v1key
+        self.asGuest = asGuest
         self.localId = localId
         self.target = target
         self.kind = kind

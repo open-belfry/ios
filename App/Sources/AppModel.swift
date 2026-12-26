@@ -762,6 +762,11 @@ final class AppModel: ObservableObject {
             if await self.knowsHere(pk) { return true }
             do { return try await self.api.whois([pk])[pk] != nil } catch { return nil }
         }
+        // SPEC 19.114: who is a guest, asked again before anything goes out unencrypted for their sake
+        d.guestWord = GuestWord(ask: { [weak self, weak e] keys in
+            guard let self, let e else { return nil }
+            return await self.guestRoles(keys, e)
+        })
         // guest mode: nothing is sent until joining; a refused write opens the Join sheet
         e.guestMode.reading = s.reading == true
         e.guestMode.cardTopic = s.cardTopic
@@ -882,16 +887,18 @@ final class AppModel: ObservableObject {
 
     /// Ask the register who the people brought in by links or as agents are (once per session per
     /// key; KEYS again when a profile or members list opens).
-    func askWhois(_ keys: [String]? = nil) async {
-        guard let engine, !engine.localOnly else { return }
+    /// The answer, once taken in; nil: none.
+    @discardableResult
+    func askWhois(_ keys: [String]? = nil) async -> [String: String]? {
+        guard let engine, !engine.localOnly else { return nil }
         let list = (keys ?? derive.guestJoinKeys).filter { keys != nil || !whoisAsked.contains($0) }
-        guard !list.isEmpty else { return }
+        guard !list.isEmpty else { return nil }
         whoisAsked.formUnion(list)
         guard let full = try? await api.whoisFull(list) else {
             if self.engine === engine { whoisAsked.subtract(list) }
-            return
+            return nil
         }
-        guard self.engine === engine else { return }
+        guard self.engine === engine else { return nil }
         do {
             whoisAnswered = whoisAnswered.union(list)
             let got = full.kinds
@@ -912,6 +919,7 @@ final class AppModel: ObservableObject {
                 becameMember()
             }
         }
+        return full.kinds
     }
 
     /// The belfry's HTTP API, signed as me.

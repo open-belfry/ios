@@ -1,0 +1,191 @@
+import XCTest
+@testable import BelfryCore
+
+/// SPEC 19.114 (docs/encrypted.md §25): nothing private goes out unencrypted for a guest's sake
+/// without the belfry's word of the last minute.
+final class GuestWordTests: XCTestCase {
+    private func sk(_ n: String) -> Data { Crypto.sha256(Data("guest-word-\(n)".utf8)) }
+    private func pk(_ n: String) -> String { Enc.pub(sk(n)) }
+
+    /// The belfry's answer, and how often it was asked.
+    private final class Belfry: @unchecked Sendable {
+        private let lock = NSLock()
+        private var _says: [String: String]?, _asked = [[String]](), _now = 1000.0
+        var says: [String: String]? { get { lock.withLock { _says } } set { lock.withLock { _says = newValue } } }
+        var now: Double { get { lock.withLock { _now } } set { lock.withLock { _now = newValue } } }
+        var asked: [[String]] { lock.withLock { _asked } }
+        /// The app taking the answer in.
+        var taken: (() -> Void)?
+        init(_ s: [String: String]?) { _says = s }
+        func word() -> GuestWord {
+            GuestWord(ask: { keys in
+                self.lock.withLock { self._asked.append(keys) }
+                guard let s = self.says else { return nil }
+                self.taken?()
+                return s.filter { keys.contains($0.key) }
+            }, clock: { self.now })
+        }
+    }
+
+    private func list(_ who: String, _ device: String) throws -> NostrEvent {
+        try Enc.signWith(sk("belfry"), kind: Enc.list, createdAt: Int.now - 9000, tags: [["p", pk(who)], ["n", "1"], ["device", pk(device)]], content: "")
+    }
+
+    /// Sam's phone on a belfry that encrypts, without a connection: nothing leaves by itself.
+    private func sam(encryption: Bool, format: Int? = 3) throws -> (SyncEngine, EncEngine, DirectMessages) {
+        var cfg = BelfryConfig.defaults(domain: "example.org")
+        cfg.belfryKey = pk("belfry")
+        cfg.encryptedFormat = format
+        let e = SyncEngine(config: cfg, db: try Database.memory(), signer: try LocalSigner(secret: sk("sam")), localOnly: false,
+                           attachmentsDir: URL(fileURLWithPath: NSTemporaryDirectory()))
+        e.setOnline(false)
+        _ = e.add([try list("sam", "sam-phone"), try list("lina", "lina-phone")])
+        let enc = EncEngine(engine: e, deviceSecret: sk("sam-phone"))
+        enc.assumeRead = true
+        let d = DirectMessages(engine: e)
+        if encryption { d.enc = enc }
+        return (e, enc, d)
+    }
+
+    private func toLina(_ text: String) -> NostrEvent {
+        DirectMessages.textRumor(me: pk("sam"), people: [pk("lina")], text: text, group: nil, root: nil, preview: [], createdAt: .now)
+    }
+
+    /// The first unencrypted copy still queued, about to leave: nil when it may, else why it stays.
+    private func leave(_ e: SyncEngine, _ d: DirectMessages) async throws -> String? {
+        let item = try XCTUnwrap(e.outboxItems().first { $0.wrapTo != nil })
+        let rumor = try XCTUnwrap(NostrEvent.from(json: item.content))
+        do { _ = try await d.wrapQueued(item, rumor: rumor, to: try XCTUnwrap(item.wrapTo)); return nil } catch let x as BelfryError { return x.relayMessage }
+    }
+
+    func testAnAnswerCountsForAMinute() async {
+        let b = Belfry([pk("sam"): "guest"]), w = b.word()
+        let first = await w.roles([pk("sam")])
+        XCTAssertEqual(first, [pk("sam"): "guest"])
+        b.says = nil
+        b.now += 59
+        let again = await w.roles([pk("sam")])
+        XCTAssertEqual(again, [pk("sam"): "guest"], "59 s old: still its word")
+        XCTAssertEqual(b.asked.count, 1)
+        b.now += 1
+        let late = await w.roles([pk("sam")])
+        XCTAssertNil(late, "a minute old and no new answer: nobody's word")
+        XCTAssertEqual(b.asked.count, 2)
+        // left out of the answer: known, and no guest
+        b.says = [:]
+        let out = await w.roles([pk("sam")])
+        XCTAssertEqual(out, [pk("sam"): ""])
+        let none = await w.roles([pk("sam"), pk("lina")])
+        XCTAssertEqual(none?.values.contains("guest"), false)
+        XCTAssertEqual(b.asked.last, [pk("lina")], "only whose answer is old is asked about")
+    }
+
+    func testAGuestsMessageGoesOnlyOnAFreshWord() async throws {
+        let (e, _, d) = try sam(encryption: false)
+        e.setGuestSession(true, privateGroups: [])
+        try await d.send("Hi", in: "n:" + pk("lina"))
+        XCTAssertEqual(e.outboxItems().filter { $0.asGuest == true }.count, 2, "Lina's copy and mine")
+        // nobody to ask, no answer, an answer that leaves me out: it waits, and shows as waiting
+        let unset = try await leave(e, d)
+        XCTAssertEqual(unset, DirectMessages.guestUnknown)
+        let b = Belfry(nil)
+        d.guestWord = b.word()
+        let silent = try await leave(e, d)
+        XCTAssertEqual(silent, DirectMessages.guestUnknown)
+        b.says = [:]
+        let leftOut = try await leave(e, d)
+        XCTAssertEqual(leftOut, DirectMessages.guestUnknown)
+        let shown = try XCTUnwrap(d.thread("n:" + pk("lina")).first)
+        XCTAssertNil(shown.failed)
+        XCTAssertEqual(shown.pending, true)
+        // a guest indeed
+        b.now += 60
+        b.says = [pk("sam"): "guest"]
+        let guest = try await leave(e, d)
+        XCTAssertNil(guest, "a real guest's message goes as before")
+    }
+
+    /// Written while still taken for a guest; the belfry says member: encrypted, under the same id.
+    func testWhoBecameAMemberWritesEncrypted() async throws {
+        let (e, enc, d) = try sam(encryption: false)
+        e.setGuestSession(true, privateGroups: [])
+        try await d.send("Now a member", in: "n:" + pk("lina"))
+        let rid = try XCTUnwrap(d.thread("n:" + pk("lina")).first?.rid)
+        let b = Belfry([pk("sam"): "member"])
+        d.guestWord = b.word()
+        // the app has not taken it in: it waits
+        let early = try await leave(e, d)
+        XCTAssertEqual(early, DirectMessages.guestUnknown)
+        // taken in, the encryption not running yet: it waits, its old copies stay
+        b.now += 60
+        b.taken = { e.setGuestSession(false, privateGroups: []) }
+        let noEngine = try await leave(e, d)
+        XCTAssertEqual(noEngine, DirectMessages.notAGuest)
+        XCTAssertEqual(e.outboxItems().filter { $0.wrapTo != nil }.count, 2)
+        d.enc = enc
+        let done = try await leave(e, d)
+        XCTAssertEqual(done, DirectMessages.notAGuest)
+        let items = e.outboxItems()
+        XCTAssertTrue(items.allSatisfy { $0.wrapTo == nil }, "an unencrypted copy is still queued")
+        XCTAssertEqual(items.filter { $0.kind == Enc.msg && $0.dm == rid }.count, 2, "one encrypted copy each")
+        XCTAssertEqual(d.thread("n:" + pk("lina")).map(\.text), ["Now a member"])
+    }
+
+    /// The other one was a guest when the app started.
+    func testWhoeverBecameAMemberIsWrittenToEncrypted() async throws {
+        let (e, enc, d) = try sam(encryption: true)
+        enc.setWorld(EncEngine.World(guests: [pk("lina")]))
+        // (never encrypted before: known only from a complete read, which this test has no relay for)
+        let rumor = toLina("Welcome")
+        for p in [pk("lina"), pk("sam")] { e.enqueueDmWrap(rumor, to: p, asGuest: true) }
+        let b = Belfry([pk("lina"): "guest"])
+        d.guestWord = b.word()
+        let guest = try await leave(e, d)
+        XCTAssertNil(guest)
+        b.now += 60
+        b.says = [pk("lina"): "member"]
+        b.taken = { enc.setWorld(EncEngine.World()) }
+        let member = try await leave(e, d)
+        XCTAssertEqual(member, DirectMessages.notAGuest)
+        XCTAssertEqual(b.asked.last, [pk("lina")])
+        XCTAssertTrue(e.outboxItems().allSatisfy { $0.wrapTo == nil })
+        XCTAssertEqual(e.outboxItems().filter { $0.kind == Enc.msg }.count, 2)
+    }
+
+    /// Queued unencrypted by an earlier version, and nobody here is a guest: decided again.
+    func testWhatAnEarlierVersionQueuedIsDecidedAgain() async throws {
+        let (e, _, d) = try sam(encryption: true)
+        let rumor = toLina("From before")
+        for p in [pk("lina"), pk("sam")] { e.enqueueDmWrap(rumor, to: p) }
+        let old = try await leave(e, d)
+        XCTAssertEqual(old, DirectMessages.notAGuest)
+        XCTAssertTrue(e.outboxItems().allSatisfy { $0.wrapTo == nil })
+        // for another reason than a guest: as it was
+        e.enqueueDmWrap(rumor, to: pk("lina"), asGuest: false)
+        let other = try await leave(e, d)
+        XCTAssertNil(other)
+    }
+
+    /// A belfry that never said it encrypts: nobody is asked.
+    func testABelfryWithoutEncryptionIsNotAsked() async throws {
+        let (e, _, d) = try sam(encryption: false, format: nil)
+        e.setGuestSession(true, privateGroups: [])
+        try await d.send("Hi", in: "n:" + pk("lina"))
+        let b = Belfry(nil)
+        d.guestWord = b.word()
+        let r = try await leave(e, d)
+        XCTAssertNil(r)
+        XCTAssertTrue(b.asked.isEmpty)
+    }
+
+    func testNoReceiptWithoutAFreshWord() async throws {
+        let (e, _, d) = try sam(encryption: false)
+        e.setGuestSession(true, privateGroups: [])
+        d.guestWord = Belfry(nil).word()
+        let r = await d.guestSay([pk("lina")])
+        XCTAssertEqual(r, .no)
+        d.guestWord = Belfry([pk("sam"): "guest"]).word()
+        let g = await d.guestSay([pk("lina")])
+        XCTAssertEqual(g, .yes)
+    }
+}

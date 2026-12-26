@@ -70,6 +70,8 @@ public final class SyncEngine: @unchecked Sendable {
     private var logSaveDue = false
     private var _online = true
     public var online: Bool { lock.lock(); defer { lock.unlock() }; return _online }
+    /// Tests: as without a network.
+    func setOnline(_ up: Bool) { lock.lock(); _online = up; lock.unlock() }
     private var _access: AccessState = .unknown
     public var access: AccessState { lock.lock(); defer { lock.unlock() }; return _access }
     public private(set) var relayStates = [String: Relay.State]()
@@ -410,10 +412,10 @@ public final class SyncEngine: @unchecked Sendable {
     /// An unsigned DM rumor queued to be NIP-59 wrapped to RECIPIENT at send time (after encryption
     /// gates allowed old-style NIP-17): survives offline and retries without dropping the bubble.
     @discardableResult
-    public func enqueueDmWrap(_ rumor: NostrEvent, to recipient: String) -> String {
+    public func enqueueDmWrap(_ rumor: NostrEvent, to recipient: String, asGuest: Bool? = nil) -> String {
         if guestMode.refuse() { return "" }
         let item = OutboxItem(target: .main, kind: 1059, content: rumor.json, tags: [["p", recipient]],
-                              createdAt: nextCreatedAt(), dm: rumor.id, wrapTo: recipient)
+                              createdAt: nextCreatedAt(), dm: rumor.id, wrapTo: recipient, asGuest: asGuest)
         put(item, fresh: true)
         flushSoon()
         return item.localId

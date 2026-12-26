@@ -3363,6 +3363,16 @@ Names and titles of channels, groups, events and proposals follow the same rule 
 - The answer counts for the account it was asked for, not for one opened meanwhile. An account that is not open on this phone is asked about when it is opened.
 - Tests `testOnlyANewerSignedListProvesARemoval`, `testARemovedDeviceLearnsItWithoutTheRelay`.
 
+### 19.114 A guest's word must be fresh (the lead, 2026-12-26; docs/encrypted.md §25)
+
+- Found by reading: who is a guest was asked once per start. Somebody who became a member while the app ran went on writing direct messages, notes to themselves, files, reactions and e-mails unencrypted, and a member who still took them for a guest wrote to them unencrypted.
+- Where the belfry encrypts: anything private goes the old way for a guest's sake (I am one, or somebody in the conversation is) only when `POST /whois` said "guest" less than 60 s ago, counted from the question, on a clock that also runs while the phone sleeps (`GuestWord`). Asked where the message LEAVES, not where it is written: what was written offline, or waited over a start or an update of the app, is asked about too.
+- No answer (10 s), or a key the answer leaves out: it is no guest's word. The message waits in the outbox like one written without a connection, and is tried again with it.
+- The answer says member or agent: the app takes it at once (the encryption starts), the message is made again encrypted under its own id, and its unencrypted copies are taken back; until this device is listed it waits.
+- A receipt or typing sign that can't be confirmed is not sent. No typing sign goes the old way before this device's encryption runs.
+- Private groups were not concerned: a guest's writes there wait, never in clear.
+- Tests: `GuestWordTests`. Not tested on the wire.
+
 ### 19.106 Connected but not signed in (belfry-android's find; the lead, 2026-12-25)
 
 - A relay that never answers the signed AUTH event, or says "auth-required" and sends no challenge, left the socket open for good: it answered pings, and nothing private arrived until the network changed or the app started again.

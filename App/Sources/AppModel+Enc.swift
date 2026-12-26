@@ -133,6 +133,18 @@ extension AppModel {
         }
     }
 
+    /// SPEC 19.114: who KEYS are, asked of the belfry now, before anything goes out unencrypted because
+    /// one of them is taken for a guest. The answer is in place everywhere when this returns: a new
+    /// member's encryption runs, a person who became a member counts as one. Nil: no answer.
+    func guestRoles(_ keys: [String], _ e: SyncEngine) async -> [String: String]? {
+        guard engine === e, let got = await askWhois(keys), engine === e else { return nil }
+        let d = derive
+        updateGuestSession(d)
+        ensureEnc()
+        updateEncWorld(d, data: deriveData)
+        return got
+    }
+
     /// The screens' snapshot, for the encryption engine; it reads the log again by itself before
     /// it encrypts or sends anything (`EncEngine.freshen`). DATA: the data version D was built from.
     func updateEncWorld(_ d: Derive, data: Int) {
