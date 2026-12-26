@@ -93,10 +93,12 @@ extension AppModel {
         // another account was opened meanwhile: the answer is not about that one
         guard encEngine === enc else { return .unknown }
         encRemovedAsking = false
-        guard case .removed(let at, let name) = said else { return said }
+        guard case .removed(let at, let name, let others) = said else { return said }
         let by = name.map { "\($0) removed it" } ?? "Another of your devices removed it"
         let when = at > 0 ? " " + (Calendar.current.isDateInToday(Date(timeIntervalSince1970: TimeInterval(at))) ? "today at " + Format.time(at) : "on " + Format.day(at)) : ""
-        removedNotice = "\(by)\(when). Your messages were deleted from this device. They're still on your other devices.\n\nIf that was a mistake, sign in again. Your other devices will be asked to share earlier messages."
+        removedNotice = "\(by)\(when). Your messages were deleted from this device."
+            + (others ? " They're still on your other devices.\n\nIf that was a mistake, sign in again. Your other devices will be asked to share earlier messages."
+                : "\n\nIf that was a mistake, sign in again.")
         signOut()
         return said
     }

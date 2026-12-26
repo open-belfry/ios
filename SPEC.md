@@ -3391,7 +3391,9 @@ Diagnostics, "This start": seconds from the app's first line to "Messages loaded
 
 - An ended session is not let in at the relay any more, so the fresh read of the device list this check wanted never came: the app looked signed in for good, with its messages on the phone.
 - `GET /sessions/removed`, signed by the device's own key, is asked at the start, when the app comes back, every 5 minutes while it runs, and at once when a list that no longer names this device comes in; after no answer, or "removed" without proof, again after 10 s, doubling to 5 minutes. No relay is needed for any of it.
-- Cleared only on `removed: true` AND a list signed by the belfry for this account that does not name the device, with a higher `n` than a held one that does: held here, in the answer (`list`), or read from the relay when it still can (`Enc.provesRemoved`). Named with any marker is named; a newer list that can't be read leaves it open; a device no held list ever named is not cleared.
+- Cleared only on `removed: true` with `why: "you"` (the person's own request) AND lists that prove it: those held, the one in the answer (`list`) and what the relay still gives, judged as one chain signed by the belfry for this account, where an earlier list names the device and the newest doesn't (`Enc.removalProof`). A fork at any `n`, or a newer list that can't be read: not cleared. Named with any marker is named.
+- Any other `why`, or none: nothing is cleared. NOT BUILT YET: such a session should CLOSE (signed-out screen, sends nothing, keeps its data for the same account); until then it looks signed in, as before.
+- "They're still on your other devices" is said only when the newest list names another device.
 - The answer counts for the account it was asked for, not for one opened meanwhile. An account that is not open on this phone is asked about when it is opened.
 - Tests `testOnlyANewerSignedListProvesARemoval`, `testARemovedDeviceLearnsItWithoutTheRelay`.
 
