@@ -300,7 +300,7 @@ public extension Derive {
             }
             guard let t = tasksWithMoved(gid).first(where: { $0.id == task }) else { return RefShown(kind: .unknown, name: "To-do", title: "To-do", line: "") }
             let who = t.done ? "Done" : t.assignee == nil ? "Nobody on it yet" : t.assignee == me ? "You are on it" : displayName(t.assignee!) + " is on it"
-            return RefShown(kind: .todo, name: (t.done ? "☑ " : "☐ ") + t.title, title: t.title, line: "To-do in " + g.label + " · " + who,
+            return RefShown(kind: .todo, name: (t.done ? "☑ " : "☐ ") + shownWords(t.title), title: shownWords(t.title), line: "To-do in " + g.label + " · " + who,
                             open: .todo(group: gid, task: task), done: t.done)
         case .message(let group, let link, let id):
             let ev = link.flatMap { eventByLink($0) }

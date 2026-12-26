@@ -915,7 +915,7 @@ struct ConvTodoStepLine: View {
         // first names, as the boards: "Lina is on Book the hall" (an agent keeps its whole name)
         let who = b(s.who == model.me ? "You" : model.derive.isAgent(s.who) ? model.name(s.who) : model.firstName(s.who))
         if steps.count > 1 { return who + p(" made \(steps.count) to-dos") }
-        let title = b(s.title)
+        let title = b(model.derive.shownWords(s.title))
         switch s.verb {
         case "made": return who + p(" made a to-do")
         case "claim": return who + p(s.who == model.me ? " are on " : " is on ") + title
