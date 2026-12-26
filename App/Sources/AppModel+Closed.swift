@@ -161,7 +161,7 @@ extension AppModel {
             guard let device = Data(hex: secret), device.count == 32, FileManager.default.fileExists(atPath: file.path), let db = try? Database(path: file.path),
                   let who = account ?? db.get("pubkey", as: String.self) else { return .unknown }
             let cfg = db.get("config", as: BelfryConfig.self) ?? .defaults(domain: domain), lists = db.events(kind: Enc.list)
-            let by = RemovedDevice.listedBy(db, belfry: cfg.belfryKey, lists: lists, account: who, device: Enc.pub(device))
+            let by = RemovedDevice.listedBy(db, lists: lists, account: who, device: Enc.pub(device))
             db.close()
             return RemovedDevice.judge(await RemovedDevice.ask(apiBase: cfg.apiBase, device: device), lists: lists, belfry: cfg.belfryKey, listedBy: by, account: who, device: Enc.pub(device))
         }.value

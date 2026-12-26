@@ -44,15 +44,18 @@ public enum RemovedDevice {
 
     /// The belfry key by which this device first saw itself listed (kv `enc-listed-by`), kept from then on
     /// and never replaced by one that comes later: whoever could swap the key in belfry.json could else sign
-    /// both lists and wipe the phone. BELFRY: the key held now; LISTS: those held.
+    /// both lists and wipe the phone. LISTS: all held, by whatever key. Named by lists of more than one key
+    /// when it is first noted (the key was swapped before this version came): none of them, for good; such
+    /// an account can only close, until a new sign-in. Nil: none.
     @discardableResult
-    public static func listedBy(_ db: Database, belfry: String?, lists: [NostrEvent], account: String, device: String) -> String? {
-        if let k = db.get("enc-listed-by", as: String.self) { return k }
-        guard let belfry, lists.contains(where: { e in
-            Enc.parseList(e, belfry: belfry).map { $0.account == account && ($0.devices + $0.readers).contains(device) } ?? false
-        }) else { return nil }
-        db.set("enc-listed-by", belfry)
-        return belfry
+    public static func listedBy(_ db: Database, lists: [NostrEvent], account: String, device: String) -> String? {
+        if let k = db.get("enc-listed-by", as: String.self) { return k.isEmpty ? nil : k }
+        let keys = Set(lists.filter { e in
+            Enc.parseList(e, belfry: e.pubkey).map { $0.account == account && ($0.devices + $0.readers).contains(device) } ?? false
+        }.map(\.pubkey))
+        guard let one = keys.first else { return nil }
+        db.set("enc-listed-by", keys.count == 1 ? one : "")
+        return keys.count == 1 ? one : nil
     }
 
     /// Cleared only on the person's own request AND a proof in LISTS (those held; the answer's is added),
@@ -70,7 +73,7 @@ public enum RemovedDevice {
         let me = engine.me, pub = Enc.pub(device), db = engine.db
         func held() -> [NostrEvent] { engine.snapshot().filter { $0.kind == Enc.list } }
         // before the answer: nothing that comes with it or after decides whose word counts
-        let by = listedBy(db, belfry: engine.config.belfryKey, lists: held(), account: me, device: pub)
+        let by = listedBy(db, lists: held(), account: me, device: pub)
         let a = await ask(apiBase: engine.config.apiBase, device: device, http)
         func now() -> Verdict {
             // the stored belfry.json is the newest one read; this engine keeps the one it began with

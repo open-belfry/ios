@@ -637,7 +637,7 @@ public final class EncEngine: @unchecked Sendable {
         if let c = chain(m), c.current.devices.contains(devicePub) {
             if firstN == 0 { firstN = c.current.n; engine.db.set("enc-first-n", firstN) }
             if engine.db.get("enc-listed-by", as: String.self) == nil {
-                RemovedDevice.listedBy(engine.db, belfry: belfry, lists: heldLists, account: m, device: devicePub)
+                RemovedDevice.listedBy(engine.db, lists: heldLists, account: m, device: devicePub)
             }
             sayReads()
         }

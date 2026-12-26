@@ -793,11 +793,36 @@ final class EncEngineTests: XCTestCase {
         XCTAssertEqual(said, .closed(why: .you, at: 7))
         // an account that is not open: its store alone
         let store = try Database.memory()
-        _ = store.add([try list("L1"), one, two])
-        XCTAssertEqual(RemovedDevice.listedBy(store, belfry: old, lists: store.events(kind: Enc.list), account: sam, device: d1), old)
-        XCTAssertEqual(RemovedDevice.listedBy(store, belfry: new, lists: store.events(kind: Enc.list), account: sam, device: d1), old)
+        _ = store.add([try list("L1"), try list("LC1")])
+        func by() -> String? { RemovedDevice.listedBy(store, lists: store.events(kind: Enc.list), account: sam, device: d1) }
+        XCTAssertEqual(by(), old)
+        _ = store.add([one, two])
+        XCTAssertEqual(by(), old, "never replaced by a later one")
         XCTAssertEqual(RemovedDevice.judge(RemovedDevice.read(Data(answer.utf8)), lists: store.events(kind: Enc.list), belfry: new, listedBy: old, account: sam, device: d1),
                        .closed(why: .you, at: 7))
+    }
+
+    /// The key was swapped before this version came: lists by two keys name this phone. Neither is believed
+    /// (belfry-encryption, 2026-12-26).
+    func testListsByTwoKeysClearNothing() async throws {
+        let sam = K["sam"]!, d1 = Enc.pub(sk("d1")), new = Enc.pub(sk("swapped")), db = try Database.memory()
+        let one = try Enc.signWith(sk("swapped"), kind: Enc.list, createdAt: 1_900_000_000, tags: [["p", sam], ["n", "1"], ["device", d1]], content: "")
+        let two = try Enc.signWith(sk("swapped"), kind: Enc.list, createdAt: 1_900_000_001, tags: [["p", sam], ["n", "2"], ["prev", one.id], ["device", Enc.pub(sk("d2"))]], content: "")
+        var cfg = BelfryConfig.defaults(domain: "example.org")
+        cfg.belfryKey = new; cfg.encryptedFormat = 3
+        db.set("config", cfg)
+        let e = SyncEngine(config: cfg, db: db, signer: try LocalSigner(secret: sk("sam")), localOnly: true, attachmentsDir: URL(fileURLWithPath: NSTemporaryDirectory()))
+        _ = e.add([try list("L1"), one])
+        StubBelfry.reset()
+        defer { StubBelfry.reset() }
+        StubBelfry.enqueue(200, #"{"removed": true, "why": "you", "at": 7, "list": \#(two.json)}"#)
+        let said = await RemovedDevice.check(e, device: sk("d1"), StubBelfry.session())
+        XCTAssertEqual(said, .closed(why: .you, at: 7))
+        XCTAssertNotNil(Enc.removalProof([one, two], belfry: new, account: sam, device: d1), "the control: the new key's lists alone would prove it")
+        // for good, also if the old key's list is gone later; a new sign-in starts afresh
+        XCTAssertNil(RemovedDevice.listedBy(db, lists: [one], account: sam, device: d1))
+        _ = RemovedDevice.renew(db, device: d1); _ = RemovedDevice.renew(db, device: Enc.pub(sk("d3")))
+        XCTAssertNil(db.get("enc-listed-by", as: String.self))
     }
 
     /// A closed account lies where no earlier version looks, and comes back whole into another place.
