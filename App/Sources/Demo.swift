@@ -179,6 +179,12 @@ enum Demo {
             msg(ps["dev"]!, "general", now - 50, "nostr:\(Bech32.npub(ps["ana"]!.pubkey)!) has the key")
             msg(ps["ben"]!, "general", now - 40, "https://toolshare.example/ladders has one")
         }
+        // "tallrow": a message taller than the list between two short ones (testWhatIsOnShowInTown)
+        if ProcessInfo.processInfo.arguments.contains("tallrow") {
+            msg(ps["dev"]!, "general", now - 50, "Short one above")
+            msg(ps["ben"]!, "general", now - 40, "Tall one\n" + (1...80).map { "Shelf \($0) is sorted" }.joined(separator: "\n"))
+            msg(ps["dev"]!, "general", now - 30, "Short one below")
+        }
         // a thread on the ladder message, its latest reply after later messages: it resurfaces
         func reply(_ who: LocalSigner, _ root: NostrEvent, _ at: Int, _ text: String) {
             let d = Actions.postThreadReply("general", rootId: root.id, rootPubkey: root.pubkey, text: text)

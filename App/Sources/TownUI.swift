@@ -72,6 +72,10 @@ struct TownChips: View {
     private var shown = OnShow()
     /// Fills the feed's content: where it lies in the scroll view.
     weak var content: UIView?
+    /// `-onshow` (testWhatIsOnShowInTown): what the last look measured, a line per message with
+    /// something in sight: its first line, height, visible part, on show (1/0), seen (1/0).
+    static let probing = ProcessInfo.processInfo.arguments.contains("-onshow")
+    private(set) var measured = ""
 
     func place(_ r: TownRow, _ f: CGRect) { rows[r.id] = (r, f) }
     func gone(_ r: TownRow) { rows[r.id] = nil }
@@ -90,13 +94,21 @@ struct TownChips: View {
                                 visible: max(0, min(f.maxY, free.maxY) - max(f.minY, free.minY)))
         }
         let more = shown.look(ms: clock, front: true, viewport: free.height, drawn: drawn)
+        if TownReader.probing {
+            let lines = drawn.filter { $0.visible > 0 }.sorted { $0.at < $1.at }.map { x in
+                let words = rows[x.id]?.row.message.text.split(separator: "\n").first.map(String.init) ?? ""
+                let on = OnShow.isOnShow(height: x.height, visible: x.visible, viewport: free.height)
+                return "\(words)|\(Int(x.height))|\(Int(x.visible))|\(on ? 1 : 0)|\(shown.seen.contains(x.id) ? 1 : 0)"
+            }
+            measured = (["list|\(Int(free.height))"] + lines).joined(separator: "\n")
+        }
         guard !more.isEmpty else { return }
         let d = model.derive, read = model.readState, now = Int.now
         for c in more { if let at = shown.mark(c, d, read: read, now: now) { model.markTownRead(c, upTo: at) } }
     }
 
     /// The feed is covered or left: every message's second starts again.
-    func away() { _ = shown.look(ms: clock, front: false, viewport: 0, drawn: []) }
+    func away() { measured = "covered"; _ = shown.look(ms: clock, front: false, viewport: 0, drawn: []) }
 
     private var clock: Int { Int(ProcessInfo.processInfo.systemUptime * 1000) }
 }
@@ -125,6 +137,7 @@ struct TownFeed: View {
     @State private var limit = TownFeed.page
     @State private var feedPos = FeedPosition()
     @State private var reader = TownReader()
+    @State private var measured = ""
     @State private var opened = false
     @State private var thread: ThreadRoute?
     @State private var actionsFor: Message?
@@ -196,7 +209,14 @@ struct TownFeed: View {
             reader.away() // back from a pushed screen
             while !Task.isCancelled {
                 reader.look(model, feedPos.scrollView, covered: thread != nil || actionsFor != nil || editing != nil || proposeSite != nil)
+                if TownReader.probing, measured != reader.measured { measured = reader.measured }
                 try? await Task.sleep(nanoseconds: 500_000_000)
+            }
+        }
+        .overlay(alignment: .topLeading) {
+            if TownReader.probing {
+                Color.clear.frame(width: 1, height: 1).accessibilityElement()
+                    .accessibilityIdentifier("town-on-show").accessibilityLabel(measured)
             }
         }
         .navigationTitle(AppModel.townSquare)

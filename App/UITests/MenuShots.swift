@@ -788,6 +788,53 @@ final class MenuShots: XCTestCase {
         XCTAssertTrue(any("town-title").waitForExistence(timeout: 8), "back did not return to Town")
     }
 
+    /// What Town takes as on show (docs/panes.md rule 11) is what stands on the screen: the app's
+    /// own measures against the frames the system gives, with a message taller than the list, at
+    /// the end and after each of some scrolls up.
+    func testWhatIsOnShowInTown() {
+        let app = launch("townall", ["tallrow", "-onshow"])
+        let probe = app.descendants(matching: .any)["town-on-show"].firstMatch
+        XCTAssertTrue(probe.waitForExistence(timeout: 20), "the measures are not said")
+        sleep(4) // the feed goes to its end while its rows are measured
+        let chip = app.descendants(matching: .any)["town-chip-all"].firstMatch
+        let field = app.descendants(matching: .any).matching(NSPredicate(format: "placeholderValue == %@ OR label == %@", "Message Town square", "Message Town square")).firstMatch
+        XCTAssertTrue(chip.exists && field.exists, "no chips or no field")
+        var tallAlone = false, belowSeen = false, compared = 0
+        for step in 0..<8 {
+            sleep(2) // still, and longer than a second
+            var said = [String: [Int]]()
+            for l in probe.label.split(separator: "\n") {
+                let p = l.split(separator: "|").map(String.init)
+                said[p[0]] = p.dropFirst().compactMap { Int($0) }
+            }
+            let top = chip.frame.maxY, bottom = field.frame.minY
+            guard let list = said["list"]?.first else { return XCTFail("step \(step): not measured: \(probe.label)") }
+            XCTAssertEqual(Double(list), Double(bottom - top), accuracy: 40, "step \(step): the list's free height")
+            for words in ["Short one above", "Tall one", "Short one below"] {
+                let row = app.descendants(matching: .any).matching(NSPredicate(format: "identifier == 'message-row' AND label CONTAINS %@", words)).firstMatch
+                let f = row.exists ? row.frame : .zero
+                let sight = max(0, min(f.maxY, bottom) - max(f.minY, top))
+                let m = said[words] ?? [0, 0, 0, 0]
+                guard m.count == 4 else { return XCTFail("step \(step): \(probe.label)") }
+                XCTAssertEqual(Double(m[1]), Double(sight), accuracy: 40, "step \(step), \(words): in sight; frame \(f), said \(m)")
+                compared += 1
+                if words == "Tall one", m[0] > 2 * list, sight >= (bottom - top) - 5 {
+                    XCTAssertEqual(m[2], 1, "step \(step): the tall one fills the list and is not on show")
+                    XCTAssertEqual(m[3], 1, "step \(step): the tall one stood for a second and is not seen")
+                    tallAlone = true
+                }
+                if words == "Short one below", sight == 0 { XCTAssertEqual(m[2], 0, "step \(step): below the list and on show") }
+                if words == "Short one below", step == 0 { belowSeen = m[3] == 1 }
+            }
+            shot("57d-town-on-show-\(step)")
+            if said["Short one above"] != nil { break }
+            app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.4)).press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.7)))
+        }
+        XCTAssertTrue(belowSeen, "the last message, at the end, is not seen")
+        XCTAssertTrue(tallAlone, "the tall message never filled the list: nothing said about it")
+        XCTAssertGreaterThan(compared, 6)
+    }
+
     /// UI-111, UI-113: Today's empty to-do is written in place; the searches of Messages and Contacts
     /// come when the list is pulled down.
     func testTodayWritesATodoAndSearchComesWithAPull() {
