@@ -76,7 +76,7 @@ struct MessageActions: View {
                         if !pending {
                             Button { dismiss(); onReply() } label: { ActionRow(icon: "arrowshape.turn.up.left", title: "Reply") }
                             if !isReply && d.canMakeTodo(group, m) {
-                                ActionButtonRow(icon: "checklist", title: "Make a to-do", detail: d.todoTitle(m)) {
+                                ActionButtonRow(icon: "checklist", title: "Make a to-do", detail: d.shownWords(d.todoTitle(m))) {
                                     model.makeTodo(m, in: group)
                                     dismiss()
                                 }

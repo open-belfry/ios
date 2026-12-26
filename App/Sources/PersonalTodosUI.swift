@@ -14,7 +14,7 @@ struct PersonalTodoCard: View {
             HStack(alignment: .center, spacing: 4) {
                 TodoTick(t: t, group: PersonalTodos.place, size: 40)
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(MarkdownText.plainLinks(t.title)).font(.body).strikethrough(t.done)
+                    Text(MarkdownText.plainLinks(t.title, model)).font(.body).strikethrough(t.done)
                         .foregroundStyle(t.done ? .secondary : .primary)
                     HStack(spacing: 4) {
                         Text(PersonalTodos.label + " · To-do")
@@ -25,7 +25,7 @@ struct PersonalTodoCard: View {
                 Spacer(minLength: 0)
             }
             ForEach(Array(t.comments.enumerated()), id: \.offset) { _, c in
-                Text(c.text).font(.subheadline).foregroundStyle(.secondary)
+                Text(model.derive.shownWords(c.text)).font(.subheadline).foregroundStyle(.secondary)
                     .padding(.leading, 44)
                     .frame(maxWidth: .infinity, alignment: .leading)
             }

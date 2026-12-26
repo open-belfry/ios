@@ -216,7 +216,7 @@ struct ProposalScreenBody: View {
             Text(p.title).font(.title2.bold()).fixedSize(horizontal: false, vertical: true).accessibilityAddTraits(.isHeader)
             let start = p.summary.isEmpty ? p.text : p.summary
             if !start.isEmpty {
-                Text(MarkdownText.plainLinks(start)).font(.subheadline).foregroundStyle(.secondary).lineLimit(3)
+                Text(MarkdownText.plainLinks(start, model)).font(.subheadline).foregroundStyle(.secondary).lineLimit(3)
             }
             if !p.text.isEmpty || !p.summary.isEmpty {
                 Button { withAnimation(.snappy(duration: 0.28)) { level = .full } } label: {

@@ -120,8 +120,8 @@ struct LinkPreviewCard: View {
                         .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous)).accessibilityHidden(true)
                 }
                 VStack(alignment: .leading, spacing: 1) {
-                    Text(p.title.isEmpty ? p.description : p.title).font(.subheadline.weight(.semibold)).lineLimit(1)
-                    Text(p.siteLine).font(.footnote).foregroundStyle(.secondary).lineLimit(1)
+                    Text(model.derive.shownWords(p.title.isEmpty ? p.description : p.title)).font(.subheadline.weight(.semibold)).lineLimit(1)
+                    Text(NoKeys.address(p.siteLine)).font(.footnote).foregroundStyle(.secondary).lineLimit(1)
                 }
                 Spacer(minLength: 0)
             }
@@ -137,9 +137,9 @@ struct LinkPreviewCard: View {
                             .onAppear { model.linkPreviews.picture(pic) }
                     }
                     VStack(alignment: .leading, spacing: 2) {
-                        Text(p.siteLine).font(.caption).foregroundStyle(.secondary).lineLimit(1)
-                        if !p.title.isEmpty { Text(p.title).font(.callout.weight(.semibold)).foregroundStyle(.primary).lineLimit(3).multilineTextAlignment(.leading) }
-                        if !p.description.isEmpty { Text(p.description).font(.footnote).foregroundStyle(.secondary).lineLimit(2).multilineTextAlignment(.leading) }
+                        Text(NoKeys.address(p.siteLine)).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                        if !p.title.isEmpty { Text(model.derive.shownWords(p.title)).font(.callout.weight(.semibold)).foregroundStyle(.primary).lineLimit(3).multilineTextAlignment(.leading) }
+                        if !p.description.isEmpty { Text(model.derive.shownWords(p.description)).font(.footnote).foregroundStyle(.secondary).lineLimit(2).multilineTextAlignment(.leading) }
                     }
                     .padding(.horizontal, 12).padding(.vertical, 10)
                     .frame(maxWidth: .infinity, alignment: .leading)

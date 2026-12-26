@@ -484,7 +484,7 @@ struct ConvTodosPulled: View {
             Button { if !clock.recent { open(r) } } label: {
                 HStack(spacing: 8) {
                     VStack(alignment: .leading, spacing: 1) {
-                        Text(t.title).font(.body).foregroundStyle(t.done ? .secondary : .primary).strikethrough(t.done).lineLimit(2)
+                        Text(model.derive.shownWords(t.title)).font(.body).foregroundStyle(t.done ? .secondary : .primary).strikethrough(t.done).lineLimit(2)
                         Text(words(r, steps: steps, agent: agent))
                             .font(.footnote).foregroundStyle(now ? Color.orange : Color.secondary).lineLimit(1)
                             // CH-115: who it is on shows at once, dimmed until it has reached the belfry
@@ -848,7 +848,7 @@ struct ConvTodoCard: View {
             Button(action: open) {
                 HStack {
                     VStack(alignment: .leading, spacing: 2) {
-                        Text(MarkdownText.plainLinks(t.title)).font(.body).strikethrough(t.done)
+                        Text(MarkdownText.plainLinks(t.title, model)).font(.body).strikethrough(t.done)
                             .foregroundStyle(t.done ? .secondary : .primary)
                         HStack(spacing: 4) {
                             Text(ConvTodoWords.state(model, t, agent: model.convAgent(conv)))
@@ -1024,7 +1024,7 @@ struct ConvAssignSheet: View {
             }
             .listStyle(.insetGrouped)
             .disabled(busy != nil)
-            .leftTitle("Assign to", subtitle: t.title)
+            .leftTitle("Assign to", subtitle: model.derive.shownWords(t.title))
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) { Button("Cancel") { dismiss() }.disabled(busy != nil) }
             }
@@ -1146,7 +1146,7 @@ struct ConvTodoScreen: View {
                                     Text(e.who == model.me ? "You" : model.name(e.who)).font(.subheadline.weight(.semibold))
                                     Text(ConvTodoWords.clock(e.at)).font(.caption).foregroundStyle(.secondary)
                                 }
-                                if !text.isEmpty { Text(text) }
+                                if !text.isEmpty { Text(model.derive.shownWords(text)) }
                                 TodoFilesBlock(files: e.files, media: e.media)
                             }
                             Spacer(minLength: 0)
@@ -1177,13 +1177,13 @@ struct ConvTodoScreen: View {
                 Task { await model.commentConvTodo(t, conv: conv, text: text, files: files) }
             }
         }
-        .navigationTitle(t.title)
+        .navigationTitle(model.derive.shownWords(t.title))
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             // CH-116: "To-do: <the beginning of the title>", then who it is on; left aligned; no menu
             // behind it. The tick is under the bar.
             ToolbarItem(placement: .principal) {
-                TodoBarTitle(title: TodoBar.title(AttributedString(t.title)), sub: ConvTodoWords.state(model, t, agent: agent, since: ConvTodoWords.since(steps, t)),
+                TodoBarTitle(title: TodoBar.title(AttributedString(model.derive.shownWords(t.title))), sub: ConvTodoWords.state(model, t, agent: agent, since: ConvTodoWords.since(steps, t)),
                              id: "dm-todo-who")
             }
             ToolbarItem(placement: .topBarTrailing) {

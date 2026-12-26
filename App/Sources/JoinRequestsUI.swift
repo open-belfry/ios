@@ -35,7 +35,7 @@ struct JoinRequestRow: View {
                 Text(JoinRequestUI.asksLine(r)).font(.footnote).foregroundStyle(.secondary).lineLimit(2)
                 if let g = r.guestLine { Text(g).font(.footnote).foregroundStyle(.secondary) }
                 if let q = r.question { Text(verbatim: q).font(.subheadline).foregroundStyle(.secondary) }
-                if !r.text.isEmpty { Text(verbatim: r.text).font(.subheadline).foregroundStyle(.primary).lineLimit(4) }
+                if !r.text.isEmpty { Text(verbatim: model.derive.shownWords(r.text)).font(.subheadline).foregroundStyle(.primary).lineLimit(4) }
                 // the add-reaction chip after the reactions, as on the opened request (home/members-request-post)
                 HStack(alignment: .top, spacing: 8) {
                     RequestChips(r: r)
@@ -318,7 +318,7 @@ struct JoinRequestScreen: View {
                                     if !who.isEmpty { Text(verbatim: who).font(.footnote).foregroundStyle(.secondary) }
                                 }
                                 if let q = r.question { Text(verbatim: q).font(.subheadline).foregroundStyle(.secondary) }
-                                Text(verbatim: r.text.isEmpty ? "(no message)" : r.text).font(.body)
+                                Text(verbatim: r.text.isEmpty ? "(no message)" : model.derive.shownWords(r.text)).font(.body)
                                     .foregroundStyle(r.text.isEmpty ? .secondary : .primary)
                                     .textSelection(.enabled)
                                 HStack(alignment: .top, spacing: 8) {
@@ -438,7 +438,7 @@ struct RequestReplies: View {
                             Text(Format.short(m.ev.createdAt)).font(.caption).foregroundStyle(.secondary)
                             if model.derive.isPending(m.id) { SendMarkGlyph(mark: .clock) }
                         }
-                        Text(verbatim: m.text).font(.body).textSelection(.enabled)
+                        Text(verbatim: model.derive.shownWords(m.text)).font(.body).textSelection(.enabled)
                     }
                     Spacer(minLength: 0)
                 }

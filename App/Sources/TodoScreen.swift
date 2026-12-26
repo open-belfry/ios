@@ -33,7 +33,7 @@ struct TodoRow: View {
             Button(action: open) {
                 HStack(spacing: 8) {
                     VStack(alignment: .leading, spacing: 2) {
-                        Text(MarkdownText.plainLinks(t.title)).font(.body).foregroundStyle(.primary).strikethrough(t.done).lineLimit(3)
+                        Text(MarkdownText.plainLinks(t.title, model)).font(.body).foregroundStyle(.primary).strikethrough(t.done).lineLimit(3)
                         HStack(spacing: 6) {
                             if t.isWorking(now: Int.now), let since = t.workingSince { WorkingRing(since: since) }
                             Text(line).font(.footnote).foregroundStyle(.secondary).lineLimit(1)
@@ -198,11 +198,11 @@ struct TodoScreen: View {
                     .accessibilityIdentifier("todo-moved-foot")
             } else if !locked { commentBar(t) }
         }
-        .navigationTitle(t.title)
+        .navigationTitle(model.derive.shownWords(t.title))
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .principal) {
-                TodoBarTitle(title: TodoBar.title(MarkdownText.plainLinks(t.title)), line: TodoHeader.barLine(t, model, in: key.group, place: place),
+                TodoBarTitle(title: TodoBar.title(MarkdownText.plainLinks(t.title, model)), line: TodoHeader.barLine(t, model, in: key.group, place: place),
                              dimmed: t.whoPendingFrom != nil,
                              attached: TodoAttached.of(t.media, lines: lines), id: "todo-header")
             }
@@ -434,7 +434,7 @@ struct TodoHeader: View {
     let t: TodoTask
 
     var body: some View {
-        TodoBarTitle(title: TodoBar.title(MarkdownText.plainLinks(t.title)), line: TodoBarLine(who: ""), dimmed: false, attached: TodoAttached.of(t.media), id: "todo-header")
+        TodoBarTitle(title: TodoBar.title(MarkdownText.plainLinks(t.title, model)), line: TodoBarLine(who: ""), dimmed: false, attached: TodoAttached.of(t.media), id: "todo-header")
     }
 
     /// Who it is on and how far (board todo-column/phone-todo, 21 Dec; Android's `TodoWho`):
@@ -618,6 +618,7 @@ enum TodoBar {
 
 /// Under the top bar, always there: the tick and the WHOLE title (Xavier, 20 Dec).
 struct TodoTitleBlock: View {
+    @EnvironmentObject var model: AppModel
     let t: TodoTask
     let group: String
     /// A line under the title (a conversation's to-do has none since CH-125: who is in the bar).
@@ -632,7 +633,7 @@ struct TodoTitleBlock: View {
         HStack(alignment: .top, spacing: 4) {
             TodoTick(t: t, group: group)
             VStack(alignment: .leading, spacing: 2) {
-                Text(MarkdownText.plainLinks(t.title)).font(.body.weight(.semibold)).strikethrough(t.done)
+                Text(MarkdownText.plainLinks(t.title, model)).font(.body.weight(.semibold)).strikethrough(t.done)
                     .foregroundStyle(t.done ? .secondary : .primary)
                     .fixedSize(horizontal: false, vertical: true)
                     .textSelection(.enabled)
@@ -678,7 +679,7 @@ struct TodoItself: View {
             HStack(alignment: .top, spacing: 4) {
                 TodoTick(t: t, group: group).disabled(!mayEdit)
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(MarkdownText.plainLinks(t.title)).font(.body.weight(.semibold)).strikethrough(t.done)
+                    Text(MarkdownText.plainLinks(t.title, model)).font(.body.weight(.semibold)).strikethrough(t.done)
                         .foregroundStyle(t.done ? .secondary : .primary)
                         .fixedSize(horizontal: false, vertical: true)
                         .textSelection(.enabled)
@@ -1046,7 +1047,7 @@ struct TodoVersionScreen: View {
         List {
             if let v {
                 Section {
-                    Text(v.title).font(.headline).accessibilityIdentifier("todo-version-title")
+                    Text(model.derive.shownWords(v.title)).font(.headline).accessibilityIdentifier("todo-version-title")
                     Label(v.due.map { "Due " + TodoFormat.due($0) } ?? "No due date", systemImage: "calendar")
                         .font(.subheadline).foregroundStyle(v.due == nil ? .secondary : .primary)
                     if let about = v.about { MarkdownText(text: about) } else { Text("No description").font(.subheadline).foregroundStyle(.secondary) }
