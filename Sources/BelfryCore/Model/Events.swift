@@ -34,7 +34,11 @@ public struct CalEvent: Hashable, Sendable, Identifiable {
     public var d: String
     /// The version that counts.
     public var ev: NostrEvent
+    /// What is drawn: no key in it (UI-120).
     public var title: String
+    var wholeTitle: String?
+    /// The title as it was written: for editing and for what is sent.
+    public var fullTitle: String { wholeTitle ?? title }
     public var description: String
     public var location: String?
     public var allDay: Bool
@@ -370,7 +374,7 @@ extension Derive {
                 base.goingKeys = m.filter { $0.value.0 == .accepted }.keys.sorted()
             }
             base.goingCount = base.goingKeys.count
-            out.append(base)
+            out.append(withoutKeys(base))
         }
         // the channels showing each event's card: messages with its `a` tag or its URL, not deleted
         if !out.isEmpty {

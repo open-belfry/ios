@@ -65,7 +65,7 @@ struct GroupCard: View {
         let d = model.derive
         let state = d.groupState(id)
         let g = d.group(id)
-        let name: String = (g?.named == true ? g?.name : nil) ?? Derive.cardName(text) ?? "A group"
+        let name: String = (g?.named == true ? g?.name : nil) ?? Derive.cardName(text).map { model.derive.shownWords($0) } ?? "A group"
         switch state {
         case .deleted:
             card(g: nil, name: name, line: "This group has been deleted", chevron: false)

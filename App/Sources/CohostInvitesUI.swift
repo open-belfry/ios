@@ -68,7 +68,8 @@ extension AppModel {
 
     /// A swipe in the list: gone at once, held 8 s with Undo, then answered on the event.
     func answerCohostSwiped(_ i: CohostInviteItem, accept: Bool) {
-        let label = accept ? "Co-host of \(i.title)" : "Declined \(i.title)"
+        let title = derive.shownWords(i.title)
+        let label = accept ? "Co-host of \(title)" : "Declined \(title)"
         hold(Self.cohostKey(i), label: label, approve: accept, local: nil) { [weak self] in
             Task { await self?.sendCohostAnswer(i, accept: accept) }
         }
@@ -146,6 +147,7 @@ extension CohostInviteRow {
 
 /// One invitation: the date chip (month over day), the event's title, the inviter and when.
 struct CohostInviteRow: View {
+    @EnvironmentObject var model: AppModel
     let i: CohostInviteItem
     /// an event invitation's inviter (their face from their profile)
     var pubkey: String? = nil
@@ -165,7 +167,7 @@ struct CohostInviteRow: View {
             .background(Color(.secondarySystemFill), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
             .accessibilityHidden(i.start == nil)
             VStack(alignment: .leading, spacing: 3) {
-                Text(verbatim: i.title).font(.body.weight(.semibold)).lineLimit(2)
+                Text(verbatim: model.derive.shownWords(i.title)).font(.body.weight(.semibold)).lineLimit(2)
                 HStack(spacing: 6) {
                     if let pubkey { Avatar(pubkey: pubkey, size: 18) } else { InviterFace(i: i, size: 18) }
                     Text(verbatim: i.by + " · " + CohostInviteRow.when(i.at)).font(.subheadline).foregroundStyle(.secondary).lineLimit(1)

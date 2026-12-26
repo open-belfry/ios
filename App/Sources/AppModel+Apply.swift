@@ -83,7 +83,8 @@ extension AppModel {
     /// The public events this phone holds (from the stored answer), in the app's shape.
     var publicEvents: [CalEvent] {
         guard let data = publicEventsRaw, let list = (try? JSONSerialization.jsonObject(with: data)) as? [[String: Any]] else { return [] }
-        return list.compactMap { BelfryAPI.parseEvent($0)?.calEvent(timeZone: .current, me: me) }
+        let d = derive
+        return list.compactMap { BelfryAPI.parseEvent($0).map { d.withoutKeys($0.calEvent(timeZone: .current, me: me)) } }
     }
 
     func loadPublicEvents() async {

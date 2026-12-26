@@ -143,6 +143,10 @@ public struct Group: Identifiable, Hashable, Sendable {
     public var tags: [String] { GroupTags.clean(metaExtra.filter { $0.count >= 2 && $0[0] == "t" }.map { $0[1] }) }
     /// The name its metadata gives, before the on-brand names (SPEC 19.31); empty if none.
     public var rawName = ""
+    /// The name as it was given when `name` hides a key in it (UI-120).
+    var wholeName: String?
+    /// For editing and for what is written; `name` is what is drawn.
+    public var fullName: String { wholeName ?? name }
 
     /// Whether its name has arrived (SPEC 19.42, Xavier 2026-11-18): until then `name` is "" and
     /// nothing shows the id, not even part of it. Lists and headers draw a placeholder; sentences say
@@ -1013,6 +1017,8 @@ public final class Derive {
                 let rec = ctx.appGroups[groups[i].id]
                 groups[i].name = rec.map { AppGroups.name($0, me: me, profile: $0.applicant.map { Derive.realName($0, profileMap) } ?? "") } ?? ""
             }
+            // UI-120. A person's name comes from profiles and invitations only, never from the groups
+            if let n = withoutKeys(groups[i].name) { groups[i].wholeName = groups[i].name; groups[i].name = n }
             if !groups[i].reading.isEmpty { groups[i].members.subtract(groups[i].reading.subtracting([me])) }
         }
         for k in appliedOrder {
@@ -2081,7 +2087,7 @@ public final class Derive {
         let named = ChannelRefs.plain(m.text, person: { pk in
             let r = pk.isEmpty ? "" : self.realName(pk)
             return "@" + (r.isEmpty ? "Somebody" : r)
-        }) { self.group($0)?.name }
+        }) { self.group($0)?.fullName }
         return Derive.spacesRx.replace(named, with: " ").jsTrim()
     }
 

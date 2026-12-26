@@ -57,7 +57,11 @@ public struct Proposal: Hashable, Sendable, Identifiable {
     public let ev: NostrEvent
     public let author: String
     public let groupId: String
+    /// What is drawn: no key in it (UI-120).
     public let title: String
+    var wholeTitle: String? = nil
+    /// The title as it was written: for editing and for what is sent.
+    public var fullTitle: String { wholeTitle ?? title }
     public let summary: String
     public let text: String
     public let version: Int
@@ -138,9 +142,9 @@ extension Derive {
                 poll = Poll(ev: p, version: v == 0 ? 1 : v, votes: votes)
             }
             let version = Int(e.tag("version") ?? "") ?? 0
-            let title = e.tag("title") ?? ""
+            let title = e.tag("title") ?? "", hidden = withoutKeys(title)
             out.append(Proposal(coord: coord, d: e.tag("d") ?? "", ev: e, author: e.pubkey, groupId: groupId,
-                                title: title.isEmpty ? "Untitled proposal" : title, summary: e.tag("summary") ?? "", text: e.content,
+                                title: title.isEmpty ? "Untitled proposal" : hidden ?? title, wholeTitle: hidden == nil ? nil : title, summary: e.tag("summary") ?? "", text: e.content,
                                 version: version == 0 ? 1 : version, status: status, poll: poll,
                                 website: e.tag("website").flatMap { $0.isEmpty ? nil : $0 },
                                 paths: e.tags.compactMap { $0.count >= 2 && $0[0] == "path" && !$0[1].isEmpty ? $0[1] : nil }))

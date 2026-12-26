@@ -26,7 +26,7 @@ struct TicketRow: View {
         VStack(alignment: .leading, spacing: 4) {
             HStack {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(t.title).font(.subheadline.weight(.semibold))
+                    Text(model.derive.shownWords(t.title)).font(.subheadline.weight(.semibold))
                     let bits = [t.summary.isEmpty ? nil : t.summary, price.priced ? price.line : (t.closed || t.implicit ? nil : "Free"),
                                 left.map { $0 == 0 ? "Full" : "\($0) left" }, t.members ? "Members only" : nil,
                                 t.closed && !price.priced ? "By application" : nil].compactMap { $0 }
@@ -315,7 +315,7 @@ struct EventFormSheet: View {
             focusSoon(model) { titleFocused = true }
             return
         }
-        title = e.title
+        title = e.fullTitle
         description = e.description
         location = e.location ?? ""
         online = e.links.first ?? ""
@@ -435,11 +435,12 @@ struct TicketsSheet: View {
 
 /// A ticket in the list: its name, then price · places · how to get it.
 struct TicketListRow: View {
+    @EnvironmentObject var model: AppModel
     let t: Ticket
     let taken: Int
     var body: some View {
         VStack(alignment: .leading, spacing: 2) {
-            Text(t.title).font(.body)
+            Text(model.derive.shownWords(t.title)).font(.body)
             Text(TicketListRow.line(t, taken: taken)).font(.subheadline).foregroundStyle(.secondary)
         }
         .padding(.vertical, 2)

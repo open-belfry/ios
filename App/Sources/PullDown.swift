@@ -564,7 +564,7 @@ struct ReviseProposalSheet: View {
             .onAppear {
                 guard !loaded else { return }
                 loaded = true
-                title = p.title; summary = p.summary; text = p.text
+                title = p.fullTitle; summary = p.summary; text = p.text
                 focusSoon(model) { titleFocused = true }
             }
         }

@@ -49,7 +49,7 @@ struct EventScreen: View {
             if let e = d.eventByKey(key) {
                 EventScreenBody(e: e, api: nil, ticket: ticket, root: root, focus: focus)
             } else if let r = remote {
-                EventScreenBody(e: r.calEvent(timeZone: .current, me: model.me), api: r, ticket: nil, root: root)
+                EventScreenBody(e: model.derive.withoutKeys(r.calEvent(timeZone: .current, me: model.me)), api: r, ticket: nil, root: root)
             } else if let error {
                 ContentUnavailableView(error, systemImage: "calendar.badge.exclamationmark")
                     .toolbar { if root { ToolbarItem(placement: .topBarLeading) { AllChannelsButton() } } }
