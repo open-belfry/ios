@@ -1,0 +1,959 @@
+{
+ "about": [
+  "Group keys in key packs (kind 8573). A pack holds only keys of groups its account is in now. A received group key that is known only from a pack is judged once, by one complete read (EOSE on the signed-in connection) of the group's 39000 and 39002, both signed by the groups relay's own key.",
+  "held: used as before. aside: opens nothing, is shown nowhere, is given to nobody; no error is shown. In neither: dropped.",
+  "Every step lists what is held and aside after it (missing on `relay`, which changes nothing by itself). `gives`: the group keys in the packs sent; `try_again`: nothing is sent. People keys and version-1 secrets are not in this file: they always go, unless nothing is sent."
+ ],
+ "relay": {
+  "names me": "a complete answer: 39000 and a 39002 with my key",
+  "without me": "a complete answer: 39000 and a 39002 without my key",
+  "39000 only": "a complete answer: the 39000, no 39002 (the relay keeps the list from who isn't in)",
+  "nothing": "a complete answer with nothing about the group",
+  "no answer": "no connection, or no answer",
+  "not complete": "a 39002 with my key came, but no EOSE after sign-in",
+  "signed by somebody else": "a complete answer: 39000 and 39002 with my key, not signed by the relay"
+ },
+ "steps": {
+  "relay": "from now on the groups relay answers like this (groups not named: nothing)",
+  "pack": "a key pack arrives from my older device; the groups are read at once",
+  "envelope": "the group's own envelope (8571) for this device arrives",
+  "look": "the app looks again (connected, or its timer)",
+  "restart": "the app starts again: what it kept is read, the packs it has are seen again, and it looks",
+  "share": "I share earlier messages with my newer device",
+  "stored_before": "what an earlier version had kept as held, before the first step; `from`: how it came"
+ },
+ "cases": [
+  {
+   "name": "in the group: held",
+   "steps": [
+    {
+     "do": "relay",
+     "groups": {
+      "garden": "names me"
+     }
+    },
+    {
+     "do": "pack",
+     "id": "p1",
+     "keys": [
+      {
+       "key": "a",
+       "group": "garden"
+      }
+     ],
+     "held": [
+      "a"
+     ],
+     "aside": []
+    }
+   ]
+  },
+  {
+   "name": "the list doesn't name me: dropped",
+   "steps": [
+    {
+     "do": "relay",
+     "groups": {
+      "garden": "without me"
+     }
+    },
+    {
+     "do": "pack",
+     "id": "p1",
+     "keys": [
+      {
+       "key": "a",
+       "group": "garden"
+      }
+     ],
+     "held": [],
+     "aside": []
+    }
+   ]
+  },
+  {
+   "name": "the group is there, its list isn't shown to me: not a member, dropped",
+   "steps": [
+    {
+     "do": "relay",
+     "groups": {
+      "garden": "39000 only"
+     }
+    },
+    {
+     "do": "pack",
+     "id": "p1",
+     "keys": [
+      {
+       "key": "a",
+       "group": "garden"
+      }
+     ],
+     "held": [],
+     "aside": []
+    }
+   ]
+  },
+  {
+   "name": "nothing at all about the group: stays aside",
+   "steps": [
+    {
+     "do": "relay",
+     "groups": {
+      "garden": "nothing"
+     }
+    },
+    {
+     "do": "pack",
+     "id": "p1",
+     "keys": [
+      {
+       "key": "a",
+       "group": "garden"
+      }
+     ],
+     "held": [],
+     "aside": [
+      "a"
+     ]
+    },
+    {
+     "do": "look",
+     "held": [],
+     "aside": [
+      "a"
+     ]
+    },
+    {
+     "do": "restart",
+     "held": [],
+     "aside": [
+      "a"
+     ]
+    },
+    {
+     "do": "share",
+     "held": [],
+     "aside": [
+      "a"
+     ],
+     "gives": []
+    }
+   ]
+  },
+  {
+   "name": "no answer: aside, nothing is said; held once the list is read",
+   "steps": [
+    {
+     "do": "relay",
+     "groups": {
+      "garden": "no answer"
+     }
+    },
+    {
+     "do": "pack",
+     "id": "p1",
+     "keys": [
+      {
+       "key": "a",
+       "group": "garden"
+      }
+     ],
+     "held": [],
+     "aside": [
+      "a"
+     ]
+    },
+    {
+     "do": "look",
+     "held": [],
+     "aside": [
+      "a"
+     ]
+    },
+    {
+     "do": "restart",
+     "held": [],
+     "aside": [
+      "a"
+     ]
+    },
+    {
+     "do": "relay",
+     "groups": {
+      "garden": "names me"
+     }
+    },
+    {
+     "do": "look",
+     "held": [
+      "a"
+     ],
+     "aside": []
+    }
+   ]
+  },
+  {
+   "name": "an answer that names me but isn't complete: still aside",
+   "steps": [
+    {
+     "do": "relay",
+     "groups": {
+      "garden": "not complete"
+     }
+    },
+    {
+     "do": "pack",
+     "id": "p1",
+     "keys": [
+      {
+       "key": "a",
+       "group": "garden"
+      }
+     ],
+     "held": [],
+     "aside": [
+      "a"
+     ]
+    },
+    {
+     "do": "relay",
+     "groups": {
+      "garden": "without me"
+     }
+    },
+    {
+     "do": "look",
+     "held": [],
+     "aside": []
+    }
+   ]
+  },
+  {
+   "name": "a list signed by somebody else is no list",
+   "steps": [
+    {
+     "do": "relay",
+     "groups": {
+      "garden": "signed by somebody else"
+     }
+    },
+    {
+     "do": "pack",
+     "id": "p1",
+     "keys": [
+      {
+       "key": "a",
+       "group": "garden"
+      }
+     ],
+     "held": [],
+     "aside": [
+      "a"
+     ]
+    },
+    {
+     "do": "share",
+     "held": [],
+     "aside": [
+      "a"
+     ],
+     "gives": []
+    }
+   ]
+  },
+  {
+   "name": "each group by its own list",
+   "steps": [
+    {
+     "do": "relay",
+     "groups": {
+      "garden": "names me",
+      "kitchen": "without me"
+     }
+    },
+    {
+     "do": "pack",
+     "id": "p1",
+     "keys": [
+      {
+       "key": "a",
+       "group": "garden"
+      },
+      {
+       "key": "b",
+       "group": "kitchen"
+      },
+      {
+       "key": "c",
+       "group": "garden"
+      }
+     ],
+     "held": [
+      "a",
+      "c"
+     ],
+     "aside": []
+    }
+   ]
+  },
+  {
+   "name": "dropped is for good: the same pack isn't judged again, not after a start, not after joining",
+   "steps": [
+    {
+     "do": "relay",
+     "groups": {
+      "garden": "without me"
+     }
+    },
+    {
+     "do": "pack",
+     "id": "p1",
+     "keys": [
+      {
+       "key": "a",
+       "group": "garden"
+      }
+     ],
+     "held": [],
+     "aside": []
+    },
+    {
+     "do": "restart",
+     "held": [],
+     "aside": []
+    },
+    {
+     "do": "relay",
+     "groups": {
+      "garden": "names me"
+     }
+    },
+    {
+     "do": "look",
+     "held": [],
+     "aside": []
+    },
+    {
+     "do": "restart",
+     "held": [],
+     "aside": []
+    }
+   ]
+  },
+  {
+   "name": "a later join brings its own keys",
+   "steps": [
+    {
+     "do": "relay",
+     "groups": {
+      "garden": "without me"
+     }
+    },
+    {
+     "do": "pack",
+     "id": "p1",
+     "keys": [
+      {
+       "key": "a",
+       "group": "garden"
+      }
+     ],
+     "held": [],
+     "aside": []
+    },
+    {
+     "do": "relay",
+     "groups": {
+      "garden": "names me"
+     }
+    },
+    {
+     "do": "envelope",
+     "key": "b",
+     "group": "garden",
+     "held": [
+      "b"
+     ],
+     "aside": []
+    },
+    {
+     "do": "restart",
+     "held": [
+      "b"
+     ],
+     "aside": []
+    }
+   ]
+  },
+  {
+   "name": "a new pack after joining is judged anew",
+   "steps": [
+    {
+     "do": "relay",
+     "groups": {
+      "garden": "without me"
+     }
+    },
+    {
+     "do": "pack",
+     "id": "p1",
+     "keys": [
+      {
+       "key": "a",
+       "group": "garden"
+      }
+     ],
+     "held": [],
+     "aside": []
+    },
+    {
+     "do": "relay",
+     "groups": {
+      "garden": "names me"
+     }
+    },
+    {
+     "do": "pack",
+     "id": "p2",
+     "keys": [
+      {
+       "key": "a",
+       "group": "garden"
+      }
+     ],
+     "held": [
+      "a"
+     ],
+     "aside": []
+    }
+   ]
+  },
+  {
+   "name": "the group's own envelope: held, whatever the list says",
+   "steps": [
+    {
+     "do": "relay",
+     "groups": {
+      "garden": "without me"
+     }
+    },
+    {
+     "do": "envelope",
+     "key": "a",
+     "group": "garden",
+     "held": [
+      "a"
+     ],
+     "aside": []
+    },
+    {
+     "do": "look",
+     "held": [
+      "a"
+     ],
+     "aside": []
+    },
+    {
+     "do": "restart",
+     "held": [
+      "a"
+     ],
+     "aside": []
+    }
+   ]
+  },
+  {
+   "name": "a pack first, then the envelope of the same key: held",
+   "steps": [
+    {
+     "do": "relay",
+     "groups": {
+      "garden": "nothing"
+     }
+    },
+    {
+     "do": "pack",
+     "id": "p1",
+     "keys": [
+      {
+       "key": "a",
+       "group": "garden"
+      }
+     ],
+     "held": [],
+     "aside": [
+      "a"
+     ]
+    },
+    {
+     "do": "envelope",
+     "key": "a",
+     "group": "garden",
+     "held": [
+      "a"
+     ],
+     "aside": []
+    },
+    {
+     "do": "relay",
+     "groups": {
+      "garden": "without me"
+     }
+    },
+    {
+     "do": "look",
+     "held": [
+      "a"
+     ],
+     "aside": []
+    },
+    {
+     "do": "restart",
+     "held": [
+      "a"
+     ],
+     "aside": []
+    }
+   ]
+  },
+  {
+   "name": "an envelope first, then a pack with the same key: nothing changes",
+   "steps": [
+    {
+     "do": "relay",
+     "groups": {
+      "garden": "without me"
+     }
+    },
+    {
+     "do": "envelope",
+     "key": "a",
+     "group": "garden",
+     "held": [
+      "a"
+     ],
+     "aside": []
+    },
+    {
+     "do": "pack",
+     "id": "p1",
+     "keys": [
+      {
+       "key": "a",
+       "group": "garden"
+      }
+     ],
+     "held": [
+      "a"
+     ],
+     "aside": []
+    }
+   ]
+  },
+  {
+   "name": "dropped, then its own envelope comes: held",
+   "steps": [
+    {
+     "do": "relay",
+     "groups": {
+      "garden": "without me"
+     }
+    },
+    {
+     "do": "pack",
+     "id": "p1",
+     "keys": [
+      {
+       "key": "a",
+       "group": "garden"
+      }
+     ],
+     "held": [],
+     "aside": []
+    },
+    {
+     "do": "envelope",
+     "key": "a",
+     "group": "garden",
+     "held": [
+      "a"
+     ],
+     "aside": []
+    }
+   ]
+  },
+  {
+   "name": "removed and put back: what I held stays, nothing is judged again",
+   "steps": [
+    {
+     "do": "relay",
+     "groups": {
+      "garden": "names me"
+     }
+    },
+    {
+     "do": "envelope",
+     "key": "a",
+     "group": "garden",
+     "held": [
+      "a"
+     ],
+     "aside": []
+    },
+    {
+     "do": "pack",
+     "id": "p1",
+     "keys": [
+      {
+       "key": "b",
+       "group": "garden"
+      }
+     ],
+     "held": [
+      "a",
+      "b"
+     ],
+     "aside": []
+    },
+    {
+     "do": "relay",
+     "groups": {
+      "garden": "39000 only"
+     }
+    },
+    {
+     "do": "look",
+     "held": [
+      "a",
+      "b"
+     ],
+     "aside": []
+    },
+    {
+     "do": "restart",
+     "held": [
+      "a",
+      "b"
+     ],
+     "aside": []
+    },
+    {
+     "do": "relay",
+     "groups": {
+      "garden": "names me"
+     }
+    },
+    {
+     "do": "look",
+     "held": [
+      "a",
+      "b"
+     ],
+     "aside": []
+    }
+   ]
+  },
+  {
+   "name": "sharing: only groups that name me",
+   "steps": [
+    {
+     "do": "relay",
+     "groups": {
+      "garden": "names me",
+      "kitchen": "without me",
+      "attic": "39000 only",
+      "cellar": "nothing"
+     }
+    },
+    {
+     "do": "envelope",
+     "key": "a",
+     "group": "garden",
+     "held": [
+      "a"
+     ],
+     "aside": []
+    },
+    {
+     "do": "envelope",
+     "key": "b",
+     "group": "kitchen",
+     "held": [
+      "a",
+      "b"
+     ],
+     "aside": []
+    },
+    {
+     "do": "envelope",
+     "key": "c",
+     "group": "attic",
+     "held": [
+      "a",
+      "b",
+      "c"
+     ],
+     "aside": []
+    },
+    {
+     "do": "envelope",
+     "key": "d",
+     "group": "cellar",
+     "held": [
+      "a",
+      "b",
+      "c",
+      "d"
+     ],
+     "aside": []
+    },
+    {
+     "do": "share",
+     "held": [
+      "a",
+      "b",
+      "c",
+      "d"
+     ],
+     "aside": [],
+     "gives": [
+      "a"
+     ]
+    }
+   ]
+  },
+  {
+   "name": "sharing: one group without a complete answer, nothing is sent",
+   "steps": [
+    {
+     "do": "relay",
+     "groups": {
+      "garden": "names me",
+      "kitchen": "no answer"
+     }
+    },
+    {
+     "do": "envelope",
+     "key": "a",
+     "group": "garden",
+     "held": [
+      "a"
+     ],
+     "aside": []
+    },
+    {
+     "do": "envelope",
+     "key": "b",
+     "group": "kitchen",
+     "held": [
+      "a",
+      "b"
+     ],
+     "aside": []
+    },
+    {
+     "do": "share",
+     "held": [
+      "a",
+      "b"
+     ],
+     "aside": [],
+     "try_again": true
+    },
+    {
+     "do": "relay",
+     "groups": {
+      "garden": "names me",
+      "kitchen": "nothing"
+     }
+    },
+    {
+     "do": "share",
+     "held": [
+      "a",
+      "b"
+     ],
+     "aside": [],
+     "gives": [
+      "a"
+     ]
+    }
+   ]
+  },
+  {
+   "name": "sharing never gives one set aside, and doesn't wait for its group",
+   "steps": [
+    {
+     "do": "relay",
+     "groups": {
+      "garden": "names me",
+      "kitchen": "nothing"
+     }
+    },
+    {
+     "do": "envelope",
+     "key": "a",
+     "group": "garden",
+     "held": [
+      "a"
+     ],
+     "aside": []
+    },
+    {
+     "do": "pack",
+     "id": "p1",
+     "keys": [
+      {
+       "key": "b",
+       "group": "kitchen"
+      }
+     ],
+     "held": [
+      "a"
+     ],
+     "aside": [
+      "b"
+     ]
+    },
+    {
+     "do": "share",
+     "held": [
+      "a"
+     ],
+     "aside": [
+      "b"
+     ],
+     "gives": [
+      "a"
+     ]
+    }
+   ]
+  },
+  {
+   "name": "kept by an earlier version, from a pack: judged once",
+   "stored_before": [
+    {
+     "key": "a",
+     "group": "garden",
+     "from": [
+      "pack"
+     ]
+    },
+    {
+     "key": "b",
+     "group": "kitchen",
+     "from": [
+      "pack"
+     ]
+    },
+    {
+     "key": "c",
+     "group": "attic",
+     "from": [
+      "pack"
+     ]
+    }
+   ],
+   "steps": [
+    {
+     "do": "relay",
+     "groups": {
+      "garden": "names me",
+      "kitchen": "without me",
+      "attic": "nothing"
+     }
+    },
+    {
+     "do": "look",
+     "held": [
+      "a"
+     ],
+     "aside": [
+      "c"
+     ]
+    },
+    {
+     "do": "restart",
+     "held": [
+      "a"
+     ],
+     "aside": [
+      "c"
+     ]
+    },
+    {
+     "do": "relay",
+     "groups": {
+      "garden": "without me",
+      "kitchen": "names me",
+      "attic": "no answer"
+     }
+    },
+    {
+     "do": "look",
+     "held": [
+      "a"
+     ],
+     "aside": [
+      "c"
+     ]
+    },
+    {
+     "do": "restart",
+     "held": [
+      "a"
+     ],
+     "aside": [
+      "c"
+     ]
+    }
+   ]
+  },
+  {
+   "name": "kept by an earlier version, an envelope of it here too: stays",
+   "stored_before": [
+    {
+     "key": "a",
+     "group": "garden",
+     "from": [
+      "pack",
+      "envelope"
+     ]
+    },
+    {
+     "key": "b",
+     "group": "kitchen",
+     "from": [
+      "envelope"
+     ]
+    }
+   ],
+   "steps": [
+    {
+     "do": "relay",
+     "groups": {
+      "garden": "without me",
+      "kitchen": "without me"
+     }
+    },
+    {
+     "do": "look",
+     "held": [
+      "a",
+      "b"
+     ],
+     "aside": []
+    },
+    {
+     "do": "restart",
+     "held": [
+      "a",
+      "b"
+     ],
+     "aside": []
+    }
+   ]
+  }
+ ]
+}
