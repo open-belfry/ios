@@ -959,9 +959,6 @@ final class AppModel: ObservableObject {
                 req.httpBody = try? JSONSerialization.data(withJSONObject: ["client_id": SignIn.clientId])
                 _ = try? await URLSession.shared.data(for: req)
             }
-            // the database with its write-ahead files (they hold what the main file does)
-            let dbFile = AppModel.dbURL(s.domain, slot: slot)
-            for suffix in ["", "-wal", "-shm"] { try? FileManager.default.removeItem(atPath: dbFile.path + suffix) }
             // the demo is not in the list and has no Keychain item: never clear the real account's
             Keychain.clear(slot: slot)
             // signing out wipes this device's letterbox keys (sealed.md 5.6); whatever the engine
@@ -977,7 +974,7 @@ final class AppModel: ObservableObject {
             next = accounts.remove(slot)
             saveAccounts()
             // after its engine and screens are gone: nothing writes there any more
-            AppModel.emptyPlace(slot)
+            AppModel.emptyPlace(slot, strays: true)
             AppModel.forgetTraces(slot, last: accounts.accounts.isEmpty)
         } else {
             next = accounts.open
@@ -1145,7 +1142,7 @@ final class AppModel: ObservableObject {
     static func dbURL(_ domain: String, slot: String) -> URL { supportDir.appendingPathComponent(AccountList.dbName(domain: domain, slot: slot)) }
 
     static var attachmentsDir: URL {
-        let u = attachmentsPath(Keychain.slot)
+        let u = supportDir.appendingPathComponent("attachments", isDirectory: true)
         try? FileManager.default.createDirectory(at: u, withIntermediateDirectories: true)
         return u
     }

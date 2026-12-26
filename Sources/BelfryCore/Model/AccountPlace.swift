@@ -56,10 +56,14 @@ public enum AccountPlace {
         return parts.joined(separator: " and ") + ". Signing out deletes " + (unsent + recordings == 1 ? "it." : "them.")
     }
 
-    /// The files of the older folder all accounts shared: NAMES in it, by the account whose database
-    /// speaks of them (MENTIONS, by slot). What nobody speaks of is in none.
-    public static func sort(_ names: [String], mentions: [String: Set<String>]) -> [String: [String]] {
-        mentions.mapValues { m in names.filter { n in m.contains(n) || m.contains(n.replacingOccurrences(of: ".eml", with: "")) } }
+    /// The folder of files is one for all accounts, as every version has it (so an older one finds
+    /// them again): a file is an account's when its database speaks of it. Of NAMES, those that none
+    /// of MENTIONS speaks of.
+    public static func strays(_ names: [String], mentions: [Set<String>]) -> [String] {
+        names.filter { n in !mentions.contains { m in speaks(m, of: n) } }
+    }
+    public static func speaks(_ m: Set<String>, of name: String) -> Bool {
+        m.contains(name) || (name.hasSuffix(".eml") && m.contains(String(name.dropLast(4))))
     }
 }
 
@@ -75,9 +79,16 @@ public extension Array where Element == OutboxItem {
 public extension Database {
     /// The names of files this database speaks of: its outbox's attachments, and every id in its
     /// stored values (files of private messages are named by their sha256, e-mails by their id).
-    func fileMentions() -> Set<String> {
-        var out = Set(outbox().flatMap { $0.attachments.map(\.file) })
-        eachValue { text in
+    /// Nil: it could not be read to the end, so nothing may be concluded from what is missing.
+    func fileMentions() -> Set<String>? {
+        var out = Set<String>()
+        let decoder = JSONDecoder()
+        var understood = true
+        let one = eachRow("SELECT json FROM outbox") { text in
+            guard let item = try? decoder.decode(OutboxItem.self, from: Data(text.utf8)) else { understood = false; return }
+            out.formUnion(item.attachments.map(\.file))
+        }
+        let two = eachRow("SELECT value FROM kv") { text in
             var run = [UInt8]()
             for b in text.utf8 {
                 if (48...57).contains(b) || (97...102).contains(b) { run.append(b); continue }
@@ -86,6 +97,6 @@ public extension Database {
             }
             if run.count == 64 { out.insert(String(decoding: run, as: UTF8.self)) }
         }
-        return out
+        return one && two && understood ? out : nil
     }
 }
