@@ -230,6 +230,74 @@ final class EncEngineTests: XCTestCase {
         XCTAssertFalse(e.snapshot().contains { $0.kind == Enc.pack })
     }
 
+    /// A group's key from a key pack (the lead, 2026-12-26): unused and never given on until the
+    /// group's members are known; dropped when this account is not one of them.
+    func testAGroupKeyFromAPackWaitsForTheMembers() async throws {
+        let (e, enc) = try samOn("d4", lists: ["L1", "L2", "L3", "L4"])
+        let sam = K["sam"]!, all: Set<String> = ["pod-garden", "pod-shed", "pod-barn"]
+        let made = all.sorted().map { g -> Enc.PackKey in let x = Enc.newKey(); return .group(k: x.k, K: x.K, group: g) }
+        _ = e.add(try Enc.packs(sharer: sk("d2"), account: sam, to: K["d4"]!, keys: made), verify: true)
+        enc.takeEnvelopes()
+        XCTAssertEqual(enc.asideCount, 3, "the pack was not opened")
+        XCTAssertEqual(enc.keyCount, 0, "used before the members were read")
+        XCTAssertEqual(enc.packKeys(groups: all), [], "given on before the members were read")
+        XCTAssertFalse(enc.encryptedGroup("pod-shed"))
+        // the relay does not answer: nothing is decided
+        enc.readMembers = { _ in nil }
+        await enc.judgeAside()
+        XCTAssertEqual(enc.asideCount, 3)
+        XCTAssertEqual(enc.keyCount, 0)
+        // the next start: in the garden, not in the shed, nothing said of the barn
+        let next = EncEngine(engine: e, deviceSecret: sk("d4"))
+        next.assumeRead = true
+        XCTAssertEqual(next.asideCount, 3, "forgotten at the next start")
+        let lina = K["lina"]!
+        next.readMembers = { asked in
+            XCTAssertEqual(Set(asked), all)
+            return ["pod-garden": [sam, lina], "pod-shed": [lina]]
+        }
+        await next.judgeAside()
+        XCTAssertEqual(next.keyCount, 1)
+        XCTAssertEqual(next.asideCount, 1, "the barn's waits, the shed's is gone")
+        XCTAssertEqual(next.packKeys(groups: all), made.filter { if case .group(_, _, let g) = $0 { return g == "pod-garden" }; return false })
+        let third = EncEngine(engine: e, deviceSecret: sk("d4"))
+        XCTAssertEqual(third.keyCount, 1, "a key judged once stays")
+        XCTAssertEqual(third.asideCount, 1)
+    }
+
+    /// Keys an earlier version took from a pack and used at once are judged too, once; one that came
+    /// from the group's own envelope is not.
+    func testKeysTakenBeforeTheRuleAreJudged() async throws {
+        let (e, _) = try samOn()
+        func rec(_ g: String, claimed: String?) -> EncEngine.KeyRec {
+            let x = Enc.newKey()
+            return EncEngine.KeyRec(held: Enc.HeldKey(K: x.K, k: x.k, conv: "g:" + g, mine: false, lists: "", group: true, at: 100), claimed: claimed)
+        }
+        e.db.set("enc-keys", [rec("pod-shed", claimed: nil), rec("pod-garden", claimed: "a set")])
+        e.db.set("enc-aside-moved", false)
+        let enc = EncEngine(engine: e, deviceSecret: sk("d2"))
+        XCTAssertEqual(enc.asideCount, 1)
+        XCTAssertEqual(enc.keyCount, 1)
+        enc.readMembers = { _ in ["pod-shed": []] }
+        await enc.judgeAside()
+        XCTAssertEqual(enc.asideCount, 0)
+        XCTAssertEqual(EncEngine(engine: e, deviceSecret: sk("d2")).keyCount, 1)
+    }
+
+    /// A new device is given only the keys of the groups this account is in now.
+    func testAPackHoldsOnlyCurrentGroups() throws {
+        let (e, _) = try samOn()
+        let recs = ["pod-garden", "pod-left"].map { g -> EncEngine.KeyRec in
+            let x = Enc.newKey()
+            return EncEngine.KeyRec(held: Enc.HeldKey(K: x.K, k: x.k, conv: "g:" + g, mine: true, lists: "s", group: true, at: 100), claimed: "s")
+        }
+        e.db.set("enc-keys", recs)
+        let enc = EncEngine(engine: e, deviceSecret: sk("d2"))
+        XCTAssertEqual(enc.keyCount, 2)
+        XCTAssertEqual(enc.packKeys(groups: ["pod-garden"]), [.group(k: recs[0].held.k, K: recs[0].held.K, group: "pod-garden")])
+        XCTAssertEqual(enc.packKeys(groups: []), [])
+    }
+
     /// The screens' snapshot comes later than the log (it is built in the background): "private" and
     /// a removal that arrived meanwhile count at the moment of a send all the same.
     func testASendNeverWaitsForTheScreens() throws {
