@@ -1649,15 +1649,11 @@ public final class DirectMessages: @unchecked Sendable {
             gone.removeAll { $0 == all.first?.localId }
         }
         for id in Set(gone) { engine.cancel(id) }
-        // a group that waits to be made keeps its own first 9002 and its 9000s: it would arrive without a
-        // name or people (§16.6)
-        var first = Set(jobs.filter { $0.kind == 9007 && $0.target == .groups }.compactMap { $0.tags.first { $0.count > 1 && $0[0] == "h" }?[1] })
-        let made = first
-        var withGroup = Set<String>()
-        for o in jobs where o.kind == 9002 || o.kind == 9000 { // oldest first
-            guard let h = o.tags.first(where: { $0.count > 1 && $0[0] == "h" })?[1] else { continue }
-            if o.kind == 9000 ? made.contains(h) : first.remove(h) != nil { withGroup.insert(o.localId) }
-        }
+        // a group that waits to be made keeps all its settings and people, in order: nobody else can have
+        // changed it, and it must not arrive open although its maker closed it (§16.6)
+        func group(_ o: OutboxItem) -> String? { o.tags.first { $0.count > 1 && $0[0] == "h" }?[1] }
+        let made = Set(jobs.filter { $0.kind == 9007 && $0.target == .groups }.compactMap(group))
+        let withGroup = Set(jobs.filter { [9000, 9001, 9002].contains($0.kind) && group($0).map(made.contains) == true }.map(\.localId))
         for o in jobs where o.dm == nil && o.http == nil && o.signed == nil && !withGroup.contains(o.localId) && now - o.createdAt >= DirectMessages.anewWithin
             && ![9, 1111].contains(o.kind) && !DirectMessages.mayGoLate.contains(o.kind) { engine.dropWithRecord(o, reason: DirectMessages.staleState) }
         for var o in jobs where o.dm == nil && o.target == .groups && [9, 1111].contains(o.kind) && o.status == .queued && now - o.createdAt >= DirectMessages.anewWithin {
