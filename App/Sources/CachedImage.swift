@@ -30,6 +30,12 @@ final class ImageCache: @unchecked Sendable {
         memory.setObject(image, forKey: url as NSString)
     }
 
+    /// Every kept picture goes (an account signed out).
+    func empty() {
+        memory.removeAllObjects()
+        for f in (try? FileManager.default.contentsOfDirectory(at: dir, includingPropertiesForKeys: nil)) ?? [] { try? FileManager.default.removeItem(at: f) }
+    }
+
     /// In memory only (for the first frame).
     func cached(_ url: String) -> UIImage? { memory.object(forKey: url as NSString) }
 

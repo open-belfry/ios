@@ -129,12 +129,13 @@ struct DmThreadView: View {
         guard !t.isEmpty || !files.isEmpty, let dms = model.dms else { return }
         error = nil
         sending += 1
+        let owner = model.fieldOwner
         Task {
             do {
                 if files.isEmpty { try await dms.send(t, in: conv, root: root) }
                 else { try await dms.sendFiles(files, caption: t.isEmpty ? nil : t, in: conv, root: root, guest: model.derive.amGuest) }
             } catch {
-                model.composerRestore["dt:\(conv):\(root)"] = t
+                model.putBack(t, "dt:\(conv):\(root)", owner)
                 self.error = (error as? BelfryError)?.errorDescription ?? "Not sent. Try again."
             }
         }

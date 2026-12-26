@@ -70,10 +70,10 @@ extension AppModel {
     }
 
     /// Ignore: nothing is sent; this device stops showing that invitation.
-    var cohostIgnored: Set<String> { Set(UserDefaults.standard.stringArray(forKey: "cohost-ignored") ?? []) }
+    var cohostIgnored: Set<String> { Set(UserDefaults.standard.stringArray(forKey: AppModel.perAccount("cohost-ignored")) ?? []) }
     func ignoreCohost(_ i: CohostInvite) {
         var s = cohostIgnored; s.insert(i.id)
-        UserDefaults.standard.set(Array(s.suffix(200)), forKey: "cohost-ignored")
+        UserDefaults.standard.set(Array(s.suffix(200)), forKey: AppModel.perAccount("cohost-ignored"))
         objectWillChange.send()
     }
 

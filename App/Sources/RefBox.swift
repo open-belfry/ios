@@ -31,6 +31,8 @@ enum SeenLong {
     private static var seenSet = Set(seen)
     private static var saveWork: DispatchWorkItem?
 
+    static func empty() { saveWork?.cancel(); saveWork = nil; fresh = []; seen = []; seenSet = [] }
+
     /// Longer than a screen's worth: about 600 characters or 12 lines.
     static func isLong(_ text: String) -> Bool {
         if text.count > 600 { return true }

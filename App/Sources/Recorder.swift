@@ -21,11 +21,21 @@ final class Recorder: NSObject, ObservableObject, AVAudioRecorderDelegate {
     private(set) var file: URL?
     let started = Date()
 
-    static let dir: URL = {
-        let d = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent("recordings", isDirectory: true)
+    static func path(_ slot: String) -> URL {
+        FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+            .appendingPathComponent(AccountPlace.folder("recordings", slot: slot), isDirectory: true)
+    }
+    /// The open account's.
+    static var dir: URL {
+        let d = path(Keychain.slot)
         try? FileManager.default.createDirectory(at: d, withIntermediateDirectories: true)
         return d
-    }()
+    }
+    /// Recordings of SLOT neither posted nor discarded (one cut by a crash too).
+    static func waiting(_ slot: String) -> Int {
+        let names = (try? FileManager.default.contentsOfDirectory(atPath: path(slot).path)) ?? []
+        return Set(names.filter { $0.hasPrefix("recording-") }.map { ($0 as NSString).deletingPathExtension }).count
+    }
 
     func start() async {
         let ok = await AVAudioApplication.requestRecordPermission()
@@ -72,7 +82,11 @@ final class Recorder: NSObject, ObservableObject, AVAudioRecorderDelegate {
 
     func discard() {
         stop()
-        if let file { try? FileManager.default.removeItem(at: file) }
+        if let file {
+            try? FileManager.default.removeItem(at: file)
+            // and what was made of it to post
+            try? FileManager.default.removeItem(at: file.deletingPathExtension().appendingPathExtension("m4a"))
+        }
         file = nil
         state = .idle
     }

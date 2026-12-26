@@ -338,7 +338,10 @@ show the sign-in's code screen / the older-belfry state with made-up values (not
   the engine and signer (`closeLive`) and opens the other. Sign out = the open account only, then
   the next. Add an account = `SignInView(onCancel:)` as a full-screen cover; `store(_:)` gives the
   slot (an identity already here keeps its own). The demo is not in the list and never touches a
-  Keychain session. The shared attachments folder is emptied only with the last account.
+  Keychain session. An account's place (SPEC 19.111, `AccountPlace`, `AppModel+Places`): a new per-account
+  setting goes through `perAccount` AND into `AccountPlace.settings`; anything kept elsewhere on the
+  phone goes into `emptyPlace` or `forgetTraces`. After an `await`, never write to the open account's
+  store what was asked for another: calls through `api` are safe, check `self.engine === e` elsewhere.
 - Push per account: K per slot (`PushKeyStore` account `device-key` / `device-key@<slot>`); each
   account registers the same APNs token with its own K when it is open (the belfry keeps one
   row per identity). The extension tries every K (`PushKeyStore.loadAll`, `Push.openAny`) and

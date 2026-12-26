@@ -234,14 +234,18 @@ public struct BelfryAPI: Sendable {
     /// A failed signed call's cause, one line for About → Diagnostics (the lead, 2026-12-01: a
     /// screen that keeps what it shows must still leave a signal).
     public let onFail: (@Sendable (String) -> Void)?
+    /// False once the account it speaks for is closed: an answer that comes later is not handed on,
+    /// or it would be shown and kept in the account open by then (SPEC 19.111).
+    public let open: (@Sendable () -> Bool)?
 
     public init(config: BelfryConfig, signer: Signer?, session: URLSession = .shared, guestMode: GuestModeGate? = nil,
-                onFail: (@Sendable (String) -> Void)? = nil) {
+                onFail: (@Sendable (String) -> Void)? = nil, open: (@Sendable () -> Bool)? = nil) {
         self.config = config
         self.signer = signer
         self.session = session
         self.guestMode = guestMode
         self.onFail = onFail
+        self.open = open
     }
 
     /// "POST /whois: signer after 20.3 s (signer socket up, last heard 4 s ago)": never the
@@ -288,6 +292,7 @@ public struct BelfryAPI: Sendable {
         let session = self.session, request = req
         do { (data, resp) = try await withTimeout(NetWords.callLimit, NetWords.noAnswer) { try await session.data(for: request) } }
         catch { throw ApiError(NetWords.reason(error) == NetWords.noAnswer ? "timeout" : "network", 0, NetWords.line(error)) }
+        if let open, !open() { throw ApiError("closed", 0, BelfryAPI.generic) }
         return Answer(status: (resp as? HTTPURLResponse)?.statusCode ?? 0, body: (try? JSONSerialization.jsonObject(with: data)) as? [String: Any])
     }
 

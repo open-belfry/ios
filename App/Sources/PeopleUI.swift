@@ -666,6 +666,8 @@ struct AccountSheet: View {
     @State private var copied = false
     @State private var privacy = false
     @State private var onlyDevice = false
+    /// What signing out would delete that has not gone out, asked when Sign out is tapped.
+    @State private var lost: String?
     @State private var linkDevice = false
     /// Pushed from the Town drawer's last row (your face and name): Me as a screen, no Done.
     var pushed = false
@@ -750,6 +752,7 @@ struct AccountSheet: View {
                 Section {
                     Button(model.isDemo ? "Leave the demo" : "Sign out", role: .destructive) {
                         // the only device for sealed conversations: asked first (board messages/encryption-only-device)
+                        lost = model.lostBySigningOut
                         if model.onlySealedDevice { onlyDevice = true } else { confirm = true }
                     }
                     .accessibilityIdentifier("me-signout")
@@ -761,13 +764,15 @@ struct AccountSheet: View {
             .navigationBarTitleDisplayMode(.inline)
             .confirmationDialog("Sign out of \(model.config.name)?", isPresented: $confirm, titleVisibility: .visible) {
                 Button("Sign out", role: .destructive) { dismiss(); Task { await model.signOutEverywhere() } }
+            } message: {
+                if let lost { Text(lost) }
             }
             .alert("This is your only device for sealed conversations", isPresented: $onlyDevice) {
                 if model.linkAddress != nil { Button("Link a device") { linkDevice = true } }
                 Button("Sign out anyway", role: .destructive) { dismiss(); Task { await model.signOutEverywhere() } }
                 Button("Cancel", role: .cancel) {}
             } message: {
-                Text("If you sign out, your sealed messages can't be opened again, here or on a new device. Only what the people you write with share again comes back.\n\nTo keep them, link another device first.")
+                Text("If you sign out, your sealed messages can't be opened again, here or on a new device. Only what the people you write with share again comes back.\n\nTo keep them, link another device first." + (lost.map { "\n\n" + $0 } ?? ""))
             }
             .navigationDestination(isPresented: $linkDevice) { if let a = model.linkAddress { LinkDeviceScreen(address: a) } }
             .onAppear { if model.launch.screen == "enconlydevice" { DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) { onlyDevice = true } } }
