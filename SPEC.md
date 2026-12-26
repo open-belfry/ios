@@ -3370,11 +3370,12 @@ Diagnostics, "This start": seconds from the app's first line to "Messages loaded
 
 ### 19.110 Group keys in a key pack (the lead, 2026-12-26; docs/encrypted.md §7.5)
 
-- Sharing earlier messages gives the keys of my conversations and of the groups this account is in NOW: the groups relay's own member list (39002), read after AUTH when Share is tapped. The other groups' keys are left out and the rest goes. No complete read: nothing is sent.
+- Sharing earlier messages gives the keys of my conversations and of the groups this account is in NOW: the groups relay's own member list (39002), read after AUTH when Share is tapped. The other groups' keys are left out and the rest goes. Only the groups of keys held are asked about, never those of keys set aside. No complete read: nothing is sent.
 - A group key that comes in a pack is set aside (kv `enc-keys-aside`): it opens nothing, encrypts nothing and is never given on, until that group's 39000 and 39002 were read to the end after AUTH. In the 39002: held. Not in it: dropped. A 39000 and no 39002: not a member (the relay serves a private group's 39002 to its members only), dropped. Nothing at all of the group, or no complete answer: it stays aside, asked again on the next connection, a minute after no answer, or when this account comes into the group.
 - A key that also came in the group's own envelope always stays, whatever a pack or a member list says, also when an earlier version took it from a pack first: the envelopes are looked at before a key is set aside and before it is dropped; one still waiting for its maker's lists keeps the key aside.
+- Dropped is for good: the same pack does not bring the key again, not after a start and not after joining (kv `enc-packs-dropped`); a new pack is judged anew.
 - Keys taken from packs by earlier versions are judged the same way, once.
-- Tests `testAGroupKeyFromAPackWaitsForTheMembers`, `testKeysTakenBeforeTheRuleAreJudged`, `testAKeyInTheGroupsOwnEnvelopeStays`, `testWhatTheRelaySaysOfAGroup`, `testAPackHoldsOnlyCurrentGroups`.
+- Tests `testAGroupKeyFromAPackWaitsForTheMembers`, `testKeysTakenBeforeTheRuleAreJudged`, `testAKeyInTheGroupsOwnEnvelopeStays`, `testWhatTheRelaySaysOfAGroup`, `GroupKeyPacksTests` (`vectors/group-key-packs.json`, made by Android, the same file in the three apps), `testAPackHoldsOnlyCurrentGroups`.
 
 ### 19.111 An account's place on the phone (the lead, 2026-12-26)
 

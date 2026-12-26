@@ -77,7 +77,11 @@ public final class EncEngine: @unchecked Sendable {
 
     /// A group's key from a key pack, not used yet: the pack's word is not enough that this account is
     /// in the group (the lead, 2026-12-26). See `judgeAside`.
-    struct Aside: Codable, Equatable, Sendable { var K: String; var k: String; var group: String; var at: Int }
+    struct Aside: Codable, Equatable, Sendable {
+        var K: String; var k: String; var group: String; var at: Int
+        /// The packs that brought it: once dropped, none of them brings it again.
+        var packs: Set<String> = []
+    }
 
     let engine: SyncEngine
     let device: Data
@@ -90,6 +94,9 @@ public final class EncEngine: @unchecked Sendable {
     /// The connection a group's members were last asked on for a key set aside.
     private var asideAsked = [String: Int]()
     private var asideLater = false
+    /// Keys dropped, by the pack that brought them ("<pack>:<K>"): dropped is for good, only a new pack
+    /// is judged anew (vectors/group-key-packs.json). Kept in kv `enc-packs-dropped`.
+    private var dropped = Set<String>()
     /// Keys held by a pack's word whose envelopes were looked for in this run.
     private var packOnlyTried = Set<String>()
     /// conversations known to be encrypted here, with their first key's date (people id, or "g:<id>")
@@ -224,6 +231,7 @@ public final class EncEngine: @unchecked Sendable {
         self.device = deviceSecret
         self.devicePub = Enc.pub(deviceSecret)
         for a in engine.db.get("enc-keys-aside", as: [Aside].self) ?? [] where Enc.isKey(a.K) && Enc.isKey(a.k) { aside[a.K] = a }
+        dropped = engine.db.get("enc-packs-dropped", as: Set<String>.self) ?? []
         var moved = false
         for r in engine.db.get("enc-keys", as: [KeyRec].self) ?? [] where Enc.isKey(r.held.K) && Enc.isKey(r.held.k) {
             // taken from a pack by an earlier version, which used it at once: judged now, once
@@ -308,7 +316,8 @@ public final class EncEngine: @unchecked Sendable {
     }
 
     private func save() {
-        lock.lock(); let ks = Array(keys.values); let cs = convs; let out = Array(aside.values); lock.unlock()
+        lock.lock(); let ks = Array(keys.values); let cs = convs; let out = Array(aside.values); let no = dropped; lock.unlock()
+        engine.db.set("enc-packs-dropped", no)
         // first where they wait: a stop in between loses none
         engine.db.set("enc-keys-aside", out)
         engine.db.set("enc-keys", ks)
@@ -875,7 +884,7 @@ public final class EncEngine: @unchecked Sendable {
         lock.withLock { if match { cantCheck.remove(h) } else { cantCheck.insert(h) } }
     }
     /// The group key named by an 8572: held, or opened from the group's envelopes.
-    private func groupKey(_ h: String, _ K: String) -> KeyRec? {
+    func groupKey(_ h: String, _ K: String) -> KeyRec? {
         if var held = lock.withLock({ keys[K] }) {
             guard held.held.conv == "g:" + h else { return nil }
             // taken from a pack first: the group's own envelope, once here, says what it was made for
@@ -1181,7 +1190,7 @@ public final class EncEngine: @unchecked Sendable {
                                            lists: Enc.peopleLists(r.tags.filter { $0.count > 2 && $0[0] == "list" }.map { (account: $0[1], id: $0[2]) }), at: r.createdAt)
                     if lock.withLock({ holdKey(KeyRec(held: held, people: people, rumor: Enc.rumorJSON(r))) }) { changed = true }
                 case .group(let k, let K, let g):
-                    lock.withLock { setAside(Aside(K: K, k: k, group: g, at: e.createdAt)) }
+                    lock.withLock { setAside(Aside(K: K, k: k, group: g, at: e.createdAt, packs: [e.id])) }
                 case .v1(let s, let lb): v1.append((lb, s))
                 }
             }
@@ -1198,7 +1207,8 @@ public final class EncEngine: @unchecked Sendable {
 
     /// Under the lock. A key held already (from the group's own envelope) needs no second word.
     private func setAside(_ a: Aside) {
-        if keys[a.K] == nil, aside[a.K] == nil { aside[a.K] = a }
+        guard keys[a.K] == nil, !a.packs.contains(where: { dropped.contains($0 + ":" + a.K) }) else { return }
+        if aside[a.K] == nil { aside[a.K] = a } else { aside[a.K]?.packs.formUnion(a.packs) }
     }
 
     /// A key set aside that also came in the group's own envelope is held by that, now: such a key
@@ -1211,9 +1221,10 @@ public final class EncEngine: @unchecked Sendable {
         }
         return any
     }
-    /// Whether an envelope of the group holds this key for this device, judged already or not.
+    /// Whether an envelope of the group holds this key for this device and is not refused (it waits for
+    /// its maker's lists).
     private func hasEnvelope(_ a: Aside) -> Bool {
-        envelopes(a.group, a.K).contains { ((try? Enc.openGroupEnvelope(device: device, $0, group: a.group)) ?? nil) != nil }
+        envelopes(a.group, a.K).contains { e in !lock.withLock { refusedKeys.contains(e.id) } && ((try? Enc.openGroupEnvelope(device: device, e, group: a.group)) ?? nil) != nil }
     }
 
     /// Something set aside that was not asked about on this connection yet.
@@ -1254,6 +1265,8 @@ public final class EncEngine: @unchecked Sendable {
     /// group; dropped when it is not in it. Nothing said, no answer: they stay aside, unused, and
     /// are asked about again (a minute later, on the next connection, or when I come into the group).
     func judgeAside() async {
+        // one kept by an earlier version: which of the packs still here brought it
+        if lock.withLock({ aside.values.contains { $0.packs.isEmpty } }), takePacks() { save() }
         if keepEnveloped() { save(); onKeys?() }
         guard let conn = groupsConnection() else { return }
         let groups = lock.withLock { () -> [String] in
@@ -1284,7 +1297,7 @@ public final class EncEngine: @unchecked Sendable {
                 guard let list = members[a.group], !enveloped.contains(a.K) else { continue }
                 aside[a.K] = nil
                 changed = true
-                guard list.contains(m) else { continue }
+                guard list.contains(m) else { dropped.formUnion(a.packs.map { $0 + ":" + a.K }); continue }
                 if holdKey(KeyRec(held: Enc.HeldKey(K: a.K, k: a.k, conv: "g:" + a.group, mine: false, lists: "", group: true, at: a.at))) { held = true }
             }
             return (held, changed)
@@ -1292,8 +1305,22 @@ public final class EncEngine: @unchecked Sendable {
         if changed { save() }
         if held { onKeys?() }
     }
-    /// Tests and Diagnostics: how many wait.
-    public var asideCount: Int { lock.withLock { aside.count } }
+    /// Tests: the keys held and those set aside (their K); another look, as on a new connection.
+    var heldKeys: Set<String> { lock.withLock { Set(keys.keys) } }
+    var asideKeys: Set<String> { lock.withLock { Set(aside.keys) } }
+    var asideCount: Int { asideKeys.count }
+    func lookAgain() async { lock.withLock { asideAsked = [:] }; await judgeAside() }
+
+    /// The groups whose keys a new device of mine is given: those I am in now; nil: some answer is
+    /// missing, and nothing is sent.
+    func groupsToGive() async -> Set<String>? {
+        // a key set aside is never given, so its group is not asked about and can't hold up the rest
+        let of = lock.withLock { Set(keys.values.filter(\.held.group).map { String($0.held.conv.dropFirst(2)) }) }
+        guard let members = await membersNow(of.sorted()) else { return nil }
+        settleAside(members)
+        let account = me
+        return Set(members.filter { $0.value.contains(account) }.keys)
+    }
 
     /// What a new device is given: my conversations' keys, and those of the GROUPS I am in now.
     func packKeys(groups: Set<String>) -> [Enc.PackKey] {
@@ -1388,11 +1415,8 @@ public final class EncEngine: @unchecked Sendable {
             }
         }
         // an unanswered read of the members holds the pack too
-        let of = lock.withLock { Set(keys.values.filter(\.held.group).map { String($0.held.conv.dropFirst(2)) } + aside.values.map(\.group)) }
-        guard let members = await membersNow(of.sorted()) else { throw Held.noList(nil) }
-        settleAside(members)
-        let account = me
-        var list = packKeys(groups: Set(members.filter { $0.value.contains(account) }.keys))
+        guard let groups = await groupsToGive() else { throw Held.noList(nil) }
+        var list = packKeys(groups: groups)
         for v in v1Provider() { list.append(.v1(secret: v.secret, lb: v.lb)) }
         for p in try Enc.packs(sharer: device, account: me, to: to.device, keys: list) { engine.enqueueSigned(p, target: .main, dm: nil) }
         try answer(to, "shared")
