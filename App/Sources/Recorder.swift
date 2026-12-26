@@ -23,17 +23,19 @@ final class Recorder: NSObject, ObservableObject, AVAudioRecorderDelegate {
 
     static func path(_ slot: String) -> URL {
         FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
-            .appendingPathComponent(AccountPlace.folder("recordings", slot: slot), isDirectory: true)
+            .appendingPathComponent(AccountPlace.recordings(slot), isDirectory: true)
     }
+    /// Earlier versions' one folder for all accounts.
+    static var shared: URL { path("").deletingLastPathComponent().appendingPathComponent(AccountPlace.sharedRecordings, isDirectory: true) }
     /// The open account's.
     static var dir: URL {
         let d = path(Keychain.slot)
         try? FileManager.default.createDirectory(at: d, withIntermediateDirectories: true)
         return d
     }
-    /// Recordings of SLOT neither posted nor discarded (one cut by a crash too).
-    static func waiting(_ slot: String, but others: [String] = []) -> Int {
-        let names = Set((try? FileManager.default.contentsOfDirectory(atPath: path(slot).path)) ?? []).subtracting(others)
+    /// Recordings in FOLDER neither posted nor discarded (one cut by a crash too).
+    static func waiting(_ folder: URL) -> Int {
+        let names = (try? FileManager.default.contentsOfDirectory(atPath: folder.path)) ?? []
         return Set(names.filter { $0.hasPrefix("recording-") }.map { ($0 as NSString).deletingPathExtension }).count
     }
 
@@ -109,7 +111,8 @@ final class Recorder: NSObject, ObservableObject, AVAudioRecorderDelegate {
     /// The .m4a to post (passthrough, no re-encoding); nil when it could not be made.
     func m4a() async -> URL? {
         guard let file else { return nil }
-        let out = Recorder.dir.appendingPathComponent(Recorder.fileName(started) + ".m4a")
+        // beside the recording: another account may be open by now
+        let out = file.deletingPathExtension().appendingPathExtension("m4a")
         try? FileManager.default.removeItem(at: out)
         let asset = AVURLAsset(url: file)
         guard let ex = AVAssetExportSession(asset: asset, presetName: AVAssetExportPresetPassthrough) else { return nil }
@@ -209,10 +212,12 @@ struct RecorderSheet: View {
 
     private func post() async {
         error = nil
-        let name = Recorder.fileName(rec.started)
+        let name = Recorder.fileName(rec.started), slot = Keychain.slot, me = model.me
         var data: Data?, mime = "audio/mp4", file = name + ".m4a"
         if let m4a = await rec.m4a() { data = try? Data(contentsOf: m4a) }
         if data == nil, let caf = rec.file { data = try? Data(contentsOf: caf); mime = "audio/x-caf"; file = name + ".caf" }
+        // the account it was recorded in is no longer open: never into the other one; the file stays with its own
+        guard Keychain.slot == slot, model.me == me else { rec.stop(); dismiss(); return }
         if let onSend, let data {
             onSend(data, mime, file, Int(rec.elapsed.rounded()))
             rec.discard()

@@ -41,6 +41,11 @@ public enum AccountPlace {
     /// A folder of its own ("attachments", "attachments@a2").
     public static func folder(_ base: String, slot: String) -> String { AccountList.defaultsKey(base, slot: slot) }
 
+    /// An account's recordings, the first account's too. "recordings" is the folder earlier versions had for
+    /// all accounts together: nothing new goes in there.
+    public static func recordings(_ slot: String) -> String { "recordings@" + (slot.isEmpty ? "first" : slot) }
+    public static let sharedRecordings = "recordings"
+
     /// TEXT given back after a send that failed, joined to what stands in the draft now.
     public static func putBack(_ text: String, into draft: String?) -> String {
         guard let draft, !draft.jsTrim().isEmpty, draft.jsTrim() != text.jsTrim() else { return text }
