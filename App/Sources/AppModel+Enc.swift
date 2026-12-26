@@ -50,26 +50,54 @@ extension AppModel {
         updateEncWorld(derive, data: deriveData)
         e.refreshFilters()
         encNews()
-        // the sessions (names, how many chat devices: §17.4) and the removed check (§16.6)
+        watchRemoved(enc)
+        // the sessions (names, how many chat devices: §17.4)
         Task { @MainActor in
             if case .success(let list) = await sessions() {
                 enc.chatSessions = list.filter(\.chat).count
                 refreshSealed()
             }
-            await checkEncRemoved()
+        }
+    }
+
+    /// Asks at the start and every 5 minutes while the app runs, without the relay: an ended session
+    /// is not let in there, so nothing from it would ever start the question. Sooner after no answer,
+    /// or one that is not proved yet: 10 s, doubling.
+    func watchRemoved(_ enc: EncEngine) {
+        encRemovedTask?.cancel()
+        encRemovedAsking = false
+        encRemovedTask = Task { @MainActor [weak self, weak enc] in
+            var wait = 10.0
+            while !Task.isCancelled {
+                guard let self, let enc, self.encEngine === enc else { return }
+                let next: Double
+                switch await self.checkEncRemoved(gap: 0) {
+                case .unknown, .unproved: next = wait; wait = min(300, wait * 2)
+                default: next = 300; wait = 10
+                }
+                try? await Task.sleep(nanoseconds: UInt64(next * 1_000_000_000))
+            }
         }
     }
 
     /// §16.6: removed by another of my devices: signed out here (its messages deleted with the
     /// account's database), and said once on the sign-in screen (encrypted/removed-device).
-    func checkEncRemoved() async {
-        guard let enc = encEngine, Date().timeIntervalSince(encRemovedCheckedAt) > 600 else { return }
+    /// GAP: not when it was asked less than so many seconds ago.
+    @discardableResult
+    func checkEncRemoved(gap: TimeInterval) async -> EncEngine.Removal {
+        guard let enc = encEngine, !encRemovedAsking, Date().timeIntervalSince(encRemovedCheckedAt) >= gap else { return .unknown }
         encRemovedCheckedAt = Date()
-        guard let r = await enc.checkRemoved() else { return }
-        let by = r.by.map { "\($0) removed it" } ?? "Another of your devices removed it"
-        let when = r.at > 0 ? " " + (Calendar.current.isDateInToday(Date(timeIntervalSince1970: TimeInterval(r.at))) ? "today at " + Format.time(r.at) : "on " + Format.day(r.at)) : ""
+        encRemovedAsking = true
+        let said = await enc.checkRemoved()
+        // another account was opened meanwhile: the answer is not about that one
+        guard encEngine === enc else { return .unknown }
+        encRemovedAsking = false
+        guard case .removed(let at, let name) = said else { return said }
+        let by = name.map { "\($0) removed it" } ?? "Another of your devices removed it"
+        let when = at > 0 ? " " + (Calendar.current.isDateInToday(Date(timeIntervalSince1970: TimeInterval(at))) ? "today at " + Format.time(at) : "on " + Format.day(at)) : ""
         removedNotice = "\(by)\(when). Your messages were deleted from this device. They're still on your other devices.\n\nIf that was a mistake, sign in again. Your other devices will be asked to share earlier messages."
         signOut()
+        return said
     }
 
     /// The format to write now (the web's freshFormat): a belfry.json read in the last 5 minutes, or
@@ -122,7 +150,8 @@ extension AppModel {
         let d = dms
         Task.detached { [weak self] in
             await enc.catchUp()
-            await self?.checkEncRemoved()
+            // a list that no longer names this device came in: why is asked at once
+            await self?.checkEncRemoved(gap: enc.droppedByLists() ? 4 : 300)
         }
         if encNewsRunning {
             encNewsAgain = true

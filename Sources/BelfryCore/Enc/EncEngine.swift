@@ -1474,18 +1474,40 @@ public final class EncEngine: @unchecked Sendable {
         }
     }
 
-    /// §16.6: removed by another device? GET /sessions/removed signed by this device's key; wiped
-    /// only when also absent from my current list read on this connection. nil: not removed.
-    public func checkRemoved() async -> (at: Int, by: String?)? {
+    /// What the belfry and its signed lists say about this device (§16.6).
+    public enum Removal: Equatable, Sendable {
+        case no
+        /// no answer, or one that says nothing: asked again later
+        case unknown
+        /// "removed", without a list that proves it (the next one may be on its way): asked again soon
+        case unproved
+        case removed(at: Int, by: String?)
+    }
+
+    /// Do the lists held here already say that this device was taken off?
+    public func droppedByLists(_ more: [NostrEvent] = []) -> Bool {
+        guard let b = belfry else { return false }
+        return Enc.provesRemoved(engine.snapshot().filter { $0.kind == Enc.list } + more, belfry: b, account: me, device: devicePub)
+    }
+
+    /// §16.6: removed by another device? GET /sessions/removed signed by this device's own key (an
+    /// ended session can sign nothing else, and reads nothing on the relay any more). Cleared only on
+    /// the belfry's word AND a list that proves it: held here, in the answer, or still readable.
+    public func checkRemoved(_ http: URLSession = .shared) async -> Removal {
         let url = engine.config.apiBase + "/sessions/removed"
         guard let auth = try? Enc.signWith(device, kind: 27235, createdAt: Int(Date().timeIntervalSince1970), tags: [["u", url], ["method", "GET"]], content: ""),
-              let u = URL(string: url) else { return nil }
-        var req = URLRequest(url: u, timeoutInterval: 15)
+              let u = URL(string: url) else { return .unknown }
+        var req = URLRequest(url: u, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 15)
         req.setValue("Nostr " + Data(auth.json.utf8).base64EncodedString(), forHTTPHeaderField: "Authorization")
-        guard let (data, resp) = try? await URLSession.shared.data(for: req), (resp as? HTTPURLResponse)?.statusCode == 200,
-              let d = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any], d["removed"] as? Bool == true else { return nil }
-        guard await readLists([me], timeout: 5), let c = chain(me), !c.current.devices.contains(devicePub) else { return nil }
+        guard let (data, resp) = try? await http.data(for: req), (resp as? HTTPURLResponse)?.statusCode == 200,
+              let d = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any], let said = d["removed"] as? Bool else { return .unknown }
+        guard said else { return .no }
+        let given = (d["list"] as? [String: Any]).flatMap { try? JSONSerialization.data(withJSONObject: $0) }.flatMap { try? JSONDecoder().decode(NostrEvent.self, from: $0) }
+        if !droppedByLists(given.map { [$0] } ?? []) {
+            guard await readLists([me], timeout: 5), droppedByLists() else { return .unproved }
+        }
         let at = (d["at"] as? NSNumber)?.intValue ?? (d["at"] as? String).flatMap { ISO8601DateFormatter().date(from: $0) }.map { Int($0.timeIntervalSince1970) } ?? 0
-        return (at, (d["by_name"] as? String).map { String($0.prefix(80)) })
+        let by = (d["by_name"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        return .removed(at: at, by: by.isEmpty ? nil : String(by.prefix(80)))
     }
 }

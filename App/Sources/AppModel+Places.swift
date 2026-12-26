@@ -44,7 +44,7 @@ extension AppModel {
         try? FileManager.default.removeItem(at: caches.appendingPathComponent("link-previews", isDirectory: true))
         for k in AccountPlace.shared { UserDefaults.standard.removeObject(forKey: k) }
         SeenLong.empty()
-        MailFace.empty()
+        MailFaces.empty()
     }
 
     /// The copies made to open a file in the viewer.

@@ -453,6 +453,8 @@ final class AppModel: ObservableObject {
     var configReadAt = Date.distantPast
     /// Format 3: when the removed check last ran, and what to say after a removal (encrypted/removed-device)
     var encRemovedCheckedAt = Date.distantPast
+    var encRemovedAsking = false
+    var encRemovedTask: Task<Void, Never>?
     @Published var removedNotice: String?
     private var bump: DispatchWorkItem?
     let launch = LaunchOptions()
@@ -1063,6 +1065,8 @@ final class AppModel: ObservableObject {
         configCheckedAt = .distantPast
         configReadAt = .distantPast
         encRemovedCheckedAt = .distantPast
+        encRemovedAsking = false
+        encRemovedTask?.cancel(); encRemovedTask = nil
         agentNames = [:]
         agentPrompts = [:]
         freshDeviceNames = [:]
@@ -1607,6 +1611,8 @@ final class AppModel: ObservableObject {
 
     func wake() {
         engine?.wake()
+        // removed while the app slept (§16.6): iOS keeps it for days without a new start
+        Task { await checkEncRemoved(gap: 15) }
         if engine?.online == true {
             dms?.retryHeld()
             dms?.resumeFiles()

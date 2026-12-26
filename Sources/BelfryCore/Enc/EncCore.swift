@@ -177,6 +177,22 @@ public enum Enc {
         return Chain(account: account, lists: lists, gaps: lists.count < top, fork: fork, invalidAbove: badTop > top)
     }
 
+    /// §16.6: do the lists EVENTS prove that DEVICE was taken off ACCOUNT's? One signed by the belfry
+    /// that does not name it, newer (a higher `n`) than one that does. Named with any marker, also one
+    /// this version doesn't know, is named; a newer list it can't read leaves the question open.
+    public static func provesRemoved(_ events: [NostrEvent], belfry: String, account: String, device: String) -> Bool {
+        var named = 0, without = 0, unread = 0
+        for e in events where e.kind == list && e.pubkey == belfry && e.tags.contains(where: { $0.count > 1 && $0[0] == "p" && $0[1] == account }) && valid(e) {
+            guard let l = parseList(e, belfry: belfry) else {
+                if let n = e.tags.first(where: { $0.first == "n" && $0.count > 1 }).flatMap({ Int($0[1]) }) { unread = max(unread, n) }
+                continue
+            }
+            guard l.account == account else { continue }
+            if e.tags.contains(where: { $0.count > 1 && $0[0] == "device" && $0[1] == device }) { named = max(named, l.n) } else { without = max(without, l.n) }
+        }
+        return named > 0 && without > named && without > unread
+    }
+
     public struct Change: Equatable, Sendable { public let list: String; public let n: Int; public let added: [String]; public let removed: [String]; public let readersAdded: [String] }
 
     /// §17.7 what each list added and removed against the one before.
