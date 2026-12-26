@@ -322,7 +322,7 @@ To-dos column", boards todo-column/*). Where iOS differs from the boards, for th
   and Android write there; this phone reads and says "Answer in the web chat for now"). NOT
   done: Approve / Decline / Mark paid (step 2), the hosts' key and writing there (step 3),
   a thread's sealed messages in the chat itself. Never on a device.
-- 2026-12-26 (a key is never shown as text, UI-120; SPEC 19.108, vectors/no-keys.json): in messages, one-line texts, to-do titles and comments, requests and preview cards.
+- 2026-12-26 (a key is never shown as text, UI-120; SPEC 19.108, vectors/no-keys.json): in messages, one-line texts, to-do titles and comments, requests, preview cards, and the names and titles of channels, groups, events and proposals.
 - 2026-12-25 (nothing missed by a break, MSG-115; SPEC 19.106, 19.107): marks per stream, paged
   reads, no answer before the sign-in. NOT done: the receipts of the groups on screen are asked in
   one piece, and the groups relay cuts every answer at 1000 (an old tick can be missing, never a

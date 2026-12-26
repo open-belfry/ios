@@ -3332,6 +3332,7 @@ belfry.json `agents_run` (+ `agents_run_models`): the belfry holds these agents'
 
 `NoKeys` (vectors/no-keys.json, made by Android, the same file on web, iPhone and Android). In what is drawn, an npub or nprofile of somebody known reads as their name, like a mention (in a link's own words as plain text); any other npub, nprofile, naddr, nevent, note and every nsec reads "…". 64 hex characters stay where they are a word (a checksum) and are cut inside an address: "https://a.example.org/p/…". Code stays as written but for an nsec. One-line texts (`plainRefs`, `plainLine`) read the same, only plain; they have no code. An address is hidden first and shortened afterwards (`Links.shown`); a preview card's title, description and site line too; a notification's words.
 Never for what is saved, sent, edited or copied: a to-do made from a message (`todoText`), Copy text (`plainRefs` with `links: false`), the tags of a preview, the address a tap opens. Tests `NoKeysTests`.
+Names and titles of channels, groups, events and proposals follow the same rule (the lead, 2026-12-26): `Group.name`, `CalEvent.title` and `Proposal.title` ARE what is drawn; `fullName` / `fullTitle` hold the whole one, for the edit fields and for everything that is written (a 9002 that keeps the name, a new version, a vote). A person's name is looked up in profiles and invitations only, never in the groups: a group's name needs it. Tests `testTitlesHideKeys`, `testEditingKeepsTheWholeTitle`.
 
 ### 19.106 Connected but not signed in (belfry-android's find; the lead, 2026-12-25)
 

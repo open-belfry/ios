@@ -79,7 +79,7 @@ struct DmThreadView: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .principal) {
-                OneHeader(title: DmThreadView.title(top?.text ?? ""), items: items(replies), chevron: false)
+                OneHeader(title: DmThreadView.title(model.derive.shownWords(top?.text ?? "")), items: items(replies), chevron: false)
                     .allowsHitTesting(false)
                     .accessibilityIdentifier("dm-thread-header")
             }

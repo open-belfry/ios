@@ -96,7 +96,7 @@ extension Derive {
     /// `plain`). LINKS false (text that is copied or kept, not shown): only channel references are
     /// named, addresses stay.
     public func plainRefs(_ text: String, npub: String = "@…", links: Bool = true) -> String {
-        if !links { return ChannelRefs.plain(text, npub: npub) { self.group($0)?.name } }
+        if !links { return ChannelRefs.plain(text, npub: npub) { self.group($0)?.fullName } }
         var t = text
         if t.contains("nostr:") {
             // somebody known reads as in the message itself, "@Lina Moreau" (UI-120)

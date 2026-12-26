@@ -125,6 +125,64 @@ final class NoKeysTests: XCTestCase {
         XCTAssertEqual(d.plainLine("**\(npub)** and nostr:\(npub), _now_"), "@ben_o and @ben_o, now")
     }
 
+    /// A channel, a group, an event and a proposal whose name holds the key of a member: Ben, known
+    /// here, and somebody who is not.
+    private func titled() -> (d: Derive, npub: String, whole: (String) -> String, shown: (String) -> String) {
+        let npub = Bech32.npub(ben)!, other = Bech32.npub(String(repeating: "c", count: 64))!
+        let whole = { (w: String) in "\(w) of \(npub) and nostr:\(other)" }, shown = { (w: String) in "\(w) of @Ben and …" }
+        var n = 0
+        func ev(_ pk: String, _ kind: Int, _ tags: [Tag], _ c: String = "") -> NostrEvent {
+            n += 1
+            return NostrEvent(id: String(format: "%064x", n), pubkey: pk, createdAt: 1000 + n, kind: kind, tags: tags, content: c)
+        }
+        var evs = [NostrEvent]()
+        for (id, w) in [("garden", "Garden"), ("pod-shed", "Shed"), ("ev-abc123", "Party"), ("prop-roof", "Roof")] {
+            evs += [ev(me, 9007, [["h", id]]), ev(relay, 39000, [["d", id], ["name", whole(w)]]), ev(relay, 39002, [["d", id], ["p", me], ["p", ben]])]
+        }
+        evs.append(ev(me, 31923, [["d", "abc123"], ["title", whole("Party")], ["start", "4000000000"]]))
+        evs.append(ev(me, 30023, [["d", "roof"], ["t", "proposal"], ["h", "prop-roof"], ["title", whole("Roof")]]))
+        // the names last: the groups are asked for first
+        evs.append(ev(ben, 0, [], "{\"name\":\"Ben\"}"))
+        return (Derive(events: evs, me: me), npub, whole, shown)
+    }
+
+    /// The groups are asked for before anybody's name: a name must not go through the groups (the
+    /// web went round in circles here).
+    func testTitlesHideKeys() throws {
+        let (d, _, whole, shown) = titled()
+        XCTAssertEqual(d.group("garden")?.name, shown("Garden"))
+        XCTAssertEqual(d.group("garden")?.label, "#" + shown("Garden"))
+        XCTAssertEqual(d.group("pod-shed")?.name, shown("Shed"))
+        XCTAssertEqual(d.group("pod-shed")?.fullName, whole("Shed"))
+        let e = try XCTUnwrap(d.calendar.first), p = try XCTUnwrap(d.proposals.first)
+        XCTAssertEqual(e.title, shown("Party"))
+        XCTAssertEqual(e.fullTitle, whole("Party"))
+        XCTAssertEqual(d.withoutKeys(e), e, "a second time changes nothing")
+        XCTAssertEqual(p.title, shown("Roof"))
+        XCTAssertEqual(p.fullTitle, whole("Roof"))
+        // an ordinary name is only itself
+        let plain = Derive(events: [NostrEvent(id: said9, pubkey: relay, createdAt: 1, kind: 39000, tags: [["d", "tools"], ["name", "Tools and ladders for everybody"]], content: "")], me: me)
+        XCTAssertEqual(plain.group("tools")?.name, "Tools and ladders for everybody")
+        XCTAssertEqual(plain.group("tools")?.fullName, "Tools and ladders for everybody")
+    }
+
+    /// What is written keeps the whole name: a change of something else, an event saved as it is,
+    /// a proposal put to the vote.
+    func testEditingKeepsTheWholeTitle() throws {
+        let (d, _, whole, _) = titled()
+        let g = try XCTUnwrap(d.group("pod-shed"))
+        XCTAssertEqual(Actions.groupMeta(g, about: "New words").tags.first { $0.first == "name" }, ["name", whole("Shed")])
+        let e = try XCTUnwrap(d.calendar.first)
+        var f = EventForm(title: e.fullTitle)
+        f.start = e.start
+        let saved = EventActions.edit(e, f, group: d.group(e.groupId), groupsRelay: "")
+        XCTAssertEqual(saved.count, 1, "the name did not change: no 9002")
+        XCTAssertEqual(saved.first?.tags.first { $0.first == "title" }, ["title", whole("Party")])
+        let vote = Actions.setProposalStatus(try XCTUnwrap(d.proposals.first), .voting)
+        XCTAssertFalse(vote.isEmpty)
+        for x in vote { XCTAssertFalse((x.content + x.tags.joined().joined(separator: " ")).contains("@Ben"), "a hidden title was written") }
+    }
+
     /// Code blocks: as written, but for a secret key.
     func testCodeBlocks() {
         let key = "npub1yg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zygysr8698d"

@@ -42,7 +42,7 @@ extension AppModel {
             guard let a = try? await api.signed(config.apiBase + "/events/" + path + "/applications"), a.ok else { continue }
             for key in ["applications", "holders", "earlier"] {
                 for r in a.body?[key] as? [Any] ?? [] {
-                    found.merge(AppGroups.take(r, mine: false, me: me, event: (d: e.d, link: e.link, title: e.title), known: found)) { _, new in new }
+                    found.merge(AppGroups.take(r, mine: false, me: me, event: (d: e.d, link: e.link, title: e.fullTitle), known: found)) { _, new in new }
                 }
             }
         }

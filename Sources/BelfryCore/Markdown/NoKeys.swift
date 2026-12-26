@@ -124,4 +124,21 @@ public extension Derive {
     /// Plain words somebody wrote (a to-do's title, a comment, an answer) as they are shown. Never
     /// for what is saved, sent, edited or copied.
     func shownWords(_ s: String) -> String { NoKeys.words(s, realName) }
+
+    /// A name or a title without its keys; nil: there is none in it. The model's names and titles
+    /// (groups, events, proposals) go through here, and keep the whole one beside it.
+    internal func withoutKeys(_ s: String) -> String? {
+        guard s.utf8.count >= 25 else { return nil } // the shortest key
+        let shown = shownWords(s)
+        return shown == s ? nil : shown
+    }
+
+    /// An event from elsewhere (the belfry's API), its title as it is drawn.
+    func withoutKeys(_ e: CalEvent) -> CalEvent {
+        guard let t = withoutKeys(e.fullTitle) else { return e }
+        var out = e
+        out.wholeTitle = e.fullTitle
+        out.title = t
+        return out
+    }
 }

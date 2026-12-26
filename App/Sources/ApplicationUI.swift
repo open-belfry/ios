@@ -152,7 +152,7 @@ extension AppModel {
         for k in ["applications", "holders", "earlier"] {
             for case let x as [String: Any] in a.body?[k] as? [Any] ?? [] {
                 guard let t = x["thread"] as? String, AppGroups.isThread(t), !rows.contains(where: { $0.thread == t }) else { continue }
-                found.merge(AppGroups.take(x, mine: false, me: me, event: (d: e.d, link: e.link, title: e.title), known: found)) { _, new in new }
+                found.merge(AppGroups.take(x, mine: false, me: me, event: (d: e.d, link: e.link, title: e.fullTitle), known: found)) { _, new in new }
                 rows.append(ApplicationRow(thread: t, pubkey: (x["pubkey"] as? String).flatMap { isHex64($0) ? $0 : nil },
                                            name: ((x["person"] as? [String: Any])?["name"] as? String).map { String($0.prefix(100)) },
                                            state: (x["state"] as? String).flatMap { ApplicationWords.states[$0] == nil ? nil : $0 },

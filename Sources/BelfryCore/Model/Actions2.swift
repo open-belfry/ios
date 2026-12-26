@@ -209,7 +209,7 @@ public extension Actions {
     /// vouches / picture).
     static func groupMeta(_ g: Group, name: String? = nil, about: String? = nil, picture: String? = nil, closed: Bool? = nil, prompt: String? = nil, archived: Bool? = nil, vouches: Int? = nil, isPrivate: Bool? = nil, tags newTags: [String]? = nil) -> Draft {
         // a name not known here is left out, never written as "" or the id (Xavier 2026-11-18)
-        let n = name ?? g.name
+        let n = name ?? g.fullName
         var tags: [Tag] = [["h", g.id]] + (n.isEmpty ? [] : [["name", PlaceNames.wire(id: g.id, name: n)]]) + [["about", about ?? g.about]]
         let pic = picture ?? g.picture ?? ""
         if !pic.isEmpty { tags.append(["picture", pic]) }
@@ -375,7 +375,7 @@ public extension Actions {
 
     static func setProposalStatus(_ p: Proposal, _ status: ProposalStatus) -> [Draft] {
         var out = [Draft(kind: 1985, tags: [["h", p.groupId], ["L", Derive.proposalNS], ["l", status.rawValue, Derive.proposalNS], ["a", p.coord]])]
-        if status == .voting, p.poll == nil || p.poll!.version != p.version { out.append(openVote(p.groupId, coord: p.coord, title: p.title, version: p.version)) }
+        if status == .voting, p.poll == nil || p.poll!.version != p.version { out.append(openVote(p.groupId, coord: p.coord, title: p.fullTitle, version: p.version)) }
         return out
     }
 
@@ -562,7 +562,7 @@ public enum EventActions {
         }
         tags = KeptTags.merge(tags, was: was, kept: kept + more)
         var out = [Draft(.main, kind: kind, content: n.description, tags: tags)]
-        if let g, g.name != n.title.jsTrim() || (!(n.cover ?? "").isEmpty && g.picture != n.cover) {
+        if let g, g.fullName != n.title.jsTrim() || (!(n.cover ?? "").isEmpty && g.picture != n.cover) {
             out.append(Draft(kind: 9002, tags: [["h", e.groupId], ["name", n.title.jsTrim()], ["about", g.about]] + ((n.cover ?? "").isEmpty ? [] : [["picture", n.cover!]])))
         }
         return out
@@ -627,7 +627,7 @@ public enum EventActions {
         var out = [ticketDraft(e.d, coord: e.coord, group: e.groupId, form, mainRelay: mainRelay)]
         let closing = form.closed || existing.contains { $0.closed && !$0.implicit && $0.id != form.id }
         if let g, g.closed != closing {
-            out.append(Draft(kind: 9002, tags: [["h", e.groupId]] + (g.name.isEmpty ? [] : [["name", g.name]]) + [["about", g.about], [closing ? "closed" : "open"]]))
+            out.append(Draft(kind: 9002, tags: [["h", e.groupId]] + (g.name.isEmpty ? [] : [["name", g.fullName]]) + [["about", g.about], [closing ? "closed" : "open"]]))
         }
         return out
     }

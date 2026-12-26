@@ -803,7 +803,7 @@ struct AppGroupContext: View {
     var body: some View {
         let rec = model.appGroups[id]
         let hosts = AppGroups.isHosts(id)
-        let event = (rec?.title ?? "").jsTrim()
+        let event = model.derive.shownWords((rec?.title ?? "").jsTrim())
         VStack(alignment: .leading, spacing: 8) {
             Text(AppGroupWords.lines(hosts: hosts, event: event, who: who(rec), mine: rec?.applicant == model.me))
                 .font(.subheadline).foregroundStyle(.secondary)

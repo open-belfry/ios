@@ -199,7 +199,7 @@ struct SettingsTab: View {
         let g = model.group(id)
             guard !loaded, let g else { return }
             loaded = true
-            name = g.name
+            name = g.fullName
             about = g.about
             inbox = model.derive.isInbox(g)
             closed = g.closed
