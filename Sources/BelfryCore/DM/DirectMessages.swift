@@ -1566,7 +1566,7 @@ public final class DirectMessages: @unchecked Sendable {
         let stamp = enc?.changeStamp()
         lock.lock()
         let now = Date()
-        let held = items.values.filter { $0.mine && $0.failed != nil && ($0.kind == 14 || $0.kind == 1301) && $0.rumor != nil }.filter { d in
+        let held = items.values.filter { $0.mine && $0.failed != nil && $0.failed != DirectMessages.tooOld && ($0.kind == 14 || $0.kind == 1301) && $0.rumor != nil }.filter { d in
             guard let t = heldTries[d.rid] else { return true }
             if let stamp, heldStamp[d.rid] != stamp, now.timeIntervalSince(t.at) >= 5 { return true }
             return now.timeIntervalSince(t.at) >= min(3600, 120 * pow(2, Double(t.n)))
@@ -1584,32 +1584,66 @@ public final class DirectMessages: @unchecked Sendable {
     private var anew = [String: String]()
     private var anewRunning = false
 
-    /// What waited was sealed by a device key that is gone (`RemovedDevice.renew`): those events are
-    /// thrown away, never sent. A message is held as one that couldn't be encrypted (`retryHeld` seals
-    /// it with the new key); a reaction, a to-do step or a file waits in `anew`. LOST: messages with nothing
-    /// here to make them again from. LATE: messages written before that go now (also those no device key
-    /// is in, the old kind of wrap). Before the engine starts.
-    public func sealAnew() -> (lost: Int, late: Int) {
-        let old = engine.outboxItems().filter { RemovedDevice.byDevice($0, account: me) }
-        let rids = Set(old.compactMap(\.dm))
-        for o in old { engine.cancel(o.localId) }
-        var lost = 0
+    public static let tooOld = "Not sent: it was written more than a day before you signed in again. Try again sends it."
+    /// Only what was written less than this before goes by itself (the lead, 2026-12-26).
+    static let anewWithin = 86400
+
+    /// Signed in again (`RemovedDevice.renew`), before the engine starts. What the old device key sealed is
+    /// thrown away, never sent. A message written less than a day ago goes by itself: held as one that
+    /// couldn't be encrypted (`retryHeld` seals it with the new key), a reaction, a to-do step or a file in
+    /// `anew`. An older message is not sent: it stays where it was written with Try again, in a group too.
+    /// LOST: messages that don't go by themselves, or have nothing here to make them again from. LATE:
+    /// messages that go now.
+    public func sealAnew(now: Int = .now) -> (lost: Int, late: Int) {
+        let jobs = engine.outboxItems()
+        let sealed = jobs.filter { RemovedDevice.byDevice($0, account: me) }, rids = Set(sealed.compactMap(\.dm))
+        var wraps = [String: String]()
+        for o in jobs where o.wrapTo != nil { if let rid = o.dm { wraps[rid] = o.content } }
+        var gone = sealed.map(\.localId), lost = 0
         lock.lock()
-        for rid in rids {
-            let json = queued[rid].map(Sealed.json) ?? items[rid]?.rumor
-            if let d = items[rid], d.kind == 14 || d.kind == 1301 {
+        // files not out yet
+        for (id, q) in queue where now - q.createdAt >= DirectMessages.anewWithin { fileQueueCache?[id]?.old = true }
+        let files = queue
+        let oldFiles = Set(files.values.filter { $0.old == true }.map(\.key))
+        for (rid, d) in items where d.mine && d.sharedBy == nil && d.held != true && [14, 1301, DmFiles.kind].contains(d.kind) && (d.pending == true || d.failed != nil) {
+            guard rids.contains(rid) || now - d.at >= DirectMessages.anewWithin else { continue }
+            let json = queued[rid].map(Sealed.json) ?? d.rumor ?? wraps[rid]
+            if json == nil, !oldFiles.contains(rid) {
+                // nothing to make it again from; one that had failed before already says why
+                if rids.contains(rid) { items[rid]?.failed = DirectMessages.noCopy; items[rid]?.pending = false; lost += 1 }
+                continue
+            }
+            if d.rumor == nil { items[rid]?.rumor = json }
+            if now - d.at >= DirectMessages.anewWithin {
+                items[rid]?.failed = DirectMessages.tooOld
                 items[rid]?.pending = false
-                items[rid]?.failed = json == nil ? DirectMessages.noCopy : DirectMessages.sealAgain
-                if d.rumor == nil { items[rid]?.rumor = json }
-                if json == nil { lost += 1 }
-            } else if let json { anew[rid] = json } else if items[rid] != nil { lost += 1 }
+                if let e = d.emailId { reports[e] = DeliveryReport.next(reports[e], "failed", DirectMessages.tooOld) }
+                gone += jobs.filter { $0.dm == rid }.map(\.localId)
+                lost += 1
+            } else if d.kind == DmFiles.kind {
+                anew[rid] = json
+            } else {
+                items[rid]?.failed = DirectMessages.sealAgain
+                items[rid]?.pending = false
+            }
         }
+        // reactions and to-do steps: no messages of their own, they go
+        for rid in rids where items[rid] == nil { if let r = queued[rid] { anew[rid] = Sealed.json(r) } }
         let list = anew
         lock.unlock()
+        for id in Set(gone) { engine.cancel(id) }
+        for var o in jobs where o.dm == nil && o.target == .groups && [9, 1111].contains(o.kind) && o.status == .queued && now - o.createdAt >= DirectMessages.anewWithin {
+            o.status = .failed
+            o.error = DirectMessages.tooOld
+            engine.put(o)
+            lost += 1
+        }
+        db.set("dm-file-queue", files)
         db.set("dm-anew", list)
         save()
-        let waiting = Set(engine.outboxItems().compactMap(\.dm)).union(list.keys)
-        let late = lock.withLock { items.values.filter { $0.mine && ($0.failed == DirectMessages.sealAgain || waiting.contains($0.rid)) }.count }
+        let waiting = Set(engine.outboxItems().compactMap(\.dm)).union(list.keys).union(files.values.filter { $0.old != true }.map(\.key))
+        var late = lock.withLock { items.values.filter { $0.mine && ($0.failed == DirectMessages.sealAgain || ($0.pending == true && waiting.contains($0.rid))) }.count }
+        late += engine.outboxItems().filter { $0.dm == nil && $0.target == .groups && [9, 1111].contains($0.kind) && $0.status == .queued }.count
         return (lost, late)
     }
     var waitingAnew: Set<String> { lock.withLock { Set(anew.keys) } }
@@ -1698,6 +1732,18 @@ public final class DirectMessages: @unchecked Sendable {
                     save()
                 }
             }
+            return
+        }
+        if d.kind == DmFiles.kind, d.failed == DirectMessages.tooOld, let json = d.rumor, !lock.withLock({ queue.values.contains { $0.key == d.rid } }) {
+            // uploaded before this phone was signed out: only its rumor is sealed again
+            lock.lock()
+            items[d.rid]?.failed = nil; items[d.rid]?.pending = true
+            anew[d.rid] = json
+            let list = anew
+            lock.unlock()
+            db.set("dm-anew", list)
+            save()
+            sendAnew()
             return
         }
         if d.kind == DmFiles.kind { retryFile(d) }

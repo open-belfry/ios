@@ -634,7 +634,7 @@ final class EncEngineTests: XCTestCase {
         XCTAssertNil(db.get("session-device", as: String.self), "the new session is named again")
         let n = d.sealAnew()
         XCTAssertEqual(n.lost, 1, "the one of which nothing was kept")
-        XCTAssertEqual(n.late, 1, "written before, sent now: said")
+        XCTAssertEqual(n.late, 2, "the message and the one in the group: written before, sent now, said")
         XCTAssertEqual(e.outboxItems().map(\.localId), [note], "nothing sealed by the old key is left; what is sealed when it goes stays")
         XCTAssertEqual(d.item(message.id)?.failed, DirectMessages.sealAgain)
         XCTAssertTrue(d.item(message.id).map(d.heldByEncryption) == true, "held: tried again like any held message")
@@ -658,6 +658,48 @@ final class EncEngineTests: XCTestCase {
         XCTAssertNotNil(Enc.pickKey(held, conv: "g:garden", lists: oldSet, now: Int.now), "the control")
         XCTAssertNil(Enc.pickKey(held, conv: "g:garden", lists: Enc.deviceSet([Enc.pub(sk("d3")), l]), now: Int.now))
         XCTAssertEqual(try Enc.openPeopleMessage(k: k.content, try XCTUnwrap(out.events.first { $0.kind == Enc.msg && $0.hasTag("p", lina) })).rumor.id, message.id)
+    }
+
+    /// Only what was written less than a day before goes by itself (the lead, 2026-12-26).
+    func testWhatIsOlderThanADayWaitsForTryAgain() async throws {
+        let (old, d2) = try samOn("d2", lists: ["L1", "L2", "L3", "LC1"])
+        let db = old.db, sam = K["sam"]!, lina = K["lina"]!, now = Int.now
+        old.localHold = true
+        _ = RemovedDevice.renew(db, device: d2.devicePub)
+        var rows = [Dm](), ids = [String: String]()
+        for (name, age) in [("new", 3600), ("old", 3 * 86400)] {
+            let r = Enc.withId(NostrEvent(pubkey: sam, createdAt: now - age, kind: 14, tags: [["p", lina]], content: name))
+            var d = Dm(rid: r.id, conv: "n:" + lina, from: sam, mine: true, at: r.createdAt, kind: 14, text: name)
+            d.pending = true; d.rumor = Sealed.json(r)
+            rows.append(d); ids[name] = r.id
+            let made = try await d2.encrypt(r, people: [lina])
+            for e in try XCTUnwrap(made).events { old.enqueueSigned(e, target: .main, dm: r.id) }
+            old.put(OutboxItem(localId: "local-" + name, target: .groups, kind: 9, content: name, tags: [["h", "g1"]], createdAt: now - age))
+        }
+        // out to Lina long ago, only this account's own copy was left
+        var sent = Dm(rid: String(repeating: "c", count: 64), conv: "n:" + lina, from: sam, mine: true, at: now - 5 * 86400, kind: 14, text: "sent")
+        sent.pending = false
+        rows.append(sent)
+        db.set("dm-items", rows)
+
+        let e = SyncEngine(config: old.config, db: db, signer: try LocalSigner(secret: sk("sam")), localOnly: true, attachmentsDir: URL(fileURLWithPath: NSTemporaryDirectory()))
+        e.localHold = true
+        let d = DirectMessages(engine: e)
+        XCTAssertTrue(RemovedDevice.renew(db, device: Enc.pub(sk("d3"))))
+        let n = d.sealAnew()
+        XCTAssertEqual(n.lost, 2, "the old one in the conversation and the old one in the group")
+        XCTAssertEqual(n.late, 2)
+        XCTAssertEqual(d.item(ids["new"]!)?.failed, DirectMessages.sealAgain)
+        XCTAssertEqual(d.item(ids["old"]!)?.failed, DirectMessages.tooOld)
+        XCTAssertNotNil(d.item(ids["old"]!)?.rumor, "Try again has what it needs")
+        XCTAssertNil(d.item(sent.rid)?.failed, "what the others have is not marked")
+        XCTAssertEqual(e.pending("local-new")?.status, .queued)
+        XCTAssertEqual(e.pending("local-old")?.status, .failed)
+        XCTAssertEqual(e.outboxItems().count, 2, "nothing the old key sealed")
+        d.retryHeld()
+        XCTAssertEqual(d.item(ids["old"]!)?.failed, DirectMessages.tooOld, "never by itself")
+        d.retry(try XCTUnwrap(d.item(ids["old"]!)))
+        XCTAssertNil(d.item(ids["old"]!)?.failed, "Try again sends it")
     }
 
     /// An account that is not open: judged from its store alone.
