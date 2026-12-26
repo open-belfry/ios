@@ -64,47 +64,58 @@ struct TownChips: View {
     }
 }
 
-/// Which messages stand on show, and since when. A plain reference: writing it never redraws.
+/// Which messages stand on show (the rule: BelfryCore's OnShow). A plain reference: writing it never
+/// redraws. The rows say where they are in the feed, which changes only when it is laid out anew;
+/// where the feed is scrolled to is asked at each look.
 @MainActor final class TownReader {
-    private var shown = [String: (channel: String, at: Int, since: Date)]()
-    /// The messages that were on show long enough (one that names me counts as seen).
-    private var seen = Set<String>()
+    private var rows = [String: (row: TownRow, frame: CGRect)]()
+    private var shown = OnShow()
+    /// Fills the feed's content: where it lies in the scroll view.
+    weak var content: UIView?
 
-    func show(_ r: TownRow, _ on: Bool) {
-        if on { shown[r.id] = (r.channel, r.message.at, Date()) } else { shown[r.id] = nil }
+    func place(_ r: TownRow, _ f: CGRect) { rows[r.id] = (r, f) }
+    func gone(_ r: TownRow) { rows[r.id] = nil }
+
+    /// Twice a second while Town is on screen. COVERED: something of Town's own is over the feed.
+    func look(_ model: AppModel, _ scroll: UIScrollView?, covered: Bool) {
+        // a sheet, a picture or a menu over the feed, another place or a pushed screen: not in front
+        guard !covered, UIApplication.shared.applicationState == .active, let scroll, let content, let window = scroll.window,
+              window.rootViewController?.presentedViewController == nil else { return away() }
+        // what the bars leave free
+        let free = scroll.bounds.inset(by: scroll.adjustedContentInset)
+        let origin = content.convert(CGPoint.zero, to: scroll)
+        let drawn = rows.values.map { x in
+            let f = x.frame.offsetBy(dx: origin.x, dy: origin.y)
+            return OnShow.Drawn(id: x.row.id, channel: x.row.channel, at: x.row.message.at, height: f.height,
+                                visible: max(0, min(f.maxY, free.maxY) - max(f.minY, free.minY)))
+        }
+        let more = shown.look(ms: clock, front: true, viewport: free.height, drawn: drawn)
+        guard !more.isEmpty else { return }
+        let d = model.derive, read = model.readState, now = Int.now
+        for c in more { if let at = shown.mark(c, d, read: read, now: now) { model.markTownRead(c, upTo: at) } }
     }
 
-    /// Every second while Town is on screen; MOVING: the feed is scrolling, nothing counts.
-    func check(_ model: AppModel, moving: Bool) {
-        let now = Date()
-        if moving || UIApplication.shared.applicationState != .active {
-            for k in shown.keys { shown[k]?.since = now }
-            return
-        }
-        let stood = shown.filter { now.timeIntervalSince($0.value.since) >= 1 }
-        guard !stood.isEmpty else { return }
-        seen.formUnion(stood.keys)
-        var newest = [String: Int]()
-        for x in stood.values { newest[x.channel] = max(newest[x.channel] ?? 0, x.at) }
-        let read = model.readState, t = Int.now
-        for (c, at) in newest where at > read.readUpTo("c", c, now: t) {
-            model.markTownRead(c, upTo: model.derive.townMark(c, shown: at, seen: seen, read: read, now: t))
-        }
-    }
+    /// The feed is covered or left: every message's second starts again.
+    func away() { _ = shown.look(ms: clock, front: false, viewport: 0, drawn: []) }
+
+    private var clock: Int { Int(ProcessInfo.processInfo.systemUptime * 1000) }
 }
 
-private struct OnShow: ViewModifier {
-    /// A long message can't be half on the screen: a part of it is enough.
-    let long: Bool
-    let change: (Bool) -> Void
-    func body(content: Content) -> some View {
-        if #available(iOS 18, *) {
-            content.onScrollVisibilityChange(threshold: long ? 0.2 : 0.5) { change($0) }
-        } else {
-            content.onAppear { change(true) }.onDisappear { change(false) }
-        }
+/// Lies behind the feed's rows, as large as all of them.
+private struct ContentMark: UIViewRepresentable {
+    let made: (UIView) -> Void
+    func makeUIView(context: Context) -> UIView {
+        let v = UIView()
+        v.isUserInteractionEnabled = false
+        v.isAccessibilityElement = false
+        made(v)
+        return v
     }
+    func updateUIView(_ v: UIView, context: Context) { made(v) }
 }
+
+/// The feed's own place for its rows' frames.
+private let townSpace = "town-feed"
 
 struct TownFeed: View {
     @EnvironmentObject var model: AppModel
@@ -146,7 +157,9 @@ struct TownFeed: View {
                     Color.clear.frame(height: 1).id("bottom")
                 }
                 .padding(.vertical, 8)
+                .coordinateSpace(.named(townSpace))
                 .background(ScrollViewFinder { feedPos.scrollView = $0 })
+                .background(ContentMark { reader.content = $0 })
             }
             .initialScrollAnchorBottom()
             .feedScroll(feedPos, proxy)
@@ -180,10 +193,10 @@ struct TownFeed: View {
         }
         // what counts as read: only while this screen is in front (a pushed one cancels it)
         .task {
+            reader.away() // back from a pushed screen
             while !Task.isCancelled {
-                try? await Task.sleep(nanoseconds: 1_000_000_000)
-                if Task.isCancelled { return }
-                if thread == nil, actionsFor == nil, editing == nil { reader.check(model, moving: feedPos.moving) }
+                reader.look(model, feedPos.scrollView, covered: thread != nil || actionsFor != nil || editing != nil || proposeSite != nil)
+                try? await Task.sleep(nanoseconds: 500_000_000)
             }
         }
         .navigationTitle(AppModel.townSquare)
@@ -231,7 +244,8 @@ struct TownFeed: View {
                           place: names[c], onPlace: { pick(c) },
                           onThread: { open(m) }, onOpenThread: { open(m) }, onReply: { open(m, reply: true) },
                           onHold: { if model.guestReading { model.joinAsked = true } else if !model.locked(c) { actionsFor = m } })
-            .modifier(OnShow(long: m.text.count > 700) { reader.show(r, $0) })
+            .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(townSpace)) } action: { reader.place(r, $0) }
+            .onDisappear { reader.gone(r) }
             .id(m.id)
     }
 

@@ -17,6 +17,11 @@ enum StoreSeed {
         let args = ProcessInfo.processInfo.arguments
         guard let i = args.firstIndex(of: "-store"), i + 1 < args.count else { return }
         let what = args[i + 1]
+        if args.contains("-profile") {
+            // everything is loaded now: the script's profiler takes hold here, then the start goes on
+            write(["at": Date().timeIntervalSince1970], "started")
+            Thread.sleep(forTimeInterval: 3)
+        }
         if what != "seed" { watch(model, what, from: Date()) }
         if what == "late" || what == "look" { return }
         DispatchQueue.main.asyncAfter(deadline: .now() + 2) {

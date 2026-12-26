@@ -14,9 +14,14 @@ step() { # number, app, what
   xcrun simctl install "$UDID" "$2"
   local data; data=$(xcrun simctl get_app_container "$UDID" "$BUNDLE" data)
   rm -f "$data"/Documents/store-*.json
-  local pid; pid=$(xcrun simctl launch "$UDID" "$BUNDLE" -store "$3" | tee /dev/stderr | sed 's/.*: //')
+  local pid; pid=$(xcrun simctl launch "$UDID" "$BUNDLE" -store "$3" ${4:+-profile} | tee /dev/stderr | sed 's/.*: //')
   # what the app does in its first seconds; it slows the start, so these starts are not in the times
-  if [ "${4:-}" = profile ]; then sample "$pid" 6 2 -mayDie -file "$OUT/profile-$1.txt" > /dev/null 2>&1 || echo "no profile of $1"; fi
+  # (it says when everything is loaded and waits 3 s: a profiler that came earlier saw only the
+  # loading, run 51798340558)
+  if [ "${4:-}" = profile ]; then
+    for _ in $(seq 100); do [ -f "$data/Documents/store-started.json" ] && break; sleep 0.1; done
+    sample "$pid" 6 2 -mayDie -file "$OUT/profile-$1.txt" > /dev/null 2>&1 || echo "no profile of $1"
+  fi
   if [ "$3" = look ]; then sleep 1; xcrun simctl io "$UDID" screenshot "$OUT/store-$1-early.png"; fi
   sleep 40 # 2 to start, up to 12 for the encryption (twice with "more"), 5 to write
   xcrun simctl io "$UDID" screenshot "$OUT/store-$1.png"

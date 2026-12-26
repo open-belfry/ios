@@ -44,6 +44,57 @@ final class TownFeedTests: XCTestCase {
         XCTAssertEqual(d.townMark("two", shown: t0 + 20, seen: [], read: .empty, now: now), t0 + 20, "another channel's mention holds nothing back")
     }
 
+    /// Every case of vectors/read-on-show.json (made by Android; docs/panes.md rule 11).
+    func testWhatCountsAsReadVectors() throws {
+        let file = try vector("read-on-show"), now = file.int("now")!
+        let cases = file.list("cases")
+        XCTAssertEqual(cases.count, 19)
+        for c in cases {
+            let name = c.str("name")!
+            var said = [NostrEvent](), byName = [String: NostrEvent]()
+            for m in c.list("messages") {
+                let e = ev(ben, 9, m.int("at")!, [["h", m.str("channel")!]] + ((m["named"] as? Bool) == true ? [["p", me]] : []), m.str("id")!)
+                said.append(e); byName[m.str("id")!] = e
+            }
+            let groups = ["garden", "kitchen"].flatMap { g in
+                [ev(relay, 39000, 1, [["d", g], ["name", g]]), ev(relay, 39002, 1, [["d", g], ["p", me], ["p", ben]])]
+            }
+            let d = Derive(events: groups + said, me: me)
+            var read = ReadState.empty.mark("m", "", c.int("mentions")!)
+            for (k, v) in try XCTUnwrap(c["marks"] as? [String: Int], name) { read = read.mark("c", k, v) }
+            var remote = c.list("remote"), shown = OnShow()
+            for look in c.list("looks") {
+                let t = look.int("t")!
+                for r in remote where r.int("t")! <= t { read = read.mark("c", r.str("channel")!, r.int("at")!) }
+                remote.removeAll { $0.int("t")! <= t }
+                let drawn = try look.list("drawn").map { x -> OnShow.Drawn in
+                    let e = try XCTUnwrap(byName[x.str("id")!], name)
+                    return OnShow.Drawn(id: e.id, channel: e.tag("h") ?? "", at: e.createdAt, height: Double(x.int("height")!), visible: Double(x.int("visible")!))
+                }
+                for g in shown.look(ms: t, front: (look["front"] as? Bool) == true, viewport: Double(file.int("viewport")!), drawn: drawn) {
+                    if let at = shown.mark(g, d, read: read, now: now) { read = read.mark("c", g, at) }
+                }
+            }
+            for r in remote { read = read.mark("c", r.str("channel")!, r.int("at")!) }
+            XCTAssertEqual(read.c, try XCTUnwrap(c["want"] as? [String: Int], name), name)
+        }
+    }
+
+    /// The newer one has left the screen when the one that names me is seen: still read up to it.
+    func testANewerOneSeenBeforeCountsOnceTheMentionIsSeen() {
+        let named = ev(ben, 9, t0 + 10, [["h", "one"], ["p", me]], "for me"), last = ev(ben, 9, t0 + 20, [["h", "one"]], "last")
+        let d = world([named, last]), now = t0 + 100
+        func drawn(_ e: NostrEvent) -> [OnShow.Drawn] { [.init(id: e.id, channel: "one", at: e.createdAt, height: 80, visible: 80)] }
+        var o = OnShow(), read = ReadState.empty
+        _ = o.look(ms: 0, front: true, viewport: 800, drawn: drawn(last))
+        XCTAssertEqual(o.look(ms: 1000, front: true, viewport: 800, drawn: drawn(last)), ["one"])
+        XCTAssertEqual(o.mark("one", d, read: read, now: now), t0 + 9)
+        read = read.mark("c", "one", t0 + 9)
+        _ = o.look(ms: 1500, front: true, viewport: 800, drawn: drawn(named))
+        XCTAssertEqual(o.look(ms: 2500, front: true, viewport: 800, drawn: drawn(named)), ["one"])
+        XCTAssertEqual(o.mark("one", d, read: read, now: now), t0 + 20)
+    }
+
     /// Under All one writes in the Town square; a guest who isn't in it, in their own channel.
     func testWhereAMessageUnderAllGoes() {
         func town(_ generalPeople: [String]) -> Derive {

@@ -229,19 +229,20 @@ jobs:
               assert s.count(a) == 1
               open(p, "w").write(s.replace(a, a + "        StoreSeed.schedule(self)\n"))
           P
-          # signed to run locally: the Keychain needs it
+          # signed to run locally: the Keychain needs it. Release: what people get; a Debug build's
+          # start says little about theirs
           for d in ../main-app .; do
-            ( cd "$d" && xcodegen generate && xcodebuild -project Belfry.xcodeproj -scheme Belfry -configuration Debug \
+            ( cd "$d" && xcodegen generate && xcodebuild -project Belfry.xcodeproj -scheme Belfry -configuration Release \
                 -sdk iphonesimulator -destination "id=$UDID" -derivedDataPath build \
-                -skipPackagePluginValidation -skipMacroValidation \
+                -skipPackagePluginValidation -skipMacroValidation ONLY_ACTIVE_ARCH=YES \
                 CODE_SIGN_STYLE=Manual CODE_SIGN_IDENTITY=- PROVISIONING_PROFILE_SPECIFIER= DEVELOPMENT_TEAM= build 2>&1 \
                 | tee xcodebuild.log | grep -E "error:|BUILD (SUCCEEDED|FAILED)" )
           done
       - name: Old, new, old, new
         run: |
           brew install tesseract   # reads the words on a picture; Vision has no model on this machine
-          scripts/store-check.sh ../main-app/build/Build/Products/Debug-iphonesimulator/Belfry.app \
-            build/Build/Products/Debug-iphonesimulator/Belfry.app stores
+          scripts/store-check.sh ../main-app/build/Build/Products/Release-iphonesimulator/Belfry.app \
+            build/Build/Products/Release-iphonesimulator/Belfry.app stores
       - uses: actions/upload-artifact@v4
         if: always()
         with:

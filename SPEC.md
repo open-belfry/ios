@@ -3322,7 +3322,7 @@ Today: the first row of Your to-dos is always an empty one, written in place (Re
 
 ### 19.96 Town as one conversation, and what counts as read there (docs/panes.md in open-belfry/chat)
 
-`Derive.townFeed(channels, limit)`: the newest messages of the town's channels, oldest first; e-mails, joins and activity lines stay in their channel. `Derive.townMark`: a channel is read only up to the newest of its messages that stood on show for a second (half of it; a fifth of a long one), with the app in front and the feed still. Never past a message that names me and was not on show. Tests `TownFeedTests`.
+`Derive.townFeed(channels, limit)`: the newest messages of the town's channels, oldest first; e-mails, joins and activity lines stay in their channel. `Derive.townMark`: a channel is read only up to the newest of its messages that stood on show for a second (half of it, or half the list's height for a long one), with the app in front and nothing over the feed. Never past a message that names me and was not on show; once that one was seen, up to the newest seen before, on the screen or not. Never back. The rule is `OnShow`, its cases `vectors/read-on-show.json` (made by Android, the same file on web, iPhone and Android). Tests `TownFeedTests`.
 
 ### 19.104 Links to anything, and reactions on comments (CH-134, CH-135, 2026-12-25)
 
