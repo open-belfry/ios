@@ -702,6 +702,10 @@ enum Drafts {
         let empty = v.values.allSatisfy { $0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
         set("form:" + k, empty ? "" : (try? JSONSerialization.data(withJSONObject: v)).flatMap { String(data: $0, encoding: .utf8) } ?? "")
     }
+    /// The open account's drafts go (the demo starts empty; signing out empties the whole place).
+    static func clearAll() {
+        for k in UserDefaults.standard.dictionaryRepresentation().keys where k.hasPrefix(prefix(Keychain.slot)) { UserDefaults.standard.removeObject(forKey: k) }
+    }
 }
 
 extension View {
