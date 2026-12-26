@@ -31,7 +31,7 @@ struct ClosedScreen: View {
             Button { model.logInClosed() } label: {
                 Text("Log in").fontWeight(.semibold).frame(maxWidth: .infinity)
             }
-            .buttonStyle(.borderedProminent).controlSize(.large)
+            .buttonStyle(.brand).controlSize(.large)
             .padding(.top, 28)
             .accessibilityIdentifier("closed-login")
             Button("Clear everything here") { others = model.othersHave(place); asks = true }
