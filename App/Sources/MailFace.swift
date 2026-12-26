@@ -37,6 +37,8 @@ enum MailFaces {
     /// hash → (until, has picture): when to ask again.
     @MainActor private static var state: [String: [Double]] = (UserDefaults.standard.dictionary(forKey: defaultsKey) as? [String: [Double]]) ?? [:]
 
+    @MainActor static func empty() { state = [:] }
+
     @MainActor private static func remember(_ hash: String, days: Double, picture: Bool) {
         state[hash] = [Date().timeIntervalSince1970 + days * 86400, picture ? 1 : 0]
         if state.count > 2000 { state = state.filter { $0.value[0] > Date().timeIntervalSince1970 } }

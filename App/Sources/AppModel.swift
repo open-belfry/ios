@@ -660,7 +660,7 @@ final class AppModel: ObservableObject {
         activeSlot = s.demo ? "demo" : Keychain.slot
         mentionsSeenAt = UserDefaults.standard.integer(forKey: AppModel.perAccount("belfry-mentions-seen"))
         channelAddresses = s.demo ? [:] : (UserDefaults.standard.dictionary(forKey: AppModel.perAccount("belfry-channel-addresses")) as? [String: String]) ?? [:]
-        hiddenPins = Set(UserDefaults.standard.stringArray(forKey: AppModel.perAccount("belfry-pins-hidden")) ?? UserDefaults.standard.stringArray(forKey: "belfry-pins-hidden") ?? [])
+        hiddenPins = Set(UserDefaults.standard.stringArray(forKey: AppModel.perAccount("belfry-pins-hidden")) ?? [])
         directoryCount = s.demo ? nil : (UserDefaults.standard.object(forKey: AppModel.perAccount("belfry-directory-count")) as? Int)
         // this account's stored copies (offline first)
         applyState = s.demo ? nil : AppModel.loadStored(ApplyStatus.self, "belfry-apply-status")
@@ -928,8 +928,8 @@ final class AppModel: ObservableObject {
 
     /// The belfry's HTTP API, signed as me.
     var api: BelfryAPI {
-        let trace = engine?.trace
-        return BelfryAPI(config: config, signer: engine?.signer, guestMode: engine?.guestMode, onFail: { trace?.note($0) })
+        let trace = engine?.trace, e = engine
+        return BelfryAPI(config: config, signer: engine?.signer, guestMode: engine?.guestMode, onFail: { trace?.note($0) }, open: { e?.isStopped != true })
     }
 
     /// My address here as it is shown and written: my name + "@" + the name this belfry goes by
@@ -951,7 +951,6 @@ final class AppModel: ObservableObject {
         let slot = Keychain.slot
         let wasDemo = session?.demo ?? false
         if let s = session, !s.demo {
-            Drafts.clearAll()
             let cfg = config
             Task.detached {
                 var req = URLRequest(url: URL(string: cfg.revoke)!, timeoutInterval: 3)
@@ -963,7 +962,6 @@ final class AppModel: ObservableObject {
             // the database with its write-ahead files (they hold what the main file does)
             let dbFile = AppModel.dbURL(s.domain, slot: slot)
             for suffix in ["", "-wal", "-shm"] { try? FileManager.default.removeItem(atPath: dbFile.path + suffix) }
-            UserDefaults.standard.removeObject(forKey: AppModel.perAccount("belfry-mentions-seen"))
             // the demo is not in the list and has no Keychain item: never clear the real account's
             Keychain.clear(slot: slot)
             // signing out wipes this device's letterbox keys (sealed.md 5.6); whatever the engine
@@ -978,6 +976,9 @@ final class AppModel: ObservableObject {
         if !wasDemo {
             next = accounts.remove(slot)
             saveAccounts()
+            // after its engine and screens are gone: nothing writes there any more
+            AppModel.emptyPlace(slot)
+            AppModel.forgetTraces(slot, last: accounts.accounts.isEmpty)
         } else {
             next = accounts.open
         }
@@ -986,8 +987,6 @@ final class AppModel: ObservableObject {
             open(s)
             return
         }
-        // the last one: the files waiting in the outbox went with it
-        try? FileManager.default.removeItem(at: AppModel.attachmentsDir)
         Keychain.slot = ""
         activeSlot = ""
         phase = .signedOut
@@ -1074,6 +1073,9 @@ final class AppModel: ObservableObject {
         eventSales = [:]
         remoteEvents = [:]
         composerPrefill = [:]
+        // a text put back waits as a draft of its own account too (`putBack`)
+        composerRestore = [:]
+        composerMention = [:]
         seenSentHere = [:]
         configCheckedAt = .distantPast
         configReadAt = .distantPast
@@ -1143,7 +1145,7 @@ final class AppModel: ObservableObject {
     static func dbURL(_ domain: String, slot: String) -> URL { supportDir.appendingPathComponent(AccountList.dbName(domain: domain, slot: slot)) }
 
     static var attachmentsDir: URL {
-        let u = supportDir.appendingPathComponent("attachments", isDirectory: true)
+        let u = attachmentsPath(Keychain.slot)
         try? FileManager.default.createDirectory(at: u, withIntermediateDirectories: true)
         return u
     }
@@ -1530,7 +1532,7 @@ final class AppModel: ObservableObject {
 
     // ---- pins I hid on this phone ("Got it, hide"; at most 200; SPEC 19.10) ---------------------
 
-    @Published private(set) var hiddenPins: Set<String> = Set(UserDefaults.standard.stringArray(forKey: AppModel.perAccount("belfry-pins-hidden")) ?? UserDefaults.standard.stringArray(forKey: "belfry-pins-hidden") ?? [])
+    @Published private(set) var hiddenPins: Set<String> = Set(UserDefaults.standard.stringArray(forKey: AppModel.perAccount("belfry-pins-hidden")) ?? [])
 
     func hidePin(_ id: String) {
         let key = AppModel.perAccount("belfry-pins-hidden")

@@ -173,5 +173,8 @@ public final class Database: @unchecked Sendable {
         return try? JSONDecoder().decode(T.self, from: Data(text.utf8))
     }
 
+    /// Every stored value's text (`fileMentions`).
+    func eachValue(_ f: (String) -> Void) { withoutActuallyEscaping(f) { f in run("SELECT value FROM kv", []) { s in f(Database.text(s, 0)) } } }
+
     public func remove(_ key: String) { run("DELETE FROM kv WHERE key = ?", [key]) }
 }

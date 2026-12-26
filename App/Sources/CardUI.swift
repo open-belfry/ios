@@ -154,6 +154,9 @@ struct CardStartForm: View {
     @State private var checking = false
     @State private var recheck = 0
     @State private var taken: (group: String, invite: String)?
+    /// Log out with something not sent yet asks first.
+    @State private var askLogOut = false
+    @State private var lost: String?
     @FocusState private var codeFocused: Bool
     @FocusState private var tagFocused: Bool
     @FocusState private var titleFocused: Bool
@@ -267,7 +270,10 @@ struct CardStartForm: View {
                             if let a = myAddress { Text(a).font(.footnote).foregroundStyle(.secondary) }
                         }
                         Spacer(minLength: 8)
-                        Button("Log out") { model.signOut() }
+                        Button("Log out") { lost = model.lostBySigningOut; if lost == nil { model.signOut() } else { askLogOut = true } }
+                            .confirmationDialog("Log out of \(model.config.name)?", isPresented: $askLogOut, titleVisibility: .visible) {
+                                Button("Log out", role: .destructive) { model.signOut() }
+                            } message: { if let lost { Text(lost) } }
                             .font(.subheadline)
                             .accessibilityIdentifier("card-logout")
                     }

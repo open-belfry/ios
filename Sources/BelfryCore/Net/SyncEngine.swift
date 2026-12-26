@@ -2005,6 +2005,9 @@ public final class SyncEngine: @unchecked Sendable {
         bunker?.disconnect()
     }
 
+    /// Stopped for good: its account was switched away from or signed out.
+    public var isStopped: Bool { lock.withLock { stopped } }
+
     public func stop() {
         lock.lock(); stopped = true; lock.unlock()
         flushIncoming()

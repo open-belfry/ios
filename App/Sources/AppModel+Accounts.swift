@@ -30,6 +30,7 @@ extension AppModel {
             accounts = AccountList.migrated(existing: old.map { ($0.domain, $0.pubkey) })
             saveAccounts()
         }
+        tidyPlaces()
         while let open = accounts.open ?? accounts.accounts.first {
             accounts.current = open.slot
             if let s = Keychain.load(slot: open.slot) {
@@ -57,9 +58,8 @@ extension AppModel {
         }
         let got = accounts.adopt(domain: s.domain, pubkey: s.pubkey, names: names)
         if got.isNew {
-            // with its write-ahead files (they hold what the main file does)
-            let stale = AppModel.dbURL(s.domain, slot: got.slot)
-            for suffix in ["", "-wal", "-shm"] { try? FileManager.default.removeItem(atPath: stale.path + suffix) }
+            // whatever another account left under this slot, or an answer wrote after it had gone
+            AppModel.emptyPlace(got.slot)
         }
         if !names.isEmpty { accounts.setNames(got.slot, names) }
         Keychain.slot = got.slot
@@ -115,7 +115,7 @@ extension AppModel {
         }
         let mine = bunker(slot)
         for d in dups {
-            guard let other = Keychain.load(slot: d.slot) else { forgetAccount(d, domain: d.domain); continue }
+            guard let other = Keychain.load(slot: d.slot) else { forgetAccount(d); continue }
             let file = AppModel.dbURL(other.domain, slot: d.slot).path
             if FileManager.default.fileExists(atPath: file) {
                 guard let db = try? Database(path: file), db.outbox().isEmpty else { continue }
@@ -123,7 +123,7 @@ extension AppModel {
             if let pk = bunker(d.slot), pk != mine, live.contains(where: { $0.bunkerPubkey == pk }) {
                 guard (try? await api.revokeSession(pk)) != nil, self.engine === engine, Keychain.slot == slot else { continue }
             }
-            forgetAccount(d, domain: other.domain)
+            forgetAccount(d)
         }
         // the belfry keeps one push row per identity: the one left registers its own key again
         if accounts.duplicates(of: slot).count < dups.count, let hex = UserDefaults.standard.string(forKey: "belfry-push-token"), let token = Data(hex: hex) {
@@ -141,15 +141,11 @@ extension AppModel {
     }
 
     /// Forgets an account that is NOT the open one: its session, its store, its settings, its keys.
-    private func forgetAccount(_ e: AccountEntry, domain: String) {
+    private func forgetAccount(_ e: AccountEntry) {
         guard e.slot != Keychain.slot else { return }
-        let dbFile = AppModel.dbURL(domain, slot: e.slot)
-        for suffix in ["", "-wal", "-shm"] { try? FileManager.default.removeItem(atPath: dbFile.path + suffix) }
-        UserDefaults.standard.removeObject(forKey: AccountList.defaultsKey("belfry-mentions-seen", slot: e.slot))
         Keychain.clear(slot: e.slot)
-        KeychainSecret(slot: e.slot).delete()
-        PushKeyStore.clear(group: keychainGroup, slot: e.slot)
-        UserDefaults.standard.removeObject(forKey: AccountList.defaultsKey("belfry-push-token-registered", slot: e.slot))
+        AppModel.emptyPlace(e.slot)
+        AppModel.forgetTraces(e.slot, last: false)
         accounts.drop(e.slot)
         saveAccounts()
     }

@@ -3376,6 +3376,16 @@ Diagnostics, "This start": seconds from the app's first line to "Messages loaded
 - Keys taken from packs by earlier versions are judged the same way, once.
 - Tests `testAGroupKeyFromAPackWaitsForTheMembers`, `testKeysTakenBeforeTheRuleAreJudged`, `testAKeyInTheGroupsOwnEnvelopeStays`, `testWhatTheRelaySaysOfAGroup`, `testAPackHoldsOnlyCurrentGroups`.
 
+### 19.111 An account's place on the phone (the lead, 2026-12-26)
+
+- **A place given to the next account starts empty**: its settings, a guest's request, the last screen, drafts, the notification key, the older-format keys, database, files and recordings are removed before the new session is stored, whatever was left there and by whatever way the last one went. The names of the settings: `AccountPlace.settings` (a test reads the app's source for new ones). Co-host invitations put aside and the Messages filter are per account now.
+- **Every way of signing out** (Sign out, ended from another device, a guest session ended, Log out on a printed card's screen, two accounts merged into one) takes the same, and the account's delivered notifications and Lock Screen cards, the copies made to open files, the kept pictures and link pictures (they carry no account's name: all of them, other accounts' come again from the network), and what the phone remembers of things seen.
+- **Files** (attachments waiting, opened private files, e-mails) and recordings lie in a folder per account (`attachments`, `attachments@a2`). The first start of this version sorts the old shared folder by what each account's database speaks of, and removes what accounts no longer on the phone left; only when every account's session and database can be read, else at the next start.
+- **An answer of the belfry that comes after its account was closed** is not handed on (`BelfryAPI.open`): it would have been shown and kept in the account open by then.
+- **A private message that did not go** returns to the field of its own account and conversation; when another account is open by then it waits there as a draft, before anything typed since.
+- Signing out says what would be lost: "2 messages or changes have not been sent and 1 recording has not been posted. Signing out deletes them." On a printed card's screen too, where nothing was asked before.
+- Tests: `AccountPlaceTests`.
+
 ### 19.106 Connected but not signed in (belfry-android's find; the lead, 2026-12-25)
 
 - A relay that never answers the signed AUTH event, or says "auth-required" and sends no challenge, left the socket open for good: it answered pings, and nothing private arrived until the network changed or the app started again.

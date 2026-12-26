@@ -12,11 +12,13 @@ struct MessagesView: View {
     @State private var how = false
     /// All · Agents (boards messages/filter-*, Messages v32; Xavier, 2026-12-07). A hashtag chip
     /// each comes later.
-    @AppStorage("messages-filter") private var filterKey = "all"
+    @AppStorage private var filterKey: String
     @State private var noAgentsShot = false
     /// UI-113: the search, hidden until the list is pulled down.
     @State private var query = ""
     @State private var searching = false
+
+    init() { _filterKey = AppStorage(wrappedValue: "all", AppModel.perAccount("messages-filter")) }
 
     private var agentsOnly: Bool { filterKey == "agents" }
     private var groupsOnly: Bool { filterKey == "groups" }
@@ -1001,7 +1003,7 @@ struct ConversationView: View {
         let key = "d:" + conv
         if MailThreads.isNewMail(conv), subject.trimmingCharacters(in: .whitespaces).isEmpty {
             error = "Give it a subject: it names the thread."
-            model.composerRestore[key] = t
+            model.putBack(t, key, model.fieldOwner)
             return
         }
         error = nil
@@ -1015,6 +1017,7 @@ struct ConversationView: View {
             let s = subject.trimmingCharacters(in: .whitespaces)
             moved = MailThreads.thread(address: MailThreads.address(conv), subject: s.isEmpty ? "(no subject)" : s)
         }
+        let owner = model.fieldOwner
         Task {
             do {
                 if MailThreads.isMail(at) {
@@ -1033,7 +1036,7 @@ struct ConversationView: View {
             } catch {
                 // refused before it was kept (no address, no bridge): back on the new e-mail, text kept
                 if fresh { moved = nil }
-                model.composerRestore["d:" + at] = t
+                model.putBack(t, "d:" + at, owner)
                 self.error = (error as? BelfryError)?.errorDescription ?? "Not sent. Try again."
             }
         }

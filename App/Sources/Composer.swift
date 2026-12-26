@@ -665,14 +665,15 @@ enum AddChoice { case photo, file, announcement, event, audio, meeting, dropLink
 /// Unsent text on this phone, per channel and per thread (and per form).
 enum Drafts {
     /// Per account (SPEC 19.24): slot "" keeps the earlier prefix.
-    static var prefix: String { Keychain.slot.isEmpty ? "belfry-draft:" : "belfry-draft@" + Keychain.slot + ":" }
-    static func key(_ k: String) -> String { prefix + k }
-    static func get(_ k: String) -> String? {
-        let v = UserDefaults.standard.string(forKey: key(k))
+    static func prefix(_ slot: String) -> String { slot.isEmpty ? "belfry-draft:" : "belfry-draft@" + slot + ":" }
+    static func key(_ k: String, slot: String = Keychain.slot) -> String { prefix(slot) + k }
+    static func get(_ k: String, slot: String = Keychain.slot) -> String? {
+        let v = UserDefaults.standard.string(forKey: key(k, slot: slot))
         return v?.isEmpty == false ? v : nil
     }
-    static func set(_ k: String, _ v: String) {
-        if v.isEmpty { UserDefaults.standard.removeObject(forKey: key(k)) } else { UserDefaults.standard.set(v, forKey: key(k)) }
+    static func set(_ k: String, _ v: String, slot: String = Keychain.slot) {
+        let k = key(k, slot: slot)
+        if v.isEmpty { UserDefaults.standard.removeObject(forKey: k) } else { UserDefaults.standard.set(v, forKey: k) }
     }
     /// The people and channels picked in a draft (Xavier 2026-11-18: a restored draft lost them, so
     /// its @names were neither marked nor sent as mentions). Kept beside the text, only those whose
@@ -700,10 +701,6 @@ enum Drafts {
     static func setForm(_ k: String, _ v: [String: String]) {
         let empty = v.values.allSatisfy { $0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
         set("form:" + k, empty ? "" : (try? JSONSerialization.data(withJSONObject: v)).flatMap { String(data: $0, encoding: .utf8) } ?? "")
-    }
-    /// Signing out forgets every draft.
-    static func clearAll() {
-        for k in UserDefaults.standard.dictionaryRepresentation().keys where k.hasPrefix(prefix) { UserDefaults.standard.removeObject(forKey: k) }
     }
 }
 
