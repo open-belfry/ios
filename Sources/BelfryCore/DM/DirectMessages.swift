@@ -430,6 +430,9 @@ public final class DirectMessages: @unchecked Sendable {
                             var n = d
                             n.mine = d.mine || old.mine; n.pending = old.pending; n.failed = old.failed; n.unsealed = old.unsealed ?? d.unsealed
                             items[d.rid] = n
+                        } else if old.rumor != nil, old.sharedBy == nil, d.kind == 14 || d.kind == DmFiles.kind, old.from == d.from, enc != nil, sealed?.isSealed(d.conv) != true {
+                            // here encrypted, and its author sent it unencrypted too (SPEC 19.114)
+                            items[d.rid]?.clear = true
                         }
                     } else {
                         items[d.rid] = d
@@ -547,6 +550,11 @@ public final class DirectMessages: @unchecked Sendable {
         d.sharedBy = sharedBy
         d.device = device
         if d.kind == 14 || d.kind == DmFiles.kind { d.rumor = Sealed.json(rumor) }
+        // it came unencrypted before (SPEC 19.114): one message, and "Not encrypted" stays on it
+        if let old = items[d.rid], sharedBy == nil, d.kind == 14 || d.kind == DmFiles.kind {
+            let cameClear = trusted && old.rumor == nil && old.sharedBy == nil && old.pending != true && old.failed == nil
+            d.clear = old.clear ?? (cameClear ? true : nil)
+        }
         if let old = items[d.rid] { d.mine = d.mine || old.mine; d.pending = old.pending; d.failed = old.failed; d.sentAt = old.sentAt ?? d.sentAt; d.tries = old.tries ?? d.tries; d.device = old.device ?? d.device }
         items[d.rid] = d
         if sharedBy == nil, !d.mine, d.kind == 14 || d.kind == DmFiles.kind { return (d.conv, d.from) }
@@ -990,8 +998,8 @@ public final class DirectMessages: @unchecked Sendable {
             // the app has not taken the belfry's answer in, or there was none
             if engine.isGuestSession || others.contains(where: { enc?.isGuest($0) == true }) { throw BelfryError.relay(DirectMessages.guestUnknown) }
         case .nobody:
-            // queued by an earlier version, on a belfry whose format is not 3: not for a guest's sake
-            if item.asGuest == nil, let enc, !enc.writes3 { return }
+            // queued by an earlier version: an e-mail, or on a belfry whose format is not 3: not for a guest's sake
+            if item.asGuest == nil, mail || enc?.writes3 == false { return }
         }
         // one of its copies is doing it already
         guard lock.withLock({ remaking.insert(rumor.id).inserted }) else { throw BelfryError.relay(DirectMessages.notAGuest) }
@@ -999,13 +1007,21 @@ public final class DirectMessages: @unchecked Sendable {
         let old = engine.outboxItems().filter { $0.dm == rumor.id && $0.wrapTo != nil }
         // taken back meanwhile by the copy before it
         guard old.contains(where: { $0.localId == item.localId }) else { throw BelfryError.relay(DirectMessages.notAGuest) }
+        // whose unencrypted copy left already: it can't be taken back
+        let waiting = Set(old.compactMap(\.wrapTo))
+        // an e-mail the belfry has is never sent a second time: my own copy goes after it as it is
+        if mail, waiting == [me] { return }
+        let gone = mail ? [] : Set(others + [me]).subtracting(waiting)
         do {
             if mail {
                 guard let b = bridge else { throw EncEngine.Held.noBelfry }
                 try await deliver(rumor, to: [b], selfCopy: lock.withLock { channelMail[rumor.id] == nil }, mail: true)
             } else {
                 let conv = lock.withLock { items[rumor.id]?.conv } ?? MailThreads.nostrConv(author: me, pTags: others, me: me)
-                try await deliver(rumor, to: others, conv: conv)
+                // no second notification for whoever has it
+                try await deliver(rumor, to: others, conv: conv, silentFor: gone.isEmpty ? nil : { gone.contains($0) })
+                // "Not encrypted" stays on it for good, whatever follows
+                if !gone.isEmpty { lock.withLock { items[rumor.id]?.clear = true }; save() }
             }
         } catch {
             engine.trace.note("no guest any more, waits · \((error as? EncEngine.Held)?.code ?? "not made")")

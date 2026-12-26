@@ -3369,6 +3369,8 @@ Names and titles of channels, groups, events and proposals follow the same rule 
 - Where the belfry encrypts: anything private goes the old way for a guest's sake (I am one, or somebody in the conversation is) only when `POST /whois` said "guest" less than 60 s ago, counted from the question, on a clock that also runs while the phone sleeps (`GuestWord`). Asked where the message LEAVES, not where it is written: what was written offline, or waited over a start or an update of the app, is asked about too.
 - No answer (10 s), or a key the answer leaves out: it is no guest's word. The message waits in the outbox like one written without a connection, and is tried again with it.
 - The answer says member or agent: the app takes it at once (the encryption starts), the message is made again encrypted under its own id, and its unencrypted copies are taken back; until this device is listed it waits.
+- Some of its unencrypted copies had left already: they can't be taken back. The rest are replaced by encrypted ones; the encrypted copy is silent for whoever has the message, who sees it once (same id), and it says "Not encrypted" for good, on the writer's phone and on theirs, whichever copy came first. An e-mail the belfry already has is never sent again: only my own copy is left, and it goes as it is.
+- Only whoever is taken for a guest is asked about: never an outside key, and an e-mail only for its writer.
 - A receipt or typing sign that can't be confirmed is not sent. No typing sign goes the old way before this device's encryption runs.
 - Private groups were not concerned: a guest's writes there wait, never in clear.
 - Tests: `GuestWordTests`. Not tested on the wire.

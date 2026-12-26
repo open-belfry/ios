@@ -188,4 +188,85 @@ final class GuestWordTests: XCTestCase {
         let g = await d.guestSay([pk("lina")])
         XCTAssertEqual(g, .yes)
     }
+
+    /// Lina's copy had left unencrypted when the belfry said member.
+    func testACopyThatLeftAlreadyIsNotTakenBack() async throws {
+        let (e, enc, d) = try sam(encryption: true)
+        try await d.send("Half gone", in: "n:" + pk("lina"))
+        // as a guest would have queued it, Lina's copy out
+        for o in e.outboxItems() { e.cancel(o.localId) }
+        let rid = try XCTUnwrap(d.thread("n:" + pk("lina")).first?.rid)
+        let rumor = try XCTUnwrap(d.thread("n:" + pk("lina")).first?.rumor.flatMap(NostrEvent.from(json:)))
+        e.enqueueDmWrap(rumor, to: pk("sam"), asGuest: true)
+        let r = try await leave(e, d)
+        XCTAssertEqual(r, DirectMessages.notAGuest)
+        let copies = e.outboxItems().compactMap(\.signed).filter { $0.kind == Enc.msg }
+        XCTAssertEqual(copies.count, 2)
+        XCTAssertTrue(copies.allSatisfy { $0.tags.contains(Enc.silent) }, "Lina has it: no second notification")
+        XCTAssertEqual(d.thread("n:" + pk("lina")).map(\.rid), [rid])
+        XCTAssertEqual(d.thread("n:" + pk("lina")).first?.clear, true, "it says it went encrypted")
+        // my encrypted copy coming back changes nothing
+        _ = e.add(copies)
+        await d.process()
+        XCTAssertEqual(d.thread("n:" + pk("lina")).map(\.clear), [true])
+        _ = enc
+    }
+
+    /// The other side: unencrypted and encrypted, in either order, is one message, "Not encrypted".
+    func testBothCopiesAreOneMessage() async throws {
+        for clearFirst in [true, false] {
+            let (_, enc, _) = try sam(encryption: true)
+            let rumor = toLina("Twice on the way")
+            let made = try await enc.encrypt(rumor, people: [pk("lina")])
+            let sealed = try XCTUnwrap(made).events.filter { $0.hasTag("p", pk("lina")) }
+            let clear = try await GiftWrap.wrap(rumor, to: pk("lina"), signer: try LocalSigner(secret: sk("sam")))
+            var cfg = BelfryConfig.defaults(domain: "example.org")
+            cfg.belfryKey = pk("belfry")
+            cfg.encryptedFormat = 3
+            let e = SyncEngine(config: cfg, db: try Database.memory(), signer: try LocalSigner(secret: sk("lina")), localOnly: true,
+                               attachmentsDir: URL(fileURLWithPath: NSTemporaryDirectory()))
+            _ = e.add([try list("sam", "sam-phone"), try list("lina", "lina-phone")])
+            let d = DirectMessages(engine: e)
+            let mine = EncEngine(engine: e, deviceSecret: sk("lina-phone"))
+            d.enc = mine
+            for part in clearFirst ? [[clear], sealed] : [sealed, [clear]] {
+                _ = e.add(part)
+                mine.takeEnvelopes()
+                await d.process()
+            }
+            let t = d.thread("n:" + pk("sam"))
+            XCTAssertEqual(t.map(\.text), ["Twice on the way"], "clear first: \(clearFirst)")
+            XCTAssertEqual(t.first?.clear, true, "clear first: \(clearFirst)")
+            XCTAssertNotNil(t.first?.rumor, "the encrypted copy was not taken in")
+        }
+    }
+
+    /// An e-mail and a message to a key that is nobody's guest go as they always did, nobody asked.
+    func testMailAndOutsideKeysAreNotHeld() async throws {
+        let (e, _, d) = try sam(encryption: true)
+        let b = Belfry(nil)
+        d.guestWord = b.word()
+        let mail = GiftWrap.rumor(kind: 1301, pubkey: pk("sam"), tags: [["email-id", "e1"], ["rcpt-to", "x@example.com"]], content: "raw")
+        // from an earlier version, and from this one
+        for g in [nil, false] as [Bool?] {
+            e.enqueueDmWrap(mail, to: pk("bridge"), asGuest: g)
+            let r = try await leave(e, d)
+            XCTAssertNil(r)
+            for o in e.outboxItems() { e.cancel(o.localId) }
+        }
+        let outside = GiftWrap.rumor(kind: 14, pubkey: pk("sam"), tags: [["p", pk("outsider")]], content: "Hello")
+        e.enqueueDmWrap(outside, to: pk("outsider"), asGuest: false)
+        let r = try await leave(e, d)
+        XCTAssertNil(r)
+        XCTAssertTrue(b.asked.isEmpty, "the belfry was asked about an outside key")
+        for o in e.outboxItems() { e.cancel(o.localId) }
+        // a guest's e-mail: only the guest is asked about; the belfry has it already: my copy just goes
+        e.setGuestSession(true, privateGroups: [])
+        e.enqueueDmWrap(mail, to: pk("sam"), asGuest: true)
+        b.says = [pk("sam"): "member"]
+        b.taken = { e.setGuestSession(false, privateGroups: []) }
+        let own = try await leave(e, d)
+        XCTAssertNil(own, "an e-mail would be sent a second time")
+        XCTAssertEqual(b.asked, [[pk("sam")]])
+    }
 }
