@@ -42,20 +42,40 @@ public enum RemovedDevice {
         return Answer(removed: removed, why: Why(d["why"] as? String), at: at, by: by.isEmpty ? nil : String(by.prefix(80)), list: list)
     }
 
-    /// Cleared only on the person's own request AND a proof in LISTS (those held; the answer's is added).
-    public static func judge(_ a: Answer?, lists: [NostrEvent], belfry: String?, account: String, device: String) -> Verdict {
+    /// The belfry key by which this device first saw itself listed (kv `enc-listed-by`), kept from then on
+    /// and never replaced by one that comes later: whoever could swap the key in belfry.json could else sign
+    /// both lists and wipe the phone. BELFRY: the key held now; LISTS: those held.
+    @discardableResult
+    public static func listedBy(_ db: Database, belfry: String?, lists: [NostrEvent], account: String, device: String) -> String? {
+        if let k = db.get("enc-listed-by", as: String.self) { return k }
+        guard let belfry, lists.contains(where: { e in
+            Enc.parseList(e, belfry: belfry).map { $0.account == account && ($0.devices + $0.readers).contains(device) } ?? false
+        }) else { return nil }
+        db.set("enc-listed-by", belfry)
+        return belfry
+    }
+
+    /// Cleared only on the person's own request AND a proof in LISTS (those held; the answer's is added),
+    /// by the key this device was LISTEDBY, still the belfry's (BELFRY, as belfry.json last said).
+    public static func judge(_ a: Answer?, lists: [NostrEvent], belfry: String?, listedBy: String?, account: String, device: String) -> Verdict {
         guard let a else { return .unknown }
         guard a.removed else { return .no }
-        guard a.why == .you, let belfry,
+        guard a.why == .you, let belfry, belfry == listedBy,
               let proof = Enc.removalProof(lists + (a.list.map { [$0] } ?? []), belfry: belfry, account: account, device: device) else { return .closed(why: a.why, at: a.at) }
         return .removed(at: a.at, by: a.by, others: !proof.devices.isEmpty)
     }
 
     /// For the open account of ENGINE, a guest's too. READ: reads its lists on the relay; false: it can't.
     public static func check(_ engine: SyncEngine, device: Data, _ http: URLSession = .shared, read: () async -> Bool = { false }) async -> Verdict {
+        let me = engine.me, pub = Enc.pub(device), db = engine.db
+        func held() -> [NostrEvent] { engine.snapshot().filter { $0.kind == Enc.list } }
+        // before the answer: nothing that comes with it or after decides whose word counts
+        let by = listedBy(db, belfry: engine.config.belfryKey, lists: held(), account: me, device: pub)
         let a = await ask(apiBase: engine.config.apiBase, device: device, http)
         func now() -> Verdict {
-            judge(a, lists: engine.snapshot().filter { $0.kind == Enc.list }, belfry: engine.config.belfryKey, account: engine.me, device: Enc.pub(device))
+            // the stored belfry.json is the newest one read; this engine keeps the one it began with
+            let current = db.get("config", as: BelfryConfig.self) ?? engine.config
+            return judge(a, lists: held(), belfry: current.belfryKey, listedBy: by, account: me, device: pub)
         }
         let said = now()
         guard case .closed(.you, _) = said, await read() else { return said }
@@ -72,7 +92,7 @@ public enum RemovedDevice {
         guard before != device else { return false }
         db.set("enc-device", device)
         guard before != nil else { return false }
-        for k in ["enc-first-n", "enc-asked", "enc-said-reads", "session-device"] { db.remove(k) }
+        for k in ["enc-first-n", "enc-asked", "enc-said-reads", "enc-listed-by", "session-device"] { db.remove(k) }
         return true
     }
 

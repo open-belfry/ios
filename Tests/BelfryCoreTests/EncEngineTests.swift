@@ -725,7 +725,7 @@ final class EncEngineTests: XCTestCase {
         let lists = db.events(kind: Enc.list), b = v.str("belfry"), d1 = Enc.pub(sk("d1"))
         XCTAssertEqual(lists.count, 3)
         func said(_ o: [String: Any]) throws -> RemovedDevice.Verdict {
-            RemovedDevice.judge(RemovedDevice.read(try JSONSerialization.data(withJSONObject: o)), lists: lists, belfry: b, account: K["sam"]!, device: d1)
+            RemovedDevice.judge(RemovedDevice.read(try JSONSerialization.data(withJSONObject: o)), lists: lists, belfry: b, listedBy: b, account: K["sam"]!, device: d1)
         }
         let l3 = v.dict("lists").dict("valid").dict("L3").dict("event")
         XCTAssertEqual(try said(["removed": true, "why": "you", "at": 7, "list": l3]), .removed(at: 7, by: nil, others: true))
@@ -735,7 +735,61 @@ final class EncEngineTests: XCTestCase {
         XCTAssertEqual(try said(["error": "signer"]), .unknown)
         // never listed: closed, not cleared
         XCTAssertEqual(RemovedDevice.judge(RemovedDevice.read(try JSONSerialization.data(withJSONObject: ["removed": true, "why": "you", "list": l3])),
-                                           lists: [], belfry: b, account: K["sam"]!, device: d1), .closed(why: .you, at: 0))
+                                           lists: [], belfry: b, listedBy: b, account: K["sam"]!, device: d1), .closed(why: .you, at: 0))
+    }
+
+    /// The key in belfry.json was swapped: its owner signs a list with this device and one without it, and
+    /// the answer says "you". Nothing is cleared (docs/encrypted.md §16.6, by which key the lists are judged).
+    func testASwappedBelfryKeyClearsNothing() async throws {
+        let sam = K["sam"]!, d1 = Enc.pub(sk("d1")), old = try XCTUnwrap(v.str("belfry")), new = Enc.pub(sk("swapped"))
+        let one = try Enc.signWith(sk("swapped"), kind: Enc.list, createdAt: 1_900_000_000, tags: [["p", sam], ["n", "1"], ["device", d1]], content: "")
+        let two = try Enc.signWith(sk("swapped"), kind: Enc.list, createdAt: 1_900_000_001, tags: [["p", sam], ["n", "2"], ["prev", one.id], ["device", Enc.pub(sk("d2"))]], content: "")
+        XCTAssertNotNil(Enc.removalProof([one, two], belfry: new, account: sam, device: d1), "the control: by themselves they would prove it")
+        let you: [String: Any] = ["removed": true, "why": "you", "at": 7, "list": try JSONSerialization.jsonObject(with: Data(two.json.utf8))]
+        let answer = String(decoding: try JSONSerialization.data(withJSONObject: you), as: UTF8.self)
+        func opened(_ db: Database, _ key: String) throws -> EncEngine {
+            var cfg = BelfryConfig.defaults(domain: "example.org")
+            cfg.belfryKey = key; cfg.encryptedFormat = 3
+            db.set("config", cfg)
+            return EncEngine(engine: SyncEngine(config: cfg, db: db, signer: try LocalSigner(secret: sk("sam")), localOnly: true,
+                                                attachmentsDir: URL(fileURLWithPath: NSTemporaryDirectory())), deviceSecret: sk("d1"))
+        }
+        StubBelfry.reset()
+        defer { StubBelfry.reset() }
+        let db = try Database.memory()
+        let first = try opened(db, old)
+        _ = first.engine.add([try list("L1"), try list("L2")])
+        StubBelfry.enqueue(200, #"{"removed": false}"#)
+        var said = await first.checkRemoved(StubBelfry.session())
+        XCTAssertEqual(said, .no)
+        XCTAssertEqual(db.get("enc-listed-by", as: String.self), old)
+
+        // swapped while the app runs: belfry.json is read again, the lists come
+        var swapped = first.engine.config; swapped.belfryKey = new
+        db.set("config", swapped)
+        _ = first.engine.add([one, two])
+        StubBelfry.enqueue(200, answer)
+        said = await first.checkRemoved(StubBelfry.session())
+        XCTAssertEqual(said, .closed(why: .you, at: 7))
+        // and at the next start, which takes the new key for everything else
+        let next = try opened(db, new)
+        XCTAssertNotNil(Enc.removalProof(next.engine.snapshot().filter { $0.kind == Enc.list }, belfry: new, account: sam, device: d1))
+        StubBelfry.enqueue(200, answer)
+        said = await next.checkRemoved(StubBelfry.session())
+        XCTAssertEqual(said, .closed(why: .you, at: 7))
+        XCTAssertEqual(db.get("enc-listed-by", as: String.self), old, "never replaced by a later one")
+        // the old key's own proof doesn't count either once the belfry goes by another key
+        _ = next.engine.add([try list("L3")])
+        StubBelfry.enqueue(200, answer)
+        said = await next.checkRemoved(StubBelfry.session())
+        XCTAssertEqual(said, .closed(why: .you, at: 7))
+        // an account that is not open: its store alone
+        let store = try Database.memory()
+        _ = store.add([try list("L1"), one, two])
+        XCTAssertEqual(RemovedDevice.listedBy(store, belfry: old, lists: store.events(kind: Enc.list), account: sam, device: d1), old)
+        XCTAssertEqual(RemovedDevice.listedBy(store, belfry: new, lists: store.events(kind: Enc.list), account: sam, device: d1), old)
+        XCTAssertEqual(RemovedDevice.judge(RemovedDevice.read(Data(answer.utf8)), lists: store.events(kind: Enc.list), belfry: new, listedBy: old, account: sam, device: d1),
+                       .closed(why: .you, at: 7))
     }
 
     /// A closed account lies where no earlier version looks, and comes back whole into another place.
