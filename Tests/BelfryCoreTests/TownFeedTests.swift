@@ -48,7 +48,7 @@ final class TownFeedTests: XCTestCase {
     func testWhatCountsAsReadVectors() throws {
         let file = try vector("read-on-show"), now = file.int("now")!
         let cases = file.list("cases")
-        XCTAssertEqual(cases.count, 19)
+        XCTAssertEqual(cases.count, 20)
         for c in cases {
             let name = c.str("name")!
             var said = [NostrEvent](), byName = [String: NostrEvent]()

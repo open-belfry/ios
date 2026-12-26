@@ -587,6 +587,81 @@
    }
   },
   {
+   "name": "the same with the newer one scrolled away by then",
+   "messages": [
+    {
+     "id": "c1",
+     "channel": "garden",
+     "at": 100,
+     "named": false
+    },
+    {
+     "id": "me",
+     "channel": "garden",
+     "at": 200,
+     "named": true
+    },
+    {
+     "id": "c3",
+     "channel": "garden",
+     "at": 300,
+     "named": false
+    }
+   ],
+   "marks": {},
+   "mentions": 0,
+   "looks": [
+    {
+     "t": 0,
+     "front": true,
+     "drawn": [
+      {
+       "id": "c3",
+       "height": 80,
+       "visible": 80
+      }
+     ]
+    },
+    {
+     "t": 1000,
+     "front": true,
+     "drawn": [
+      {
+       "id": "c3",
+       "height": 80,
+       "visible": 80
+      }
+     ]
+    },
+    {
+     "t": 2000,
+     "front": true,
+     "drawn": [
+      {
+       "id": "me",
+       "height": 80,
+       "visible": 80
+      }
+     ]
+    },
+    {
+     "t": 3000,
+     "front": true,
+     "drawn": [
+      {
+       "id": "me",
+       "height": 80,
+       "visible": 80
+      }
+     ]
+    }
+   ],
+   "remote": [],
+   "want": {
+    "garden": 300
+   }
+  },
+  {
    "name": "both on show at once",
    "messages": [
     {
