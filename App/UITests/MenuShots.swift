@@ -725,14 +725,29 @@ final class MenuShots: XCTestCase {
         let chip = app.descendants(matching: .any)["town-chip-all"].firstMatch
         let field = app.descendants(matching: .any).matching(NSPredicate(format: "placeholderValue == %@ OR label == %@", "Message Town square", "Message Town square")).firstMatch
         XCTAssertTrue(chip.exists && field.exists, "no chips or no field")
-        var tallAlone = false, belowSeen = false, compared = 0
-        for step in 0..<8 {
-            sleep(2) // still, and longer than a second
+        func measures() -> [String: [Int]] {
             var said = [String: [Int]]()
             for l in probe.label.split(separator: "\n") {
                 let p = l.split(separator: "|").map(String.init)
                 said[p[0]] = p.dropFirst().compactMap { Int($0) }
             }
+            return said
+        }
+        // the offer of notifications lies over the list, under the chips: away with it
+        let offer = app.buttons["Not now"].firstMatch
+        if offer.waitForExistence(timeout: 3) { offer.tap() }
+        sleep(2)
+        XCTAssertEqual(measures()["Short one below"]?.last, 1, "the last message, at the end, is not seen")
+        // the long one is folded: opened whole, then to the end again
+        guard let more = hittable(app.buttons.matching(identifier: "show-more"), timeout: 5) else { return XCTFail("no Show more on the long message") }
+        more.tap()
+        sleep(1)
+        for _ in 0..<12 where measures()["Short one below"] == nil { app.swipeUp(); sleep(1) }
+        XCTAssertNotNil(measures()["Short one below"], "the end was not reached again")
+        var tallAlone = false, compared = 0
+        for step in 0..<14 {
+            sleep(2) // still, and longer than a second
+            let said = measures()
             let top = chip.frame.maxY, bottom = field.frame.minY
             guard let list = said["list"]?.first else { return XCTFail("step \(step): not measured: \(probe.label)") }
             XCTAssertEqual(Double(list), Double(bottom - top), accuracy: 40, "step \(step): the list's free height")
@@ -750,13 +765,11 @@ final class MenuShots: XCTestCase {
                     tallAlone = true
                 }
                 if words == "Short one below", sight == 0 { XCTAssertEqual(m[2], 0, "step \(step): below the list and on show") }
-                if words == "Short one below", step == 0 { belowSeen = m[3] == 1 }
             }
             shot("57d-town-on-show-\(step)")
             if said["Short one above"] != nil { break }
             app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.4)).press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.7)))
         }
-        XCTAssertTrue(belowSeen, "the last message, at the end, is not seen")
         XCTAssertTrue(tallAlone, "the tall message never filled the list: nothing said about it")
         XCTAssertGreaterThan(compared, 6)
     }
