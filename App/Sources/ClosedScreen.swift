@@ -2,7 +2,8 @@ import BelfryCore
 import SwiftUI
 
 /// "You were signed out on this phone." (board encrypted/signed-out): an account whose session was ended
-/// elsewhere. Its messages stay, closed, until the same account signs in again.
+/// elsewhere. Its messages stay, closed, until the same account signs in again. No person's name stands
+/// here, nobody's: whoever finds a lost phone reads this too.
 struct ClosedScreen: View {
     @EnvironmentObject var model: AppModel
     let place: ClosedPlace
@@ -21,7 +22,13 @@ struct ClosedScreen: View {
             Text("Your messages are kept here. They open again when you sign in with the same account.")
                 .foregroundStyle(.secondary)
                 .padding(.top, 8)
-            Button { model.logInClosed(place) } label: {
+            if let n = place.unsent, n > 0 {
+                Text(n == 1 ? "1 message hasn't been sent yet." : "\(n) messages haven't been sent yet.")
+                    .foregroundStyle(.secondary)
+                    .padding(.top, 8)
+                    .accessibilityIdentifier("closed-unsent")
+            }
+            Button { model.logInClosed() } label: {
                 Text("Log in").fontWeight(.semibold).frame(maxWidth: .infinity)
             }
             .buttonStyle(.borderedProminent).controlSize(.large)
@@ -56,7 +63,7 @@ struct ClosedScreen: View {
         if (rest.isEmpty && closed.isEmpty) || model.launch.signin != nil { name } else {
             Menu {
                 ForEach(rest) { a in
-                    Button { model.switchAccount(a.slot) } label: { Text(AccountSwitch.title(a)); Text(AccountSwitch.short(a)) }
+                    Button { model.switchAccount(a.slot) } label: { Text(AccountSwitch.title(a)); Text(AccountSwitch.role(a)) }
                 }
                 ForEach(closed) { p in
                     Button { model.showClosed(p) } label: { Text(AccountSwitch.title(p.entry)); Text("Signed out") }

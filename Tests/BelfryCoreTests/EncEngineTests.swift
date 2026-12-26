@@ -750,12 +750,17 @@ final class EncEngineTests: XCTestCase {
         try Data("sound".utf8).write(to: support.appendingPathComponent("recordings@a2/recording-1.caf"))
         let db = try Database(path: support.appendingPathComponent("belfry-example.org@a2.sqlite").path)
         db.set("kept", [mine])
+        var waits = Dm(rid: "r1", conv: "n:x", from: "me", mine: true, at: 1, kind: 14, text: "Hi"), out = waits
+        waits.pending = true; out.rid = "r2"
+        db.set("dm-items", [waits, out])
+        db.putOutbox(OutboxItem(target: .groups, kind: 9, content: "Hi all", tags: [["h", "g"]], createdAt: 1))
+        db.putOutbox(OutboxItem(target: .groups, kind: 7, content: "+", tags: [["h", "g"]], createdAt: 1))
         db.close()
         db.set("late", 1) // after the close: nothing happens
         XCTAssertNil(db.get("kept", as: [String].self))
         let settings: [String: Any] = ["belfry-draft@a2:c:garden": "A draft", "belfry-last-tab@a2": "town", "belfry-push-token-registered@a2": "t",
                                        "belfry-draft:c:garden": "another's", "belfry-last-tab": "home"]
-        try ClosedPlace.putAway("p1", slot: "a2", domain: "example.org", support: support, settings: settings)
+        XCTAssertEqual(try ClosedPlace.putAway("p1", slot: "a2", domain: "example.org", support: support, settings: settings), 2, "messages only, those that have not gone")
         let inside = try fm.subpathsOfDirectory(atPath: support.appendingPathComponent("closed").path)
         XCTAssertTrue(inside.contains("p1/attachments/dm/" + mine)); XCTAssertFalse(inside.contains("p1/attachments/dm/" + other), "another account's file")
         XCTAssertNil(AccountPlace.slot(ofFile: "closed"), "no version's emptying touches it")

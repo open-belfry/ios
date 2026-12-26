@@ -60,8 +60,8 @@ struct AccountsSheet: View {
                         if !pushed { dismiss() }
                         model.showClosed(p)
                     } label: {
-                        row(name: p.entry.name.isEmpty ? p.entry.domain : p.entry.name, line: "Signed out · " + AccountSwitch.title(p.entry), picture: p.entry.picture,
-                            open: false, initial: p.entry.pubkey ?? p.entry.domain, news: false)
+                        // no person's name or picture for an account signed out elsewhere
+                        row(name: AccountSwitch.title(p.entry), line: "Signed out", picture: "", open: false, initial: p.entry.domain, news: false)
                     }
                     .buttonStyle(.plain)
                 }

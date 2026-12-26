@@ -23,7 +23,9 @@ extension AppModel {
         if launch.signin?.hasPrefix("closed") == true {
             var e = AccountEntry(slot: "", domain: "riverside.example", pubkey: nil)
             e.community = "Riverside Commons"
-            return ClosedPlace(id: "shot", entry: e, why: .belfry)
+            var p = ClosedPlace(id: "shot", entry: e, why: .belfry)
+            p.unsent = 1
+            return p
         }
         guard phase == .signedOut, session == nil, let id = closedShown else { return nil }
         return closedPlaces.first { $0.id == id }
@@ -38,9 +40,9 @@ extension AppModel {
         if e.pubkey == nil { e.pubkey = s.pubkey ?? (isOpen && !me.isEmpty ? me : nil) }
         if isOpen { closeLive() }
         db?.close()
-        let p = ClosedPlace(entry: e, why: why)
+        var p = ClosedPlace(entry: e, why: why)
         do {
-            try ClosedPlace.putAway(p.id, slot: slot, domain: s.domain, support: AppModel.supportDir, settings: UserDefaults.standard.dictionaryRepresentation())
+            p.unsent = try ClosedPlace.putAway(p.id, slot: slot, domain: s.domain, support: AppModel.supportDir, settings: UserDefaults.standard.dictionaryRepresentation())
         } catch {
             // it could not be copied (no room): it stays as it was, asked about again later
             try? FileManager.default.removeItem(at: ClosedPlace.folder(AppModel.supportDir, p.id))
@@ -71,6 +73,8 @@ extension AppModel {
         AppModel.emptyPlace(slot)
         AppModel.forgetNotices(slot, last: accounts.accounts.isEmpty)
         AppModel.removeCopies()
+        // the sign-in must not name its owner to whoever finds the phone
+        UserDefaults.standard.removeObject(forKey: "last-address")
     }
 
     /// At a start: a closing that was stopped half way goes on, a return that was finished too.
@@ -133,7 +137,7 @@ extension AppModel {
             case .no, .unknown: break
             case .closed(let why, _): closeAccount(e.slot, why)
             case .removed(let at, let by, let others):
-                removedNotice = AppModel.removedText(at: at, by: by, others: others, account: e.address.isEmpty ? e.community : e.address)
+                removedNotice = AppModel.removedText(at: at, by: by, others: others, account: AccountSwitch.title(e))
                 leavePlace(e.slot)
                 AppModel.forgetTraces(e.slot, last: accounts.accounts.isEmpty)
             }
@@ -142,7 +146,7 @@ extension AppModel {
             guard let key = Keychain.string(AppModel.closedKey(p.id)) else { continue }
             let said = await AppModel.ask(key, ClosedPlace.database(AppModel.supportDir, p.id), account: p.entry.pubkey, domain: p.entry.domain)
             guard case .removed(let at, let by, let others) = said, closedPlaces.contains(p), Keychain.string(AppModel.closedKey(p.id)) == key else { continue }
-            removedNotice = AppModel.removedText(at: at, by: by, others: others, account: p.entry.address.isEmpty ? p.entry.community : p.entry.address)
+            removedNotice = AppModel.removedText(at: at, by: by, others: others, account: AccountSwitch.title(p.entry))
             clearClosed(p)
         }
     }
@@ -186,9 +190,8 @@ extension AppModel {
         version += 1
     }
 
-    /// "Log in": the ordinary sign-in, with this account's address filled in.
-    func logInClosed(_ p: ClosedPlace) {
-        if !p.entry.address.isEmpty { UserDefaults.standard.set(p.entry.address, forKey: "last-address") }
+    /// "Log in": the ordinary sign-in in this community. The address is not filled in: it is a name.
+    func logInClosed() {
         signInError = nil
         signInNote = nil
         closedLogin = true

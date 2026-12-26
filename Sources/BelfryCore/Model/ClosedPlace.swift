@@ -9,6 +9,8 @@ public struct ClosedPlace: Codable, Hashable, Sendable, Identifiable {
     /// What it was called, for its screen.
     public var entry: AccountEntry
     public var why: RemovedDevice.Why
+    /// Messages of mine that had not gone when it closed.
+    public var unsent: Int?
     public init(id: String = Crypto.random(8).hex, entry: AccountEntry, why: RemovedDevice.Why) { self.id = id; self.entry = entry; self.why = why }
 
     /// The account of PUBKEY in the belfry DOMAIN names (NAMES: its other names) is this one.
@@ -30,8 +32,11 @@ public struct ClosedPlace: Codable, Hashable, Sendable, Identifiable {
     }
 
     /// Copies what the account in SLOT keeps under SUPPORT (its database closed) and in SETTINGS into the
-    /// folder of ID. Throws when any of it could not be copied: then nothing may be removed.
-    public static func putAway(_ id: String, slot: String, domain: String, support: URL, settings: [String: Any]) throws {
+    /// folder of ID. Throws when any of it could not be copied: then nothing may be removed. Returns how
+    /// many messages of mine have not gone.
+    @discardableResult
+    public static func putAway(_ id: String, slot: String, domain: String, support: URL, settings: [String: Any]) throws -> Int {
+        var unsent = 0
         let fm = FileManager.default, dir = folder(support, id)
         try? fm.removeItem(at: dir)
         try fm.createDirectory(at: dir, withIntermediateDirectories: true)
@@ -44,12 +49,15 @@ public struct ClosedPlace: Codable, Hashable, Sendable, Identifiable {
             defer { db.close() }
             guard let said = db.fileMentions() else { throw BelfryError.invalid("the database can't be read to its end") }
             try copyFiles(support.appendingPathComponent("attachments"), dir.appendingPathComponent("attachments")) { AccountPlace.speaks(said, of: $0) }
+            unsent = db.outbox().filter { $0.dm == nil && $0.target == .groups && [9, 1111].contains($0.kind) }.count
+                + (db.get("dm-items", as: [Dm].self) ?? []).filter { $0.mine && $0.sharedBy == nil && [14, 1301, DmFiles.kind].contains($0.kind) && ($0.pending == true || $0.failed != nil) }.count
         }
         let rec = support.appendingPathComponent(AccountPlace.folder("recordings", slot: slot))
         if fm.fileExists(atPath: rec.path) { try fm.copyItem(at: rec, to: dir.appendingPathComponent("recordings")) }
         var mine = [String: Any]()
         for (k, v) in settings { if let n = rename(k, from: slot, to: ""), !ofTheSession.contains(n) { mine[n] = v } }
         try PropertyListSerialization.data(fromPropertyList: mine, format: .binary, options: 0).write(to: dir.appendingPathComponent("settings.plist"))
+        return unsent
     }
 
     /// Copies it all to SLOT (emptied), for a session of DOMAIN. Returns the settings to keep there. The
