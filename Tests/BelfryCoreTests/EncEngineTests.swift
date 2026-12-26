@@ -773,6 +773,14 @@ final class EncEngineTests: XCTestCase {
         XCTAssertEqual(said, .closed(why: .you, at: 7))
         // and at the next start, which takes the new key for everything else
         let next = try opened(db, new)
+        // a changed key ALONE closes nothing (belfry, 2026-12-26): not removed, no answer, not known there
+        for (status, body, want) in [(200, #"{"removed": false}"#, RemovedDevice.Verdict.no), (503, #"{"error": "signer"}"#, .unknown), (404, #"{"error": "unknown"}"#, .unknown)] {
+            StubBelfry.enqueue(status, body)
+            said = await next.checkRemoved(StubBelfry.session())
+            XCTAssertEqual(said, want, "the key changed, the session goes on as before")
+        }
+        said = await next.checkRemoved(StubBelfry.session())
+        XCTAssertEqual(said, .unknown, "no network")
         XCTAssertNotNil(Enc.removalProof(next.engine.snapshot().filter { $0.kind == Enc.list }, belfry: new, account: sam, device: d1))
         StubBelfry.enqueue(200, answer)
         said = await next.checkRemoved(StubBelfry.session())
