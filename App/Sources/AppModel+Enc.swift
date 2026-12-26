@@ -17,6 +17,7 @@ extension AppModel {
         guard let s = session, let d = dms, isHex64(e.me), let secret = Data(hex: s.clientSecret), secret.count == 32 else { return }
         let enc = EncEngine(engine: e, deviceSecret: secret)
         encEngine = enc
+        StartMarks.reached(.encryption)
         d.enc = enc
         enc.setConfigFormat(config.encryptedFormat)
         enc.freshFormat = { [weak self] in await self?.freshEncFormat() }

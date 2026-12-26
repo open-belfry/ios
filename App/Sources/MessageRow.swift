@@ -60,7 +60,7 @@ struct MessageRow: View {
     }
 
     var body: some View {
-        if case .cardLine(let id) = m.special { cardLine(id) } else { row }
+        if case .cardLine(let id) = m.special { cardLine(id) } else { row.onAppear { StartMarks.reached(.message) } }
     }
 
     /// "You created the group from card K7Q2MX · 9:41 AM" (canvas Cards onb-group-done / onb-topic-done).

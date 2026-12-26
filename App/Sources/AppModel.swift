@@ -815,6 +815,7 @@ final class AppModel: ObservableObject {
         }
         pinsCheck()
         phase = .ready
+        StartMarks.reached(.ready)
         if !s.demo {
             Task {
                 if let bs = signer as? BunkerSigner, s.pubkey == nil, let pk = try? await bs.ensurePubkey() {

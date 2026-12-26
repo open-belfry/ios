@@ -8,6 +8,7 @@ struct BelfryApp: App {
     @Environment(\.scenePhase) private var scenePhase
 
     init() {
+        StartMarks.begin()
         // offline first: what was fetched once stays on the phone (images also in ImageCache)
         URLCache.shared = URLCache(memoryCapacity: 32 * 1024 * 1024, diskCapacity: 512 * 1024 * 1024)
     }
@@ -65,12 +66,14 @@ struct BelfryApp: App {
             .onChange(of: model.phase) { _, p in if p == .ready { model.openRememberedEvent() } }
             .onAppear {
                 AppDelegate.model = model
+                StartMarks.follow(model)
                 if let t = AppDelegate.pendingTap { AppDelegate.pendingTap = nil; model.openPush(t) }
             }
             .onContinueUserActivity(NSUserActivityTypeBrowsingWeb) { act in if let u = act.webpageURL { model.handle(url: u) } }
             .onChange(of: scenePhase) { _, phase in
                 if phase == .background { model.flushHeldDecisions(); model.backgroundFlush() }
                 if phase == .active {
+                    StartMarks.reached(.front)
                     model.wake()
                     // belfry.json again (ETag; at most every 30 s): a moved relay is used without a restart (SRV-78)
                     if model.phase == .ready { Task { await model.checkPush(); await model.revalidateConfig() } }

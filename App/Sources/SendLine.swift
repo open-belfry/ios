@@ -150,12 +150,18 @@ struct DiagnosticsScreen: View {
             let sockets = model.engine?.socketStates() ?? []
             let lines = model.engine?.trace.lines() ?? []
             let arrivals = model.engine?.arrivals.lines() ?? []
+            let start = StartMarks.lines()
             List {
                 Section {
                     ForEach(sockets, id: \.name) { s in
                         LabeledContent(s.name, value: s.state + (s.quiet.map { " · quiet \($0) s" } ?? ""))
                     }
                 } header: { Text("Connections") }
+                Section {
+                    ForEach(start, id: \.name) { l in LabeledContent(l.name, value: l.value) }
+                } header: { Text("This start") } footer: {
+                    Text("Counted from when the app was started. The first message is the first one on screen, in any conversation: it waits until you open one.")
+                }
                 // why this device did or did not ask to be allowed (the sealed upkeep's last pass)
                 if !model.isDemo, !model.sealed.upkeepLines.isEmpty {
                     Section {
@@ -200,6 +206,7 @@ struct DiagnosticsScreen: View {
     private func report(_ sockets: [(name: String, state: String, quiet: Int?)], _ lines: [String], _ arrivals: [String]) -> String {
         let head = "Belfry for iPhone \(AboutScreen.version) (\(AboutScreen.build))"
         let s = sockets.map { "\($0.name): \($0.state)" + ($0.quiet.map { ", quiet \($0) s" } ?? "") }
-        return ([head] + s + [""] + model.sealed.upkeepLines + [""] + lines + ["", "Arrivals:"] + arrivals).joined(separator: "\n")
+        let start = ["Start:"] + StartMarks.lines().map { "\($0.name): \($0.value)" }
+        return ([head] + s + [""] + start + [""] + model.sealed.upkeepLines + [""] + lines + ["", "Arrivals:"] + arrivals).joined(separator: "\n")
     }
 }

@@ -1166,6 +1166,7 @@ struct Bubble: View {
             if dm.kind == 1301, !(dm.attachments ?? []).isEmpty || dm.large != nil { MailAttachments(dm: dm) }
         }
         .frame(maxWidth: .infinity, alignment: dm.mine ? .trailing : .leading)
+        .onAppear { StartMarks.reached(.message) }
         .accessibilityElement(children: .combine)
         .sheet(isPresented: $moreEmoji) {
             ReactionPicker { e in

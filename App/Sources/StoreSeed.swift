@@ -1,4 +1,5 @@
 import BelfryCore
+import Combine
 import Foundation
 
 // scripts/store-check.sh only (simulator builds): is what one version keeps on the phone still
@@ -62,11 +63,33 @@ enum StoreSeed {
         func stop() -> [[Double]] { lock.withLock { on = false; return list } }
     }
 
+    /// What of the model changed, and when ("1.65 version"): each one can redraw the screens. Only
+    /// what both versions have.
+    @MainActor private final class Changes {
+        var list = [String](), bag = Set<AnyCancellable>()
+        init(_ m: AppModel, from start: Date) {
+            func follow<T>(_ name: String, _ p: Published<T>.Publisher) {
+                p.dropFirst().sink { [weak self] _ in
+                    self?.list.append(String(format: "%.2f ", Date().timeIntervalSince(start)) + name)
+                }.store(in: &bag)
+            }
+            follow("phase", m.$phase); follow("version", m.$version); follow("sealed", m.$sealed); follow("config", m.$config)
+            follow("roles", m.$roles); follow("membership", m.$membership); follow("belfryRequests", m.$belfryRequests)
+            follow("agentRequests", m.$agentRequests); follow("cohostInvites", m.$cohostInvites); follow("directoryCount", m.$directoryCount)
+            follow("kinds", m.$kinds); follow("groupsKey", m.$groupsKey); follow("groupsAbsent", m.$groupsAbsent)
+            follow("mySessions", m.$mySessions); follow("pushState", m.$pushState); follow("myPins", m.$myPins)
+            follow("receiptSettings", m.$receiptSettings); follow("tab", m.$tab); follow("messageAuthor", m.$messageAuthor)
+            follow("mailSwitch", m.$mailSwitch); follow("outsideProfiles", m.$outsideProfiles)
+            m.objectWillChange.sink { [weak self] _ in self?.all += 1 }.store(in: &bag)
+        }
+        var all = 0
+    }
+
     /// Every start but the first: how long until the encryption runs (from the app's first line).
     @MainActor private static func watch(_ model: AppModel, _ what: String, from start: Date) {
         let n = UserDefaults.standard.integer(forKey: "store-late")
         let lina = Enc.pub(secret("lina"))
-        let blocks = MainBlocks(from: start)
+        let blocks = MainBlocks(from: start), changes = Changes(model, from: start)
         Task { @MainActor in
             var out: [String: Any] = ["what": what], locked = 0, asked: Date?
             func since() -> Double { (Date().timeIntervalSince(start) * 100).rounded() / 100 }
@@ -91,6 +114,8 @@ enum StoreSeed {
             }
             // when the main thread did not answer, and for how long (0.05 s and more)
             out["main_blocked"] = blocks.stop()
+            out["changes"] = changes.list
+            out["changes_in_all"] = changes.all
             out["expected"] = lateText(n)
             out["marked_unreadable"] = locked
             write(out, "time")

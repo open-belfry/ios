@@ -3364,6 +3364,10 @@ A key or a message by a device that by the author's lists held here was not in f
 Never for what is saved, sent, edited or copied: a to-do made from a message (`todoText`), Copy text (`plainRefs` with `links: false`), the tags of a preview, the address a tap opens. Tests `NoKeysTests`.
 Names and titles of channels, groups, events and proposals follow the same rule (the lead, 2026-12-26): `Group.name`, `CalEvent.title` and `Proposal.title` ARE what is drawn; `fullName` / `fullTitle` hold the whole one, for the edit fields and for everything that is written (a 9002 that keeps the name, a new version, a vote). A person's name is looked up in profiles and invitations only, never in the groups: a group's name needs it. Tests `testTitlesHideKeys`, `testEditingKeepsTheWholeTitle`.
 
+### 19.109 How long a start took (iOS, 2026-12-26; the lead)
+
+Diagnostics, "This start": seconds from the app's first line to "Messages loaded", "App in front", "Encryption started" and "First message shown", and how often the app's state changed in the first ten seconds. Also in what Copy copies. Times and a count only. `StartMarks`. The store check (`scripts/store-check.sh`) names each change with its time, in both versions.
+
 ### 19.106 Connected but not signed in (belfry-android's find; the lead, 2026-12-25)
 
 - A relay that never answers the signed AUTH event, or says "auth-required" and sends no challenge, left the socket open for good: it answered pings, and nothing private arrived until the network changed or the app started again.
