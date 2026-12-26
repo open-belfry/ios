@@ -260,7 +260,7 @@ struct TodoAssignSheet: View {
     var body: some View {
         // once for the sheet, not once per row
         let counts = model.derive.todoDoneCounts(group)
-        AssignPickerSheet(subtitle: t.title, group: group, current: t.assignee,
+        AssignPickerSheet(subtitle: model.derive.shownWords(t.title), group: group, current: t.assignee,
                           secondary: { pk in counts[pk]?.words },
                           assign: { pk in if t.assignee != pk || t.everybody { model.assignTodo(t, in: group, to: pk) } },
                           nobody: PersonalTodos.isPlace(group) ? nil : { model.assignTodo(t, in: group, to: nil) },

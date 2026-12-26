@@ -596,7 +596,7 @@ public final class DirectMessages: @unchecked Sendable {
             return RefShown(kind: .message, name: "a message from " + who, title: d.displayName(m.from), line: "Message in a private conversation", open: .dmMessage(id), face: m.from)
         case .dmTodo(let task, let comment):
             guard let x = todo(task)?.todo else { break }
-            return RefShown(kind: .todo, name: (x.done ? "☑ " : "☐ ") + x.title, title: x.title,
+            return RefShown(kind: .todo, name: (x.done ? "☑ " : "☐ ") + d.shownWords(x.title), title: d.shownWords(x.title),
                             line: "To-do in a private conversation · " + d.todoState(x, in: "", working: x.claimed), open: .dmTodo(task: task, comment: comment), done: x.done)
         default: break
         }

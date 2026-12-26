@@ -334,7 +334,7 @@ public extension Derive {
                 return RefShown(kind: .locked, name: "a to-do in a closed channel", title: "A to-do in a closed channel", line: g.isPrivate ? "Only its members can open it" : "Only members of \(ctx.communityName.isEmpty ? "this belfry" : ctx.communityName) can open it")
             }
             guard let t = tasksWithMoved(gid).first(where: { $0.id == task }) else { return RefShown(kind: .unknown, name: "To-do", title: "To-do", line: "") }
-            return RefShown(kind: .todo, name: (t.done ? "☑ " : "☐ ") + t.title, title: t.title, line: "To-do in " + g.label + " · " + todoState(t, in: gid),
+            return RefShown(kind: .todo, name: (t.done ? "☑ " : "☐ ") + shownWords(t.title), title: shownWords(t.title), line: "To-do in " + g.label + " · " + todoState(t, in: gid),
                             open: .todo(group: gid, task: task), done: t.done)
         case .comment(let gid, let task, let id):
             var s = refShown(.todo(group: gid, task: task))
