@@ -74,6 +74,40 @@ final class NoKeysTests: XCTestCase {
         }
     }
 
+    /// A message sent with a preview card: what goes out (its text, the card's address, title and
+    /// description) is the page's own words; only what is drawn from it hides the keys.
+    func testASentCardKeepsThePagesWords() async throws {
+        let v = try vector("no-keys"), c = try XCTUnwrap(v.list("cards").first), shown = c.dict("shown")
+        let site = "npub1yg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zygysr8698d"
+        let text = "See " + c.str("address")!
+        let card = LinkPreview(url: c.str("address")!, title: c.str("title")!, description: c.str("description")!, site: site)
+        let signer = try LocalSigner(secret: Keys.generateSecret())
+        let e = SyncEngine(config: .defaults(domain: "example.org"), db: try Database.memory(), signer: signer,
+                           localOnly: true, attachmentsDir: URL(fileURLWithPath: NSTemporaryDirectory()))
+        // as AppModel.post: the composer's tags behind the message's own
+        var draft = Actions.postMessage("garden", text: text)
+        draft.tags += card.tags()
+        let id = e.enqueue(draft)
+        for i in 0..<600 where e.pending(id) != nil {
+            if i % 20 == 19 { e.retryNow() }
+            await e.flush()
+            try await Task.sleep(nanoseconds: 50_000_000)
+        }
+        XCTAssertNil(e.pending(id), "not sent")
+        let sent = try XCTUnwrap(e.snapshot().first { $0.kind == 9 })
+        XCTAssertFalse(sent.sig.isEmpty, "the signed event")
+        XCTAssertEqual(sent.content, text)
+        XCTAssertEqual(sent.tags.filter { $0.first == "preview" }, [["preview", c.str("address")!, c.str("title")!, c.str("description")!, site]])
+        // read back from the message, then drawn
+        let read = try XCTUnwrap(LinkPreviews.read(sent.content, tags: LinkPreviews.wireTags(sent.tags), blossom: ""))
+        XCTAssertEqual(read.title, c.str("title")!)
+        XCTAssertEqual(read.description, c.str("description")!)
+        let d = world(v)
+        XCTAssertEqual(d.shownWords(read.title), shown.str("title")!)
+        XCTAssertEqual(d.shownWords(read.description), shown.str("description")!)
+        XCTAssertEqual(NoKeys.address(read.siteLine), "… · a.example.org")
+    }
+
     /// The key goes first, the shortening comes after: no piece of a key at the cut.
     func testHiddenBeforeShortened() throws {
         for c in try vector("no-keys").list("addresses") {
