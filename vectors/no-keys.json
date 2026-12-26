@@ -193,6 +193,24 @@
    "line": "@Lina Moreau and …"
   },
   {
+   "name": "in italics with underscores",
+   "in": "_npub1zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyrst9zhxy_ and _npub1yg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zygysr8698d_",
+   "out": "@Lina Moreau and …",
+   "taps": [
+    "@Lina Moreau"
+   ],
+   "line": "@Lina Moreau and …"
+  },
+  {
+   "name": "in bold with underscores",
+   "in": "__npub1zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyrst9zhxy__",
+   "out": "@Lina Moreau",
+   "taps": [
+    "@Lina Moreau"
+   ],
+   "line": "@Lina Moreau"
+  },
+  {
    "name": "in a link's own words: a name is plain text there",
    "in": "[see npub1zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyrst9zhxy](https://example.org/x) and [this npub1yg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zygysr8698d](https://example.org/y)",
    "out": "see @Lina Moreau and this …",

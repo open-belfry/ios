@@ -49,7 +49,7 @@ final class NoKeysTests: XCTestCase {
     func testVectors() throws {
         let v = try vector("no-keys"), d = world(v)
         XCTAssertEqual(d.realName(v.list("people")[0].str("pubkey")!), v.list("people")[0].str("name")!)
-        XCTAssertEqual([v.list("addresses").count, v.list("messages").count, v.list("cards").count, v.list("kept").count], [19, 17, 1, 2])
+        XCTAssertEqual([v.list("addresses").count, v.list("messages").count, v.list("cards").count, v.list("kept").count], [19, 19, 1, 2])
         for c in v.list("addresses") { XCTAssertEqual(NoKeys.address(c.str("in")!), c.str("out")!, c.str("name")!) }
         for c in v.list("messages") {
             let name = c.str("name")!
@@ -116,6 +116,13 @@ final class NoKeysTests: XCTestCase {
             XCTAssertFalse(Rx("(npub|nprofile|naddr|nevent|note|nsec)1[02-9ac-hj-np-z]{4}|abababab", [.caseInsensitive]).test(s), s)
         }
         XCTAssertEqual(Links.shown("https://preview.belfry.example/p/npub1yg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zygysr8698d"), "preview.belfry.example/p/…")
+    }
+
+    /// A name with marks of its own stays whole in a one-line text.
+    func testANameWithUnderscores() {
+        let d = Derive(events: [NostrEvent(id: said9, pubkey: ben, createdAt: 1000, kind: 0, tags: [], content: "{\"name\":\"ben_o\"}")], me: me)
+        let npub = Bech32.npub(ben)!
+        XCTAssertEqual(d.plainLine("**\(npub)** and nostr:\(npub), _now_"), "@ben_o and @ben_o, now")
     }
 
     /// Code blocks: as written, but for a secret key.

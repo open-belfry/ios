@@ -113,7 +113,8 @@ extension Derive {
     /// (`plainRefs`), no Markdown marks (**, _, ~~, `, #, >, bullets; a link as its label), on one
     /// line. Xavier, 2026-12-22: "**Yas Place in Etterbeek…" in a thread's bar; a title is plain text.
     public func plainLine(_ text: String, npub: String = "@…") -> String {
-        Derive.lineSpacesRx.replace(Markdown.unmarked(plainRefs(text, npub: npub)), with: " ").jsTrim()
+        // the marks go first: a name put in before them can hold a "_" or a "*" of its own
+        Derive.lineSpacesRx.replace(plainRefs(Markdown.unmarked(text), npub: npub), with: " ").jsTrim()
     }
     private static let mentionOrAddressRx = Rx("https?://[^\\s<>()]+|nostr:(npub1[02-9ac-hj-np-z]{58})")
     private static let lineSpacesRx = Rx("\\s+")
