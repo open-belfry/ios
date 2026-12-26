@@ -12,7 +12,7 @@ final class GroupKeyPacksTests: XCTestCase {
         let lists = enc.dict("lists").dict("valid")
         let relay = try LocalSigner(secret: sk("groups-relay")), stranger = try LocalSigner(secret: sk("other")), lina = try LocalSigner(secret: sk("lina"))
         let cases = v.list("cases")
-        XCTAssertEqual(cases.count, 21)
+        XCTAssertEqual(cases.count, 25)
         for c in cases {
             let name = c.str("name")!
             var made = [String: (k: String, K: String)]()
@@ -23,7 +23,9 @@ final class GroupKeyPacksTests: XCTestCase {
             cfg.encryptedFormat = 3
             let e = SyncEngine(config: cfg, db: try Database.memory(), signer: try LocalSigner(secret: sk("sam")), localOnly: true,
                                attachmentsDir: URL(fileURLWithPath: NSTemporaryDirectory()))
-            _ = e.add(try ["L1", "L2", "L3", "L4", "LC1"].map { try event(lists.dict($0)["event"]) }, verify: false)
+            // the envelopes' maker: its device list is here from the start, but in the case that says otherwise
+            var makerKnown = !c.list("steps").contains { $0.str("maker") == "not known yet" }
+            _ = e.add(try (["L1", "L2", "L3", "L4"] + (makerKnown ? ["LC1"] : [])).map { try event(lists.dict($0)["event"]) }, verify: false)
             func envelope(_ n: String, _ g: String) throws {
                 for t in try Enc.groupEnvelopes(maker: sk("c1"), k: key(n).k, group: g, devices: [K["c1"]!, d4], lists: Enc.listsHash([])) {
                     XCTAssertEqual(e.add([try lina.signNow(t)], verify: true).count, 1, name)
@@ -44,17 +46,24 @@ final class GroupKeyPacksTests: XCTestCase {
                 var got = [NostrEvent]()
                 for g in asked {
                     let word = says[g] ?? "nothing", by = word == "signed by somebody else" ? stranger : relay
+                    func list(_ who: LocalSigner, _ people: [String], _ at: Int) { if let x = try? who.signNow(EventTemplate(kind: 39002, content: "", tags: [["d", g]] + people.map { ["p", $0] }, createdAt: at)) { got.append(x) } }
                     if ["no answer", "not complete"].contains(word) { return nil }
                     if word == "nothing" { continue }
                     if let x = try? by.signNow(EventTemplate(kind: 39000, content: "", tags: [["d", g]], createdAt: 100)) { got.append(x) }
-                    let people: [String]? = word == "names me" || word == "signed by somebody else" ? [sam, K["lina"]!] : word == "without me" ? [K["lina"]!] : nil
-                    if let people, let x = try? by.signNow(EventTemplate(kind: 39002, content: "", tags: [["d", g]] + people.map { ["p", $0] }, createdAt: 100)) { got.append(x) }
+                    switch word {
+                    case "names me", "signed by somebody else": list(by, [sam, K["lina"]!], 100)
+                    case "without me": list(by, [K["lina"]!], 100)
+                    case "39000 only": break
+                    case "39000, and a list by somebody else": list(stranger, [sam, K["lina"]!], 100)
+                    case "older names me, newer doesn't": list(by, [sam, K["lina"]!], 100); list(by, [K["lina"]!], 200)
+                    default: XCTFail("an answer this test does not know: " + word)
+                    }
                 }
                 return Dictionary(uniqueKeysWithValues: asked.compactMap { g in EncEngine.saidOf(got, group: g, relayKey: relay.pubkey).map { (g, $0) } })
             }
             func start() -> EncEngine {
                 let x = EncEngine(engine: e, deviceSecret: sk("d4"))
-                x.assumeRead = true
+                x.assumeRead = makerKnown
                 return x
             }
             var on = start()
@@ -72,6 +81,12 @@ final class GroupKeyPacksTests: XCTestCase {
                 case "envelope":
                     try envelope(s.str("key")!, s.str("group")!)
                     _ = on.groupKey(s.str("group")!, key(s.str("key")!).K) // as a message under it does
+                case "maker known":
+                    makerKnown = true
+                    XCTAssertEqual(e.add([try event(lists.dict("LC1")["event"])], verify: false).count, 1, at)
+                    on.assumeRead = true
+                    on.readMembers = nil // the list alone holds it, without another look
+                    on.takeEnvelopes()
                 case "look":
                     on.readMembers = { answer($0) }
                     await on.lookAgain()

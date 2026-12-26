@@ -11,12 +11,15 @@
   "nothing": "a complete answer with nothing about the group",
   "no answer": "no connection, or no answer",
   "not complete": "a 39002 with my key came, but no EOSE after sign-in",
-  "signed by somebody else": "a complete answer: 39000 and 39002 with my key, not signed by the relay"
+  "signed by somebody else": "a complete answer: 39000 and 39002 with my key, not signed by the relay",
+  "39000, and a list by somebody else": "a complete answer: the relay's 39000, and a 39002 with my key not signed by the relay",
+  "older names me, newer doesn't": "a complete answer: 39000 and two 39002 by the relay, the older with my key, the newer without"
  },
  "steps": {
   "relay": "from now on the groups relay answers like this (groups not named: nothing)",
   "pack": "a key pack arrives from my older device; the groups are read at once",
-  "envelope": "the group's own envelope (8571) for this device arrives",
+  "envelope": "the group's own envelope (8571) for this device arrives (`maker` \"not known yet\": its maker's device list can't be read so far)",
+  "maker known": "that device list is read",
   "look": "the app looks again (connected, or its timer)",
   "restart": "the app starts again: what it kept is read, the packs it has are seen again, and it looks",
   "share": "I share earlier messages with my newer device",
@@ -259,6 +262,52 @@
       "a"
      ],
      "gives": []
+    }
+   ]
+  },
+  {
+   "name": "the relay's 39000 and a list naming me by somebody else: not a member, dropped",
+   "steps": [
+    {
+     "do": "relay",
+     "groups": {
+      "garden": "39000, and a list by somebody else"
+     }
+    },
+    {
+     "do": "pack",
+     "id": "p1",
+     "keys": [
+      {
+       "key": "a",
+       "group": "garden"
+      }
+     ],
+     "held": [],
+     "aside": []
+    }
+   ]
+  },
+  {
+   "name": "two lists by the relay: the newest counts",
+   "steps": [
+    {
+     "do": "relay",
+     "groups": {
+      "garden": "older names me, newer doesn't"
+     }
+    },
+    {
+     "do": "pack",
+     "id": "p1",
+     "keys": [
+      {
+       "key": "a",
+       "group": "garden"
+      }
+     ],
+     "held": [],
+     "aside": []
     }
    ]
   },
@@ -584,6 +633,60 @@
    ]
   },
   {
+   "name": "its own envelope can't be judged yet (its maker's devices aren't known): aside, not dropped, then held",
+   "steps": [
+    {
+     "do": "relay",
+     "groups": {
+      "garden": "without me"
+     }
+    },
+    {
+     "do": "envelope",
+     "key": "a",
+     "group": "garden",
+     "maker": "not known yet",
+     "held": [],
+     "aside": []
+    },
+    {
+     "do": "pack",
+     "id": "p1",
+     "keys": [
+      {
+       "key": "a",
+       "group": "garden"
+      }
+     ],
+     "held": [],
+     "aside": [
+      "a"
+     ]
+    },
+    {
+     "do": "look",
+     "held": [],
+     "aside": [
+      "a"
+     ]
+    },
+    {
+     "do": "maker known",
+     "held": [
+      "a"
+     ],
+     "aside": []
+    },
+    {
+     "do": "look",
+     "held": [
+      "a"
+     ],
+     "aside": []
+    }
+   ]
+  },
+  {
    "name": "removed and put back: what I held stays, nothing is judged again",
    "steps": [
     {
@@ -789,6 +892,55 @@
      "groups": {
       "garden": "names me",
       "kitchen": "nothing"
+     }
+    },
+    {
+     "do": "envelope",
+     "key": "a",
+     "group": "garden",
+     "held": [
+      "a"
+     ],
+     "aside": []
+    },
+    {
+     "do": "pack",
+     "id": "p1",
+     "keys": [
+      {
+       "key": "b",
+       "group": "kitchen"
+      }
+     ],
+     "held": [
+      "a"
+     ],
+     "aside": [
+      "b"
+     ]
+    },
+    {
+     "do": "share",
+     "held": [
+      "a"
+     ],
+     "aside": [
+      "b"
+     ],
+     "gives": [
+      "a"
+     ]
+    }
+   ]
+  },
+  {
+   "name": "sharing: the group of one set aside gives no answer: the others go",
+   "steps": [
+    {
+     "do": "relay",
+     "groups": {
+      "garden": "names me",
+      "kitchen": "no answer"
      }
     },
     {

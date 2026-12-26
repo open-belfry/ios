@@ -639,6 +639,8 @@ public final class EncEngine: @unchecked Sendable {
             sayReads()
         }
         if takePacks() { changed = true }
+        // a maker's device list may have come: an envelope that waited for it holds its key now
+        if keepEnveloped() { changed = true }
         if changed { save(); onKeys?() }
         if asideWaits() { Task { [weak self] in await self?.judgeAside() } }
     }
