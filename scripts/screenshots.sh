@@ -547,6 +547,10 @@ shot 38-members-event signin-members light
 shot 38b-members-event-dark signin-members dark
 shot 37-sign-in-code-dark signin-code dark
 shot 150-welcome-belfry signin-welcome light
+shot 151-signed-out signin-closed light
+shot 151b-signed-out-dark signin-closed dark
+shot 152-signed-out-clear signin-closed-clear light
+shot 153-signed-out-clear-other signin-closed-other light
 shot 150b-welcome-belfry-dark signin-welcome dark
 shot 151-apply-form signin-apply light
 shot 151b-apply-form-dark signin-apply dark
