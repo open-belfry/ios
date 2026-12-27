@@ -1664,11 +1664,19 @@ final class MenuShots: XCTestCase {
     }
 
     /// A guest becomes a member while the app is open: what Lina wrote encrypted opens, and what is
-    /// written next leaves encrypted, two copies, none unencrypted (SPEC 19.117).
-    func testAGuestWhoBecomesAMemberWritesEncrypted() {
-        let app = pretend("role")
+    /// written next leaves encrypted, two copies, none unencrypted (SPEC 19.117). Told by the belfry's 1985 alone.
+    /// Not covered here: the account's key is on the phone instead of the belfry's signer, the message is sent
+    /// by code and not typed, there is no real socket, and the role noticed at the app's return to the front.
+    func testAGuestWhoBecomesAMemberWritesEncrypted() { becomesAMember("role1985") }
+
+    /// The same, told by the 9000 in general alone, and the register still says "guest" for 30 seconds
+    /// after it: asked again. The same limits.
+    func testAGuestMadeAMemberByTheLineInGeneral() { becomesAMember("role9000") }
+
+    private func becomesAMember(_ mode: String) {
+        let app = pretend(mode)
         let said = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "Role: ")).firstMatch
-        XCTAssertTrue(said.waitForExistence(timeout: 180), "it did not come to an end")
+        XCTAssertTrue(said.waitForExistence(timeout: 240), "it did not come to an end")
         XCTAssertEqual(said.label, "Role: encrypted 2, unencrypted 0")
     }
 }

@@ -481,6 +481,11 @@ final class AppModel: ObservableObject {
     private var dueSince: Date?
     var myRoleAskedAt = Date.distantPast
     var myRoleDue = false
+    /// How often it is still asked by itself while the answer stays "guest" or none comes.
+    var myRoleTries = 0
+    /// This session was a guest's at some moment and nobody has said "member" yet: the lines on the relay
+    /// may already read so (then `amGuest` is over), the word is the register's.
+    var seenAsGuest = false
     let launch = LaunchOptions()
 
     static let redirectScheme = "sh.belfry.app"
@@ -758,7 +763,10 @@ final class AppModel: ObservableObject {
         // one unified handler so real signed-in members keep typing-clear AND sealed/enc updates
         e.onNewEvents = { [weak d, weak rs, weak self, weak e] list in
             // my own membership line: a guest may be a member now
-            if let me = e?.me, list.contains(where: { [9000, 9001, 1985].contains($0.kind) && $0.hasTag("p", me) }) { Task { @MainActor in self?.askMyRole() } }
+            if let me = e?.me, list.contains(where: { [9000, 9001, 1985].contains($0.kind) && $0.hasTag("p", me) }) {
+                let member = list.contains { Derive.saysMember($0, me) }
+                Task { @MainActor in self?.askMyRole(nudged: member) }
+            }
             if list.contains(where: { $0.kind == 1059 || $0.kind == 4 }) { Task { await d?.process() } }
             // a message landing ends its author's typing there (and in the group's threads)
             let said = list.filter { [9, 1111].contains($0.kind) }.compactMap { ev in ev.tag("h").map { (h: $0, author: ev.pubkey, root: ev.tags.first { $0.count >= 2 && $0[0] == "e" }?[1]) } }
@@ -826,6 +834,8 @@ final class AppModel: ObservableObject {
         e.guestMode.cardTopic = s.cardTopic
         e.guestMode.onRefused = { [weak self] in DispatchQueue.main.async { self?.joinAsked = true } }
         guestReading = s.reading == true
+        seenAsGuest = guestReading
+        myRoleAskedAt = .distantPast; myRoleTries = 0
         if let ch = UserDefaults.standard.string(forKey: AppModel.openAfterSignInKey) {
             // signed in after guest mode said "this address has an account": the channel they read
             UserDefaults.standard.removeObject(forKey: AppModel.openAfterSignInKey)
@@ -957,7 +967,7 @@ final class AppModel: ObservableObject {
         do {
             whoisAnswered = whoisAnswered.union(list)
             let got = full.kinds
-            let wasGuest = list.contains(me) && derive.amGuest
+            let wasGuest = list.contains(me) && seenAsGuest
             // the answer is the whole truth for the keys asked: tags taken off go here too
             var t = guestTags
             for p in list { t[p] = full.tags[p] }

@@ -4,7 +4,8 @@ import Foundation
 // UI tests only (simulator builds; never in what is uploaded): the real app, not the demo, against a belfry
 // and a relay that live inside it. `-pretend pending`: a request of this phone waits and is approved after some
 // seconds. `closed`: an account with a message still waiting; `ended` (the next start): the belfry says its
-// session was ended. `role`: a guest becomes a member while the app is open, then writes.
+// session was ended. `role1985`, `role9000`: a guest becomes a member while
+// the app is open, told by that line alone, then writes.
 // Every start but `ended` empties the simulator's app first.
 
 enum PretendBelfry {
@@ -48,16 +49,16 @@ enum PretendBelfry {
     }
 
     @MainActor static func schedule(_ model: AppModel) {
-        guard mode == "closed" || mode == "role" else { return }
+        guard mode == "closed" || mode?.hasPrefix("role") == true else { return }
         DispatchQueue.main.asyncAfter(deadline: .now() + 1) {
             Task { @MainActor in
                 let relay = PretendRelay.shared
-                relay.begin(guest: mode == "role")
+                relay.begin(guest: mode != "closed")
                 relay.silent = mode == "closed"
                 let s = StoredSession(domain: domain, bunkerURL: bunker, clientSecret: secret("my-device").hex, pubkey: key("me"))
                 guard model.store(s) else { model.toast = "Pretend: the session could not be stored"; return }
                 model.open(s, config: .from(domain: domain, document: document))
-                if mode == "role" { await role(model) } else {
+                if mode != "closed" { await role(model) } else {
                     try? await Task.sleep(nanoseconds: 1_500_000_000)
                     model.post("Still waiting to go", in: "general")
                     try? await Task.sleep(nanoseconds: 1_500_000_000)
@@ -85,8 +86,8 @@ enum PretendBelfry {
         // Lina writes encrypted; then the belfry makes me a member and a line about me arrives
         guard relay.linaWrites("Lina wrote this before") else { return done("Lina could not write") }
         let clear = relay.count(1059), from = relay.count(8572)
-        relay.makeMember()
-        guard await until(40, { model.encEngine != nil }) else { return done("no encryption after the change, I am \(model.kinds[key("me")] ?? "nobody")") }
+        if mode == "role9000" { relay.makeMember(9000, registerAfter: 30) } else { relay.makeMember(1985, registerAfter: 0) }
+        guard await until(90, { model.encEngine != nil }) else { return done("no encryption after the change, I am \(model.kinds[key("me")] ?? "nobody")") }
         guard await until(30, { model.dms?.thread(conv).contains { $0.text == "Lina wrote this before" } == true }) else { return done("Lina's message was not opened") }
         do { try await model.dms?.send("Written as a member", in: conv) } catch { return done("the member's message failed") }
         guard await until(30, { relay.count(8572) >= from + 2 }) else { return done("the member's message did not leave") }
@@ -170,10 +171,14 @@ final class PretendRelay: @unchecked Sendable {
         lock.withLock { _guest = guest; for e in list { events[e.id] = e } }
     }
 
-    /// The register says member from now on, and a line about me arrives.
-    func makeMember() {
-        lock.withLock { _guest = false }
-        send(made("groups", 1985, Int(Date().timeIntervalSince1970), [["h", "general"], ["L", "belfry/guest"], ["l", "saved", "belfry/guest"], ["p", PretendBelfry.key("me")]]))
+    /// The belfry's own line about me arrives (server guests.became_member or joined.announce), and the register
+    /// says member some seconds later.
+    func makeMember(_ kind: Int, registerAfter seconds: Double) {
+        let me = PretendBelfry.key("me"), at = Int(Date().timeIntervalSince1970)
+        if seconds > 0 { DispatchQueue.global().asyncAfter(deadline: .now() + seconds) { self.lock.withLock { self._guest = false } } }
+        else { lock.withLock { _guest = false } }
+        send(kind == 9000 ? made("groups", 9000, at, [["h", "general"], ["p", me, "member"], ["name", "Sam"], ["joined", "belfry"]])
+             : made("groups", 1985, at, [["h", "general"], ["L", "belfry/guest"], ["l", "member", "belfry/guest"], ["p", me]]))
     }
 
     /// Lina writes to me with a key of her own; kept here like anything the app did not ask for yet.

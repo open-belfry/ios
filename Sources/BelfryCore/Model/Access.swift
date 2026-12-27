@@ -17,6 +17,15 @@ extension Derive {
         }
     }
 
+    /// A line of the belfry's saying that ME is a member now (server guests.became_member: a 1985 per channel
+    /// of the guest; joined.announce: a 9000 in general). Either may be missing or come first, and it may
+    /// come before the register knows: only a reason to ask `/whois`, never the answer itself.
+    public static func saysMember(_ e: NostrEvent, _ me: String) -> Bool {
+        guard e.hasTag("p", me) else { return false }
+        if e.kind == 1985 { return e.tag("L") == guestNS && e.tags.contains { $0.count >= 2 && $0[0] == "l" && $0[1] == "member" } }
+        return e.kind == 9000 && e.tag("joined") == "belfry"
+    }
+
     /// An agent (a channel's guest, or a member's own), not a person.
     public func isAgent(_ pubkey: String) -> Bool {
         if agentOwner(pubkey) != nil || ctx.kinds[pubkey] == "agent" { return true }

@@ -128,6 +128,7 @@ extension AppModel {
     /// the DM path ask per call; an engine started before a guest status arrived is stopped.
     func updateGuestSession(_ d: Derive) {
         guard let e = engine else { return }
+        if d.amGuest || guestReading { seenAsGuest = true }
         // left out of the belfry's answer (SPEC 19.114): no encryption is set up for this account
         // until an answer names it
         let guest = d.amGuest || guestReading || session?.reading == true || (leftOut && kinds[e.me] == nil)

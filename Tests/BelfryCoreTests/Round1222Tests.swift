@@ -44,6 +44,19 @@ final class Round1222Tests: XCTestCase {
         XCTAssertEqual(Actions.groupMeta(g, tags: []).tags.filter { $0.first == "t" }, [])
     }
 
+    /// SPEC 19.117: which lines are a reason to ask whether I am a member now.
+    func testLinesThatSayMember() {
+        let me = String(repeating: "a", count: 64)
+        func ev(_ k: Int, _ tags: [Tag]) -> NostrEvent { NostrEvent(pubkey: "", createdAt: 1, kind: k, tags: tags, content: "") }
+        XCTAssertTrue(Derive.saysMember(ev(1985, [["h", "garden"], ["L", "belfry/guest"], ["l", "member", "belfry/guest"], ["p", me]]), me))
+        XCTAssertTrue(Derive.saysMember(ev(9000, [["h", "general"], ["p", me, "member"], ["name", "Sam"], ["joined", "belfry"]]), me))
+        // my guest pass, its saving, my request's answer, somebody else
+        XCTAssertFalse(Derive.saysMember(ev(9000, [["h", "general"], ["p", me, "member"], ["guest", "2099-12-31"], ["invited-by", "x"]]), me))
+        XCTAssertFalse(Derive.saysMember(ev(1985, [["h", "general"], ["L", "belfry/guest"], ["l", "saved", "belfry/guest"], ["p", me]]), me))
+        XCTAssertFalse(Derive.saysMember(ev(1985, [["h", "joining"], ["L", "belfry/request"], ["l", "accepted", "belfry/request"], ["p", me]]), me))
+        XCTAssertFalse(Derive.saysMember(ev(9000, [["h", "general"], ["p", "b", "member"], ["joined", "belfry"]]), me))
+    }
+
     /// ENC-114: whatever is changed, a private group's 9002 says private and closed, never public;
     /// also from a form opened while the group was open. Public → private stays possible.
     func testAPrivateGroupStaysPrivate() {
