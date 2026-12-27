@@ -81,7 +81,7 @@ public struct SendWhy: Hashable, Sendable {
     public static let relayLate = "The relay did not answer in time"
     public static let held = "Kept on this phone"
     /// SPEC 19.114: the belfry's answer leaves this account out.
-    public static let notKnownHere = "The belfry doesn’t know this account any more"
+    public static let notKnownHere = "Waiting for the belfry to let you in again"
     /// MSG-82: an earlier version left it without a send job.
     public static let orphan = "Nothing on this phone was sending it"
     public static let clockNote = "This device's clock may be wrong"
@@ -100,7 +100,7 @@ public struct SendWhy: Hashable, Sendable {
         if pending, error == DirectMessages.guestUnknown || error == DirectMessages.notAGuest || error == DirectMessages.notKnownHere {
             w.state = .waiting
             if error == DirectMessages.notKnownHere {
-                w.step = notKnownHere; w.waits = notKnownHere
+                w.step = "The belfry to let you in again"; w.waits = notKnownHere
             } else {
                 w.step = error == DirectMessages.guestUnknown ? "The belfry to answer" : waitWords(SendState.prepare)
                 w.waits = "Waiting for " + w.step.prefix(1).lowercased() + w.step.dropFirst()
