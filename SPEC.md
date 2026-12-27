@@ -3457,3 +3457,11 @@ A device added and removed again while this one was away gets no card. This app 
 ### 19.83 A message folds at its author's `---` (iOS, 2026-12-20; MSG-111, open-belfry/server main ab5bda26)
 
 A line holding only `---` (spaces around allowed; the first one; never inside a code block) is where a message folds: what is before it shows, then the pictures as usual, then "Show more"; always, also the first time the message is seen. Open: the line is a thin rule, then the rest, "Show less". Only when that line comes before the place the message would fold anyway (19.x long messages: about 600 characters or 12 lines). In channels, thread replies, a reply shown in the feed (its text before the line), conversations, and a message link's box (the excerpt is of the text before the line). Not in e-mail bodies. `Markdown.fold`, core-tested.
+
+### 19.115 A new member's first minutes (the lead, 2026-12-27)
+
+- The app never opens `general` by itself. It took a belfry for a new one when it saw no 39000, and before the relay's sign-in it sees none: a member approved seconds earlier queued a 9007 and a 9002, the relay refused both, and the Town square said "The new name and description weren't saved". The belfry opens `general`.
+- What earlier versions queued so is dropped at the start, waiting or refused, without a word: a 9007 for `general`, and the 9002 with those versions' own words ("Everything about …. Say hi 👋", name `general`, neither `open` nor `closed`). A person's own change of `general` stays.
+- "Your request is pending" asks every 5 s, and at once when the app comes back, beside a question that may hang on a dead connection. No answer is asked again; one question lasts 30 s at most (20 s without data). "Handed out already" counts only when no other question is on its way. Opened without a connection, the app keeps looking for the belfry of the waiting request, every 5 s.
+- The answer that carried the session was lost: the belfry says approved with `signed_in: false`, and the person logs in with a code. It can't go on by itself from here.
+- Tests: `PendingAskTests` (a stub belfry), `EngineTests.testTheChannelEarlierVersionsOpenedIsDropped`. Not tested: the screen itself.

@@ -64,9 +64,15 @@ struct SignInView: View {
             // a request of this phone waits at a belfry: its pending screen, straight away
             .task {
                 guard path.isEmpty, finds, model.launch.signin == nil, model.pendingCode == nil,
-                      let d = UserDefaults.standard.string(forKey: AppModel.wayInPendingKey), Discovery.isDomain(d),
-                      let c = try? await Discovery.fetch(domain: d), path.isEmpty else { return }
-                path = [.welcome(c), .wayIn(c, .pending)]
+                      let d = UserDefaults.standard.string(forKey: AppModel.wayInPendingKey), Discovery.isDomain(d) else { return }
+                // opened without a connection: the pending screen comes with it (SPEC 19.115)
+                while !Task.isCancelled, path.isEmpty, model.pendingCode == nil {
+                    if let c = try? await Discovery.fetch(domain: d) {
+                        if path.isEmpty, model.pendingCode == nil { path = [.welcome(c), .wayIn(c, .pending)] }
+                        return
+                    }
+                    try? await Task.sleep(nanoseconds: 5_000_000_000)
+                }
             }
             .toolbar {
                 if let onCancel {

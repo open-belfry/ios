@@ -12,13 +12,6 @@ final class LateAuthTests: XCTestCase {
         var all: [String] { lock.lock(); defer { lock.unlock() }; return list }
     }
 
-    /// A channel the store already holds, older than the message. Without one the engine opens
-    /// #general after the relay's answer (`firstChannel`): its 9007 is dated one second after my
-    /// newest event and stored by a task of its own, so `since` was sometimes one second later.
-    private func channel(_ by: LocalSigner) throws -> NostrEvent {
-        try by.signNow(EventTemplate(kind: 39000, content: "", tags: [["d", "general"], ["name", "general"]], createdAt: 1_799_990_000))
-    }
-
     func testFirstAnswerBeforeAuthIsAskedAgainFromZero() async throws {
         let r = Relay(url: "wss://groups-relay.example.org")
         r.authSigner = try LocalSigner(secret: Keys.generateSecret())
@@ -57,7 +50,7 @@ final class LateAuthTests: XCTestCase {
                            attachmentsDir: URL(fileURLWithPath: NSTemporaryDirectory()))
         // a recent public message is stored: `since` would move past older members-only events
         let pub = try me.signNow(EventTemplate(kind: 9, content: "hi", tags: [["h", "general"]], createdAt: 1_800_000_000))
-        _ = e.add([try channel(me), pub], verify: false)
+        _ = e.add([pub], verify: false)
         XCTAssertEqual(e.filters(.groups)[0]["since"] as? Int, pub.createdAt - 3600)
         XCTAssertEqual(e.filters(.groups, fromStart: true)[0]["since"] as? Int, 0, "the first subscription after AUTH")
         // a catch-up from the start is pending; the relay answers, then asks for AUTH
@@ -77,6 +70,7 @@ final class LateAuthTests: XCTestCase {
         let open = Relay(url: "wss://open.example.org")
         e2.eose(.groups, "live-groups", relay: open)
         XCTAssertEqual(answered, 1)
+        XCTAssertTrue(e2.outboxItems().isEmpty, "no channel seen: the app opens none (SPEC 19.115)")
         // not 0 any more: an hour before the newest stored event
         XCTAssertEqual(e2.filters(.groups)[0]["since"] as? Int, pub.createdAt - 3600)
     }
@@ -90,7 +84,7 @@ final class LateAuthTests: XCTestCase {
         let me = try LocalSigner(secret: Keys.generateSecret())
         let first = SyncEngine(config: .defaults(domain: "example.org"), db: try Database(path: path), signer: me, localOnly: true,
                                attachmentsDir: URL(fileURLWithPath: NSTemporaryDirectory()))
-        _ = first.add([try channel(me), try me.signNow(EventTemplate(kind: 9, content: "public", tags: [["h", "general"]], createdAt: 1_800_000_000))], verify: false)
+        _ = first.add([try me.signNow(EventTemplate(kind: 9, content: "public", tags: [["h", "general"]], createdAt: 1_800_000_000))], verify: false)
         // the next launch: a new engine on the same store
         let e = SyncEngine(config: .defaults(domain: "example.org"), db: try Database(path: path), signer: me, localOnly: true,
                            attachmentsDir: URL(fileURLWithPath: NSTemporaryDirectory()))

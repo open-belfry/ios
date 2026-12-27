@@ -41,7 +41,6 @@ public final class SyncEngine: @unchecked Sendable {
     private var enqueuedDuringFlush = false
     private var started = false
     private var stopped = false
-    private var firstChannelTried = false
     private var watchdog: Timer?
     private let monitor = NWPathMonitor()
     private var pathKey = ""
@@ -121,6 +120,7 @@ public final class SyncEngine: @unchecked Sendable {
         let sentBefore = db.get("outbox-sent", as: [String: String].self) ?? [:]
         for o in db.outbox() {
             if let id = sentBefore[o.localId], events[id] != nil { db.dropOutbox(o.localId); continue }
+            if SyncEngine.openedGeneral(o) { db.dropOutbox(o.localId); continue }
             // what an older build queued in an application's thread or a hosts' group: a message
             // stays as not sent, a seen mark or a receipt goes (the lead, 23 Dec)
             if AppGroups.refuses(tags: o.tags) {
@@ -1822,7 +1822,6 @@ public final class SyncEngine: @unchecked Sendable {
         if changedAccess { _access = .ok }
         lock.unlock()
         if changedAccess { changed() }
-        firstChannel()
     }
 
     func closed(_ t: Target, _ sub: String, _ reason: String) {
@@ -1885,15 +1884,15 @@ public final class SyncEngine: @unchecked Sendable {
         }
     }
 
-    /// A new belfry has no channel yet: the first member in opens #general.
-    func firstChannel() {
-        lock.lock()
-        let tried = firstChannelTried
-        firstChannelTried = true
-        let hasAny = !knownGroups.isEmpty || events.values.contains { $0.kind == 39000 }
-        lock.unlock()
-        guard !tried, !hasAny, !guestMode.reading else { return }
-        for d in Actions.createChannel(id: generalId, name: "general", about: "Everything about \(config.name). Say hi 👋") { enqueue(d) }
+    /// What earlier versions queued by themselves to open #general on a belfry they took for a new one
+    /// (SPEC 19.115). Told by its own words: the 9007 may be gone while the 9002 stays refused, and a
+    /// person's own change of #general says whether it is open or closed.
+    static func openedGeneral(_ o: OutboxItem) -> Bool {
+        guard o.http == nil, o.tags.contains(["h", generalId]) else { return false }
+        if o.kind == 9007 { return true }
+        guard o.kind == 9002, o.tags.contains(["name", "general"]), !o.tags.contains(["open"]), !o.tags.contains(["closed"]),
+              let about = o.tags.first(where: { $0.count > 1 && $0[0] == "about" })?[1] else { return false }
+        return about.hasPrefix("Everything about ") && about.hasSuffix(". Say hi 👋")
     }
 
     public func connect(_ t: Target) async {
