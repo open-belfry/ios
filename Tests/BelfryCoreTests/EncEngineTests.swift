@@ -683,13 +683,35 @@ final class EncEngineTests: XCTestCase {
             let made = try await d2.encrypt(r, people: [lina])
             for e in try XCTUnwrap(made).events { old.enqueueSigned(e, target: .main, dm: r.id) }
         }
-        db.set("dm-queued", Dictionary(uniqueKeysWithValues: try [("step", 2101, 3 * 86400), ("fresh step", 2101, 3600), ("reaction", 7, 3 * 86400)].map { name, kind, age in
+        var waiting = [String: String]()
+        for (name, kind, age) in [("step", 2101, 3 * 86400), ("fresh step", 2101, 3600), ("reaction", 7, 3 * 86400)] {
             let r = Enc.withId(NostrEvent(pubkey: sam, createdAt: now - age, kind: kind, tags: [["p", lina]], content: name))
-            return (r.id, Sealed.json(r))
-        }))
-        for (name, kind, age) in [("answer", 31925, 3 * 86400), ("fresh answer", 31925, 3600), ("group reaction", 7, 3 * 86400), ("edit", 1010, 3 * 86400)] {
+            waiting[r.id] = Sealed.json(r)
+        }
+        // edits in the conversation: of my own message, and of a to-do there
+        for (name, target) in [("edit mine", ids["old"]!), ("edit step", String(repeating: "8", count: 64))] {
+            let r = Enc.withId(NostrEvent(pubkey: sam, createdAt: now - 3 * 86400, kind: 1010, tags: [["p", lina], ["e", target]], content: name))
+            ids[name] = r.id
+            waiting[r.id] = Sealed.json(r)
+            let made = try await d2.encrypt(r, people: [lina])
+            for e in try XCTUnwrap(made).events { old.enqueueSigned(e, target: .main, dm: r.id) }
+        }
+        db.set("dm-queued", waiting)
+        for (name, kind, age) in [("answer", 31925, 3 * 86400), ("fresh answer", 31925, 3600), ("group reaction", 7, 3 * 86400), ("expense", 2110, 3 * 86400)] {
             old.put(OutboxItem(localId: "local-" + name, target: .groups, kind: kind, content: "", tags: [["h", "g1"]], createdAt: now - age))
         }
+        // edits: of my own message and thread reply, of one still waiting; of my own and Lina's to-do, of
+        // Lina's message, of something this phone does not hold
+        func there(_ kind: Int, _ by: String, _ text: String) -> NostrEvent {
+            Enc.withId(NostrEvent(pubkey: by, createdAt: now - 4 * 86400, kind: kind, tags: [["h", "g1"]], content: text))
+        }
+        let posts = [("edit", there(9, sam, "a")), ("edit reply", there(1111, sam, "b")), ("edit todo", there(2100, sam, "c")),
+                     ("edit her todo", there(2100, lina, "d")), ("edit hers", there(9, lina, "e")), ("edit expense", there(2110, sam, "f"))]
+        XCTAssertTrue(db.write(posts.map { $0.1 }))
+        for (name, id) in posts.map({ ($0.0, $0.1.id) }) + [("edit waiting", "local-new"), ("edit unknown", String(repeating: "9", count: 64))] {
+            old.put(OutboxItem(localId: "local-" + name, target: .groups, kind: 1010, content: "x", tags: [["h", "g1"], ["e", id]], createdAt: now - 3 * 86400))
+        }
+        old.put(OutboxItem(localId: "local-fresh edit todo", target: .groups, kind: 1010, content: "x", tags: [["h", "g1"], ["e", posts[2].1.id]], createdAt: now - 3600))
         // a group made on this phone, waiting too; and changes to one that is there
         for (i, x) in [("made", 9007, "g2"), ("name", 9002, "g2"), ("person", 9000, "g2"), ("closed", 9002, "g2"), ("person out", 9001, "g2"), ("other name", 9002, "g1"), ("other person", 9000, "g1")].enumerated() {
             old.put(OutboxItem(localId: "local-" + x.0, target: .groups, kind: x.1, content: "", tags: [["h", x.2]], createdAt: now - 3 * 86400 + i))
@@ -713,10 +735,11 @@ final class EncEngineTests: XCTestCase {
         XCTAssertNil(d.item(sent.rid)?.failed, "what the others have is not marked")
         XCTAssertEqual(e.pending("local-new")?.status, .queued)
         XCTAssertEqual(e.pending("local-old")?.status, .failed)
-        XCTAssertEqual(Set(e.outboxItems().map(\.localId)), ["local-new", "local-old", "local-fresh answer", "local-group reaction", "local-edit",
+        XCTAssertEqual(Set(e.outboxItems().map(\.localId)), ["local-new", "local-old", "local-fresh answer", "local-group reaction", "local-expense",
+                                                             "local-edit", "local-edit reply", "local-edit waiting", "local-fresh edit todo",
                                                              "local-made", "local-name", "local-person", "local-closed", "local-person out"],
                        "nothing the old key sealed, and no answer that could beat a newer one")
-        XCTAssertEqual(d.waitingAnew, [ids["fresh step"]!, ids["reaction"]!], "an old step is dropped, a reaction goes")
+        XCTAssertEqual(d.waitingAnew, [ids["fresh step"]!, ids["reaction"]!, ids["edit mine"]!], "an old step is dropped, a reaction and an edit of my own message go")
         d.retryHeld()
         XCTAssertEqual(d.item(ids["old"]!)?.failed, DirectMessages.tooOld, "never by itself")
         d.retry(try XCTUnwrap(d.item(ids["old"]!)))

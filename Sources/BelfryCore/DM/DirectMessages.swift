@@ -1694,10 +1694,20 @@ public final class DirectMessages: @unchecked Sendable {
     public static let tooOld = "Not sent: it was written more than a day before you signed in again. Try again sends it."
     /// Only what was written less than this before goes by itself (the lead, 2026-12-26).
     static let anewWithin = 86400
-    /// What a late send can't harm: reactions, deletions, an edit of one's own message, and things made (a to-do, a comment, a poll,
-    /// a group). Everything else but messages sets something to a state (a to-do step, an event answer, a
-    /// vote, settings): sent late it would beat what others did meanwhile.
-    static let mayGoLate: Set<Int> = [5, 7, 1010, 1068, 2100, 2103, 9007]
+    /// What a late send can't harm: reactions, deletions and things made (a to-do, a comment, a poll, an
+    /// expense, a group), and an edit of one's own message (`mayGoLate(_:_:me:target:)`). Everything else
+    /// but messages sets something to a state (a to-do step, an event answer, a vote, settings): sent late
+    /// it would beat what others did meanwhile.
+    static let lateKinds: Set<Int> = [5, 7, 1068, 2100, 2103, 2110, 9007]
+    /// What an edit (1010) may name to go late, when it is one's own: only its author edits a message.
+    static let editedAlone: Set<Int> = [9, 14, DmFiles.kind, 1111]
+    /// An edit is judged by what it names: a to-do (CH-106) or an expense is edited by others too, so an
+    /// old edit of one sets a state. What it names is not known here: it doesn't go.
+    static func mayGoLate(_ kind: Int, _ tags: [Tag], me: String, target: (String) -> (kind: Int, author: String)?) -> Bool {
+        guard kind == Derive.editKind else { return lateKinds.contains(kind) }
+        guard let id = tags.first(where: { $0.count > 1 && $0[0] == "e" })?[1], let t = target(id) else { return false }
+        return t.author == me && editedAlone.contains(t.kind)
+    }
     static let staleState = "older than a day when you signed in again: it could undo what others did meanwhile"
 
     /// Signed in again (`RemovedDevice.renew`), before the engine starts. What the old device key sealed is
@@ -1713,7 +1723,16 @@ public final class DirectMessages: @unchecked Sendable {
         var wraps = [String: String]()
         for o in jobs where o.wrapTo != nil { if let rid = o.dm { wraps[rid] = o.content } }
         var gone = sealed.map(\.localId), lost = 0
+        // what an edit names: in a channel (what still waits too, under the id it has by now) …
+        var named = [String: (kind: Int, author: String)](), asShown = [String: [Tag]]()
+        for e in engine.snapshot() {
+            named[e.id] = (e.kind, e.pubkey)
+            if e.kind == Derive.editKind { asShown[e.id] = e.tags }
+        }
         lock.lock()
+        // … or in a conversation
+        for (rid, r) in queued { named[rid] = (r.kind, r.pubkey) }
+        for (rid, d) in items { named[rid] = (d.kind, d.mine && d.sharedBy == nil ? me : d.from) }
         // files not out yet
         for (id, q) in queue where now - q.createdAt >= DirectMessages.anewWithin { fileQueueCache?[id]?.old = true }
         let files = queue
@@ -1744,7 +1763,7 @@ public final class DirectMessages: @unchecked Sendable {
         var stale = Set<String>()
         for rid in Set(jobs.compactMap(\.dm)) where items[rid] == nil {
             guard let r = queued[rid] ?? wraps[rid].flatMap(NostrEvent.from(json:)) else { continue }
-            if now - r.createdAt >= DirectMessages.anewWithin, !DirectMessages.mayGoLate.contains(r.kind) { stale.insert(rid) }
+            if now - r.createdAt >= DirectMessages.anewWithin, !DirectMessages.mayGoLate(r.kind, r.tags, me: me, target: { named[$0] }) { stale.insert(rid) }
             else if rids.contains(rid) { anew[rid] = Sealed.json(r) }
         }
         let list = anew
@@ -1762,7 +1781,7 @@ public final class DirectMessages: @unchecked Sendable {
         let made = Set(jobs.filter { $0.kind == 9007 && $0.target == .groups }.compactMap(group))
         let withGroup = Set(jobs.filter { [9000, 9001, 9002].contains($0.kind) && group($0).map(made.contains) == true }.map(\.localId))
         for o in jobs where o.dm == nil && o.http == nil && o.signed == nil && !withGroup.contains(o.localId) && now - o.createdAt >= DirectMessages.anewWithin
-            && ![9, 1111].contains(o.kind) && !DirectMessages.mayGoLate.contains(o.kind) { engine.dropWithRecord(o, reason: DirectMessages.staleState) }
+            && ![9, 1111].contains(o.kind) && !DirectMessages.mayGoLate(o.kind, asShown[o.localId] ?? o.tags, me: me, target: { named[$0] }) { engine.dropWithRecord(o, reason: DirectMessages.staleState) }
         for var o in jobs where o.dm == nil && o.target == .groups && [9, 1111].contains(o.kind) && o.status == .queued && now - o.createdAt >= DirectMessages.anewWithin {
             o.status = .failed
             o.error = DirectMessages.tooOld
