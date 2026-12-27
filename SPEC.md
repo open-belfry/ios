@@ -3476,3 +3476,11 @@ A line holding only `---` (spaces around allowed; the first one; never inside a 
 - Limit (the lead, 2026-12-27: left as it is): this covers copies made for a guest's sake. Copies marked as not for a guest (queued on a belfry of format 1, a conversation over the device limit, an outside key) leave after a start without anybody being asked; one queued on format 1 would go the old way if the belfry had switched to format 3 meanwhile. All six belfries run format 3 since 1 December 2026, and new ones start with it.
 - A copy is marked "for a guest" by what was true when it was decided that it goes the old way (before it is signed), also when that changes before it is queued; the mark is kept with it over a start. A receipt whose guest stopped being one meanwhile is not queued: the next try encrypts it.
 - Tests: `GuestWordTests` testAfterAStartNothingLeavesOnAnEarlierWord, testWhoStopsBeingAGuestWhileItIsMade, testACopyIsJudgedAgainWhenTheConnectionIsThere, testNoAnswerWhenTheConnectionIsThere, testAFileIsJudgedAfterItsUpload, testAWaitingReceiptIsJudgedAgain, testAnEarlierVersionsReceiptsAreDropped. Typing has none.
+
+### 19.117 A guest becomes a member while the app is open; redraws while messages arrive (iOS, 2026-12-27)
+
+- Encryption starts at once, not at the next start of the app, and what was held for it is tried again. A session that only read had nothing set up for it when it was opened: its device key is announced to the engine then, and what arrives encrypted is opened from then on. Before, that session's encryption came with a later redraw and messages arriving encrypted were not opened until the app was started again.
+- A guest with an ordinary sign-in (no guest record on the phone) is treated the same: everything is read again from the start, as a member may read more.
+- The app notices by asking the register about itself when it comes back to the front and when a line about this person's membership arrives (9000, 9001, 1985), at most every 20 s, besides the answers it already read (a member link, "not a guest" from the application's status).
+- What arrives never builds a snapshot on the main thread: a redraw between an arrival and the next snapshot keeps the one it has and asks for the next.
+- Not tested by a core test: this is the app's own part.

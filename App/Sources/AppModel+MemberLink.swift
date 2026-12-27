@@ -74,6 +74,7 @@ extension AppModel {
         UserDefaults.standard.set(me, forKey: AppModel.perAccount("belfry-was-guest"))
         // the relay now lets this key read every open channel: ask everything again
         engine?.catchUpFromStart()
+        startAsMember()
         joinedChannel = channel ?? generalId
         describeAccount()
         version += 1
@@ -82,6 +83,26 @@ extension AppModel {
             await self.askWhois([self.me])
             await self.refresh()
         }
+    }
+
+    /// A guest became a member while the app is open: encryption starts now, not at the next start,
+    /// and what waited for it goes. A session that only read had none set up when it was opened.
+    func startAsMember() {
+        guard !isDemo, let e = engine, let d = dms, let s = session, s.reading != true,
+              let secret = Data(hex: s.clientSecret), let dev = try? Keys.publicKeyHex(secret: secret) else { return }
+        e.sealedDevice = dev
+        // no queued copy leaves before the engine can check it
+        d.sealedExpected = true
+        refreshSealed()
+        e.refreshFilters()
+        encNews()
+    }
+
+    /// A guest's role, asked again: the app came back, or a line about me arrived. At most every 20 s.
+    func askMyRole() {
+        guard !isDemo, !me.isEmpty, derive.amGuest, Date().timeIntervalSince(myRoleAskedAt) >= 20 else { return }
+        myRoleAskedAt = Date()
+        Task { await self.askWhois([self.me]) }
     }
 
     /// A guest-only call answered `not_guest`: am I a member already? Then become one here and

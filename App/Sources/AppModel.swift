@@ -479,6 +479,7 @@ final class AppModel: ObservableObject {
     private var bump: DispatchWorkItem?
     /// Something arrived and the next snapshot has not been started yet, since when.
     private var dueSince: Date?
+    var myRoleAskedAt = Date.distantPast
     let launch = LaunchOptions()
 
     static let redirectScheme = "sh.belfry.app"
@@ -559,10 +560,12 @@ final class AppModel: ObservableObject {
         let ctx = worldContext()
         // the same log and the same context (a read mark, a setting of this phone…): the same
         // snapshot. Not past ten minutes or midnight: some views are about today and now.
-        // While the next one is being built, or about to be, a redraw keeps this one: the new events
-        // come with it (a redraw in those 50 ms built one here, on the main thread: testABurstInTheApp).
-        if let c = cachedDerive, let k = deriveKey, k.engine === engine, k.data == data || ((line.building || dueSince != nil) && c.1 == ev), c.2.ctx == ctx,
+        // What arrived since never builds one here, on the main thread: this one is kept and the new
+        // events come with the next (testABurstInTheApp). The log is ahead of the word that it changed
+        // (`onChange` comes over the main queue), so a redraw in between asks for the next one itself.
+        if let c = cachedDerive, let k = deriveKey, k.engine === engine, k.data == data || c.1 == ev, c.2.ctx == ctx,
            Date().timeIntervalSince(k.at) < 600, Calendar.current.isDate(k.at, inSameDayAs: Date()) {
+            if k.data != data, !line.building, dueSince == nil { changed() }
             return install(c.2, ev: ev, data: k.data, at: k.at)
         }
         let d = Derive(events: engine?.snapshot() ?? [], context: ctx)
@@ -731,19 +734,17 @@ final class AppModel: ObservableObject {
         d.readFloor = { [weak rs] conv in rs?.state.readUpTo("d", conv, now: Int.now) ?? 0 }
         readSync = rs
         let tc = typing
-        let sealedDev: String?
         if !s.demo, s.reading != true, let secret = Data(hex: s.clientSecret), let dev = try? Keys.publicKeyHex(secret: secret) {
             // the relay is asked for the sealed kinds from the first connection; the engine itself
             // starts once the account's key is known (`ensureSealed`)
             e.sealedDevice = dev
             // before the engine starts: no queued wrap leaves until the sealed engine can check it
             d.sealedExpected = true
-            sealedDev = dev
-        } else {
-            sealedDev = nil
         }
         // one unified handler so real signed-in members keep typing-clear AND sealed/enc updates
-        e.onNewEvents = { [weak d, weak rs, weak self] list in
+        e.onNewEvents = { [weak d, weak rs, weak self, weak e] list in
+            // my own membership line: a guest may be a member now
+            if let me = e?.me, list.contains(where: { [9000, 9001, 1985].contains($0.kind) && $0.hasTag("p", me) }) { Task { @MainActor in self?.askMyRole() } }
             if list.contains(where: { $0.kind == 1059 || $0.kind == 4 }) { Task { await d?.process() } }
             // a message landing ends its author's typing there (and in the group's threads)
             let said = list.filter { [9, 1111].contains($0.kind) }.compactMap { ev in ev.tag("h").map { (h: $0, author: ev.pubkey, root: ev.tags.first { $0.count >= 2 && $0[0] == "e" }?[1]) } }
@@ -756,16 +757,17 @@ final class AppModel: ObservableObject {
                 }
             }
             rs?.offer(list)
-            if let dev = sealedDev {
+            // (a reader who became a member while the app is open has one from then on)
+            if let dev = e?.sealedDevice {
                 if list.contains(where: { SealedEngine.concerns($0) || ($0.kind == 1059 && $0.hasTag("p", dev)) }) { Task { @MainActor in self?.sealedNews(list) } }
                 // format 3: lists, keys, messages, packs, asks and answers
                 if list.contains(where: { (Enc.list...Enc.answer).contains($0.kind) }) { Task { @MainActor in self?.encNews() } }
             }
         }
-        e.onEOSE = { [weak rs, weak self] t in
+        e.onEOSE = { [weak rs, weak self, weak e] t in
             if t == .main {
                 rs?.relayAnswered()
-                if sealedDev != nil {
+                if e?.sealedDevice != nil {
                     Task { @MainActor in
                         self?.sealedNews([])
                         self?.encNews()
@@ -777,7 +779,7 @@ final class AppModel: ObservableObject {
                 Task { @MainActor in
                     self?.releaseWayInKey()
                     await self?.checkGroups()
-                    if sealedDev != nil { self?.encNews() }
+                    if e?.sealedDevice != nil { self?.encNews() }
                 }
             }
         }
@@ -941,6 +943,7 @@ final class AppModel: ObservableObject {
         do {
             whoisAnswered = whoisAnswered.union(list)
             let got = full.kinds
+            let wasGuest = list.contains(me) && derive.amGuest
             // the answer is the whole truth for the keys asked: tags taken off go here too
             var t = guestTags
             for p in list { t[p] = full.tags[p] }
@@ -956,6 +959,10 @@ final class AppModel: ObservableObject {
             if let mine = got[me], mine == "member" || mine == "agent",
                session?.reading == true || session?.guestChannel != nil || session?.memberLink != nil || applyState != nil {
                 becameMember()
+            } else if wasGuest, got[me] == "member" {
+                // a guest with an ordinary sign-in, no guest record to drop
+                engine.catchUpFromStart()
+                startAsMember()
             }
         }
         return full.kinds
@@ -1666,6 +1673,7 @@ final class AppModel: ObservableObject {
         if let w = dms?.guestWord, let e = engine { Task { if await w.askAgain() { e.flushSoon() } } }
         // removed while the app slept (§16.6): iOS keeps it for days without a new start
         Task { await checkEncRemoved(gap: 15); await askOtherAccounts() }
+        askMyRole()
         if engine?.online == true {
             dms?.retryHeld()
             dms?.resumeFiles()
