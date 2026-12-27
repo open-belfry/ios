@@ -63,7 +63,8 @@ final class SlowBelfry: URLProtocol, @unchecked Sendable {
     }
 
     /// What the screen is led through, until it leaves "pending".
-    private func screens(_ plan: [SlowBelfry.Does], _ p: PendingAsk = PendingAsk()) async -> [WayInScreen] {
+    private func screens(_ plan: [SlowBelfry.Does], _ given: PendingAsk? = nil) async -> [WayInScreen] {
+        let p = given ?? PendingAsk()
         SlowBelfry.reset(plan)
         var got = [WayInScreen]()
         await p.run(every: 0.05, { await self.ask() }) { a in got.append(a.screen); return a.screen == .pending }
