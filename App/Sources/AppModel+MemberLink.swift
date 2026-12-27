@@ -98,9 +98,21 @@ extension AppModel {
         encNews()
     }
 
-    /// A guest's role, asked again: the app came back, or a line about me arrived. At most every 20 s.
+    /// A guest's role, asked again: the app came back, or a line about me arrived. At most every 20 s;
+    /// what comes sooner is asked when they are over, never forgotten.
     func askMyRole() {
-        guard !isDemo, !me.isEmpty, derive.amGuest, Date().timeIntervalSince(myRoleAskedAt) >= 20 else { return }
+        guard !isDemo, !me.isEmpty, derive.amGuest else { return }
+        let left = 20 - Date().timeIntervalSince(myRoleAskedAt)
+        guard left <= 0 else {
+            if myRoleDue { return }
+            myRoleDue = true
+            Task { @MainActor [weak self] in
+                try? await Task.sleep(nanoseconds: UInt64(min(20, left) * 1_000_000_000))
+                self?.myRoleDue = false
+                self?.askMyRole()
+            }
+            return
+        }
         myRoleAskedAt = Date()
         Task { await self.askWhois([self.me]) }
     }

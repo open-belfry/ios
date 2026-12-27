@@ -8,6 +8,9 @@ struct BelfryApp: App {
     @Environment(\.scenePhase) private var scenePhase
 
     init() {
+        #if targetEnvironment(simulator)
+        PretendBelfry.begin() // UI tests: before the model reads the phone
+        #endif
         // offline first: what was fetched once stays on the phone (images also in ImageCache)
         URLCache.shared = URLCache(memoryCapacity: 32 * 1024 * 1024, diskCapacity: 512 * 1024 * 1024)
     }

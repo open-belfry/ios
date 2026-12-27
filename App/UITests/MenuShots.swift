@@ -1615,4 +1615,60 @@ final class MenuShots: XCTestCase {
         XCTAssertFalse(app.buttons["member-signup"].exists, "still on the invite screen")
         shot("59-member-in")
     }
+
+    // ---- the real app against a belfry inside it (App/Sources/PretendBelfry.swift) ----
+
+    private func pretend(_ mode: String) -> XCUIApplication {
+        let app = XCUIApplication()
+        app.launchArguments = ["-pretend", mode]
+        app.launch()
+        return app
+    }
+
+    /// "Your request is pending" goes on by itself once a steward said yes: nothing is touched (SPEC 19.115).
+    func testAPendingRequestGoesOnByItself() {
+        let app = pretend("pending")
+        let title = app.staticTexts["Your request is pending"].firstMatch
+        XCTAssertTrue(title.waitForExistence(timeout: 20), "the waiting request is not shown at the start")
+        XCTAssertFalse(app.tabBars.firstMatch.exists, "in the belfry before anybody approved")
+        shot("174c-pending-waits")
+        XCTAssertTrue(app.tabBars.firstMatch.waitForExistence(timeout: 40), "approved, and the app did not go on")
+        XCTAssertFalse(title.exists, "the pending screen is still there")
+        XCTAssertFalse(app.staticTexts.matching(NSPredicate(format: "label CONTAINS[c] %@", "saved")).firstMatch.exists, "something was not saved")
+        shot("174d-pending-approved")
+    }
+
+    /// The belfry ended the session: the signed-out screen comes by itself, says what waits, offers the
+    /// sign-in, and is there again at the next start (SPEC 19.113).
+    func testSignedOutScreen() {
+        var app = pretend("closed")
+        XCTAssertTrue(app.staticTexts["Pretend: ready"].waitForExistence(timeout: 30), "no account was set up")
+        app.terminate()
+        for start in 1...2 {
+            app = pretend("ended")
+            let title = app.staticTexts["You were signed out on this phone."].firstMatch
+            XCTAssertTrue(title.waitForExistence(timeout: 30), "start \(start): no signed-out screen")
+            XCTAssertEqual(app.staticTexts["closed-unsent"].firstMatch.label, "1 message hasn't been sent yet.", "start \(start)")
+            XCTAssertFalse(app.tabBars.firstMatch.exists, "the account still shows")
+            if start == 1 { shot("151c-signed-out-by-belfry"); app.terminate() }
+        }
+        app.buttons["closed-login"].firstMatch.tap()
+        let cancel = app.buttons["Cancel"].firstMatch
+        XCTAssertTrue(cancel.waitForExistence(timeout: 10), "Log in opens no sign-in")
+        cancel.tap()
+        XCTAssertTrue(app.buttons["closed-login"].firstMatch.waitForExistence(timeout: 10), "Cancel does not lead back")
+        app.buttons["closed-clear"].firstMatch.tap()
+        XCTAssertTrue(app.alerts["Clear everything here?"].waitForExistence(timeout: 5), "Clear does not ask first")
+        app.alerts.buttons["Cancel"].firstMatch.tap()
+        XCTAssertTrue(app.staticTexts["You were signed out on this phone."].firstMatch.exists)
+    }
+
+    /// A guest becomes a member while the app is open: what Lina wrote encrypted opens, and what is
+    /// written next leaves encrypted, two copies, none unencrypted (SPEC 19.117).
+    func testAGuestWhoBecomesAMemberWritesEncrypted() {
+        let app = pretend("role")
+        let said = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "Role: ")).firstMatch
+        XCTAssertTrue(said.waitForExistence(timeout: 180), "it did not come to an end")
+        XCTAssertEqual(said.label, "Role: encrypted 2, unencrypted 0")
+    }
 }

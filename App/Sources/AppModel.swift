@@ -480,6 +480,7 @@ final class AppModel: ObservableObject {
     /// Something arrived and the next snapshot has not been started yet, since when.
     private var dueSince: Date?
     var myRoleAskedAt = Date.distantPast
+    var myRoleDue = false
     let launch = LaunchOptions()
 
     static let redirectScheme = "sh.belfry.app"
@@ -492,6 +493,9 @@ final class AppModel: ObservableObject {
         NativeSignIn.deviceModel = AppModel.deviceModel
         StoreSeed.close = { $0.closeAccount("", .belfry) }
         StoreSeed.schedule(self)
+        #if targetEnvironment(simulator)
+        PretendBelfry.schedule(self)
+        #endif
         if LoopWatch.on { watchChanges = objectWillChange.sink { _ in LoopWatch.tick("model.objectWillChange") } }
         // screenshots and tests start clean: a card left from another launch never shows
         if launch.card == nil, launch.demo || launch.guest != nil || launch.signin != nil || ProcessInfo.processInfo.arguments.contains("-join") { pendingCard = nil }
@@ -699,8 +703,15 @@ final class AppModel: ObservableObject {
         config = cfg ?? db.get("config", as: BelfryConfig.self) ?? .defaults(domain: s.domain)
         db.set("config", config)
         let signer: Signer
+        #if targetEnvironment(simulator)
+        let pretend = PretendBelfry.signer(s)
+        #else
+        let pretend: Signer? = nil
+        #endif
         if s.demo {
             signer = try! LocalSigner(secretHex: s.clientSecret)
+        } else if let pretend {
+            signer = pretend
         } else if let b = s.bunkerURL.flatMap(BunkerURL.init), let secret = Data(hex: s.clientSecret),
                   let bs = try? BunkerSigner(bunker: b, clientSecret: secret, pubkey: s.pubkey ?? db.get("pubkey", as: String.self)) {
             signer = bs
@@ -709,6 +720,9 @@ final class AppModel: ObservableObject {
             return
         }
         let e = SyncEngine(config: config, db: db, signer: signer, localOnly: s.demo, attachmentsDir: AppModel.attachmentsDir)
+        #if targetEnvironment(simulator)
+        PretendBelfry.wire(e)
+        #endif
         // UI tests: the demo with a belfry that does not answer (what was done must show anyway)
         let launchArgs = ProcessInfo.processInfo.arguments
         e.localHold = s.demo && launchArgs.contains("-holdsends")

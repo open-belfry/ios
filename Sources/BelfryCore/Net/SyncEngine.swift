@@ -940,6 +940,19 @@ public final class SyncEngine: @unchecked Sendable {
 
     /// Tests: a relay without a socket.
     var makeRelay: ((Target) -> Relay)?
+    #if targetEnvironment(simulator)
+    /// UI tests in the simulator (App/Sources/PretendBelfry.swift): both relays without a socket. CONNECT gets
+    /// what sends a frame to the app and gives back what takes the app's frames.
+    public func pretendRelays(_ connect: @escaping (@escaping (String) -> Void) -> (String) -> Void) {
+        makeRelay = { t in
+            let r = Relay(url: "wss://\(t.rawValue).pretend.example"), line = DispatchQueue(label: "belfry.pretend")
+            let take = connect { [weak r] text in line.async { r?.receiveForTest(text) } }
+            r.testSink = { text in line.async { take(text) } }
+            line.asyncAfter(deadline: .now() + 0.1) { [weak r] in r?.receiveForTest(#"["AUTH","pretend"]"#) }
+            return r
+        }
+    }
+    #endif
     private func open(_ t: Target) async throws -> Relay {
         let r = makeRelay?(t) ?? Relay(url: url(t))
         wireAnswers(r, t)
