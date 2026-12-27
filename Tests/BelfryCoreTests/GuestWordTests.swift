@@ -160,19 +160,23 @@ final class GuestWordTests: XCTestCase {
         XCTAssertEqual(d.thread("n:" + pk("lina")).map(\.text), ["Welcome, Sam"])
     }
 
-    /// SPEC 19.117: the first send of an engine started a moment ago uses the key that is there, kept by
-    /// an earlier engine or only arrived; it makes none beside it.
+    /// SPEC 19.117: the first send of an engine started a moment ago uses my account's key that is there, kept
+    /// by an earlier engine or only arrived; it makes none beside it. A key made by Lina's phone is never
+    /// written with (docs/encrypted.md §5, `Enc.pickKey`): beside hers, mine is made.
     func testTheFirstSendUsesTheKeyThatIsThere() async throws {
         // a copy names its key by an alias per person: the same two aliases = the same key
         func keyOf(_ evs: [NostrEvent]) -> Set<String> { Set(evs.filter { $0.kind == Enc.msg }.compactMap { $0.tag("d") }) }
-        let sent = try await fromLina("Welcome, Sam")
+        // made by a device of my account, this engine knows nothing of it
+        let (_, before, _) = try sam(encryption: true)
+        let made = try await before.encrypt(toLina("From before"), people: [pk("lina")])
+        let sent = try XCTUnwrap(made).events
         XCTAssertEqual(keyOf(sent).count, 2)
         // arrived, nobody looked at it yet
         let (e, enc, _) = try sam(encryption: true)
         _ = e.add(sent)
         let first = try await enc.encrypt(toLina("Thanks"), people: [pk("lina")])
         let events = try XCTUnwrap(first).events
-        XCTAssertEqual(events.filter { $0.kind == Enc.key }.count, 0, "a new key beside Lina's")
+        XCTAssertEqual(events.filter { $0.kind == Enc.key }.count, 0, "a new key beside my own")
         XCTAssertEqual(keyOf(events), keyOf(sent))
         // kept by the engine before: the next one has it from its start, with no envelope in its log
         let db = try Database.memory()
@@ -183,6 +187,12 @@ final class GuestWordTests: XCTestCase {
         let more = try XCTUnwrap(second).events
         XCTAssertEqual(more.filter { $0.kind == Enc.key }.count, 0)
         XCTAssertEqual(keyOf(more), keyOf(sent))
+        // Lina's key alone: not used for writing
+        let (e3, other, _) = try sam(encryption: true)
+        let hers = try await fromLina("Welcome, Sam")
+        _ = e3.add(hers)
+        let third = try await other.encrypt(toLina("Thanks"), people: [pk("lina")])
+        XCTAssertTrue(keyOf(try XCTUnwrap(third).events).isDisjoint(with: keyOf(hers)))
     }
 
     /// The other one was a guest when the app started.

@@ -760,7 +760,7 @@ public final class EncEngine: @unchecked Sendable {
         var out = [NostrEvent]()
         func held() -> KeyRec? { lock.withLock { Enc.pickKey(keys.values.map(\.held), conv: conv, lists: lists).flatMap { keys[$0.K] } } }
         var key = held()
-        // one that came and was not looked at yet (the engine started a moment ago: a guest just made a
+        // one by another device of mine that came and was not looked at yet (the engine started a moment ago: a guest just made a
         // member) is used, never a new one made beside it (19.117)
         if key == nil { takeEnvelopes(); key = held() }
         if key == nil, receipt { throw Held.noList(nil) }
