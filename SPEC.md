@@ -3483,7 +3483,8 @@ A line holding only `---` (spaces around allowed; the first one; never inside a 
 - A guest with an ordinary sign-in (no guest record on the phone) is treated the same: everything is read again from the start, as a member may read more.
 - The app notices by asking the register about itself when it comes back to the front and when a line about this person's membership arrives (9000, 9001, 1985), at most every 20 s, besides the answers it already read (a member link, "not a guest" from the application's status).
 - What arrives never builds a snapshot on the main thread: a redraw between an arrival and the next snapshot keeps the one it has and asks for the next.
-- Not tested by a core test: this is the app's own part.
+- The keys this phone keeps are read when the encryption is set up, before anything can be sent. A key that has arrived but was not looked at yet is looked at before a new one is made for the conversation (`EncEngine.encrypt`).
+- Tests: `GuestWordTests` testWhatCameBeforeTheRoleChangedIsOpenedThen, testTheFirstSendUsesTheKeyThatIsThere. The app's own part (noticing the role, starting, the redraws) has no core test.
 
 ### 19.118 A private group stays private (ENC-114, 2026-12-27; server b0842aa6)
 

@@ -35,15 +35,15 @@ final class GuestWordTests: XCTestCase {
     }
 
     /// Sam's phone on a belfry that encrypts, without a connection: nothing leaves by itself.
-    private func sam(encryption: Bool, format: Int? = 3, db: Database? = nil) throws -> (SyncEngine, EncEngine, DirectMessages) {
+    private func sam(encryption: Bool, format: Int? = 3, db: Database? = nil, who: String = "sam") throws -> (SyncEngine, EncEngine, DirectMessages) {
         var cfg = BelfryConfig.defaults(domain: "example.org")
         cfg.belfryKey = pk("belfry")
         cfg.encryptedFormat = format
-        let e = SyncEngine(config: cfg, db: try db ?? Database.memory(), signer: try LocalSigner(secret: sk("sam")), localOnly: false,
+        let e = SyncEngine(config: cfg, db: try db ?? Database.memory(), signer: try LocalSigner(secret: sk(who)), localOnly: false,
                            attachmentsDir: URL(fileURLWithPath: NSTemporaryDirectory()))
         e.setOnline(false)
         _ = e.add([try list("sam", "sam-phone"), try list("lina", "lina-phone")])
-        let enc = EncEngine(engine: e, deviceSecret: sk("sam-phone"))
+        let enc = EncEngine(engine: e, deviceSecret: sk(who + "-phone"))
         enc.assumeRead = true
         let d = DirectMessages(engine: e)
         if encryption { d.enc = enc }
@@ -133,6 +133,56 @@ final class GuestWordTests: XCTestCase {
         XCTAssertTrue(items.allSatisfy { $0.wrapTo == nil }, "an unencrypted copy is still queued")
         XCTAssertEqual(items.filter { $0.kind == Enc.msg && $0.dm == rid }.count, 2, "one encrypted copy each")
         XCTAssertEqual(d.thread("n:" + pk("lina")).map(\.text), ["Now a member"])
+    }
+
+    /// What Lina's phone sends for one message to Sam: the key's envelopes and the copies.
+    private func fromLina(_ text: String) async throws -> [NostrEvent] {
+        let (_, enc, _) = try sam(encryption: true, who: "lina")
+        let r = DirectMessages.textRumor(me: pk("lina"), people: [pk("sam")], text: text, group: nil, root: nil, preview: [], createdAt: .now)
+        let got = try await enc.encrypt(r, people: [pk("sam")])
+        return try XCTUnwrap(got).events
+    }
+
+    /// SPEC 19.117: it came encrypted while I was still a guest: kept, and opened when I am a member,
+    /// without a new start.
+    func testWhatCameBeforeTheRoleChangedIsOpenedThen() async throws {
+        let (e, enc, d) = try sam(encryption: false)
+        e.setGuestSession(true, privateGroups: [])
+        let sent = try await fromLina("Welcome, Sam")
+        XCTAssertEqual(e.add(sent).count, sent.count)
+        await d.process()
+        XCTAssertEqual(d.thread("n:" + pk("lina")).map(\.text), [], "a guest's phone can't open it")
+        // a member now: what the app does then (startAsMember)
+        e.setGuestSession(false, privateGroups: [])
+        d.enc = enc
+        enc.takeEnvelopes()
+        await d.process()
+        XCTAssertEqual(d.thread("n:" + pk("lina")).map(\.text), ["Welcome, Sam"])
+    }
+
+    /// SPEC 19.117: the first send of an engine started a moment ago uses the key that is there, kept by
+    /// an earlier engine or only arrived; it makes none beside it.
+    func testTheFirstSendUsesTheKeyThatIsThere() async throws {
+        // a copy names its key by an alias per person: the same two aliases = the same key
+        func keyOf(_ evs: [NostrEvent]) -> Set<String> { Set(evs.filter { $0.kind == Enc.msg }.compactMap { $0.tag("d") }) }
+        let sent = try await fromLina("Welcome, Sam")
+        XCTAssertEqual(keyOf(sent).count, 2)
+        // arrived, nobody looked at it yet
+        let (e, enc, _) = try sam(encryption: true)
+        _ = e.add(sent)
+        let first = try await enc.encrypt(toLina("Thanks"), people: [pk("lina")])
+        let events = try XCTUnwrap(first).events
+        XCTAssertEqual(events.filter { $0.kind == Enc.key }.count, 0, "a new key beside Lina's")
+        XCTAssertEqual(keyOf(events), keyOf(sent))
+        // kept by the engine before: the next one has it from its start, with no envelope in its log
+        let db = try Database.memory()
+        db.set("enc-keys", try XCTUnwrap(e.db.get("enc-keys", as: [EncEngine.KeyRec].self)))
+        let (e2, later, _) = try sam(encryption: true, db: db)
+        XCTAssertFalse(e2.snapshot().contains { $0.kind == Enc.key })
+        let second = try await later.encrypt(toLina("See you"), people: [pk("lina")])
+        let more = try XCTUnwrap(second).events
+        XCTAssertEqual(more.filter { $0.kind == Enc.key }.count, 0)
+        XCTAssertEqual(keyOf(more), keyOf(sent))
     }
 
     /// The other one was a guest when the app started.

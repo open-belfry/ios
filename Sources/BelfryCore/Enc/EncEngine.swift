@@ -758,7 +758,11 @@ public final class EncEngine: @unchecked Sendable {
         if total > Enc.maxPeopleDevices { if await neverEncrypted(conv) { return nil }; throw Held.tooMany }
         let lists = Enc.peopleLists(per.compactMap { p in p.list.map { (account: p.account, id: $0) } })
         var out = [NostrEvent]()
-        var key = lock.withLock { Enc.pickKey(keys.values.map(\.held), conv: conv, lists: lists).flatMap { keys[$0.K] } }
+        func held() -> KeyRec? { lock.withLock { Enc.pickKey(keys.values.map(\.held), conv: conv, lists: lists).flatMap { keys[$0.K] } } }
+        var key = held()
+        // one that came and was not looked at yet (the engine started a moment ago: a guest just made a
+        // member) is used, never a new one made beside it (19.117)
+        if key == nil { takeEnvelopes(); key = held() }
         if key == nil, receipt { throw Held.noList(nil) }
         if key == nil {
             let nk = Enc.newKey()
