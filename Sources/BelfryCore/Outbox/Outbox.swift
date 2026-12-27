@@ -146,6 +146,13 @@ public struct OutboxItem: Codable, Hashable, Sendable, Identifiable {
     /// right before it leaves (SPEC 19.116).
     public var oldWay: String?
 
+    /// A receipt an earlier version wrapped the old way: nothing says whether it was for a guest's sake,
+    /// so it can't be judged before it leaves and is dropped (SPEC 19.116). Never a sealed one (`lb`).
+    var uncheckedReceipt: Bool {
+        guard let w = signed, w.kind == 1059, target == .main, dm == nil, asGuest == nil else { return false }
+        return w.tags.contains(Receipts.outerTag) && !w.tags.contains { $0.first == "lb" }
+    }
+
     public var id: String { localId }
 
     public init(localId: String = "local-" + Crypto.random(8).hex, target: Target, kind: Int, content: String, tags: [Tag], createdAt: Int,

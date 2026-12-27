@@ -356,6 +356,29 @@ final class GuestWordTests: XCTestCase {
         }
     }
 
+    /// Receipts an earlier version left waiting say nothing of a guest: dropped at the start, and only they.
+    func testAnEarlierVersionsReceiptsAreDropped() async throws {
+        let db = try Database.memory(), signer = try LocalSigner(secret: sk("sam"))
+        let rumor = GiftWrap.rumor(kind: Receipts.privateKind, pubkey: pk("sam"), tags: Receipts.rumorTags(place: [["p", pk("lina")]], Receipt(delivered: 10, read: .at(10))), content: "")
+        let receipt = try await GiftWrap.wrap(rumor, to: pk("lina"), signer: signer, receipt: true)
+        let message = try await GiftWrap.wrap(toLina("Hi"), to: pk("lina"), signer: signer)
+        var sealed = receipt
+        sealed.tags.append(["lb", String(repeating: "a", count: 64)])
+        XCTAssertNotNil(Sealed.lb(of: sealed), "the control: this is how a sealed one is told")
+        func put(_ id: String, _ ev: NostrEvent, dm: String? = nil, asGuest: Bool? = nil) {
+            db.putOutbox(OutboxItem(localId: id, target: .main, kind: ev.kind, content: ev.content, tags: ev.tags, createdAt: ev.createdAt, signed: ev, dm: dm, asGuest: asGuest))
+        }
+        put("earlier", receipt)
+        put("guest", receipt, asGuest: true)
+        put("no guest", receipt, asGuest: false)
+        put("sealed", sealed)
+        put("message", message, dm: "m1")
+        put("plain", message)
+        let e = SyncEngine(config: .defaults(domain: "example.org"), db: db, signer: signer, localOnly: true, attachmentsDir: URL(fileURLWithPath: NSTemporaryDirectory()))
+        XCTAssertEqual(Set(e.outboxItems().map(\.localId)), ["guest", "no guest", "sealed", "message", "plain"])
+        XCTAssertEqual(db.outbox().count, 5)
+    }
+
     /// The belfry's answer leaves me out: it waits with its own reason, and goes on once I am named.
     func testLeftOutMyselfItWaitsUntilAnAnswerNamesMe() async throws {
         let (e, enc, d) = try sam(encryption: false)

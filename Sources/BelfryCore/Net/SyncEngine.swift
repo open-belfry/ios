@@ -123,7 +123,7 @@ public final class SyncEngine: @unchecked Sendable {
         let sentBefore = db.get("outbox-sent", as: [String: String].self) ?? [:]
         for o in db.outbox() {
             if let id = sentBefore[o.localId], events[id] != nil { db.dropOutbox(o.localId); continue }
-            if SyncEngine.openedGeneral(o) { db.dropOutbox(o.localId); continue }
+            if SyncEngine.openedGeneral(o) || o.uncheckedReceipt { db.dropOutbox(o.localId); continue }
             // what an older build queued in an application's thread or a hosts' group: a message
             // stays as not sent, a seen mark or a receipt goes (the lead, 23 Dec)
             if AppGroups.refuses(tags: o.tags) {
@@ -425,9 +425,10 @@ public final class SyncEngine: @unchecked Sendable {
     }
 
     @discardableResult
-    public func enqueueSigned(_ ev: NostrEvent, target: Target, dm: String?, oldWay: NostrEvent? = nil) -> String {
+    public func enqueueSigned(_ ev: NostrEvent, target: Target, dm: String?, asGuest: Bool? = nil, oldWay: NostrEvent? = nil) -> String {
         if guestMode.refuse() { return "" }
         var item = OutboxItem(target: target, kind: ev.kind, content: ev.content, tags: ev.tags, createdAt: ev.createdAt, signed: ev, dm: dm)
+        item.asGuest = asGuest
         item.oldWay = oldWay?.json
         put(item, fresh: true)
         flushSoon()

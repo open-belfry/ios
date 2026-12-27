@@ -1253,7 +1253,7 @@ public final class DirectMessages: @unchecked Sendable {
             ws.append(w)
         }
         // asked again right before each leaves (`confirmReceipt`): it may wait for a connection
-        for w in ws { engine.enqueueSigned(w, target: .main, dm: nil, oldWay: forGuest ? rumor : nil) }
+        for w in ws { engine.enqueueSigned(w, target: .main, dm: nil, asGuest: forGuest, oldWay: forGuest ? rumor : nil) }
         return true
     }
 
