@@ -400,6 +400,8 @@ final class AppModel: ObservableObject {
     @Published var groupsKey: String?
     /// What the register says people are (`POST /whois`), this session.
     @Published var kinds = [String: String]()
+    /// The belfry's last answer about me, asked because I am taken for a guest here, left me out.
+    var leftOut = false
     /// Guests' tags, as the belfry's register gave them with /whois (a guest edits them on the website).
     @Published var guestTags = [String: [String]]()
     private var whoisAsked = Set<String>()
@@ -1065,6 +1067,7 @@ final class AppModel: ObservableObject {
         myTodosCache = nil
         guestUntilCache = nil
         whoisAnsweredCache = nil
+        leftOut = false
         settingsSeenCache = nil
         roles = RolesInfo()
         rolesAt = nil
@@ -1653,6 +1656,8 @@ final class AppModel: ObservableObject {
 
     func wake() {
         engine?.wake()
+        // an account the belfry left out of its last answer: asked about again now (SPEC 19.114)
+        if let w = dms?.guestWord, let e = engine { Task { if await w.askAgain() { e.flushSoon() } } }
         // removed while the app slept (§16.6): iOS keeps it for days without a new start
         Task { await checkEncRemoved(gap: 15); await askOtherAccounts() }
         if engine?.online == true {

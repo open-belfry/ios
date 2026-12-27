@@ -51,6 +51,15 @@ public actor GuestWord {
         return out
     }
 
+    /// The app came back to the front: whoever the last answer left out is asked about again at once,
+    /// not only when a minute is over. True: there was somebody.
+    @discardableResult
+    public func askAgain() -> Bool {
+        let out = said.filter { $0.value.role.isEmpty }.map(\.key)
+        for k in out { said[k] = nil }
+        return !out.isEmpty
+    }
+
     private func read(_ keys: [String]) async -> Bool {
         let at = clock(), ask = self.ask
         guard let got = try? await withTimeout(GuestWord.patience, "timeout: whois", { await ask(keys) }) else { return false }

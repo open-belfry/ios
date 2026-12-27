@@ -710,8 +710,11 @@ public final class EncEngine: @unchecked Sendable {
 
     /// §17.2 + §18.6: a conversation over 100 devices goes unencrypted only when it was never
     /// encrypted, known from a complete read of every envelope and message for me on this connection.
+    /// Tests: as if everything encrypted for me had been read (there is no relay to read it from).
+    var assumeWholeRead = false
     private func neverEncrypted(_ conv: String) async -> Bool {
         if lock.withLock({ convs[conv] != nil }) { return false }
+        if assumeWholeRead { return true }
         guard let got = await engine.queryPaged(.main, [["kinds": [Enc.key, Enc.msg], "#p": [me]]], timeout: 8, maxPages: 100, total: 15) else { return false }
         _ = engine.add(got)
         takeEnvelopes()

@@ -335,7 +335,7 @@ extension AppModel {
             let own = why.saidBy == "This phone" ? why.said : nil
             steps.append(SendStep(title: failedTitle(why, kind: item?.kind), time: nil, detail: own ?? why.note, state: .failed, role: .arrived))
         } else if pending {
-            let wait = online ? "Waiting for " + lowerFirst(SendWhy.waitWords(engine?.trace.progress(id)?.step)) : "No connection"
+            let wait = online ? why.waits ?? "Waiting for " + lowerFirst(SendWhy.waitWords(engine?.trace.progress(id)?.step)) : "No connection"
             steps.append(SendStep(title: arrived, time: nil, detail: wait, state: .waiting, role: .arrived))
         } else {
             steps.append(SendStep(title: arrived, time: d?.sentAt ?? report?.sentAt ?? item?.createdAt ?? at, detail: nil, state: .done, role: .arrived))

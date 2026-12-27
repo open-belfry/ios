@@ -94,7 +94,7 @@ final class GuestWordTests: XCTestCase {
         XCTAssertEqual(silent, DirectMessages.guestUnknown)
         b.says = [:]
         let leftOut = try await leave(e, d)
-        XCTAssertEqual(leftOut, DirectMessages.guestUnknown)
+        XCTAssertEqual(leftOut, DirectMessages.notKnownHere)
         let shown = try XCTUnwrap(d.thread("n:" + pk("lina")).first)
         XCTAssertNil(shown.failed)
         XCTAssertEqual(shown.pending, true)
@@ -115,7 +115,8 @@ final class GuestWordTests: XCTestCase {
         d.guestWord = b.word()
         // the app has not taken it in: it waits
         let early = try await leave(e, d)
-        XCTAssertEqual(early, DirectMessages.guestUnknown)
+        XCTAssertEqual(early, DirectMessages.notAGuest)
+        XCTAssertEqual(e.outboxItems().filter { $0.wrapTo != nil }.count, 2, "its copies stay until it is made again")
         // taken in, the encryption not running yet: it waits, its old copies stay
         b.now += 60
         b.taken = { e.setGuestSession(false, privateGroups: []) }
@@ -183,10 +184,95 @@ final class GuestWordTests: XCTestCase {
         e.setGuestSession(true, privateGroups: [])
         d.guestWord = Belfry(nil).word()
         let r = await d.guestSay([pk("lina")])
-        XCTAssertEqual(r, .no)
+        XCTAssertEqual(r, .unknown)
+        d.guestWord = Belfry([:]).word()
+        let out = await d.guestSay([pk("lina")])
+        XCTAssertEqual(out, .leftOut)
         d.guestWord = Belfry([pk("sam"): "guest"]).word()
         let g = await d.guestSay([pk("lina")])
         XCTAssertEqual(g, .yes)
+    }
+
+    /// The belfry's answer leaves me out: it waits with its own reason, and goes on once I am named.
+    func testLeftOutMyselfItWaitsUntilAnAnswerNamesMe() async throws {
+        let (e, enc, d) = try sam(encryption: false)
+        e.setGuestSession(true, privateGroups: [])
+        try await d.send("Still there?", in: "n:" + pk("lina"))
+        let b = Belfry([:]), w = b.word()
+        d.guestWord = w
+        let out = try await leave(e, d)
+        XCTAssertEqual(out, DirectMessages.notKnownHere)
+        XCTAssertEqual(e.outboxItems().filter { $0.wrapTo != nil }.count, 2)
+        XCTAssertTrue(e.outboxItems().allSatisfy { $0.signed == nil }, "something was made to leave")
+        XCTAssertEqual(d.thread("n:" + pk("lina")).first?.pending, true)
+        // the app comes back to the front: asked at once, the minute not over
+        let once = b.asked.count
+        let had = await w.askAgain()
+        XCTAssertTrue(had)
+        b.says = [pk("sam"): "member"]
+        b.taken = { e.setGuestSession(false, privateGroups: []); d.enc = enc }
+        let named = try await leave(e, d)
+        XCTAssertEqual(b.asked.count, once + 1)
+        XCTAssertEqual(named, DirectMessages.notAGuest)
+        XCTAssertTrue(e.outboxItems().allSatisfy { $0.wrapTo == nil })
+        XCTAssertEqual(e.outboxItems().filter { $0.kind == Enc.msg }.count, 2)
+        let none = await w.askAgain()
+        XCTAssertFalse(none, "whoever was named is not asked about again")
+    }
+
+    /// Somebody else left out: no guest; the message goes on to encryption.
+    func testSomebodyElseLeftOutIsNoGuest() async throws {
+        let (e, enc, d) = try sam(encryption: true)
+        enc.setWorld(EncEngine.World(guests: [pk("lina")]))
+        let rumor = toLina("Hello")
+        for p in [pk("lina"), pk("sam")] { e.enqueueDmWrap(rumor, to: p, asGuest: true) }
+        let b = Belfry([:])
+        d.guestWord = b.word()
+        // answered, not taken in yet: never "the belfry to answer"
+        let early = try await leave(e, d)
+        XCTAssertEqual(early, DirectMessages.notAGuest)
+        XCTAssertEqual(e.outboxItems().filter { $0.wrapTo != nil }.count, 2)
+        b.now += 60
+        b.taken = { enc.setWorld(EncEngine.World()) }
+        let r = try await leave(e, d)
+        XCTAssertEqual(r, DirectMessages.notAGuest)
+        XCTAssertTrue(e.outboxItems().allSatisfy { $0.wrapTo == nil })
+        XCTAssertEqual(e.outboxItems().filter { $0.kind == Enc.msg }.count, 2)
+    }
+
+    func testTheReasonShownIsTheTrueOne() {
+        func why(_ e: String) -> SendWhy {
+            SendWhy.make(what: "A direct message", traceStep: nil, error: e, held: nil, at: nil, tries: 1, online: true, pending: true)
+        }
+        XCTAssertEqual(why(DirectMessages.guestUnknown).waits, "Waiting for the belfry to answer")
+        XCTAssertEqual(why(DirectMessages.notAGuest).waits, "Waiting for this phone to encrypt it")
+        XCTAssertEqual(why(DirectMessages.notKnownHere).waits, SendWhy.notKnownHere)
+        XCTAssertEqual(why(DirectMessages.notKnownHere).state, .waiting)
+        XCTAssertNil(why("timeout: x").waits)
+    }
+
+    /// A receipt in a conversation with a guest goes as its messages do: the old way, on a fresh word.
+    func testAReceiptToAGuestGoesTheOldWay() async throws {
+        let (e, enc, d) = try sam(encryption: true)
+        enc.setWorld(EncEngine.World(guests: [pk("lina")]))
+        enc.formatRead(3, at: Date())
+        enc.assumeWholeRead = true
+        let conv = "n:" + pk("lina"), receipt = Receipt(delivered: 10, read: .at(10))
+        let b = Belfry(nil)
+        d.guestWord = b.word()
+        let silent = await d.sendReceipt(receipt, in: conv)
+        XCTAssertFalse(silent, "without the belfry's word")
+        XCTAssertTrue(e.outboxItems().isEmpty)
+        b.says = [pk("lina"): "guest"]
+        let sent = await d.sendReceipt(receipt, in: conv)
+        XCTAssertTrue(sent)
+        XCTAssertEqual(e.outboxItems().compactMap(\.signed).map(\.kind), [1059, 1059])
+        // not known whether it was ever encrypted: never the old way
+        for o in e.outboxItems() { e.cancel(o.localId) }
+        enc.assumeWholeRead = false
+        let unsure = await d.sendReceipt(receipt, in: conv)
+        XCTAssertFalse(unsure)
+        XCTAssertTrue(e.outboxItems().isEmpty)
     }
 
     /// Lina's copy had left unencrypted when the belfry said member.

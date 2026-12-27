@@ -26,6 +26,8 @@ public struct SendWhy: Hashable, Sendable {
     public var limit: Int = 30
     /// Waiting: seconds into this try.
     public var elapsed: Int?
+    /// Waiting for something else than the relay: the whole line ("Waiting for the belfry to answer").
+    public var waits: String?
     /// One plain line more ("This device's clock may be wrong" after date refusals).
     public var note: String?
     /// An e-mail's times (MSG-82): accepted by the relay, the belfry's report written, seen here.
@@ -49,6 +51,7 @@ public struct SendWhy: Hashable, Sendable {
         switch state {
         case .unconfirmed: return "Your reply reached the belfry, but it didn't say that it sent the e-mail."
         case .waiting:
+            if let waits { return waits + "." }
             return "The relay hasn't answered yet." + (deadline.map { " If it doesn't by \($0), this reads \"Not sent\"." } ?? "")
         case .failed:
             let times = tries == 2 ? ", twice" : tries > 2 ? ", \(tries) times" : ""
@@ -77,6 +80,8 @@ public struct SendWhy: Hashable, Sendable {
     public static let belfryLate = "The belfry did not answer in time"
     public static let relayLate = "The relay did not answer in time"
     public static let held = "Kept on this phone"
+    /// SPEC 19.114: the belfry's answer leaves this account out.
+    public static let notKnownHere = "The belfry doesn’t know this account any more"
     /// MSG-82: an earlier version left it without a send job.
     public static let orphan = "Nothing on this phone was sending it"
     public static let clockNote = "This device's clock may be wrong"
@@ -92,9 +97,14 @@ public struct SendWhy: Hashable, Sendable {
         if let held, !held.isEmpty { w.step = SendWhy.held; w.said = held; w.saidBy = "This phone"; return w }
         if !online { w.step = noConnection; w.state = pending ? .waiting : .failed; return w }
         // SPEC 19.114: it waits by itself, nobody refused it
-        if pending, error == DirectMessages.guestUnknown || error == DirectMessages.notAGuest {
+        if pending, error == DirectMessages.guestUnknown || error == DirectMessages.notAGuest || error == DirectMessages.notKnownHere {
             w.state = .waiting
-            w.step = error == DirectMessages.guestUnknown ? "The belfry to answer" : waitWords(SendState.prepare)
+            if error == DirectMessages.notKnownHere {
+                w.step = notKnownHere; w.waits = notKnownHere
+            } else {
+                w.step = error == DirectMessages.guestUnknown ? "The belfry to answer" : waitWords(SendState.prepare)
+                w.waits = "Waiting for " + w.step.prefix(1).lowercased() + w.step.dropFirst()
+            }
             return w
         }
         if let e = error, !e.isEmpty {

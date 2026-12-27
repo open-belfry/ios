@@ -128,7 +128,9 @@ extension AppModel {
     /// the DM path ask per call; an engine started before a guest status arrived is stopped.
     func updateGuestSession(_ d: Derive) {
         guard let e = engine else { return }
-        let guest = d.amGuest || guestReading || session?.reading == true
+        // left out of the belfry's answer (SPEC 19.114): no encryption is set up for this account
+        // until an answer names it
+        let guest = d.amGuest || guestReading || session?.reading == true || (leftOut && kinds[e.me] == nil)
         e.setGuestSession(guest, privateGroups: guest ? Set(d.allGroups().filter { $0.isPod && $0.isPrivate }.map(\.id)) : [])
         if guest, encEngine != nil {
             encEngine = nil
@@ -143,6 +145,7 @@ extension AppModel {
     /// member's encryption runs, a person who became a member counts as one. Nil: no answer.
     func guestRoles(_ keys: [String], _ e: SyncEngine) async -> [String: String]? {
         guard engine === e, let got = await askWhois(keys), engine === e else { return nil }
+        if keys.contains(e.me) { leftOut = got[e.me] == nil }
         let d = derive
         updateGuestSession(d)
         ensureEnc()

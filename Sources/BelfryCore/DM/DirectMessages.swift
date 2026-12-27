@@ -974,15 +974,19 @@ public final class DirectMessages: @unchecked Sendable {
     public var guestWord: GuestWord?
     static let guestUnknown = "hold: who is a guest here could not be checked"
     static let notAGuest = "hold: it goes encrypted instead"
+    static let notKnownHere = "hold: the belfry knows no such account"
 
     /// Whoever is taken for a guest here (I, or one of OTHERS), and whether the belfry said so within
-    /// the last minute. `nobody`: guests are no reason here.
-    enum GuestSay { case nobody, yes, no }
+    /// the last minute. `nobody`: guests are no reason here. `no`: it answered, and nobody of them is
+    /// one. `unknown`: no answer. `leftOut`: I am the one asked about, and its answer leaves me out (no
+    /// active pass): no guest, and nothing it would take from this account either.
+    enum GuestSay { case nobody, yes, no, unknown, leftOut }
     func guestSay(_ others: [String]) async -> GuestSay {
         let who = engine.isGuestSession ? [me] : others.filter { enc?.isGuest($0) == true }
         if who.isEmpty { return .nobody }
-        guard let roles = await guestWord?.roles(who) else { return .no }
-        return roles.values.contains("guest") ? .yes : .no
+        guard let roles = await guestWord?.roles(who) else { return .unknown }
+        if roles.values.contains("guest") { return .yes }
+        return who == [me] && roles[me] == "" ? .leftOut : .no
     }
 
     /// Where every old-style private message, file, reaction and e-mail leaves: with the guest it goes
@@ -993,11 +997,15 @@ public final class DirectMessages: @unchecked Sendable {
         guard !engine.localOnly, item.asGuest != false, EncEngine.expected(db: engine.db, config: engine.config) else { return }
         let mail = rumor.kind == 1301
         let others = mail ? [] : Array(Set(rumor.tagValues("p")).subtracting([me])).sorted()
-        switch await guestSay(others) {
+        let say = await guestSay(others)
+        switch say {
         case .yes: return
-        case .no:
-            // the app has not taken the belfry's answer in, or there was none
-            if engine.isGuestSession || others.contains(where: { enc?.isGuest($0) == true }) { throw BelfryError.relay(DirectMessages.guestUnknown) }
+        case .no, .unknown, .leftOut:
+            // still taken for a guest here: no answer, one the app has not taken in yet, or one that
+            // leaves me out (then it waits until an answer names me; no encryption is set up for it)
+            if engine.isGuestSession || others.contains(where: { enc?.isGuest($0) == true }) {
+                throw BelfryError.relay(say == .unknown ? DirectMessages.guestUnknown : say == .leftOut ? DirectMessages.notKnownHere : DirectMessages.notAGuest)
+            }
         case .nobody:
             // queued by an earlier version: an e-mail, or on a belfry whose format is not 3: not for a guest's sake
             if item.asGuest == nil, mail || enc?.writes3 == false { return }
@@ -1182,9 +1190,13 @@ public final class DirectMessages: @unchecked Sendable {
                 guard let enc else { return false }
                 let f = await enc.sendFormat()
                 if f == 3 || encConv {
-                    guard let out = try? await enc.encrypt(rumor, people: to, receipt: true) else { return false }
-                    for e in out.events { engine.enqueueSigned(e, target: .main, dm: nil) }
-                    return true
+                    do {
+                        if let out = try await enc.encrypt(rumor, people: to, receipt: true) {
+                            for e in out.events { engine.enqueueSigned(e, target: .main, dm: nil) }
+                            return true
+                        }
+                        // nil: never encrypted (a guest is in it): the old way, as its messages go
+                    } catch { return false }
                 }
                 if f == nil { return false }
             }
@@ -1201,7 +1213,12 @@ public final class DirectMessages: @unchecked Sendable {
             }
         }
         // for a guest's sake only on the belfry's fresh word (SPEC 19.114): else no receipt
-        if EncEngine.expected(db: engine.db, config: engine.config), await guestSay(to) == .no { return false }
+        if EncEngine.expected(db: engine.db, config: engine.config) {
+            switch await guestSay(to) {
+            case .yes, .nobody: break
+            case .no, .unknown, .leftOut: return false
+            }
+        }
         // the old way: wrapped now through the signer (a receipt does not wait in the outbox for it)
         var ws = [NostrEvent]()
         for p in to + [me] {
@@ -1242,7 +1259,7 @@ public final class DirectMessages: @unchecked Sendable {
         if EncEngine.expected(db: engine.db, config: engine.config) {
             switch await guestSay(others) {
             case .yes: break
-            case .no: return
+            case .no, .unknown, .leftOut: return
             case .nobody: if enc == nil { return }
             }
         }
