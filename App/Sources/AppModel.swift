@@ -477,6 +477,8 @@ final class AppModel: ObservableObject {
     var encRemovedTask: Task<Void, Never>?
     @Published var removedNotice: String?
     private var bump: DispatchWorkItem?
+    /// Something arrived and the next snapshot has not been started yet, since when.
+    private var dueSince: Date?
     let launch = LaunchOptions()
 
     static let redirectScheme = "sh.belfry.app"
@@ -557,8 +559,9 @@ final class AppModel: ObservableObject {
         let ctx = worldContext()
         // the same log and the same context (a read mark, a setting of this phone…): the same
         // snapshot. Not past ten minutes or midnight: some views are about today and now.
-        // While the next one is being built, a redraw keeps this one: the new events come with it.
-        if let c = cachedDerive, let k = deriveKey, k.engine === engine, k.data == data || (line.building && c.1 == ev), c.2.ctx == ctx,
+        // While the next one is being built, or about to be, a redraw keeps this one: the new events
+        // come with it (a redraw in those 50 ms built one here, on the main thread: testABurstInTheApp).
+        if let c = cachedDerive, let k = deriveKey, k.engine === engine, k.data == data || ((line.building || dueSince != nil) && c.1 == ev), c.2.ctx == ctx,
            Date().timeIntervalSince(k.at) < 600, Calendar.current.isDate(k.at, inSameDayAs: Date()) {
             return install(c.2, ev: ev, data: k.data, at: k.at)
         }
@@ -632,8 +635,11 @@ final class AppModel: ObservableObject {
     var unreadDMs: Int { dms?.unreadTotal ?? 0 }
 
     private func changed() {
+        // what keeps arriving puts the next snapshot off, but not for long
+        if let s = dueSince, Date().timeIntervalSince(s) > 0.2 { return }
+        if dueSince == nil { dueSince = Date() }
         bump?.cancel()
-        let w = DispatchWorkItem { [weak self] in self?.prepareNext() }
+        let w = DispatchWorkItem { [weak self] in self?.dueSince = nil; self?.prepareNext() }
         bump = w
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.05, execute: w)
     }

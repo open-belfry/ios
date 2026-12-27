@@ -142,6 +142,9 @@ public struct OutboxItem: Codable, Hashable, Sendable, Identifiable {
     /// With `wrapTo`: it goes the old way because somebody is taken for a guest (SPEC 19.114), which
     /// the belfry confirms before it leaves. False: for another reason. Nil: queued before 19.114.
     public var asGuest: Bool?
+    /// A receipt wrapped the old way for a guest's sake: its rumor (JSON), so that it is judged again
+    /// right before it leaves (SPEC 19.116).
+    public var oldWay: String?
 
     public var id: String { localId }
 

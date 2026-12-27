@@ -209,6 +209,10 @@ public final class DirectMessages: @unchecked Sendable {
         // from the first moment: every queued wrap is looked at before it leaves
         engine.reseal = { [weak self] item in try await self?.reseal(item) }
         engine.wrapDm = { [weak self] item, rumor, to in try await self?.wrapQueued(item, rumor: rumor, to: to) }
+        engine.mayLeave = { [weak self] item, rumor in
+            guard let self else { throw BelfryError.relay(DirectMessages.guestUnknown) }
+            if item.oldWay == nil { try await self.confirmGuest(item, rumor) } else { try await self.confirmReceipt(item, rumor) }
+        }
     }
 
     var me: String { engine.me }
@@ -1041,6 +1045,27 @@ public final class DirectMessages: @unchecked Sendable {
         throw BelfryError.relay(DirectMessages.notAGuest)
     }
 
+    /// The same for a receipt, wrapped already: for a guest it goes; no answer, or one not taken in yet:
+    /// it waits (a receipt is forgotten after `receiptTries`); no guest any more: made again encrypted,
+    /// and its old copies go.
+    func confirmReceipt(_ item: OutboxItem, _ rumor: NostrEvent) async throws {
+        let others = Array(Set(rumor.tagValues("p")).subtracting([me])).sorted()
+        let say = await guestSay(others)
+        if say == .yes { return }
+        if say != .nobody, engine.isGuestSession || others.contains(where: { enc?.isGuest($0) == true }) {
+            throw BelfryError.relay(say == .unknown ? DirectMessages.guestUnknown : say == .leftOut ? DirectMessages.notKnownHere : DirectMessages.notAGuest)
+        }
+        let id = rumor.computedId
+        guard lock.withLock({ remaking.insert(id).inserted }) else { throw BelfryError.relay(DirectMessages.notAGuest) }
+        defer { lock.withLock { _ = remaking.remove(id) } }
+        let old = engine.outboxItems().filter { $0.oldWay == item.oldWay }
+        if old.contains(where: { $0.localId == item.localId }), let r = Receipts.receipt(of: rumor.tags),
+           await sendReceipt(r, in: MailThreads.nostrConv(author: me, pTags: others, me: me)) {
+            for o in old { engine.cancel(o.localId) }
+        }
+        throw BelfryError.relay(DirectMessages.notAGuest)
+    }
+
     /// The chips under a direct message, for me.
     public func chips(_ rid: String) -> [DmChip] {
         lock.lock(); defer { lock.unlock() }
@@ -1213,9 +1238,11 @@ public final class DirectMessages: @unchecked Sendable {
             }
         }
         // for a guest's sake only on the belfry's fresh word (SPEC 19.114): else no receipt
+        var forGuest = false
         if EncEngine.expected(db: engine.db, config: engine.config) {
             switch await guestSay(to) {
-            case .yes, .nobody: break
+            case .yes: forGuest = true
+            case .nobody: break
             case .no, .unknown, .leftOut: return false
             }
         }
@@ -1225,7 +1252,8 @@ public final class DirectMessages: @unchecked Sendable {
             guard let w = try? await withTimeout(8, "timeout: receipt", { try await GiftWrap.wrap(rumor, to: p, signer: self.engine.signer, receipt: true) }) else { return false }
             ws.append(w)
         }
-        for w in ws { engine.enqueueSigned(w, target: .main, dm: nil) }
+        // asked again right before each leaves (`confirmReceipt`): it may wait for a connection
+        for w in ws { engine.enqueueSigned(w, target: .main, dm: nil, oldWay: forGuest ? rumor : nil) }
         return true
     }
 
@@ -1256,9 +1284,14 @@ public final class DirectMessages: @unchecked Sendable {
         }
         // encryption is expected here: a guest on the belfry's fresh word (SPEC 19.114), and never
         // before this device's engine runs
+        var before: (() async throws -> Void)?
         if EncEngine.expected(db: engine.db, config: engine.config) {
             switch await guestSay(others) {
-            case .yes: break
+            case .yes:
+                // and still so when it goes on the socket
+                before = { [weak self] in
+                    guard await self?.guestSay(others) == .yes else { throw BelfryError.relay(DirectMessages.guestUnknown) }
+                }
             case .no, .unknown, .leftOut: return
             case .nobody: if enc == nil { return }
             }
@@ -1274,7 +1307,7 @@ public final class DirectMessages: @unchecked Sendable {
                 let content = try NIP44.encrypt(seal.json, conversationKey: NIP44.conversationKey(secret: one, publicKey: Data(hex: p) ?? Data()))
                 return try NostrEvent(pubkey: "", createdAt: now, kind: Typing.wrapKind, tags: [["p", p]], content: content).signed(with: one)
             }) else { return }
-            await engine.publishTyping(w, to: .main)
+            await engine.publishTyping(w, to: .main, before: before)
         }
     }
 

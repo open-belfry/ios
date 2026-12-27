@@ -3465,3 +3465,11 @@ A line holding only `---` (spaces around allowed; the first one; never inside a 
 - "Your request is pending" asks every 5 s, and at once when the app comes back, beside a question that may hang on a dead connection. No answer is asked again; one question lasts 30 s at most (20 s without data). "Handed out already" counts only when no other question is on its way. Opened without a connection, the app keeps looking for the belfry of the waiting request, every 5 s.
 - The answer that carried the session was lost: the belfry says approved with `signed_in: false`, and the person logs in with a code. It can't go on by itself from here.
 - Tests: `PendingAskTests` (a stub belfry), `EngineTests.testTheChannelEarlierVersionsOpenedIsDropped`. Not tested: the screen itself.
+
+### 19.116 A guest's word, right before it leaves (the lead, 2026-12-27; docs/encrypted.md §25)
+
+- The word of 19.114 was asked for at a copy's turn in the outbox. After it came the signer (two answers of up to 15 s) and the connection to the relay with its sign-in: an answer from a minute before could be older than that when the copy left. It is asked for once more when the socket is there, right before the event goes on it, and again when the relay wants a sign-in first (`Relay.publish(before:)`, `SyncEngine.mayLeave`). An answer still fresh is not asked for twice.
+- The outcomes are those of 19.114: guest = it leaves; no answer = it waits; a member now = made again encrypted, once, and its old copies are taken back.
+- A file is uploaded before its copies are made, so they are judged after the upload. It is always encrypted by a key of its own that only the message holds: until a copy has left, nobody else can read what was uploaded, and the message made again points to the same file.
+- Receipts (8576) are wrapped at once and could wait for a connection for as long as the outbox tried them: they carry their rumor (`OutboxItem.oldWay`) and are judged the same way. "Typing" is judged again when it goes on the socket; else it is dropped.
+- Tests: `GuestWordTests` testACopyIsJudgedAgainWhenTheConnectionIsThere, testNoAnswerWhenTheConnectionIsThere, testAFileIsJudgedAfterItsUpload, testAWaitingReceiptIsJudgedAgain. Typing has none.

@@ -80,6 +80,9 @@ public final class SyncEngine: @unchecked Sendable {
     /// An unsigned DM rumor queued for old-style wrapping: lets DirectMessages upgrade to sealed
     /// or hold if encryption state changed while waiting offline.
     public var wrapDm: ((OutboxItem, NostrEvent, String) async throws -> NostrEvent?)?
+    /// An old-style copy (its rumor), right before it goes on the socket: throws when it may not leave
+    /// any more. Signing it and waiting for the connection may have taken longer than an answer counts.
+    public var mayLeave: ((OutboxItem, NostrEvent) async throws -> Void)?
 
     /// Something changed (events, outbox, status): views read again. Called on any thread.
     public var onChange: (() -> Void)?
@@ -422,9 +425,10 @@ public final class SyncEngine: @unchecked Sendable {
     }
 
     @discardableResult
-    public func enqueueSigned(_ ev: NostrEvent, target: Target, dm: String?) -> String {
+    public func enqueueSigned(_ ev: NostrEvent, target: Target, dm: String?, oldWay: NostrEvent? = nil) -> String {
         if guestMode.refuse() { return "" }
-        let item = OutboxItem(target: target, kind: ev.kind, content: ev.content, tags: ev.tags, createdAt: ev.createdAt, signed: ev, dm: dm)
+        var item = OutboxItem(target: target, kind: ev.kind, content: ev.content, tags: ev.tags, createdAt: ev.createdAt, signed: ev, dm: dm)
+        item.oldWay = oldWay?.json
         put(item, fresh: true)
         flushSoon()
         return item.localId
@@ -752,8 +756,13 @@ public final class SyncEngine: @unchecked Sendable {
                 if let why = localRefuse?(signed) { throw BelfryError.relay(why) }
                 return signed
             }
+            var before: (() async throws -> Void)?
+            if let r = item.oldWay {
+                guard let rumor = NostrEvent.from(json: r) else { throw BelfryError.relay("invalid: malformed dm rumor") }
+                before = { [weak self] in try await self?.mayLeave?(item, rumor) }
+            }
             do {
-                try await publish(item.target, signed, step: step)
+                try await publish(item.target, signed, step: step, before: before)
             } catch let e as BelfryError where Outbox.classify(e.relayMessage) == .duplicate {
                 onPublished?(signed)
                 throw e
@@ -765,18 +774,20 @@ public final class SyncEngine: @unchecked Sendable {
             guard let rumor = NostrEvent.from(json: item.content) else { throw BelfryError.relay("invalid: malformed dm rumor") }
             // if the conversation became sealed while offline, let DirectMessages seal/hold it instead
             let wrapped: NostrEvent
+            var before: (() async throws -> Void)?
             if let sealedWrap = try await wrapDm?(item, rumor, recipient) {
                 wrapped = sealedWrap
             } else {
                 step(SendState.prepare)
                 wrapped = try await GiftWrap.wrap(rumor, to: recipient, signer: signer)
+                before = { [weak self] in try await self?.mayLeave?(item, rumor) }
             }
             if localOnly {
                 if let why = localRefuse?(wrapped) { throw BelfryError.relay(why) }
                 if recipient == me { add([wrapped], verify: false) }
                 return wrapped
             }
-            try await publish(item.target, wrapped, step: step)
+            try await publish(item.target, wrapped, step: step, before: before)
             onPublished?(wrapped)
             return wrapped
         }
@@ -1023,7 +1034,7 @@ public final class SyncEngine: @unchecked Sendable {
 
     /// Publishes EV on T's socket: a socket quiet for more than 10 s is asked first, a dead one is
     /// replaced before the EVENT goes; no OK in time drops it (Relay).
-    func publish(_ t: Target, _ ev: NostrEvent, step: (String) -> Void = { _ in }) async throws {
+    func publish(_ t: Target, _ ev: NostrEvent, step: (String) -> Void = { _ in }, before: (() async throws -> Void)? = nil) async throws {
         lock.lock(); let up = relays[t]?.isUp == true; lock.unlock()
         if !up { step(SendState.connecting) }
         var r = try await relay(t)
@@ -1036,7 +1047,7 @@ public final class SyncEngine: @unchecked Sendable {
         }
         step(SendState.relayWait)
         do {
-            try await r.publish(ev)
+            try await r.publish(ev, before: before)
         } catch let e as BelfryError where e.relayMessage == "timeout: the relay did not answer" {
             trace.note("\(t.rawValue): no answer in 15s, socket dropped")
             throw e
@@ -1414,14 +1425,14 @@ public final class SyncEngine: @unchecked Sendable {
 
     /// Publishes a typing event, best effort: only on a socket that is up, never through the
     /// outbox, never retried; a refusal pauses that relay for 30 s.
-    public func publishTyping(_ ev: NostrEvent, to t: Target) async {
+    public func publishTyping(_ ev: NostrEvent, to t: Target, before: (() async throws -> Void)? = nil) async {
         if localOnly { return }
         lock.lock()
         let paused = (typingPausedUntil[t] ?? .distantPast) > Date()
         let r = relays[t]
         lock.unlock()
         guard !paused, let r, r.isUp else { return }
-        do { try await r.publish(ev, timeout: 5) } catch let e as BelfryError {
+        do { try await r.publish(ev, timeout: 5, before: before) } catch let e as BelfryError {
             if e.relayMessage.lowercased().hasPrefix("rate-limited") {
                 lock.lock(); typingPausedUntil[t] = Date().addingTimeInterval(Typing.refusedPause); lock.unlock()
             }

@@ -196,6 +196,166 @@ final class GuestWordTests: XCTestCase {
         XCTAssertEqual(g, .yes)
     }
 
+    // ---- between the check and the relay (SPEC 19.116) -----------------------------------------------
+
+    /// A relay without a socket: takes everything, and keeps the kinds of what it got.
+    private final class Wire: @unchecked Sendable {
+        private let lock = NSLock()
+        private var _got = [Int]()
+        var got: [Int] { lock.withLock { _got } }
+        func relay() -> Relay {
+            let r = Relay(url: "wss://relay.example.org")
+            r.testSink = { [weak self, weak r] text in
+                guard let a = JSON.parse(text) as? [Any], let what = a.first as? String else { return }
+                var answer: String?
+                switch what {
+                case "AUTH", "EVENT":
+                    guard let ev = a.last as? [String: Any], let id = ev["id"] as? String else { return }
+                    if what == "EVENT", let k = ev["kind"] as? Int, let self { self.lock.withLock { self._got.append(k) } }
+                    answer = "[\"OK\",\"\(id)\",true,\"\"]"
+                case "REQ":
+                    if let sub = a[1] as? String { answer = "[\"EOSE\",\"\(sub)\"]" }
+                default: break
+                }
+                if let answer { DispatchQueue.global().async { r?.receiveForTest(answer) } }
+            }
+            DispatchQueue.global().asyncAfter(deadline: .now() + 0.05) { r.receiveForTest(#"["AUTH","c1"]"#) }
+            return r
+        }
+    }
+    private func until(_ seconds: TimeInterval, _ ok: () -> Bool) async throws -> Bool {
+        let end = Date().addingTimeInterval(seconds)
+        while Date() < end { if ok() { return true }; try await Task.sleep(nanoseconds: 20_000_000) }
+        return ok()
+    }
+    private final class Once: @unchecked Sendable {
+        private let lock = NSLock()
+        private var done = false
+        func first() -> Bool { lock.withLock { defer { done = true }; return !done } }
+    }
+
+    /// The check says "guest", the connection takes 91 s, and Sam became a member meanwhile.
+    func testACopyIsJudgedAgainWhenTheConnectionIsThere() async throws {
+        let (e, enc, d) = try sam(encryption: false)
+        defer { e.stop() }
+        e.setGuestSession(true, privateGroups: [])
+        try await d.send("Slow line", in: "n:" + pk("lina"))
+        let b = Belfry([pk("sam"): "guest"]), wire = Wire(), once = Once()
+        d.guestWord = b.word()
+        e.makeRelay = { _ in
+            if once.first() {
+                b.now += 91
+                b.says = [self.pk("sam"): "member"]
+                b.taken = { e.setGuestSession(false, privateGroups: []); d.enc = enc }
+            }
+            return wire.relay()
+        }
+        e.setOnline(true)
+        await e.flush()
+        let again = try await until(10) { e.outboxItems().allSatisfy { $0.wrapTo == nil } }
+        XCTAssertTrue(again, "never made again")
+        XCTAssertFalse(wire.got.contains(1059), "left unencrypted on an answer 91 s old")
+        XCTAssertEqual(b.asked.count, 2, "asked before it was wrapped, and before it left")
+        let out = try await until(10) { wire.got.filter { $0 == Enc.msg }.count == 2 }
+        XCTAssertTrue(out, "one encrypted copy each: \(wire.got)")
+        XCTAssertEqual(d.thread("n:" + pk("lina")).map(\.text), ["Slow line"])
+    }
+
+    /// The same without an answer the second time: it waits.
+    func testNoAnswerWhenTheConnectionIsThere() async throws {
+        let (e, _, d) = try sam(encryption: false)
+        defer { e.stop() }
+        e.setGuestSession(true, privateGroups: [])
+        try await d.send("Slow line", in: "n:" + pk("lina"))
+        let b = Belfry([pk("sam"): "guest"]), wire = Wire(), once = Once()
+        d.guestWord = b.word()
+        e.makeRelay = { _ in
+            if once.first() { b.now += 91; b.says = nil }
+            return wire.relay()
+        }
+        e.setOnline(true)
+        await e.flush()
+        let waits = try await until(5) { e.outboxItems().contains { $0.error == DirectMessages.guestUnknown } }
+        XCTAssertTrue(waits)
+        XCTAssertFalse(wire.got.contains(1059))
+        XCTAssertEqual(e.outboxItems().filter { $0.wrapTo != nil }.count, 2)
+        // a guest indeed: it goes
+        b.says = [pk("sam"): "guest"]
+        let gone = try await until(10) { wire.got.filter { $0 == 1059 }.count == 2 }
+        XCTAssertTrue(gone)
+    }
+
+    /// A file server that takes 91 s, by the belfry's clock.
+    private final class SlowFiles: URLProtocol, @unchecked Sendable {
+        nonisolated(unsafe) static var during: (() -> Void)?
+        override class func canInit(with request: URLRequest) -> Bool { request.url?.host == "blossom.example.org" }
+        override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+        override func stopLoading() {}
+        override func startLoading() {
+            SlowFiles.during?()
+            guard let u = request.url, let r = HTTPURLResponse(url: u, statusCode: 200, httpVersion: "HTTP/1.1", headerFields: ["Content-Type": "application/json"]) else { return }
+            client?.urlProtocol(self, didReceive: r, cacheStoragePolicy: .notAllowed)
+            client?.urlProtocol(self, didLoad: Data(#"{"url":"https://blossom.example.org/f1"}"#.utf8))
+            client?.urlProtocolDidFinishLoading(self)
+        }
+    }
+
+    /// Sam, a guest when the file was picked, became a member while it was uploaded.
+    func testAFileIsJudgedAfterItsUpload() async throws {
+        let (e, enc, d) = try sam(encryption: false)
+        defer { e.stop(); URLProtocol.unregisterClass(SlowFiles.self); SlowFiles.during = nil }
+        e.setGuestSession(true, privateGroups: [])
+        let b = Belfry([pk("sam"): "guest"]), wire = Wire(), uploads = Once()
+        let w = b.word()
+        d.guestWord = w
+        let before = await w.roles([pk("sam")]) // an answer from just before the upload
+        XCTAssertEqual(before, [pk("sam"): "guest"])
+        SlowFiles.during = {
+            XCTAssertTrue(uploads.first(), "uploaded twice")
+            b.now += 91
+            b.says = [self.pk("sam"): "member"]
+            b.taken = { e.setGuestSession(false, privateGroups: []); d.enc = enc }
+        }
+        URLProtocol.registerClass(SlowFiles.self)
+        e.makeRelay = { _ in wire.relay() }
+        e.setOnline(true)
+        try await d.sendFiles([OutgoingFile(data: Data("a photo".utf8), mime: "image/jpeg", name: "a.jpg")], in: "n:" + pk("lina"))
+        let out = try await until(15) { wire.got.filter { $0 == Enc.msg }.count == 2 }
+        XCTAssertTrue(out, "one encrypted copy each: \(wire.got)")
+        XCTAssertFalse(wire.got.contains(1059), "left unencrypted on an answer 91 s old")
+        XCTAssertTrue(e.outboxItems().allSatisfy { $0.wrapTo == nil })
+        XCTAssertEqual(d.thread("n:" + pk("lina")).count, 1)
+    }
+
+    /// A receipt is wrapped at once and may wait for a connection for long: judged again too.
+    func testAWaitingReceiptIsJudgedAgain() async throws {
+        for member in [true, false] {
+            let (e, enc, d) = try sam(encryption: true)
+            defer { e.stop() }
+            enc.setWorld(EncEngine.World(guests: [pk("lina")]))
+            enc.formatRead(3, at: Date())
+            enc.assumeWholeRead = true
+            let b = Belfry([pk("lina"): "guest"]), wire = Wire()
+            d.guestWord = b.word()
+            let sent = await d.sendReceipt(Receipt(delivered: 10, read: .at(10)), in: "n:" + pk("lina"))
+            XCTAssertTrue(sent)
+            XCTAssertEqual(e.outboxItems().compactMap(\.signed).map(\.kind), [1059, 1059])
+            b.now += 3600
+            if member {
+                b.says = [pk("lina"): "member"]
+                b.taken = { enc.setWorld(EncEngine.World()) }
+            }
+            e.makeRelay = { _ in wire.relay() }
+            e.setOnline(true)
+            await e.flush()
+            let kind = member ? Enc.msg : 1059
+            let out = try await until(10) { wire.got.filter { $0 == kind }.count == 2 }
+            XCTAssertTrue(out, "member \(member): \(wire.got)")
+            XCTAssertEqual(wire.got.contains(1059), !member)
+            XCTAssertEqual(b.asked.count, 2)
+        }
+    }
+
     /// The belfry's answer leaves me out: it waits with its own reason, and goes on once I am named.
     func testLeftOutMyselfItWaitsUntilAnAnswerNamesMe() async throws {
         let (e, enc, d) = try sam(encryption: false)

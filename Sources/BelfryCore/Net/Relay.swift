@@ -277,12 +277,15 @@ public final class Relay: NSObject, @unchecked Sendable, URLSessionWebSocketDele
 
     /// Publishes EVENT and waits for OK (15 s). Throws the relay's reason ("restricted: …"). No
     /// OK in time drops the socket (SPEC 19.50): the next try goes on a fresh one.
-    public func publish(_ event: NostrEvent, timeout: TimeInterval = 15) async throws {
+    /// BEFORE: asked right before the event goes on the socket, each time; it throws when it may not.
+    public func publish(_ event: NostrEvent, timeout: TimeInterval = 15, before: (() async throws -> Void)? = nil) async throws {
         do {
+            try await before?()
             try await publishOnce(event, timeout: timeout)
         } catch let e as BelfryError {
             guard e.relayMessage.hasPrefix("auth-required"), authSigner != nil else { throw e }
             try await waitForAuth(timeout: timeout)
+            try await before?()
             try await publishOnce(event, timeout: timeout)
         }
     }
