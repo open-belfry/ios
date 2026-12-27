@@ -91,6 +91,12 @@ public struct SendWhy: Hashable, Sendable {
         }
         if let held, !held.isEmpty { w.step = SendWhy.held; w.said = held; w.saidBy = "This phone"; return w }
         if !online { w.step = noConnection; w.state = pending ? .waiting : .failed; return w }
+        // SPEC 19.114: it waits by itself, nobody refused it
+        if pending, error == DirectMessages.guestUnknown || error == DirectMessages.notAGuest {
+            w.state = .waiting
+            w.step = error == DirectMessages.guestUnknown ? "The belfry to answer" : waitWords(SendState.prepare)
+            return w
+        }
         if let e = error, !e.isEmpty {
             if e.hasPrefix("timeout: the signer") { w.step = signer }
             else if e.hasPrefix("timeout") || e == "connection closed" { w.step = byBelfry ? belfryLate : relayLate }

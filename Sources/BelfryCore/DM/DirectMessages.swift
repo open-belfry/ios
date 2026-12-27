@@ -431,6 +431,9 @@ public final class DirectMessages: @unchecked Sendable {
                             var n = d
                             n.mine = d.mine || old.mine; n.pending = old.pending; n.failed = old.failed; n.unsealed = old.unsealed ?? d.unsealed
                             items[d.rid] = n
+                        } else if old.rumor != nil, old.sharedBy == nil, d.kind == 14 || d.kind == DmFiles.kind, old.from == d.from, enc != nil, sealed?.isSealed(d.conv) != true {
+                            // here encrypted, and its author sent it unencrypted too (SPEC 19.114)
+                            items[d.rid]?.clear = true
                         }
                     } else {
                         items[d.rid] = d
@@ -548,6 +551,11 @@ public final class DirectMessages: @unchecked Sendable {
         d.sharedBy = sharedBy
         d.device = device
         if d.kind == 14 || d.kind == DmFiles.kind { d.rumor = Sealed.json(rumor) }
+        // it came unencrypted before (SPEC 19.114): one message, and "Not encrypted" stays on it
+        if let old = items[d.rid], sharedBy == nil, d.kind == 14 || d.kind == DmFiles.kind {
+            let cameClear = trusted && old.rumor == nil && old.sharedBy == nil && old.pending != true && old.failed == nil
+            d.clear = old.clear ?? (cameClear ? true : nil)
+        }
         if let old = items[d.rid] { d.mine = d.mine || old.mine; d.pending = old.pending; d.failed = old.failed; d.sentAt = old.sentAt ?? d.sentAt; d.tries = old.tries ?? d.tries; d.device = old.device ?? d.device }
         items[d.rid] = d
         if sharedBy == nil, !d.mine, d.kind == 14 || d.kind == DmFiles.kind { return (d.conv, d.from) }
@@ -765,6 +773,9 @@ public final class DirectMessages: @unchecked Sendable {
     /// SILENTFOR (format 3): the other people whose copy goes silent (a to-do step, §30b).
     func deliver(_ rumor: NostrEvent, to: [String], selfCopy: Bool = true, conv: String? = nil, mail: Bool = false, silentFor: ((String) -> Bool)? = nil) async throws {
         try engine.guestMode.check()
+        // (looked at before and after: what is decided below may rest on either)
+        let guestHere = { [self] in engine.isGuestSession || to.contains { enc?.isGuest($0) == true } }
+        let guestBefore = guestHere()
         // format 3 (docs/encrypted.md §5, §6, §17.2, §17.13; the web's dm.ts deliver): on a belfry that
         // writes it, or once seen here, the format is read fresh first; a people conversation goes as
         // 8572s under its conversation key; one this device has seen encrypted stays encrypted whatever
@@ -872,7 +883,9 @@ public final class DirectMessages: @unchecked Sendable {
         if sealed != nil, conv != nil { hold(rumor) }
         // queue the unsigned rumor for each recipient in the persistent outbox: NIP-59 wrapping
         // runs at send time so offline DMs and reactions stay queued and sync automatically
-        for p in targets { engine.enqueueDmWrap(rumor, to: p) }
+        // for a guest's sake: the belfry confirms it when the wrap leaves (`confirmGuest`)
+        let asGuest = guestBefore || guestHere()
+        for p in targets { engine.enqueueDmWrap(rumor, to: p, asGuest: asGuest) }
     }
 
     /// Kept with the device's other messages until its wraps have left (a restart finds it again).
@@ -940,6 +953,7 @@ public final class DirectMessages: @unchecked Sendable {
     /// A queued old-style DM rumor about to be NIP-59 wrapped: if the conversation became sealed
     /// while offline, seal it instead (or hold until the lock is ready); nil = wrap the old way.
     func wrapQueued(_ item: OutboxItem, rumor: NostrEvent, to account: String) async throws -> NostrEvent? {
+        try await confirmGuest(item, rumor)
         guard let s = sealed else {
             if sealedExpected { throw BelfryError.relay("hold: the lock is not ready yet") }
             return nil
@@ -952,6 +966,71 @@ public final class DirectMessages: @unchecked Sendable {
             if (error as? BelfryError)?.relayMessage == Sealed.tooLong { throw BelfryError.relay("invalid: " + Sealed.tooLong) }
             throw BelfryError.relay("hold: it can't be locked yet")
         }
+    }
+
+    // ---- a guest's word must be fresh (docs/encrypted.md §25; SPEC 19.114) ---------------------------
+
+    /// The belfry's word on who is a guest. Unset: nobody can say, so nothing goes out for a guest's sake.
+    public var guestWord: GuestWord?
+    static let guestUnknown = "hold: who is a guest here could not be checked"
+    static let notAGuest = "hold: it goes encrypted instead"
+
+    /// Whoever is taken for a guest here (I, or one of OTHERS), and whether the belfry said so within
+    /// the last minute. `nobody`: guests are no reason here.
+    enum GuestSay { case nobody, yes, no }
+    func guestSay(_ others: [String]) async -> GuestSay {
+        let who = engine.isGuestSession ? [me] : others.filter { enc?.isGuest($0) == true }
+        if who.isEmpty { return .nobody }
+        guard let roles = await guestWord?.roles(who) else { return .no }
+        return roles.values.contains("guest") ? .yes : .no
+    }
+
+    /// Where every old-style private message, file, reaction and e-mail leaves: with the guest it goes
+    /// that way for confirmed, it goes. No answer: it waits in the outbox, as without a connection.
+    /// The belfry says they are no guest: made again through `deliver`, encrypted, and its old copies
+    /// are taken back; until that works it waits.
+    func confirmGuest(_ item: OutboxItem, _ rumor: NostrEvent) async throws {
+        guard !engine.localOnly, item.asGuest != false, EncEngine.expected(db: engine.db, config: engine.config) else { return }
+        let mail = rumor.kind == 1301
+        let others = mail ? [] : Array(Set(rumor.tagValues("p")).subtracting([me])).sorted()
+        switch await guestSay(others) {
+        case .yes: return
+        case .no:
+            // the app has not taken the belfry's answer in, or there was none
+            if engine.isGuestSession || others.contains(where: { enc?.isGuest($0) == true }) { throw BelfryError.relay(DirectMessages.guestUnknown) }
+        case .nobody:
+            // queued by an earlier version: an e-mail, or on a belfry whose format is not 3: not for a guest's sake
+            if item.asGuest == nil, mail || enc?.writes3 == false { return }
+        }
+        // one of its copies is doing it already
+        guard lock.withLock({ remaking.insert(rumor.id).inserted }) else { throw BelfryError.relay(DirectMessages.notAGuest) }
+        defer { lock.withLock { _ = remaking.remove(rumor.id) } }
+        let old = engine.outboxItems().filter { $0.dm == rumor.id && $0.wrapTo != nil }
+        // taken back meanwhile by the copy before it
+        guard old.contains(where: { $0.localId == item.localId }) else { throw BelfryError.relay(DirectMessages.notAGuest) }
+        // whose unencrypted copy left already: it can't be taken back
+        let waiting = Set(old.compactMap(\.wrapTo))
+        // an e-mail the belfry has is never sent a second time: my own copy goes after it as it is
+        if mail, waiting == [me] { return }
+        let gone = mail ? [] : Set(others + [me]).subtracting(waiting)
+        do {
+            if mail {
+                guard let b = bridge else { throw EncEngine.Held.noBelfry }
+                try await deliver(rumor, to: [b], selfCopy: lock.withLock { channelMail[rumor.id] == nil }, mail: true)
+            } else {
+                let conv = lock.withLock { items[rumor.id]?.conv } ?? MailThreads.nostrConv(author: me, pTags: others, me: me)
+                // no second notification for whoever has it
+                try await deliver(rumor, to: others, conv: conv, silentFor: gone.isEmpty ? nil : { gone.contains($0) })
+                // "Not encrypted" stays on it for good, whatever follows
+                if !gone.isEmpty { lock.withLock { items[rumor.id]?.clear = true }; save() }
+            }
+        } catch {
+            engine.trace.note("no guest any more, waits · \((error as? EncEngine.Held)?.code ?? "not made")")
+            throw BelfryError.relay(DirectMessages.notAGuest)
+        }
+        for o in old { engine.cancel(o.localId) }
+        engine.trace.note("no guest any more: made again")
+        throw BelfryError.relay(DirectMessages.notAGuest)
     }
 
     /// The chips under a direct message, for me.
@@ -1121,6 +1200,8 @@ public final class DirectMessages: @unchecked Sendable {
                 return true
             }
         }
+        // for a guest's sake only on the belfry's fresh word (SPEC 19.114): else no receipt
+        if EncEngine.expected(db: engine.db, config: engine.config), await guestSay(to) == .no { return false }
         // the old way: wrapped now through the signer (a receipt does not wait in the outbox for it)
         var ws = [NostrEvent]()
         for p in to + [me] {
@@ -1154,6 +1235,15 @@ public final class DirectMessages: @unchecked Sendable {
             if isEnc || wantsEnc3 {
                 for ev in enc.typingForPeople(rumor, people: others) ?? [] { await engine.publishTyping(ev, to: .main) }
                 return
+            }
+        }
+        // encryption is expected here: a guest on the belfry's fresh word (SPEC 19.114), and never
+        // before this device's engine runs
+        if EncEngine.expected(db: engine.db, config: engine.config) {
+            switch await guestSay(others) {
+            case .yes: break
+            case .no: return
+            case .nobody: if enc == nil { return }
             }
         }
         // never in a v1 sealed conversation (docs/typing.md)
