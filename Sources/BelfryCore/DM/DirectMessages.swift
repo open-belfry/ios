@@ -779,7 +779,7 @@ public final class DirectMessages: @unchecked Sendable {
         try engine.guestMode.check()
         // (looked at before and after: what is decided below may rest on either)
         let guestHere = { [self] in engine.isGuestSession || to.contains { enc?.isGuest($0) == true } }
-        let guestBefore = guestHere()
+        var guestBefore = guestHere()
         // format 3 (docs/encrypted.md §5, §6, §17.2, §17.13; the web's dm.ts deliver): on a belfry that
         // writes it, or once seen here, the format is read fresh first; a people conversation goes as
         // 8572s under its conversation key; one this device has seen encrypted stays encrypted whatever
@@ -810,7 +810,7 @@ public final class DirectMessages: @unchecked Sendable {
                     if f != 1 { throw EncEngine.Held.mail }
                 } else if f == 3 || encConv {
                     guard let enc else { throw EncEngine.Held.format }
-                    if let r = try await enc.encrypt(rumor, people: to, silentFor: silentFor) {
+                    if let r = try await enc.encrypt(rumor, people: to, silentFor: silentFor, onGuest: { guestBefore = true }) {
                         hold(rumor)
                         for e in r.events { engine.enqueueSigned(e, target: .main, dm: rumor.id) }
                         // the rumor kept with my message: never judged "Not encrypted" while its copy comes back
@@ -1208,6 +1208,7 @@ public final class DirectMessages: @unchecked Sendable {
             for e in out.events { engine.enqueueSigned(e, target: .main, dm: nil) }
             return true
         }
+        var guestBefore = engine.isGuestSession || to.contains { enc?.isGuest($0) == true }
         // format 3 first, as `deliver`: unknown format, no engine, or anything held = no receipt
         if !engine.isGuestSession {
             let encConv = enc?.isEncrypted(Array(Set(to + [me]))) == true
@@ -1216,7 +1217,7 @@ public final class DirectMessages: @unchecked Sendable {
                 let f = await enc.sendFormat()
                 if f == 3 || encConv {
                     do {
-                        if let out = try await enc.encrypt(rumor, people: to, receipt: true) {
+                        if let out = try await enc.encrypt(rumor, people: to, receipt: true, onGuest: { guestBefore = true }) {
                             for e in out.events { engine.enqueueSigned(e, target: .main, dm: nil) }
                             return true
                         }
@@ -1242,7 +1243,8 @@ public final class DirectMessages: @unchecked Sendable {
         if EncEngine.expected(db: engine.db, config: engine.config) {
             switch await guestSay(to) {
             case .yes: forGuest = true
-            case .nobody: break
+            // a guest a moment ago, nobody now: the next try encrypts it
+            case .nobody: if guestBefore { return false }
             case .no, .unknown, .leftOut: return false
             }
         }

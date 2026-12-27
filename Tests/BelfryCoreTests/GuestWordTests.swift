@@ -35,11 +35,11 @@ final class GuestWordTests: XCTestCase {
     }
 
     /// Sam's phone on a belfry that encrypts, without a connection: nothing leaves by itself.
-    private func sam(encryption: Bool, format: Int? = 3) throws -> (SyncEngine, EncEngine, DirectMessages) {
+    private func sam(encryption: Bool, format: Int? = 3, db: Database? = nil) throws -> (SyncEngine, EncEngine, DirectMessages) {
         var cfg = BelfryConfig.defaults(domain: "example.org")
         cfg.belfryKey = pk("belfry")
         cfg.encryptedFormat = format
-        let e = SyncEngine(config: cfg, db: try Database.memory(), signer: try LocalSigner(secret: sk("sam")), localOnly: false,
+        let e = SyncEngine(config: cfg, db: try db ?? Database.memory(), signer: try LocalSigner(secret: sk("sam")), localOnly: false,
                            attachmentsDir: URL(fileURLWithPath: NSTemporaryDirectory()))
         e.setOnline(false)
         _ = e.add([try list("sam", "sam-phone"), try list("lina", "lina-phone")])
@@ -228,6 +228,15 @@ final class GuestWordTests: XCTestCase {
         while Date() < end { if ok() { return true }; try await Task.sleep(nanoseconds: 20_000_000) }
         return ok()
     }
+    /// The same, the outbox asked to go once a second: its own steps grow, and a test's end must not
+    /// depend on where they stand.
+    private func pushing(_ e: SyncEngine, _ seconds: Int, _ ok: () -> Bool) async throws -> Bool {
+        for _ in 0..<seconds {
+            await e.flush()
+            if try await until(1, ok) { return true }
+        }
+        return ok()
+    }
     private final class Once: @unchecked Sendable {
         private let lock = NSLock()
         private var done = false
@@ -252,11 +261,11 @@ final class GuestWordTests: XCTestCase {
         }
         e.setOnline(true)
         await e.flush()
-        let again = try await until(10) { e.outboxItems().allSatisfy { $0.wrapTo == nil } }
+        let again = try await pushing(e, 15) { e.outboxItems().allSatisfy { $0.wrapTo == nil } }
         XCTAssertTrue(again, "never made again")
         XCTAssertFalse(wire.got.contains(1059), "left unencrypted on an answer 91 s old")
         XCTAssertEqual(b.asked.count, 2, "asked before it was wrapped, and before it left")
-        let out = try await until(10) { wire.got.filter { $0 == Enc.msg }.count == 2 }
+        let out = try await pushing(e, 15) { wire.got.filter { $0 == Enc.msg }.count == 2 }
         XCTAssertTrue(out, "one encrypted copy each: \(wire.got)")
         XCTAssertEqual(d.thread("n:" + pk("lina")).map(\.text), ["Slow line"])
     }
@@ -281,7 +290,7 @@ final class GuestWordTests: XCTestCase {
         XCTAssertEqual(e.outboxItems().filter { $0.wrapTo != nil }.count, 2)
         // a guest indeed: it goes
         b.says = [pk("sam"): "guest"]
-        let gone = try await until(10) { wire.got.filter { $0 == 1059 }.count == 2 }
+        let gone = try await pushing(e, 15) { wire.got.filter { $0 == 1059 }.count == 2 }
         XCTAssertTrue(gone)
     }
 
@@ -320,7 +329,8 @@ final class GuestWordTests: XCTestCase {
         e.makeRelay = { _ in wire.relay() }
         e.setOnline(true)
         try await d.sendFiles([OutgoingFile(data: Data("a photo".utf8), mime: "image/jpeg", name: "a.jpg")], in: "n:" + pk("lina"))
-        let out = try await until(15) { wire.got.filter { $0 == Enc.msg }.count == 2 }
+        _ = try await until(5) { !e.outboxItems().isEmpty }
+        let out = try await pushing(e, 15) { wire.got.filter { $0 == Enc.msg }.count == 2 }
         XCTAssertTrue(out, "one encrypted copy each: \(wire.got)")
         XCTAssertFalse(wire.got.contains(1059), "left unencrypted on an answer 91 s old")
         XCTAssertTrue(e.outboxItems().allSatisfy { $0.wrapTo == nil })
@@ -348,12 +358,83 @@ final class GuestWordTests: XCTestCase {
             e.makeRelay = { _ in wire.relay() }
             e.setOnline(true)
             await e.flush()
-            let kind = member ? Enc.msg : 1059
-            let out = try await until(10) { wire.got.filter { $0 == kind }.count == 2 }
-            XCTAssertTrue(out, "member \(member): \(wire.got)")
-            XCTAssertEqual(wire.got.contains(1059), !member)
-            XCTAssertEqual(b.asked.count, 2)
+            if member {
+                // no key in this conversation yet, and a receipt never starts one: it waits
+                let waits = try await until(5) { e.outboxItems().contains { $0.error == DirectMessages.notAGuest } }
+                XCTAssertTrue(waits)
+                XCTAssertEqual(b.asked.count, 2)
+                // the first encrypted message makes the key: the receipt goes under it
+                try await d.send("Welcome", in: "n:" + pk("lina"))
+                let out = try await pushing(e, 12) { wire.got.filter { $0 == Enc.msg }.count == 4 }
+                XCTAssertTrue(out, "the message and the receipt, two copies each: \(wire.got)")
+                XCTAssertFalse(wire.got.contains(1059), "left unencrypted on an answer an hour old")
+                XCTAssertTrue(e.outboxItems().allSatisfy { $0.oldWay == nil })
+            } else {
+                let out = try await pushing(e, 12) { wire.got.filter { $0 == 1059 }.count == 2 }
+                XCTAssertTrue(out, "\(wire.got)")
+                XCTAssertEqual(b.asked.count, 2)
+            }
         }
+    }
+
+    /// Two copies wait on a fresh "guest"; the app is closed for 63 s, Sam becomes a member meanwhile, and
+    /// the belfry gives no answer at the next start. The outbox runs before the app knows who is what.
+    func testAfterAStartNothingLeavesOnAnEarlierWord() async throws {
+        let db = try Database.memory(), b = Belfry([pk("sam"): "guest"])
+        let (first, _, d1) = try sam(encryption: false, db: db)
+        first.setGuestSession(true, privateGroups: [])
+        let w1 = b.word()
+        d1.guestWord = w1
+        try await d1.send("Before closing", in: "n:" + pk("lina"))
+        let may = try await leave(first, d1)
+        XCTAssertNil(may, "the control: a guest, asked just now")
+        first.stop()
+        b.now += 63
+        b.says = nil
+
+        // the next start: only what the phone kept
+        let (e, enc, d) = try sam(encryption: false, db: db)
+        defer { e.stop() }
+        let wire = Wire()
+        e.makeRelay = { _ in wire.relay() }
+        d.guestWord = b.word()
+        XCTAssertEqual(e.outboxItems().filter { $0.wrapTo != nil && $0.asGuest == true }.count, 2, "marked when written, and kept so")
+        XCTAssertFalse(e.isGuestSession)
+        // 1. nobody has said yet that Sam is taken for a guest, and no encryption runs
+        e.setOnline(true)
+        await e.flush()
+        let held = try await until(5) { e.outboxItems().contains { $0.error == DirectMessages.notAGuest } }
+        XCTAssertTrue(held)
+        XCTAssertFalse(wire.got.contains(1059), "left before the app knew anything")
+        // 2. taken for a guest, as the phone kept it; no answer
+        e.setGuestSession(true, privateGroups: [])
+        let asked = b.asked.count
+        await e.flush()
+        let waits = try await until(5) { b.asked.count > asked && e.outboxItems().contains { $0.error == DirectMessages.guestUnknown } }
+        XCTAssertTrue(waits, "not asked afresh")
+        XCTAssertFalse(wire.got.contains(1059), "left on the answer from before the app was closed")
+        XCTAssertEqual(e.outboxItems().filter { $0.wrapTo != nil }.count, 2)
+        // 3. the belfry answers: a member
+        b.taken = { e.setGuestSession(false, privateGroups: []); d.enc = enc }
+        b.says = [pk("sam"): "member"]
+        let out = try await pushing(e, 15) { wire.got.filter { $0 == Enc.msg }.count == 2 }
+        XCTAssertTrue(out, "\(wire.got)")
+        XCTAssertFalse(wire.got.contains(1059))
+        XCTAssertEqual(d.thread("n:" + pk("lina")).map(\.text), ["Before closing"])
+    }
+
+    /// Lina is a guest when it is decided that the old way it is, and a member before the copies are made.
+    func testWhoStopsBeingAGuestWhileItIsMade() async throws {
+        let (e, enc, d) = try sam(encryption: true, format: 1)
+        enc.setWorld(EncEngine.World(guests: [pk("lina")]))
+        enc.freshFormat = { enc.setWorld(EncEngine.World()); return 1 }
+        d.guestWord = Belfry([pk("lina"): "member"]).word()
+        let sent = await d.sendReceipt(Receipt(delivered: 10, read: .at(10)), in: "n:" + pk("lina"))
+        XCTAssertFalse(sent)
+        XCTAssertTrue(e.outboxItems().isEmpty, "a receipt nobody would judge again")
+        enc.setWorld(EncEngine.World(guests: [pk("lina")]))
+        try await d.deliver(toLina("Hi"), to: [pk("lina")], conv: "n:" + pk("lina"))
+        XCTAssertEqual(e.outboxItems().map(\.asGuest), [true, true], "marked by what was true before")
     }
 
     /// Receipts an earlier version left waiting say nothing of a guest: dropped at the start, and only they.

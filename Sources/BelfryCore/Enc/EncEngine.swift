@@ -728,12 +728,13 @@ public final class EncEngine: @unchecked Sendable {
     /// people with no device (§17.5). Never another account's key (§17.8), never backdated (§17.11).
     /// RECEIPT (receipts.md §3): every copy is tagged silent + receipt, and a receipt never starts a
     /// key: without one this device can use it throws Held (a held conversation sends no receipt).
-    public func encrypt(_ rumor: NostrEvent, people: [String], receipt: Bool = false, silentFor: ((String) -> Bool)? = nil) async throws -> (events: [NostrEvent], missing: [String])? {
+    public func encrypt(_ rumor: NostrEvent, people: [String], receipt: Bool = false, silentFor: ((String) -> Bool)? = nil, onGuest: (() -> Void)? = nil) async throws -> (events: [NostrEvent], missing: [String])? {
         let m = me
         let all = Array(Set([m] + people)).sorted()
         freshen()
         if lock.withLock({ all.contains(where: world.unanswered.contains) }) { throw Held.noList(nil) }
-        if all.contains(where: { isGuest($0) }) { if await neverEncrypted(Enc.peopleId(all)) { return nil }; throw Held.guest }
+        // ONGUEST: nil is for a guest's sake. Said here: who is one may change before this returns (19.116)
+        if all.contains(where: { isGuest($0) }) { onGuest?(); if await neverEncrypted(Enc.peopleId(all)) { return nil }; throw Held.guest }
         guard Enc.peopleOf(rumor) == Enc.peopleId(all) else { throw Enc.Failure.notAMessage }
         guard Enc.rumorJSON(Enc.withId(rumor)).utf8.count <= Enc.maxRumor else { throw Enc.Failure.tooLong }
         let toRead = all.filter { a in devices(a) != .service && (!readOnThisConnection(a) || devices(a) == .unknown) }
