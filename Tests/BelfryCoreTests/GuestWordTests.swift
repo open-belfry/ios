@@ -27,8 +27,11 @@ final class GuestWordTests: XCTestCase {
         }
     }
 
+    /// One date for every list: a second passing between two phones' copies made them two lists, and
+    /// a key that names the one waits for ever where only the other is.
+    private static let listed = Int.now - 9000
     private func list(_ who: String, _ device: String) throws -> NostrEvent {
-        try Enc.signWith(sk("belfry"), kind: Enc.list, createdAt: Int.now - 9000, tags: [["p", pk(who)], ["n", "1"], ["device", pk(device)]], content: "")
+        try Enc.signWith(sk("belfry"), kind: Enc.list, createdAt: GuestWordTests.listed, tags: [["p", pk(who)], ["n", "1"], ["device", pk(device)]], content: "")
     }
 
     /// Sam's phone on a belfry that encrypts, without a connection: nothing leaves by itself.
