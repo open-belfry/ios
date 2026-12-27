@@ -3484,3 +3484,9 @@ A line holding only `---` (spaces around allowed; the first one; never inside a 
 - The app notices by asking the register about itself when it comes back to the front and when a line about this person's membership arrives (9000, 9001, 1985), at most every 20 s, besides the answers it already read (a member link, "not a guest" from the application's status).
 - What arrives never builds a snapshot on the main thread: a redraw between an arrival and the next snapshot keeps the one it has and asks for the next.
 - Not tested by a core test: this is the app's own part.
+
+### 19.118 A private group stays private (ENC-114, 2026-12-27; server b0842aa6)
+
+- Every 9002 for a private group carries `closed` and `private`, never `open` or `public`, whatever is changed and also from a form opened before it became private; the same for `/group-meta`. The groups relay refuses anything else, `/group-meta` answers 409 `always_private`. Public to private stays possible.
+- "Who can join" of a private group shows only "Private". Both refusals read "a private group stays private".
+- Test: `Round1222Tests.testAPrivateGroupStaysPrivate`; the form itself has none.

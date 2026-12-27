@@ -314,10 +314,10 @@ extension AppModel {
         if let name { body["name"] = PlaceNames.wire(id: id, name: name) }
         if let about { body["about"] = about }
         if let picture { body["picture"] = picture }
-        if let closed { body["closed"] = closed }
+        if let closed { body["closed"] = closed || g.isPrivate }
         if let prompt { body["prompt"] = prompt }
         if let vouches { body["vouches"] = max(0, min(5, vouches)) }
-        if let isPrivate { body["private"] = isPrivate }
+        if let isPrivate { body["private"] = isPrivate || g.isPrivate } // ENC-114
         if let tags { body["tags"] = GroupTags.clean(tags) } // CH-123
         engine?.enqueueCall(HttpCall(url: config.apiBase + "/group-meta", json: body), display: display)
     }

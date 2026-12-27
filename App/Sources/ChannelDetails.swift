@@ -236,7 +236,8 @@ struct SettingsTab: View {
         if g?.isPod == true {
             // a group: the same three choices as the New group form (board groups/settings-closed)
             Section {
-                ForEach(GroupAccess.allCases, id: \.self) { a in
+                // ENC-114: a private group stays private, so it is the only one shown
+                ForEach(GroupAccess.allCases.filter { g?.isPrivate != true || $0 == .private }, id: \.self) { a in
                     Button { join = a } label: {
                         HStack(spacing: 12) {
                             Image(systemName: a == .open ? "door.left.hand.open" : a == .closed ? "hand.raised" : "lock").frame(width: 24).foregroundStyle(.primary)
@@ -324,6 +325,8 @@ struct SettingsTab: View {
                 saved = true
                 hideKeyboard()
                 let n = name.jsTrim(), a = about.jsTrim()
+                // it became private while this form was open
+                let join = g?.isPrivate == true ? GroupAccess.private : self.join
                 if g?.isPod == true {
                     // Open = open + public; Closed = closed + public (its question, who accepts);
                     // Private = closed + private
