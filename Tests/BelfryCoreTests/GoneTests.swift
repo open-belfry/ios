@@ -104,6 +104,42 @@ final class GoneTests: XCTestCase {
         }
     }
 
+    /// docs/moderation.md, "The Activity log": who deleted whose message.
+    func testTheLogSaysWhoDeletedWhat() {
+        let h = ["h", "garden"], target = String(repeating: "9", count: 64)
+        let names = [ev(ana, 0, 10, [], #"{"name":"Ana"}"#), ev(sam, 0, 10, [], #"{"name":"Sam"}"#)]
+        func line(_ by: String, _ tags: [Tag], held: [NostrEvent] = [], e: String? = nil) -> String? {
+            let x = ev(by, 9005, 200, [h, ["e", e ?? target]] + tags)
+            let d = Derive(events: names + held + [x], context: WorldContext(me: me, groupsKey: key))
+            return d.channelLog("garden").first { $0.ev.id == x.id }.map { d.logWho("garden", d.logAuthor(x)) + " " + $0.text }
+        }
+        XCTAssertEqual(line(key, [["by", sam], ["p", ana], ["k", "9"]]), "Sam deleted a message by Ana")
+        XCTAssertEqual(line(key, [["by", sam], ["p", ana], ["k", "2100"]]), "Sam deleted a to-do by Ana")
+        XCTAssertEqual(line(key, [["by", sam], ["p", ana], ["k", "9"], ["thread", "1"]]), "Sam deleted a thread by Ana")
+        XCTAssertEqual(line(key, [["by", ana], ["p", ana], ["k", "9"]]), "Ana deleted their message")
+        XCTAssertEqual(line(key, [["by", me], ["p", me], ["k", "9"]]), "You deleted your message")
+        XCTAssertEqual(line(key, [["by", sam], ["p", me], ["k", "9"]]), "Sam deleted a message by you")
+        XCTAssertEqual(line(key, [["by", sam], ["p", key], ["k", "9"]]), "Sam deleted an e-mail")
+        let own = ev(key, 9, 100, [h], "Ana joined")
+        XCTAssertEqual(line(key, [["by", sam], ["p", key], ["k", "9"]], held: [own], e: own.id), "Sam deleted a message by the belfry")
+        // `by` counts from the groups key only: anyone else is named themselves
+        XCTAssertEqual(line(ana, [["by", sam], ["p", sam], ["k", "9"]]), "Ana deleted a message by Sam")
+        XCTAssertEqual(line(ana, []), "Ana deleted a message")
+        // no line: a part of a larger deletion, the belfry's housekeeping
+        XCTAssertNil(line(key, [["by", sam], ["p", ana], ["k", "9"], ["part", target]]))
+        XCTAssertNil(line(key, []))
+    }
+
+    /// A comment goes with its to-do, in the log too.
+    func testTheLogKeepsNoCommentOfADeletedTodo() {
+        let h = ["h", "garden"], list = Derive.listIdFor("garden")
+        let todo = ev(ana, 2100, 100, [h, ["t", list]], "Water the beds")
+        let comment = ev(sam, 2103, 110, [h, ["t", list], ["e", todo.id]], "The beds at the back")
+        func said(_ e: [NostrEvent]) -> [String?] { derive(e).channelLog("garden").filter { $0.ev.id == comment.id }.map(\.detail) }
+        XCTAssertEqual(said([todo, comment]), ["The beds at the back"])
+        XCTAssertEqual(said([todo, comment, ev(key, 9005, 200, [h, ["e", todo.id]])]), [nil])
+    }
+
     func testADropBoxIsEndedOnlyByItsOwnAuthor() {
         let token = "token-of-ana"
         let later = Int.now + 86400

@@ -103,9 +103,10 @@ public extension Derive {
         lazy var cards = Set(messages(groupId).map(\.id))
         for e in inGroupSorted(groupId).reversed() {
             if Derive.isInboxLabel(e), !cards.contains(e.tag("e") ?? "") { continue }
-            if var it = ChannelLog.item(e, titles: titles, name: { displayName($0) }) {
-                // MSG-24: what was deleted keeps its line, never its words, and opens nothing; an edit of it too
-                if gone.contains(e.id) || gone.contains("\(e.kind):\(e.pubkey):\(e.tag("d") ?? "")") || (e.kind == 1010 && gone.contains(e.tag("e") ?? "")) {
+            if var it = e.kind == 9005 ? deletionLine(e) : ChannelLog.item(e, titles: titles, name: { displayName($0) }) {
+                // MSG-24: what was deleted keeps its line, never its words, and opens nothing; an edit of it and a
+                // comment on it (a to-do) too: the log would be the last place that shows them
+                if gone.contains(e.id) || gone.contains("\(e.kind):\(e.pubkey):\(e.tag("d") ?? "")") || ([1010, 2103].contains(e.kind) && gone.contains(e.tag("e") ?? "")) {
                     it.detail = nil
                     it.go = nil
                 }
@@ -114,6 +115,46 @@ public extension Derive {
             if out.count >= limit { break }
         }
         return out
+    }
+
+    /// A 9005 as one line, "<by> deleted a message by <p>" (docs/moderation.md, "The Activity log"). `by`
+    /// counts only from the groups key; any other 9005 names its own signer (`logAuthor`). Nil: a part of a
+    /// larger deletion, or the belfry's own housekeeping.
+    func deletionLine(_ e: NostrEvent) -> LogItem? {
+        if e.hasTag("part") { return nil }
+        let key = ctx.groupsKey ?? "", ofBelfry = !key.isEmpty && e.pubkey == key
+        let by = ofBelfry ? e.tag("by") ?? "" : e.pubkey
+        guard isHex64(by) else { return nil }
+        let p = e.tag("p") ?? ""
+        let what: String
+        if e.tag("thread") == "1" { what = "thread" } else {
+            switch e.tag("k") {
+            case "2100": what = "to-do"
+            case "7": what = "reaction"
+            case "1010": what = "edit"
+            case "30023": what = "note"
+            default: what = "message"
+            }
+        }
+        let a = (what == "edit" ? "an " : "a ") + what
+        let text: String
+        if by == p { text = "deleted \(by == me ? "your" : "their") \(what)" }
+        else if !key.isEmpty, p == key {
+            // an e-mail's card or a line of the belfry's own: the event says which, while it is held here
+            let line = e.tag("e").flatMap { id in inGroup(e.tag("h") ?? "").first { $0.id == id } }
+            let mail = line.map { $0.tag("mail-from") != nil || ($0.tag("client") ?? "").hasPrefix("belfry-mail") } ?? true
+            text = what == "thread" ? "deleted a thread" : mail ? "deleted an e-mail"
+                : "deleted \(a) by \(ctx.communityName.isEmpty ? "the belfry" : ctx.communityName)"
+        } else if isHex64(p) { text = "deleted \(a) by \(p == me ? "you" : displayName(p))" }
+        else { text = "deleted \(a)" }
+        return LogItem(ev: e, icon: "🗑", text: text)
+    }
+
+    /// The person or key a log line is by.
+    func logAuthor(_ e: NostrEvent) -> String {
+        guard e.kind == 9005 else { return authorOf(e) }
+        if let key = ctx.groupsKey, !key.isEmpty, e.pubkey == key, let by = e.tag("by"), isHex64(by) { return by }
+        return e.pubkey
     }
 
     /// Who a log line is by: the relay signs joins and channel changes itself, so its key reads as the community.

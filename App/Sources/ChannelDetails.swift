@@ -26,7 +26,7 @@ struct LogTab: View {
                         HStack(alignment: .top, spacing: 10) {
                             Text(it.icon).frame(width: 24)
                             VStack(alignment: .leading, spacing: 2) {
-                                (Text(d.logWho(id, d.authorOf(it.ev))).fontWeight(.semibold) + Text(" " + it.text)).font(.subheadline)
+                                (Text(d.logWho(id, d.logAuthor(it.ev))).fontWeight(.semibold) + Text(" " + it.text)).font(.subheadline)
                                 if let detail = it.detail {
                                     Text(verbatim: detail).font(.footnote).foregroundStyle(.secondary).lineLimit(open == it.id ? nil : 1)
                                 }
