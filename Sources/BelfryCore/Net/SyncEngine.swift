@@ -950,10 +950,11 @@ public final class SyncEngine: @unchecked Sendable {
             try await r.untilSignedIn()
             var f: [String: Any] = ["kinds": [item.kind], "authors": authors.sorted()]
             if let d { f["#d"] = [d] }
-            guard let got = await r.queryComplete([f], timeout: SyncEngine.groupReadTimeout), r.authed || r.authSigner == nil, r.connectionNumber == number else {
-                throw BelfryError.relay(SyncEngine.mineUnread)
-            }
-            found = got.filter { fits($0) && $0.isValid }
+            let got = await r.queryOutcome([f], timeout: SyncEngine.groupReadTimeout)
+            // refused, not unanswered: what holds for a refused write holds here (19.119, else "Not sent")
+            if !got.eose, got.why.hasPrefix("restricted") || got.why.hasPrefix("blocked") { throw BelfryError.relay(got.why) }
+            guard got.eose, r.authed || r.authSigner == nil, r.connectionNumber == number else { throw BelfryError.relay(SyncEngine.mineUnread) }
+            found = got.events.filter { fits($0) && $0.isValid }
             add(found)
         }
         found += lock.withLock { Array(events.values) }.filter(fits)

@@ -17,6 +17,9 @@ final class RebaseTests: XCTestCase {
         var asked: Int { lock.withLock { _asked } }
         private var _got = [NostrEvent]()
         var got: [NostrEvent] { lock.withLock { _got } }
+        /// Closes the question with these words.
+        private var _closes = ""
+        var closes: String { get { lock.withLock { _closes } } set { lock.withLock { _closes = newValue } } }
         /// Refuses for good what holds this.
         private var _refuses = ""
         var refuses: String { get { lock.withLock { _refuses } } set { lock.withLock { _refuses = newValue } } }
@@ -37,9 +40,14 @@ final class RebaseTests: XCTestCase {
                     out = ["[\"OK\",\"\(e.id)\",true,\"\"]"]
                 case "REQ":
                     guard let sub = a[1] as? String else { return }
-                    if sub.hasPrefix("q"), let f = a.last as? [String: Any], f["authors"] != nil, let kinds = f["kinds"] as? [Int], kinds.count == 1 {
+                    if sub.hasPrefix("q"), let f = a.last as? [String: Any], f["authors"] != nil, let kinds = f["kinds"] as? [Int], kinds == [0] || kinds == [30078] {
                         self.lock.withLock { self._asked += 1 }
                         if self.silent { return }
+                        if !self.closes.isEmpty {
+                            let no = "[\"CLOSED\",\"\(sub)\",\"\(self.closes)\"]"
+                            DispatchQueue.global().async { r?.receiveForTest(no) }
+                            return
+                        }
                         let d = f["#d"] as? [String]
                         out = self.held.filter { e in kinds.contains(e.kind) && (d == nil || d!.contains(e.tag("d") ?? "")) }.map { "[\"EVENT\",\"\(sub)\",\($0.json)]" }
                     }
@@ -107,6 +115,23 @@ final class RebaseTests: XCTestCase {
         XCTAssertEqual(x["share"] as? String, "country")
         XCTAssertNotNil(x["place"])
         XCTAssertNotNil(x["later"])
+    }
+
+    /// The relay refuses the question: as a refused write. Not on its list yet: ten minutes of tries; else "Not sent".
+    func testARefusedQuestionIsARefusal() async throws {
+        for (words, status) in [("restricted: you are not on the whitelist", OutboxItem.Status.queued), ("blocked: not for you", .failed)] {
+            let wire = Wire(), e = try fresh(wire)
+            defer { e.stop() }
+            wire.closes = words
+            _ = e.enqueue(Actions.saveProfile(current: [:], name: "Sam", about: ""), over: "{}")
+            e.setOnline(true)
+            let said = try await pushing(e, 10) { e.outboxItems().first?.error != nil }
+            XCTAssertTrue(said)
+            let i = try XCTUnwrap(e.outboxItems().first)
+            XCTAssertEqual(i.status, status, words)
+            XCTAssertEqual(i.notListedAt != nil, status == .queued, words)
+            XCTAssertTrue(wire.got.isEmpty)
+        }
     }
 
     /// "None" is an answer: a new member's first profile goes as it is.
@@ -261,7 +286,7 @@ final class RebaseTests: XCTestCase {
         func text(_ x: Any?) -> String? { (x as? [String: Any]).map { JSON.encode($0) } }
         func check(_ got: String?, _ want: Any?, _ name: String) { XCTAssertEqual(Rebase.object(got ?? "") as NSDictionary, (want as? [String: Any] ?? [:]) as NSDictionary, name) }
         let merges = v.list("merge"), chains = v.list("chain"), dates = v.list("date"), lefts = v.list("left")
-        XCTAssertEqual([merges.count, chains.count, dates.count, lefts.count], [35, 8, 7, 8])
+        XCTAssertEqual([merges.count, chains.count, dates.count, lefts.count], [36, 8, 7, 8])
         for c in merges {
             check(Rebase.content(base: text(c["base"]), new: text(c["new"]) ?? "", current: text(c["current"]), fills: c["fills"] as? [String] ?? []), c["expected"], c.str("name") ?? "")
         }

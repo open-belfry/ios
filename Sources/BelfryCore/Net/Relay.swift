@@ -436,8 +436,9 @@ public final class Relay: NSObject, @unchecked Sendable, URLSessionWebSocketDele
             if arr.count >= 2, let sub = arr[1] as? String {
                 // a one-off question the relay closed: over at once, and NOT a complete answer
                 lock.lock(); let q = queries[sub]; lock.unlock()
-                q?.finish()
                 let reason = arr.count > 2 ? (arr[2] as? String ?? "") : ""
+                q?.why = reason
+                q?.finish()
                 let o = q != nil ? (id: sub, current: true) : owner(sub)
                 guard o.current else { return } // one asked before the sign-in: it was asked again since
                 signInFirst(reason)
@@ -526,10 +527,11 @@ public final class Relay: NSObject, @unchecked Sendable, URLSessionWebSocketDele
         return r.eose ? r.events : nil
     }
 
-    func queryOutcome(_ filters: [[String: Any]], timeout: TimeInterval) async -> (events: [NostrEvent], eose: Bool) {
+    /// WHY: the reason the relay closed the question with.
+    func queryOutcome(_ filters: [[String: Any]], timeout: TimeInterval) async -> (events: [NostrEvent], eose: Bool, why: String) {
         let id = "q" + Crypto.random(4).hex
         let box = QueryBox()
-        return await withCheckedContinuation { (c: CheckedContinuation<(events: [NostrEvent], eose: Bool), Never>) in
+        return await withCheckedContinuation { (c: CheckedContinuation<(events: [NostrEvent], eose: Bool, why: String), Never>) in
             box.cont = c
             box.onFinish = { [weak self] in
                 guard let self else { return }
@@ -554,7 +556,8 @@ final class OnceFlag: @unchecked Sendable {
 final class QueryBox: @unchecked Sendable {
     private let lock = NSLock()
     private var events = [NostrEvent]()
-    var cont: CheckedContinuation<(events: [NostrEvent], eose: Bool), Never>?
+    var cont: CheckedContinuation<(events: [NostrEvent], eose: Bool, why: String), Never>?
+    var why = ""
     var onFinish: (() -> Void)?
     func add(_ e: NostrEvent) { lock.lock(); events.append(e); lock.unlock() }
     func finish(eose: Bool = false) {
@@ -564,7 +567,7 @@ final class QueryBox: @unchecked Sendable {
         let list = events
         let f = onFinish
         lock.unlock()
-        if let c { f?(); c.resume(returning: (list, eose)) }
+        if let c { f?(); c.resume(returning: (list, eose, why)) }
     }
 }
 

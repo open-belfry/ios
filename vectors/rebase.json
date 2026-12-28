@@ -1206,6 +1206,24 @@
    "fills": [
     "slug"
    ]
+  },
+  {
+   "event": "belfry:inbox",
+   "name": "the inbox switch: what is unknown stays",
+   "base": {
+    "on": false
+   },
+   "new": {
+    "on": true
+   },
+   "current": {
+    "on": false,
+    "later": 1
+   },
+   "expected": {
+    "on": true,
+    "later": 1
+   }
   }
  ],
  "chain": [

@@ -142,7 +142,7 @@ public enum Rebase {
         case Pins.d: return "Your pins"
         case MySettings.d: return "Your settings"
         case Derive.orderD: return "The pinned channels"
-        default: return d.hasPrefix(Derive.webD) ? "A channel's settings" : nil
+        default: return d.hasPrefix(Derive.webD) || d.hasPrefix(Derive.inboxD + ":") ? "A channel's settings" : nil
         }
     }
 

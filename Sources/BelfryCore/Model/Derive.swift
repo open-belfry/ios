@@ -1695,6 +1695,12 @@ public final class Derive {
         return jsTruthy(obj?["on"])
     }
 
+    /// The switch as it stands, as JSON; "{}": none held here.
+    public func inboxContent(_ g: Group?) -> String {
+        guard let g, let last = Derive.inboxSwitch(ofKind(30078), group: g.id, admins: g.admins) else { return "{}" }
+        return JSON.encode(Rebase.object(last.content))
+    }
+
     /// The switch that decides GROUP's inbox among EVENTS (any 30078s), or nil.
     static func inboxSwitch(_ events: [NostrEvent], group: String, admins: Set<String>) -> NostrEvent? {
         let newD = inboxD(group)

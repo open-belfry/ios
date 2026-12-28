@@ -1656,11 +1656,14 @@ final class AppModel: ObservableObject {
 
     func editChannel(_ id: String, name: String, about: String, inbox: Bool?) {
         editGroupMeta(id, name: name, about: about)
-        if let inbox, inbox != derive.isInbox(group(id)) { engine?.enqueue(Actions.setInbox(id, on: inbox)) }
+        if let inbox, inbox != derive.isInbox(group(id)) { editChannelInbox(id, inbox) }
     }
 
     func join(_ id: String) { engine?.enqueue(Actions.join(id)) }
-    func editChannelInbox(_ id: String, _ on: Bool) { engine?.enqueue(Actions.setInbox(id, on: on)) }
+    func editChannelInbox(_ id: String, _ on: Bool) {
+        let g = group(id), was = derive.inboxContent(g)
+        engine?.enqueue(Actions.setInbox(id, on: on, was: was), over: was, by: g?.admins.sorted())
+    }
 
     /// Public or members only (SPEC 19.38): the channel's web settings, never retroactive.
     func setVisibility(_ id: String, public pub: Bool) {
