@@ -75,6 +75,35 @@ final class GoneTests: XCTestCase {
         XCTAssertEqual(derive(all + [off(key, todo, 9005)]).personActivity(of: ana).count, 0)
     }
 
+    /// MSG-24: the log says that something was posted, never what, once it is deleted.
+    func testTheLogKeepsNoWordsOfWhatIsDeleted() {
+        let h = ["h", "garden"], list = Derive.listIdFor("garden")
+        let m = ev(ana, 9, 100, [h], "The secret plan")
+        let edit = ev(ana, 1010, 110, [h, ["e", m.id]], "The secret plan, again")
+        let reply = ev(ana, 1111, 120, [h, ["E", m.id], ["e", m.id]], "The secret reply")
+        let mail = ev(key, 9, 130, [h, ["mail-from", "lou@example.org"], ["subject", "The secret subject"], ["client", "belfry-mail"]], "Dear all")
+        let todo = ev(ana, 2100, 140, [h, ["t", list], ["title", "The secret to-do"]], "The secret to-do")
+        let comment = ev(ana, 2103, 150, [h, ["t", list], ["e", todo.id]], "The secret comment")
+        let done = ev(ana, 2101, 160, [h, ["t", list], ["e", todo.id], ["action", "done"]])
+        let other = ev(sam, 9, 170, [h], "Tea at four")
+        let all = [m, edit, reply, mail, todo, comment, done, other]
+        func lines(_ e: [NostrEvent]) -> [LogItem] { derive(e).channelLog("garden") }
+        let before = lines(all)
+        XCTAssertEqual(before.count, all.count)
+        XCTAssertEqual(before.filter { $0.detail?.contains("ecret") == true }.count, 7)
+        // another person's kind 5: nothing changes
+        let targets = [m, reply, mail, todo, comment]
+        let byOther = lines(all + targets.map { ev(sam, 5, 200, [h, ["e", $0.id]]) }).filter { $0.ev.kind != 5 }
+        XCTAssertEqual(byOther.map(\.detail), before.map(\.detail))
+        // the author's own, and a steward's through the belfry
+        for (kind, by) in [(5, nil), (9005, key)] as [(Int, String?)] {
+            let after = lines(all + targets.map { ev(by ?? $0.pubkey, kind, 200, [h, ["e", $0.id]]) }).filter { $0.ev.kind != kind }
+            XCTAssertEqual(after.map(\.text), before.map(\.text), "the lines stay")
+            XCTAssertEqual(after.compactMap(\.detail), ["Tea at four"], "kind \(kind)")
+            XCTAssertNil(after.first { $0.ev.id == m.id }?.go)
+        }
+    }
+
     func testADropBoxIsEndedOnlyByItsOwnAuthor() {
         let token = "token-of-ana"
         let later = Int.now + 86400

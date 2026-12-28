@@ -96,13 +96,21 @@ public extension Derive {
     /// Everything that happened in a channel, newest first (at most LIMIT lines).
     func channelLog(_ groupId: String, limit: Int = 1000) -> [LogItem] {
         let titles = Dictionary(tasksWithMoved(groupId).map { ($0.id, $0.title) }, uniquingKeysWith: { a, _ in a })
+        let gone = deleted()
         var out = [LogItem]()
         // an inbox label (Closed / assigned) whose card was deleted with its thread, or never
         // came, stays on the relay (moderation.md): it draws no line
         lazy var cards = Set(messages(groupId).map(\.id))
         for e in inGroupSorted(groupId).reversed() {
             if Derive.isInboxLabel(e), !cards.contains(e.tag("e") ?? "") { continue }
-            if let it = ChannelLog.item(e, titles: titles, name: { displayName($0) }) { out.append(it) }
+            if var it = ChannelLog.item(e, titles: titles, name: { displayName($0) }) {
+                // MSG-24: what was deleted keeps its line, never its words, and opens nothing; an edit of it too
+                if gone.contains(e.id) || gone.contains("\(e.kind):\(e.pubkey):\(e.tag("d") ?? "")") || (e.kind == 1010 && gone.contains(e.tag("e") ?? "")) {
+                    it.detail = nil
+                    it.go = nil
+                }
+                out.append(it)
+            }
             if out.count >= limit { break }
         }
         return out
