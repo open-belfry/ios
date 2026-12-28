@@ -5,7 +5,8 @@ import XCTest
 final class GroupReadTests: XCTestCase {
     private func sk(_ n: String) -> Data { Crypto.sha256(Data("group-read-\(n)".utf8)) }
     private func pk(_ n: String) -> String { Enc.pub(sk(n)) }
-    private let g = "pod-garden-1a2b", square = "general"
+    private var g = "pod-garden-1a2b"
+    private let square = "general"
 
     /// A groups relay: keeps what it is given, asks for the sign-in, says how a group is only to a question
     /// of its own (its live subscriptions say nothing: the news is always late).
@@ -138,6 +139,19 @@ final class GroupReadTests: XCTestCase {
     func testAGuestsWriteWaitsForTheGroupOnThisConnection() async throws { try await turnsPrivate(guest: true, inLog: false) }
     func testAMembersWriteReadsTheLogAsItIsNow() async throws { try await turnsPrivate(guest: false, inLog: true) }
     func testAMembersWriteWaitsForTheGroupOnThisConnection() async throws { try await turnsPrivate(guest: false, inLog: false) }
+
+    /// A channel, not a group by its id, that is private: the same.
+    func testAPrivateChannelGetsNothingReadable() async throws {
+        g = "board-5d1e"
+        for guest in [true, false] { for inLog in [true, false] { try await turnsPrivate(guest: guest, inLog: inLog) } }
+        // and the engine itself: encrypted from its own look at the log, its members known
+        let e = try sam(guest: false)
+        defer { e.stop() }
+        _ = e.add([try meta(g, 2000, isPrivate: true), try Enc.signWith(sk("relay"), kind: 39002, createdAt: 2000, tags: [["d", g], ["p", e.me], ["p", pk("lina")]], content: "")])
+        let world = EncEngine.World.of(Derive(events: e.snapshot(), context: WorldContext(me: e.me, groupsKey: pk("relay"))), answered: [])
+        XCTAssertEqual(world.privateIds, [g])
+        XCTAssertEqual(world.members[g], [e.me, pk("lina")])
+    }
 
     /// Signed in, then one question for all groups that wait, then the messages; asked again on a new connection only.
     func testOneQuestionPerConnection() async throws {

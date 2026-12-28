@@ -146,7 +146,8 @@ public final class EncEngine: @unchecked Sendable {
             var w = World()
             for g in d.allGroups() {
                 if g.named || !g.metaExtra.isEmpty { w.known.insert(g.id) }
-                if g.isPod && g.isPrivate { w.privateIds.insert(g.id); w.members[g.id] = g.members }
+                // `private` decides, whatever the id looks like: only how a group is SHOWN depends on that
+                if g.isPrivate { w.privateIds.insert(g.id); w.members[g.id] = g.members }
             }
             let kinds = d.ctx.kinds
             w.guests = Set(kinds.filter { $0.value == "guest" }.map(\.key))

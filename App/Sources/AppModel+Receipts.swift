@@ -317,7 +317,7 @@ extension AppModel {
             }
             // a private group written encrypted (§3): an 8576 inside its 8572, and NEVER a clear
             // 38576 for a private group even if encEngine isn't attached yet
-            if g.isPod && g.isPrivate {
+            if g.isPrivate {
                 guard Receipts.privateSending, encEngine?.encryptedGroup(g.id) == true else { continue }
                 engine.enqueue(Draft(kind: Receipts.privateKind, tags: Receipts.rumorTags(place: [["h", g.id]], due)))
             } else if Receipts.privateSending, encEngine?.encryptedGroup(g.id) == true {
