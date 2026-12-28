@@ -96,7 +96,7 @@ public extension Derive {
     /// Everything that happened in a channel, newest first (at most LIMIT lines).
     func channelLog(_ groupId: String, limit: Int = 1000) -> [LogItem] {
         let titles = Dictionary(tasksWithMoved(groupId).map { ($0.id, $0.title) }, uniquingKeysWith: { a, _ in a })
-        let gone = deleted()
+        let gone = self.gone
         var out = [LogItem]()
         // an inbox label (Closed / assigned) whose card was deleted with its thread, or never
         // came, stays on the relay (moderation.md): it draws no line

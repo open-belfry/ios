@@ -130,6 +130,23 @@ final class GoneTests: XCTestCase {
         XCTAssertNil(line(key, []))
     }
 
+    /// Its author deletes a to-do with a 2101: neither "made" nor "completed" stays on a profile, nor its
+    /// title in the log. Another person's 2101 `delete` does nothing.
+    func testATodoItsAuthorDeleted() {
+        let h = ["h", "garden"], list = Derive.listIdFor("garden")
+        let group = ev(key, 39000, 50, [["d", "garden"], ["name", "Garden"], ["public"], ["open"]])
+        let todo = ev(ana, 2100, 100, [h, ["t", list]], "Water the beds")
+        let done = ev(sam, 2101, 110, [h, ["t", list], ["e", todo.id], ["action", "done"]])
+        func delete(_ by: String) -> NostrEvent { ev(by, 2101, 200, [h, ["t", list], ["e", todo.id], ["action", "delete"]]) }
+        func shown(_ e: [NostrEvent]) -> [Int] {
+            let d = derive([group, todo, done] + e)
+            return [d.personActivity(of: ana).count, d.personActivity(of: sam).count, d.channelLog("garden").filter { $0.detail == "Water the beds" && $0.ev.createdAt < 200 }.count]
+        }
+        XCTAssertEqual(shown([]), [1, 1, 2])
+        XCTAssertEqual(shown([delete(sam)]), [1, 1, 2])
+        XCTAssertEqual(shown([delete(ana)]), [0, 0, 0])
+    }
+
     /// A comment goes with its to-do, in the log too.
     func testTheLogKeepsNoCommentOfADeletedTodo() {
         let h = ["h", "garden"], list = Derive.listIdFor("garden")
@@ -138,6 +155,7 @@ final class GoneTests: XCTestCase {
         func said(_ e: [NostrEvent]) -> [String?] { derive(e).channelLog("garden").filter { $0.ev.id == comment.id }.map(\.detail) }
         XCTAssertEqual(said([todo, comment]), ["The beds at the back"])
         XCTAssertEqual(said([todo, comment, ev(key, 9005, 200, [h, ["e", todo.id]])]), [nil])
+        XCTAssertEqual(said([todo, comment, ev(ana, 2101, 200, [h, ["t", list], ["e", todo.id], ["action", "delete"]])]), [nil])
     }
 
     func testADropBoxIsEndedOnlyByItsOwnAuthor() {

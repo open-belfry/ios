@@ -758,6 +758,15 @@ public final class Derive {
     /// Deleted event ids and addresses: kind 5 by the same author, kind 9005 by a moderator.
     public func deleted() -> Set<String> { deletedSet }
 
+    /// The same, and the to-dos their author deleted (a 2101 `delete`): what nothing shows any more.
+    private(set) lazy var gone: Set<String> = {
+        var out = deletedSet
+        for e in ofKind(2101) where e.tag("action") == "delete" {
+            if let t = e.tag("e"), authors[t] == e.pubkey { out.insert(t) }
+        }
+        return out
+    }()
+
     // ---- profiles ------------------------------------------------------------------------------
 
     private lazy var profileMap: [String: Profile] = {

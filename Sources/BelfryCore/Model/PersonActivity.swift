@@ -31,7 +31,7 @@ extension Derive {
     /// SKIP: to-dos shown in the profile's To-dos section (UI-64): their lines are left out here.
     public func personActivity(of pk: String, limit: Int = 10, skip: Set<String> = []) -> [PersonActivity] {
         var out = [PersonActivity]()
-        let gone = deleted()
+        let gone = self.gone
         // UI-62's hard limits: never a DM (none are in this log), never a group the viewer can't read
         // (a closed or private one they're not in), never a deleted message
         func readable(_ h: String) -> Bool {
