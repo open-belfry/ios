@@ -23,11 +23,12 @@ extension AppModel {
     /// Accept, Delete (up to UPTO: the newest of their messages shown) or Block an outside person:
     /// kept here at once, then my settings event goes out (the outbox).
     func decideOutside(_ key: String, _ s: OutsideEntry.State, upto: Int? = nil) {
-        var v = receiptSettings
+        let was = receiptSettings
+        var v = was
         v.outsidePeople = OutsideRequests.decide(v.outsidePeople, key: key, s, now: Int.now, upto: upto)
         receiptSettings = v
         engine?.db.set(AppModel.settingsKey, v.serialize())
-        queueSettings(v)
+        queueSettings(v, was: was)
         version += 1
     }
 

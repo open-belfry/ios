@@ -398,19 +398,18 @@ extension AppModel {
     func setReadReceipts(_ on: Bool) {
         var v = receiptSettings
         guard v.readReceipts != on, let engine else { return }
+        let was = v
         v.readReceipts = on
         receiptSettings = v
         engine.db.set(AppModel.settingsKey, v.serialize())
         receiptsChanged()
-        queueSettings(v)
+        queueSettings(v, was: was)
     }
 
     /// My settings event out through the outbox (a newer one replaces one still waiting there).
-    func queueSettings(_ v: MySettings) {
+    /// WAS: before the change: only what differs goes on the newest copy.
+    func queueSettings(_ v: MySettings, was: MySettings) {
         guard settingsShared, let engine else { return }
-        for item in engine.outboxItems() where item.kind == MySettings.kind && item.tags.contains(["d", MySettings.d]) && item.signed == nil {
-            engine.cancel(item.localId)
-        }
-        engine.enqueueEncryptedToMe(Draft(.main, kind: MySettings.kind, content: v.serialize(), tags: [["d", MySettings.d]]))
+        engine.enqueueEncryptedToMe(Draft(.main, kind: MySettings.kind, content: v.serialize(), tags: [["d", MySettings.d]]), over: was.serialize())
     }
 }

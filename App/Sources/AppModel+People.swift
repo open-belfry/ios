@@ -270,7 +270,7 @@ extension AppModel {
             // the new picture is on this phone already: every face shows it at once, no download
             if let url, let img = UIImage(data: picture) { ImageCache.shared.put(url, img) }
         }
-        engine.enqueue(Actions.saveProfile(current: derive.myProfileJSON, name: name, about: about, nip05: derive.profiles()[me]?.nip05, picture: url), attachments: attachments)
+        engine.enqueue(Actions.saveProfile(current: derive.myProfileJSON, name: name, about: about, nip05: derive.profiles()[me]?.nip05, picture: url), attachments: attachments, over: JSON.encode(derive.myProfileJSON))
         return nil
     }
 
@@ -279,18 +279,18 @@ extension AppModel {
         let u = username.jsTrim().lowercased()
         if u.isEmpty { return "A username is 1 to 30 lowercase letters, digits, dots, dashes or underscores." }
         if engine?.localOnly == true {
-            engine?.enqueue(Actions.saveProfile(current: derive.myProfileJSON, name: realName(me), about: derive.aboutOf(me), nip05: u + "@" + config.domain))
+            engine?.enqueue(Actions.saveProfile(current: derive.myProfileJSON, name: realName(me), about: derive.aboutOf(me), nip05: u + "@" + config.domain), over: JSON.encode(derive.myProfileJSON))
             return nil
         }
         do {
             let n = try await api.setUsername(u)
-            engine?.enqueue(Actions.saveProfile(current: derive.myProfileJSON, name: realName(me), about: derive.aboutOf(me), nip05: n))
+            engine?.enqueue(Actions.saveProfile(current: derive.myProfileJSON, name: realName(me), about: derive.aboutOf(me), nip05: n), over: JSON.encode(derive.myProfileJSON))
             return nil
         } catch let e as ApiError { return e.message } catch { return BelfryAPI.generic }
     }
 
     func saveExtras(tags: [String], share: Share, place: Place?) {
-        engine?.enqueue(Actions.saveExtras(tags: tags, share: share, place: place, current: derive.myExtrasContent))
+        engine?.enqueue(Actions.saveExtras(tags: tags, share: share, place: place, current: derive.myExtrasContent), over: derive.myExtrasContent ?? "{}")
     }
 
     func searchPlaces(_ q: String) async -> [Place] {

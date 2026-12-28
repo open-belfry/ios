@@ -147,6 +147,10 @@ public struct OutboxItem: Codable, Hashable, Sendable, Identifiable {
     public var oldWay: String?
     /// When the community relay first refused it because this person is not on its list (SPEC 19.119).
     public var notListedAt: Int?
+    /// Of what is replaced whole: the JSON it was changed from, "{}" when this phone held none (`Rebase`).
+    public var base: String?
+    /// Whose newest copy counts (nil: mine alone).
+    public var baseAuthors: [String]?
 
     /// A receipt an earlier version wrapped the old way: nothing says whether it was for a guest's sake,
     /// so it can't be judged before it leaves and is dropped (SPEC 19.116). Never a sealed one (`lb`).

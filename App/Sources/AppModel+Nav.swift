@@ -45,21 +45,20 @@ extension AppModel {
     /// myself at send time so offline changes never drop). A newer copy replaces one still waiting.
     func togglePinMine(_ id: String) async {
         guard let engine else { return }
+        let was = Pins.serialize(myPins)
         let ids = Pins.toggle(myPins, id)
         myPins = ids
         let at = max(Int.now, (pinsState?.at ?? 0) + 1)
         pinsState = MyPinsState(at: at, id: "", ids: ids)
         engine.db.set(AppModel.kPins, pinsState!)
         guard pinsShared else { return }
-        for item in engine.outboxItems() where item.kind == 30078 && item.tags.contains(["d", Pins.d]) && item.signed == nil {
-            engine.cancel(item.localId)
-        }
-        engine.enqueueEncryptedToMe(Draft(.main, kind: 30078, content: Pins.serialize(ids), tags: [["d", Pins.d]]))
+        engine.enqueueEncryptedToMe(Draft(.main, kind: 30078, content: Pins.serialize(ids), tags: [["d", Pins.d]]), over: was)
     }
 
     /// Pin for everyone (the belfry's admins).
     func togglePinEveryone(_ id: String) {
-        engine?.enqueue(Actions.pinForEveryone(id, previous: derive.channelOrderObject()))
+        let was = derive.channelOrderObject()
+        engine?.enqueue(Actions.pinForEveryone(id, previous: was), over: JSON.encode(was), by: derive.communityAdmins.sorted())
     }
 
     var pinnedForEveryone: [String] { derive.pinnedForEveryone() }

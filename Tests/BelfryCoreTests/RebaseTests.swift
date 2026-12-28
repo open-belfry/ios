@@ -1,0 +1,187 @@
+import XCTest
+@testable import BelfryCore
+
+/// What is replaced whole is never written on a copy this phone does not hold: the newest is read first, and
+/// only what the person changed is put on it.
+final class RebaseTests: XCTestCase {
+    private let secret = Crypto.sha256(Data("rebase-sam".utf8))
+    private var me: String { Enc.pub(secret) }
+
+    /// The community relay: asks for the sign-in, answers a question about my own things only when it may.
+    private final class Wire: @unchecked Sendable {
+        private let lock = NSLock()
+        private var _held = [NostrEvent](), _silent = false, _asked = 0
+        var held: [NostrEvent] { get { lock.withLock { _held } } set { lock.withLock { _held = newValue } } }
+        var silent: Bool { get { lock.withLock { _silent } } set { lock.withLock { _silent = newValue } } }
+        /// The questions about what is about to be replaced.
+        var asked: Int { lock.withLock { _asked } }
+        private var _got = [NostrEvent]()
+        var got: [NostrEvent] { lock.withLock { _got } }
+
+        func relay() -> Relay {
+            let r = Relay(url: "wss://relay.example.org")
+            r.testSink = { [weak self, weak r] text in
+                guard let self, let a = JSON.parse(text) as? [Any], let what = a.first as? String else { return }
+                var out = [String]()
+                switch what {
+                case "AUTH", "EVENT":
+                    guard let o = a.last as? [String: Any], let e = NostrEvent.from(object: o) else { return }
+                    if what == "EVENT" { self.lock.withLock { self._got.append(e); self._held.append(e) } }
+                    out = ["[\"OK\",\"\(e.id)\",true,\"\"]"]
+                case "REQ":
+                    guard let sub = a[1] as? String else { return }
+                    if sub.hasPrefix("q"), let f = a.last as? [String: Any], f["authors"] != nil, let kinds = f["kinds"] as? [Int], kinds.count == 1 {
+                        self.lock.withLock { self._asked += 1 }
+                        if self.silent { return }
+                        let d = f["#d"] as? [String]
+                        out = self.held.filter { e in kinds.contains(e.kind) && (d == nil || d!.contains(e.tag("d") ?? "")) }.map { "[\"EVENT\",\"\(sub)\",\($0.json)]" }
+                    }
+                    out.append("[\"EOSE\",\"\(sub)\"]")
+                default: break
+                }
+                DispatchQueue.global().async { for o in out { r?.receiveForTest(o) } }
+            }
+            DispatchQueue.global().asyncAfter(deadline: .now() + 0.05) { r.receiveForTest(#"["AUTH","c1"]"#) }
+            return r
+        }
+    }
+
+    private func fresh(_ wire: Wire) throws -> SyncEngine {
+        let e = SyncEngine(config: .defaults(domain: "example.org"), db: try Database.memory(), signer: try LocalSigner(secret: secret), localOnly: false,
+                           attachmentsDir: FileManager.default.temporaryDirectory)
+        e.makeRelay = { _ in wire.relay() }
+        return e
+    }
+    private func mine(_ kind: Int, _ content: String, _ tags: [Tag] = [], at: Int = 1000) throws -> NostrEvent {
+        try Enc.signWith(secret, kind: kind, createdAt: at, tags: tags, content: content)
+    }
+    private func pushing(_ e: SyncEngine, _ seconds: Int, _ ok: () -> Bool) async throws -> Bool {
+        for _ in 0..<seconds {
+            await e.flush()
+            for _ in 0..<20 { if ok() { return true }; try await Task.sleep(nanoseconds: 50_000_000) }
+        }
+        return ok()
+    }
+
+    /// A member with a full profile, a phone that holds nothing of it, the answer held back.
+    func testAFreshPhoneNeverEmptiesMyProfile() async throws {
+        let before = SyncEngine.groupReadTimeout
+        SyncEngine.groupReadTimeout = 0.5
+        defer { SyncEngine.groupReadTimeout = before }
+        let wire = Wire(), e = try fresh(wire)
+        defer { e.stop() }
+        wire.held = [try mine(0, #"{"name":"Sam","display_name":"Sam","about":"I keep the bees","picture":"https://files.example.org/sam.jpg","nip05":"sam@example.org","lud16":"sam@pay.example.org","bot":false}"#),
+                     try mine(30078, #"{"tags":["bees","bread"],"share":"country","place":{"country":"BE"},"later":{"x":1}}"#, [["d", Derive.profileD]])]
+        wire.silent = true
+        // the form showed nothing: a name is typed, a tag is added
+        let d = Derive(events: e.snapshot(), me: me)
+        XCTAssertTrue(d.myProfileJSON.isEmpty)
+        _ = e.enqueue(Actions.saveProfile(current: d.myProfileJSON, name: "Samira", about: "", nip05: nil), over: JSON.encode(d.myProfileJSON))
+        _ = e.enqueue(Actions.saveExtras(tags: ["honey"], share: .city, place: nil, current: d.myExtrasContent), over: d.myExtrasContent ?? "{}")
+        e.setOnline(true)
+        let waits = try await pushing(e, 10) { wire.asked > 1 && e.outboxItems().allSatisfy { $0.error != nil } }
+        XCTAssertTrue(waits, "\(e.outboxItems().map(\.error))")
+        XCTAssertTrue(wire.got.isEmpty, "written without knowing what is there")
+        XCTAssertEqual(e.outboxItems().map(\.status), [.queued, .queued])
+
+        wire.silent = false
+        let went = try await pushing(e, 20) { e.outboxItems().isEmpty }
+        XCTAssertTrue(went, "\(e.outboxItems().map(\.error))")
+        let profile = try XCTUnwrap(wire.got.first { $0.kind == 0 }), o = Rebase.object(profile.content)
+        XCTAssertGreaterThan(profile.createdAt, 1000)
+        XCTAssertEqual(o["name"] as? String, "Samira")
+        XCTAssertEqual(o["display_name"] as? String, "Samira")
+        XCTAssertEqual(o["about"] as? String, "I keep the bees")
+        XCTAssertEqual(o["picture"] as? String, "https://files.example.org/sam.jpg")
+        XCTAssertEqual(o["nip05"] as? String, "sam@example.org")
+        XCTAssertEqual(o["lud16"] as? String, "sam@pay.example.org")
+        let x = Rebase.object(try XCTUnwrap(wire.got.first { $0.kind == 30078 }).content)
+        XCTAssertEqual(x["tags"] as? [String], ["bees", "bread", "honey"])
+        XCTAssertEqual(x["share"] as? String, "country")
+        XCTAssertNotNil(x["place"])
+        XCTAssertNotNil(x["later"])
+    }
+
+    /// "None" is an answer: a new member's first profile goes as it is.
+    func testAFirstProfile() async throws {
+        let wire = Wire(), e = try fresh(wire)
+        defer { e.stop() }
+        _ = e.enqueue(Actions.saveProfile(current: [:], name: "Sam", about: "Hello"), over: "{}")
+        e.setOnline(true)
+        let went = try await pushing(e, 10) { e.outboxItems().isEmpty }
+        XCTAssertTrue(went)
+        XCTAssertEqual(Rebase.object(wire.got.first?.content ?? "")["about"] as? String, "Hello")
+        XCTAssertEqual(wire.asked, 1)
+    }
+
+    /// Changed on another device while this one was offline, with a clock ahead: both changes stand, and it is newer.
+    func testAChangeMadeElsewhereMeanwhile() async throws {
+        let wire = Wire(), e = try fresh(wire)
+        defer { e.stop() }
+        _ = e.add([try mine(0, #"{"name":"Sam","about":"Old words","picture":"https://files.example.org/a.jpg"}"#)])
+        let d = Derive(events: e.snapshot(), me: me), ahead = Int.now + 500
+        wire.held = [try mine(0, #"{"name":"Sam","about":"Old words","picture":"https://files.example.org/b.jpg"}"#, at: ahead)]
+        _ = e.enqueue(Actions.saveProfile(current: d.myProfileJSON, name: "Sam", about: "New words"), over: JSON.encode(d.myProfileJSON))
+        e.setOnline(true)
+        let went = try await pushing(e, 10) { e.outboxItems().isEmpty }
+        XCTAssertTrue(went)
+        let got = try XCTUnwrap(wire.got.first), o = Rebase.object(got.content)
+        XCTAssertEqual(got.createdAt, ahead + 1)
+        XCTAssertEqual(o["about"] as? String, "New words")
+        XCTAssertEqual(o["picture"] as? String, "https://files.example.org/b.jpg")
+    }
+
+    /// My pins, encrypted to myself: two taps on a phone that held none, the pins of the other device stay.
+    func testMyPinsOfAnotherDeviceStay() async throws {
+        let wire = Wire(), e = try fresh(wire), signer = try LocalSigner(secret: secret)
+        defer { e.stop() }
+        let there = try await signer.nip44Encrypt(peer: me, plaintext: Pins.serialize(["garden", "kitchen"]))
+        wire.held = [try mine(30078, there, [["d", Pins.d]])]
+        func pin(_ was: [String], _ now: [String]) { _ = e.enqueueEncryptedToMe(Draft(.main, kind: 30078, content: Pins.serialize(now), tags: [["d", Pins.d]]), over: Pins.serialize(was)) }
+        pin([], ["bikes"])
+        pin(["bikes"], ["bikes", "library"])
+        XCTAssertEqual(e.outboxItems().count, 1, "the newer one replaces the one that waits")
+        e.setOnline(true)
+        let went = try await pushing(e, 10) { e.outboxItems().isEmpty }
+        XCTAssertTrue(went, "\(e.outboxItems().map(\.error))")
+        let plain = try await signer.nip44Decrypt(peer: me, payload: try XCTUnwrap(wire.got.first).content)
+        XCTAssertEqual(Pins.parse(plain), ["garden", "kitchen", "bikes", "library"])
+    }
+
+    func testMerge() {
+        func m(_ base: String, _ new: String, _ now: String) -> NSDictionary {
+            Rebase.merge(base: Rebase.object(base), new: Rebase.object(new), onto: Rebase.object(now)) as NSDictionary
+        }
+        func o(_ s: String) -> NSDictionary { Rebase.object(s) as NSDictionary }
+        // cleared by the person: cleared; empty where nothing was shown: no change
+        XCTAssertEqual(m(#"{"about":"x"}"#, #"{"about":""}"#, #"{"about":"x","b":1}"#), o(#"{"about":"","b":1}"#))
+        XCTAssertEqual(m("{}", #"{"about":""}"#, #"{"about":"x"}"#), o(#"{"about":"x"}"#))
+        // a field taken away
+        XCTAssertEqual(m(#"{"place":{"country":"BE"}}"#, "{}", #"{"place":{"country":"BE"},"b":1}"#), o(#"{"b":1}"#))
+        // lists: what was added and taken away
+        XCTAssertEqual(m(#"{"c":["a","b"]}"#, #"{"c":["b","x"]}"#, #"{"c":["a","b","z"]}"#), o(#"{"c":["b","z","x"]}"#))
+        XCTAssertEqual(m(#"{"c":["a","b"]}"#, #"{"c":["b","a"]}"#, #"{"c":["a","b","z"]}"#), o(#"{"c":["b","a","z"]}"#))
+        // decisions about outside people: one by one
+        XCTAssertEqual(m("{}", #"{"outside_people":{"p2":{"s":"blocked"}}}"#, #"{"outside_people":{"p1":{"s":"accepted"}}}"#),
+                       o(#"{"outside_people":{"p1":{"s":"accepted"},"p2":{"s":"blocked"}}}"#))
+        // the periods of a public channel are added to
+        XCTAssertEqual(m("{}", #"{"periods":[{"from":9}]}"#, #"{"periods":[{"from":1,"to":2}]}"#), o(#"{"periods":[{"from":1,"to":2},{"from":9}]}"#))
+        // not readable: taken for empty
+        XCTAssertEqual(m("", #"{"name":"Sam"}"#, "nonsense"), o(#"{"name":"Sam"}"#))
+    }
+
+    /// A channel's web settings this phone does not hold: choosing what may be posted leaves it public.
+    func testTheWebSettingsKeepWhatThisPhoneDidNotKnow() throws {
+        let key = String(repeating: "d", count: 64)
+        let group = NostrEvent(id: String(repeating: "1", count: 64), pubkey: key, createdAt: 10, kind: 39000, tags: [["d", "garden"], ["name", "Garden"], ["public"], ["open"]], content: "")
+        let d = Derive(events: [group], me: me)
+        let g = try XCTUnwrap(d.group("garden")), draft = try XCTUnwrap(Actions.setAccepts(g, takes: ["event"], derive: d))
+        let there = #"{"on":true,"visibility":"public","slug":"our-garden","periods":[{"from":1}]}"#
+        let out = Rebase.merge(base: Rebase.object(d.webBase(g, of: draft, fills: ["on", "visibility", "slug"])), new: Rebase.object(draft.content), onto: Rebase.object(there))
+        XCTAssertEqual(out["visibility"] as? String, "public")
+        XCTAssertEqual(out["slug"] as? String, "our-garden")
+        XCTAssertEqual(out["on"] as? Bool, true)
+        XCTAssertEqual(out["accepts"] as? [String], ["event"])
+        XCTAssertTrue(d.webAuthors(g).contains(key))
+    }
+}

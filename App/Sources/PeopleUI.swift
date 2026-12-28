@@ -481,8 +481,14 @@ struct EditProfileView: View {
     @State private var picture: Data?
     @State private var previewImage: UIImage?
     @State private var error: String?
-    @State private var loaded = false
+    /// What the form was filled with: what still reads so was not touched, and follows my profile as it arrives.
+    @State private var shown: Filled?
     @State private var placePicker = false
+
+    private struct Filled: Equatable {
+        var name = "", username = "", about = "", tags = [String](), share = Share.city
+        var place: Place?
+    }
 
     var body: some View {
         let d = model.derive
@@ -566,6 +572,7 @@ struct EditProfileView: View {
                 }
             }
             .onAppear(perform: load)
+            .onChange(of: model.version) { _, _ in load() }
         }
     }
 
@@ -575,17 +582,16 @@ struct EditProfileView: View {
     }
 
     func load() {
-        guard !loaded else { return }
-        loaded = true
-        let d = model.derive
-        name = model.realName(model.me)
-        about = d.aboutOf(model.me)
-        username = currentUsername
-        if let x = d.extras[model.me] {
-            tags = x.tags
-            share = x.share
-            place = x.place
-        }
+        let d = model.derive, was = shown ?? Filled()
+        var now = Filled(name: model.realName(model.me), username: currentUsername, about: d.aboutOf(model.me))
+        if let x = d.extras[model.me] { (now.tags, now.share, now.place) = (x.tags, x.share, x.place) }
+        guard now != shown else { return }
+        if name == was.name { name = now.name }
+        if username == was.username { username = now.username }
+        if about == was.about { about = now.about }
+        if tags == was.tags { tags = now.tags }
+        if share == was.share, place == was.place { (share, place) = (now.share, now.place) }
+        shown = now
     }
 
     func addTag() {
@@ -599,7 +605,10 @@ struct EditProfileView: View {
             if let e = await model.setUsername(username) { error = e; return }
         }
         if let e = await model.saveProfile(name: name, about: about, picture: picture) { error = e; return }
-        model.saveExtras(tags: tags, share: share, place: share == .none ? nil : place)
+        let was = shown ?? Filled()
+        if tags != was.tags || share != was.share || place != was.place {
+            model.saveExtras(tags: tags, share: share, place: share == .none ? nil : place)
+        }
         dismiss()
     }
 }
