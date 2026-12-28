@@ -321,6 +321,8 @@ extension AppModel {
             // the label already carries the # of a channel ("##Repair café" in run 46538832199)
             what = group?.type == .channel && !to.hasPrefix("#") ? "Message in #" : "Message in "
         }
+        // a change of my own things is no message to anybody
+        if d == nil, let name = item.flatMap(Rebase.name) { (what, to) = ("", name) }
         if mail, let a = d.map({ MailThreads.address($0.conv) }), !a.isEmpty, a != to { to += " (\(a))" }
         let first = mail ? convName(self, d!.conv) : (note ? "you" : to.components(separatedBy: " ").first ?? to)
 

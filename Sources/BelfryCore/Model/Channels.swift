@@ -358,14 +358,6 @@ public extension Actions {
 }
 
 public extension Derive {
-    /// What D (from `Actions.setVisibility`, `setAccepts`, `setPosts`) changed the web settings of G from:
-    /// the values it only fills in where there were none (FILLS) are no change.
-    func webBase(_ g: Group, of d: Draft, fills: [String]) -> String {
-        var was = webContent(g)
-        let new = JSON.parse(d.content) as? [String: Any] ?? [:]
-        for k in fills where was[k] == nil { was[k] = new[k] }
-        return JSON.encode(was)
-    }
     /// Whose web settings of G count (`webPage`).
     func webAuthors(_ g: Group) -> [String] { g.admins.union(metaAuthors[g.id].map { [$0] } ?? []).sorted() }
 }

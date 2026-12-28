@@ -307,7 +307,7 @@ public final class SyncEngine: @unchecked Sendable {
 
     @discardableResult
     /// BASE: D replaces something whole (`Rebase`): the JSON it was changed from; AUTHORS: whose copies count.
-    public func enqueue(_ d: Draft, attachments: [Attachment] = [], over base: String? = nil, by authors: [String]? = nil) -> String {
+    public func enqueue(_ d: Draft, attachments: [Attachment] = [], over base: String? = nil, by authors: [String]? = nil, fills: [String]? = nil) -> String {
         // guest mode: nothing is sent and the Join sheet opens (but a card topic's plain post)
         if d.target != .groups ? guestMode.refuse() : guestMode.refuse(kind: d.kind, tags: d.tags, fileTypes: attachments.map(\.mime)) { return "" }
         lock.lock(); let locked = lockedGroups; lock.unlock()
@@ -318,6 +318,7 @@ public final class SyncEngine: @unchecked Sendable {
                               createdAt: nextCreatedAt(), attachments: attachments)
         item.base = base
         item.baseAuthors = authors
+        item.baseFills = fills
         put(item, fresh: true)
         flushSoon()
         return item.localId
@@ -828,9 +829,9 @@ public final class SyncEngine: @unchecked Sendable {
         }
         if mode == .hold { throw BelfryError.relay(SyncEngine.encHold) }
         // something of mine that is replaced whole: what is there now, before anything is uploaded
-        let base = localOnly ? nil : item.base ?? (Rebase.needsBase(item) ? "{}" : nil)
+        let whole = !localOnly && (item.base != nil || Rebase.needsBase(item))
         var newest: (content: String, at: Int)?
-        if base != nil {
+        if whole {
             step(SendState.relayWait)
             newest = try await newestCopy(item, encrypted: mode == .enc)
         }
@@ -877,9 +878,10 @@ public final class SyncEngine: @unchecked Sendable {
             content = content.isEmpty ? url : content + "\n" + url
         }
         var at = item.createdAt
-        if let base, let newest {
-            content = JSON.encode(Rebase.merge(base: Rebase.object(base), new: Rebase.object(content), onto: Rebase.object(newest.content)))
-            at = max(at, newest.at + 1)
+        if whole {
+            content = Rebase.content(base: item.base, new: content, current: newest?.content, fills: item.baseFills ?? [])
+            guard let date = Rebase.date(change: at, current: newest?.at, now: .now) else { throw BelfryError.relay(SyncEngine.datedAhead) }
+            at = date
         }
         if item.encryptToMe == true {
             step(SendState.prepare)
@@ -911,6 +913,7 @@ public final class SyncEngine: @unchecked Sendable {
         return ev
     }
 
+    static let datedAhead = "what is there now carries a later date than the relay takes yet"
     static let mineUnread = "timeout: the relay did not say what is there now"
     /// The newest copy of what ITEM replaces whole; nil: there is none. The relay is asked, signed in, up to
     /// its end: "none" is an answer; no answer: the write waits and is tried again.

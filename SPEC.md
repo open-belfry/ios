@@ -3507,3 +3507,18 @@ A line holding only `---` (spaces around allowed; the first one; never inside a 
 - The channel's log keeps the line of a deleted thing without its words (text, subject, title, file names), and it opens nothing; the same for an edit of it and for the comments of a deleted to-do.
 - A 9005 in the log: "<by> deleted a message by <p>" (`k` 2100 "a to-do", 2103 "a comment", 7 "a reaction", 1010 "an edit", 30023 "a note"; `thread` "a thread"; `p` = the groups key "an e-mail", or "a message by <the belfry>" while the phone holds the event and it is none; `by` = `p` "deleted their message"; mine "your message"; no name known "somebody"). The author's own kind 5 reads the same, "took back a reaction" for a reaction; its kind is the 5's `k`, else that of the event while it is held, else "a message"; for something somebody else wrote it is no line. `by` counts only from the groups key; any other 9005 names its own signer. With `part`, or from the groups key without `by`: no line.
 - Tests: `GoneTests`.
+
+### 19.121 What is replaced whole is written on the newest copy (UI-74)
+
+Kind 0, 30078 `belfry:profile`, `belfry:pins`, `belfry:settings`, `belfry:channel-order` and a channel's `belfry:web:<id>`: each write replaces the whole event.
+
+- A change says what it was changed FROM (what the screen showed) and what it is now. It waits in the outbox like any write, with the clock, and "Not sent" with Try again when it is refused for good.
+- Right before it is signed, the newest copy is asked for at the relay it goes to: signed in, answered up to EOSE. "None" is an answer: it goes as it is. No answer: nothing is written, it is tried again. The authors asked for are those whose copies count: mine; the belfry's admins for the channel order; the channel's admins and the relay's key for its web settings. A newer copy held on the phone counts too. In a private group, where the relay can't tell the events apart, the held copy alone counts.
+- Only the fields that differ between FROM and now are put on that copy; every other field stays, known to the app or not. Empty now and absent in FROM is no change (an empty form over a profile that had not arrived). A value the app only filled in where it saw none (`share` "city"; `on`, `visibility`, `slug` of web settings) gives way to what is there. The same field changed on both sides: this change stands. FROM is written the way the save writes it, so a place nobody touched is no change.
+- Lists of names (tags, pins, pinned channels, order): what was added, taken away or moved is done on the list that is there; after a move the order is this change's, and an entry it did not know stands behind the one it stood behind. A place is one value. `outside_people`: person by person, the later `at` stands, what an entry holds beside is kept. `periods` that were not seen are added to.
+- Queued by an earlier version, without a FROM: what stands in it counts as changed, what is absent is no deletion.
+- Its date is the change's own, at least one second after the copy it replaces; more than 300 s ahead of now, which the relays refuse, it waits.
+- Several waiting changes go in the order they were made, each on the copy the one before left. A waiting change of pins or settings is replaced by the next one, which keeps the first one's FROM.
+- A form that is open fills in, as they arrive, the fields nobody touched.
+- `belfry:read` is merged already (19.27).
+- Code: `Rebase`, `SyncEngine.newestCopy`, `OutboxItem.base`. Shared cases: vectors/rebase.json (made here). Tests: `RebaseTests`.

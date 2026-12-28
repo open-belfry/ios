@@ -4,40 +4,79 @@ import Foundation
 /// CHANGED against what the screen showed, and only that is put on the newest copy the relay has, read
 /// right before it goes. Every other field stays, known to this app or not.
 public enum Rebase {
-    /// Lists of names: what was added and taken away is, not the list as a whole.
-    /// MAPS: objects whose entries are changed one by one.
-    static let maps: Set<String> = ["outside_people"]
-    /// What a form says when nothing was filled in: no change, where nothing was shown before.
-    static let blanks: [String: String] = ["share": "city"]
+    /// A form's own first value, not a choice: it gives way to what is there.
+    static let firstValues: [String: String] = ["share": "city"]
 
-    /// BASE → NEW, done on CURRENT.
-    public static func merge(base: [String: Any], new: [String: Any], onto current: [String: Any]) -> [String: Any] {
+    /// The content to write: BASE → NEW, done on CURRENT. CURRENT nil: there is none, NEW goes as it is. BASE nil
+    /// (queued by an earlier version): what stands in NEW counts as changed, what is absent is no deletion.
+    /// FILLS: fields the app only filled in where it saw none: they give way too.
+    public static func content(base: String?, new: String, current: String?, fills: [String] = []) -> String {
+        guard let current else { return new }
+        return JSON.encode(merge(base: object(base ?? "{}"), new: object(new), onto: object(current), fills: fills))
+    }
+
+    public static func merge(base: [String: Any], new: [String: Any], onto current: [String: Any], fills: [String] = []) -> [String: Any] {
         var out = current
         for k in Set(base.keys).union(new.keys) {
             let b = base[k], n = new[k]
             if same(b, n) { continue }
             guard let n else { out[k] = nil; continue }
-            if b == nil, blank(n) || (blanks[k] != nil && n as? String == blanks[k]) { continue }
-            if maps.contains(k), let nd = n as? [String: Any] {
-                out[k] = merge(base: b as? [String: Any] ?? [:], new: nd, onto: out[k] as? [String: Any] ?? [:])
+            // nothing was shown and nothing filled in: no change
+            if b == nil, blank(n) { if out[k] == nil { out[k] = n }; continue }
+            if b == nil, out[k] != nil, fills.contains(k) || (firstValues[k] != nil && n as? String == firstValues[k]) { continue }
+            if k == "outside_people", let people = n as? [String: Any] {
+                out[k] = decisions(base: b as? [String: Any] ?? [:], new: people, onto: out[k] as? [String: Any] ?? [:])
             } else if let nl = n as? [String], b == nil || b is [String] {
                 out[k] = list(base: b as? [String] ?? [], new: nl, onto: out[k] as? [String] ?? [])
             } else if b == nil, let nl = n as? [Any], let cl = out[k] as? [Any], !cl.isEmpty {
                 out[k] = cl + nl // entries added without seeing those that are there
             } else {
-                out[k] = n
+                out[k] = n // a value, a place included: its parts belong together
             }
         }
         return out
     }
 
+    /// Person by person; a later decision (`at`) stands. What an entry holds beside is kept.
+    static func decisions(base: [String: Any], new: [String: Any], onto current: [String: Any]) -> [String: Any] {
+        var out = current
+        for k in Set(base.keys).union(new.keys) where !same(base[k], new[k]) {
+            guard let n = new[k] as? [String: Any] else { out[k] = nil; continue }
+            let there = out[k] as? [String: Any] ?? [:]
+            if let theirs = there["at"] as? Int, let mine = n["at"] as? Int, theirs > mine { continue }
+            out[k] = merge(base: base[k] as? [String: Any] ?? [:], new: n, onto: there)
+        }
+        return out
+    }
+
+    /// The relays refuse what is dated further ahead than this.
+    public static let ahead = 300
+    /// The date of a change made at CHANGE that replaces a copy dated CURRENT (nil: none): later than that copy.
+    /// Nil: the relay would refuse that date now, it waits.
+    public static func date(change: Int, current: Int?, now: Int) -> Int? {
+        let at = max(change, current.map { $0 + 1 } ?? change)
+        return at > now + ahead ? nil : at
+    }
+
+    /// What was added, taken away and moved (BASE → NEW), done on CURRENT: what came there meanwhile stays, and
+    /// what was taken away there stays away.
     static func list(base: [String], new: [String], onto current: [String]) -> [String] {
         if current == base { return new }
-        // only the order changed: theirs, then what this device did not know
-        if Set(base) == Set(new) { return new.filter(current.contains) + current.filter { !new.contains($0) } }
-        let gone = Set(base).subtracting(new)
-        var out = current.filter { !gone.contains($0) }
-        for x in new where !base.contains(x) && !out.contains(x) { out.append(x) }
+        let was = Set(base), now = Set(new), there = Set(current)
+        // of the entries both lists had: was one moved?
+        let moved = base.filter(now.contains) != new.filter(was.contains)
+        var out: [String]
+        if moved {
+            out = new.filter { there.contains($0) || !was.contains($0) }
+            // what this device did not know: behind the entry it stands behind there
+            for (i, x) in current.enumerated() where !was.contains(x) && !out.contains(x) {
+                let before = current[..<i].last(where: out.contains)
+                out.insert(x, at: before.flatMap { out.firstIndex(of: $0) }.map { $0 + 1 } ?? 0)
+            }
+        } else {
+            out = current.filter { !was.contains($0) || now.contains($0) }
+            for x in new where !was.contains(x) && !out.contains(x) { out.append(x) }
+        }
         return out
     }
 
@@ -57,6 +96,20 @@ public enum Rebase {
         if let l = x as? [Any] { return l.isEmpty }
         if let o = x as? [String: Any] { return o.isEmpty }
         return x is NSNull
+    }
+
+    /// What a waiting change of this sort is called; nil: not one of these.
+    public static func name(_ i: OutboxItem) -> String? {
+        guard i.signed == nil, i.wrapTo == nil, i.http == nil else { return nil }
+        if i.kind == 0 { return "Your profile" }
+        guard i.kind == 30078, let d = i.tags.first(where: { $0.count > 1 && $0[0] == "d" })?[1] else { return nil }
+        switch d {
+        case Derive.profileD: return "Your tags and place"
+        case Pins.d: return "Your pins"
+        case MySettings.d: return "Your settings"
+        case Derive.orderD: return "The pinned channels"
+        default: return d.hasPrefix(Derive.webD) ? "A channel's settings" : nil
+        }
     }
 
     /// Queued by an earlier version, which kept no base: everything it says counts as changed.

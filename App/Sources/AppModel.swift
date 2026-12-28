@@ -1665,19 +1665,19 @@ final class AppModel: ObservableObject {
     /// Public or members only (SPEC 19.38): the channel's web settings, never retroactive.
     func setVisibility(_ id: String, public pub: Bool) {
         guard let g = group(id), let d = Actions.setVisibility(g, public: pub, derive: derive, now: .now) else { return }
-        engine?.enqueue(d, over: derive.webBase(g, of: d, fills: ["slug"]), by: derive.webAuthors(g))
+        engine?.enqueue(d, over: JSON.encode(derive.webContent(g)), by: derive.webAuthors(g), fills: ["slug"])
     }
 
     /// What can be posted in the channel: anything (nil), or one kind of post.
     /// The kinds of post a channel takes (its Settings' four switches).
     func setAccepts(_ id: String, _ takes: Set<String>) {
         guard let g = group(id), let d = Actions.setAccepts(g, takes: takes, derive: derive) else { return }
-        engine?.enqueue(d, over: derive.webBase(g, of: d, fills: ["on", "visibility", "slug"]), by: derive.webAuthors(g))
+        engine?.enqueue(d, over: JSON.encode(derive.webContent(g)), by: derive.webAuthors(g), fills: ["on", "visibility", "slug"])
     }
 
     func setPosts(_ id: String, _ posts: String?) {
         guard let g = group(id), let d = Actions.setPosts(g, posts: posts, derive: derive) else { return }
-        engine?.enqueue(d, over: derive.webBase(g, of: d, fills: ["on", "visibility", "slug"]), by: derive.webAuthors(g))
+        engine?.enqueue(d, over: JSON.encode(derive.webContent(g)), by: derive.webAuthors(g), fills: ["on", "visibility", "slug"])
     }
 
     /// Opening a channel tells it, at most every 6 hours.

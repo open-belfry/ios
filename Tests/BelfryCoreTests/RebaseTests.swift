@@ -119,7 +119,7 @@ final class RebaseTests: XCTestCase {
         let wire = Wire(), e = try fresh(wire)
         defer { e.stop() }
         _ = e.add([try mine(0, #"{"name":"Sam","about":"Old words","picture":"https://files.example.org/a.jpg"}"#)])
-        let d = Derive(events: e.snapshot(), me: me), ahead = Int.now + 500
+        let d = Derive(events: e.snapshot(), me: me), ahead = Int.now + 200
         wire.held = [try mine(0, #"{"name":"Sam","about":"Old words","picture":"https://files.example.org/b.jpg"}"#, at: ahead)]
         _ = e.enqueue(Actions.saveProfile(current: d.myProfileJSON, name: "Sam", about: "New words"), over: JSON.encode(d.myProfileJSON))
         e.setOnline(true)
@@ -148,26 +148,87 @@ final class RebaseTests: XCTestCase {
         XCTAssertEqual(Pins.parse(plain), ["garden", "kitchen", "bikes", "library"])
     }
 
-    func testMerge() {
-        func m(_ base: String, _ new: String, _ now: String) -> NSDictionary {
-            Rebase.merge(base: Rebase.object(base), new: Rebase.object(new), onto: Rebase.object(now)) as NSDictionary
+    /// Two changes wait: the second does not undo the first, whichever fields they touch.
+    func testTwoWaitingChangesBothStand() async throws {
+        let wire = Wire(), e = try fresh(wire)
+        defer { e.stop() }
+        wire.held = [try mine(0, #"{"name":"Sam","about":"Bees","lud16":"sam@pay.example.org"}"#)]
+        func save(_ name: String, _ about: String) {
+            let d = Derive(events: e.snapshot(), me: me)
+            _ = e.enqueue(Actions.saveProfile(current: d.myProfileJSON, name: name, about: about), over: JSON.encode(d.myProfileJSON))
         }
-        func o(_ s: String) -> NSDictionary { Rebase.object(s) as NSDictionary }
-        // cleared by the person: cleared; empty where nothing was shown: no change
-        XCTAssertEqual(m(#"{"about":"x"}"#, #"{"about":""}"#, #"{"about":"x","b":1}"#), o(#"{"about":"","b":1}"#))
-        XCTAssertEqual(m("{}", #"{"about":""}"#, #"{"about":"x"}"#), o(#"{"about":"x"}"#))
-        // a field taken away
-        XCTAssertEqual(m(#"{"place":{"country":"BE"}}"#, "{}", #"{"place":{"country":"BE"},"b":1}"#), o(#"{"b":1}"#))
-        // lists: what was added and taken away
-        XCTAssertEqual(m(#"{"c":["a","b"]}"#, #"{"c":["b","x"]}"#, #"{"c":["a","b","z"]}"#), o(#"{"c":["b","z","x"]}"#))
-        XCTAssertEqual(m(#"{"c":["a","b"]}"#, #"{"c":["b","a"]}"#, #"{"c":["a","b","z"]}"#), o(#"{"c":["b","a","z"]}"#))
-        // decisions about outside people: one by one
-        XCTAssertEqual(m("{}", #"{"outside_people":{"p2":{"s":"blocked"}}}"#, #"{"outside_people":{"p1":{"s":"accepted"}}}"#),
-                       o(#"{"outside_people":{"p1":{"s":"accepted"},"p2":{"s":"blocked"}}}"#))
-        // the periods of a public channel are added to
-        XCTAssertEqual(m("{}", #"{"periods":[{"from":9}]}"#, #"{"periods":[{"from":1,"to":2}]}"#), o(#"{"periods":[{"from":1,"to":2},{"from":9}]}"#))
-        // not readable: taken for empty
-        XCTAssertEqual(m("", #"{"name":"Sam"}"#, "nonsense"), o(#"{"name":"Sam"}"#))
+        save("Samira", "")            // the form was empty
+        save("Samira", "Honey, too")  // the form showed the first change
+        XCTAssertEqual(e.outboxItems().count, 2)
+        e.setOnline(true)
+        let went = try await pushing(e, 10) { e.outboxItems().isEmpty }
+        XCTAssertTrue(went, "\(e.outboxItems().map(\.error))")
+        XCTAssertEqual(wire.got.count, 2)
+        XCTAssertGreaterThan(wire.got[1].createdAt, wire.got[0].createdAt)
+        let o = Rebase.object(wire.got[1].content)
+        XCTAssertEqual(o["name"] as? String, "Samira")
+        XCTAssertEqual(o["about"] as? String, "Honey, too")
+        XCTAssertEqual(o["lud16"] as? String, "sam@pay.example.org")
+    }
+
+    /// Something this app does not know survives in every one of them.
+    func testWhatThisAppDoesNotKnowSurvives() async throws {
+        let wire = Wire(), e = try fresh(wire), signer = try LocalSigner(secret: secret)
+        defer { e.stop() }
+        func sealed(_ s: String) async throws -> String { try await signer.nip44Encrypt(peer: me, plaintext: s) }
+        wire.held = [
+            try mine(0, #"{"name":"Sam","new_thing":[1]}"#),
+            try mine(30078, #"{"tags":[],"new_thing":[1]}"#, [["d", Derive.profileD]]),
+            try mine(30078, #"{"order":["a","b"],"categories":[{"name":"Food","channels":["a"]}],"pinned":["b"],"new_thing":[1]}"#, [["d", Derive.orderD]]),
+            try mine(30078, try await sealed(#"{"v":1,"c":["a"],"new_thing":[1]}"#), [["d", Pins.d]]),
+            try mine(30078, try await sealed(#"{"v":1,"read_receipts":true,"outside_people":{"p1":{"s":"accepted","at":5}},"new_thing":[1]}"#), [["d", MySettings.d]]),
+        ]
+        _ = e.enqueue(Actions.saveProfile(current: [:], name: "Samira", about: ""), over: "{}")
+        _ = e.enqueue(Actions.saveExtras(tags: ["honey"], share: .city, place: nil), over: "{}")
+        _ = e.enqueue(Actions.pinForEveryone("a", previous: [:]), over: "{}", by: [me])
+        _ = e.enqueueEncryptedToMe(Draft(.main, kind: 30078, content: Pins.serialize(["b"]), tags: [["d", Pins.d]]), over: Pins.serialize([]))
+        _ = e.enqueueEncryptedToMe(Draft(.main, kind: 30078, content: MySettings(readReceipts: false).serialize(), tags: [["d", MySettings.d]]), over: MySettings().serialize())
+        XCTAssertEqual(Set(e.outboxItems().compactMap(Rebase.name)).count, 5, "each has a name while it waits")
+        e.setOnline(true)
+        let went = try await pushing(e, 20) { e.outboxItems().isEmpty }
+        XCTAssertTrue(went, "\(e.outboxItems().map(\.error))")
+        XCTAssertEqual(wire.got.count, 5)
+        for x in wire.got {
+            let d = x.tag("d"), hidden = d == Pins.d || d == MySettings.d
+            let o = Rebase.object(hidden ? try await signer.nip44Decrypt(peer: me, payload: x.content) : x.content)
+            XCTAssertNotNil(o["new_thing"], d ?? "profile")
+            switch d {
+            case Derive.orderD:
+                XCTAssertEqual(o["pinned"] as? [String], ["b", "a"])
+                XCTAssertEqual(o["order"] as? [String], ["a", "b"])
+                XCTAssertEqual((o["categories"] as? [Any])?.count, 1)
+            case Pins.d: XCTAssertEqual(o["c"] as? [String], ["a", "b"])
+            case MySettings.d:
+                XCTAssertEqual(o["read_receipts"] as? Bool, false)
+                XCTAssertNotNil((o["outside_people"] as? [String: Any])?["p1"])
+            default: break
+            }
+        }
+    }
+
+    /// vectors/rebase.json, shared with the web and Android.
+    func testSharedCases() throws {
+        let v = try vector("rebase")
+        func text(_ x: Any?) -> String? { (x as? [String: Any]).map { JSON.encode($0) } }
+        func check(_ got: String?, _ want: Any?, _ name: String) { XCTAssertEqual(Rebase.object(got ?? "") as NSDictionary, (want as? [String: Any] ?? [:]) as NSDictionary, name) }
+        let merges = v.list("merge"), chains = v.list("chain"), dates = v.list("date")
+        XCTAssertEqual([merges.count, chains.count, dates.count], [35, 4, 7])
+        for c in merges {
+            check(Rebase.content(base: text(c["base"]), new: text(c["new"]) ?? "", current: text(c["current"]), fills: c["fills"] as? [String] ?? []), c["expected"], c.str("name") ?? "")
+        }
+        for c in chains {
+            var now = text(c["current"])
+            for x in c.list("changes") { now = Rebase.content(base: text(x["base"]), new: text(x["new"]) ?? "", current: now) }
+            check(now, c["expected"], c.str("name") ?? "")
+        }
+        for c in dates {
+            XCTAssertEqual(Rebase.date(change: c.int("change") ?? 0, current: c.int("current"), now: c.int("now") ?? 0), c.int("expected"), c.str("name") ?? "")
+        }
     }
 
     /// A channel's web settings this phone does not hold: choosing what may be posted leaves it public.
@@ -177,7 +238,7 @@ final class RebaseTests: XCTestCase {
         let d = Derive(events: [group], me: me)
         let g = try XCTUnwrap(d.group("garden")), draft = try XCTUnwrap(Actions.setAccepts(g, takes: ["event"], derive: d))
         let there = #"{"on":true,"visibility":"public","slug":"our-garden","periods":[{"from":1}]}"#
-        let out = Rebase.merge(base: Rebase.object(d.webBase(g, of: draft, fills: ["on", "visibility", "slug"])), new: Rebase.object(draft.content), onto: Rebase.object(there))
+        let out = Rebase.object(Rebase.content(base: JSON.encode(d.webContent(g)), new: draft.content, current: there, fills: ["on", "visibility", "slug"]))
         XCTAssertEqual(out["visibility"] as? String, "public")
         XCTAssertEqual(out["slug"] as? String, "our-garden")
         XCTAssertEqual(out["on"] as? Bool, true)

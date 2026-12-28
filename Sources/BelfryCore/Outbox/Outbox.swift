@@ -151,6 +151,8 @@ public struct OutboxItem: Codable, Hashable, Sendable, Identifiable {
     public var base: String?
     /// Whose newest copy counts (nil: mine alone).
     public var baseAuthors: [String]?
+    /// Fields the app only filled in (`Rebase.content`).
+    public var baseFills: [String]?
 
     /// A receipt an earlier version wrapped the old way: nothing says whether it was for a guest's sake,
     /// so it can't be judged before it leaves and is dropped (SPEC 19.116). Never a sealed one (`lb`).

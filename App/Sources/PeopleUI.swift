@@ -228,6 +228,7 @@ struct ProfileView: View {
                 .frame(maxWidth: .infinity)
                 .listRowBackground(Color.clear)
             }
+            if me { WaitingChanges(profileOnly: true) }
             // SPEC 19.79 (board home/agent-prompt): my agent's Name and Prompt, right under the header
             if let owner, owner == model.me {
                 AgentOwnerSection(pubkey: pubkey, rename: { hideKeyboard(); renaming = true }, editPrompt: { hideKeyboard(); editingPrompt = true })
@@ -666,6 +667,34 @@ struct PlacePicker: View {
     }
 }
 
+/// My own changes that are not out yet (profile, pins, settings): the clock, or "Not sent" with Try again and
+/// Discard behind the mark (UI-74).
+struct WaitingChanges: View {
+    @EnvironmentObject var model: AppModel
+    var profileOnly = false
+
+    var body: some View {
+        let _ = model.version
+        let items = (model.engine?.outboxItems() ?? []).filter { i in
+            guard Rebase.name(i) != nil else { return false }
+            return !profileOnly || i.kind == 0 || i.tags.contains(["d", Derive.profileD])
+        }
+        if !items.isEmpty {
+            Section {
+                ForEach(items) { i in
+                    HStack {
+                        Text(Rebase.name(i) ?? "")
+                        Spacer()
+                        Text(i.status == .failed ? "Not sent" : "Waiting").foregroundStyle(.secondary)
+                        if i.status == .failed { FailedSendLine(id: i.localId, tries: i.tries) { model.discard(i.localId) } }
+                        else { SendLineView(id: i.localId, tries: i.tries, discard: { model.discard(i.localId) }) }
+                    }
+                }
+            }
+        }
+    }
+}
+
 /// Me: my card (edit), address, key, signed-in devices, the outbox, sign out.
 struct AccountSheet: View {
     @EnvironmentObject var model: AppModel
@@ -709,6 +738,7 @@ struct AccountSheet: View {
                     }
                     .buttonStyle(.plain)
                 }
+                WaitingChanges()
                 if model.unsavedGuest {
                     Section { SaveAccountCard() }
                 }
