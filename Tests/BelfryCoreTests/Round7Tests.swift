@@ -574,7 +574,7 @@ final class DmReactionsTests: XCTestCase {
         let v = try vector("dm-reactions")
         let target = try XCTUnwrap(v.dict("message").str("id"))
         let cases = v.list("read")
-        XCTAssertEqual(cases.count, 8)
+        XCTAssertEqual(cases.count, 11)
         for c in cases {
             var r = DmReactions()
             for o in c.list("rumors") {
