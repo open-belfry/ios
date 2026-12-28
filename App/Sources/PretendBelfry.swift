@@ -27,7 +27,7 @@ enum PretendBelfry {
     }
 
     /// Before anything of the app is read from the phone.
-    static func begin() {
+    @MainActor static func begin() {
         guard let mode else { return }
         URLProtocol.registerClass(PretendHTTP.self)
         guard mode != "ended" else { return }

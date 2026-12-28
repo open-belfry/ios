@@ -706,7 +706,12 @@ final class MenuShots: XCTestCase {
     func testABurstInTheApp() {
         let app = launch("burst")
         let said = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "Built on main:")).firstMatch
-        XCTAssertTrue(said.waitForExistence(timeout: 40), "the burst did not end")
+        // looked for only once it should be over: each look runs on the app's own main thread, and on a
+        // slow Mac looking all along kept the burst itself from ending (run 52092719193, 2 of 15)
+        sleep(12)
+        let ended = said.waitForExistence(timeout: 90)
+        if !ended { shot("75f-burst-not-ended") }
+        XCTAssertTrue(ended, "the burst did not end")
         XCTAssertEqual(said.label, "Built on main: 0")
         shot("75f-burst")
         print("feed: \(said.value as? String ?? "no trace")")
