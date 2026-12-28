@@ -109,6 +109,11 @@ public struct SendWhy: Hashable, Sendable {
             }
             return w
         }
+        // this phone holds it, the relay was not even asked
+        if pending, error == SyncEngine.encHold {
+            w.state = .waiting; w.step = waitWords(SendState.prepare); w.waits = "Waiting for this phone to encrypt it"
+            return w
+        }
         if pending, Outbox.waitsToBeListed(error) {
             w.state = .waiting; w.step = "The belfry to know you're a member"; w.waits = notListedYet
             return w
