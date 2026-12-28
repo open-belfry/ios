@@ -51,7 +51,7 @@ public struct SendWhy: Hashable, Sendable {
         switch state {
         case .unconfirmed: return "Your reply reached the belfry, but it didn't say that it sent the e-mail."
         case .waiting:
-            if let waits { return waits + "." }
+            if let waits { return waits.hasSuffix(".") ? waits : waits + "." }
             return "The relay hasn't answered yet." + (deadline.map { " If it doesn't by \($0), this reads \"Not sent\"." } ?? "")
         case .failed:
             let times = tries == 2 ? ", twice" : tries > 2 ? ", \(tries) times" : ""
@@ -83,7 +83,7 @@ public struct SendWhy: Hashable, Sendable {
     /// SPEC 19.114: the belfry's answer leaves this account out.
     public static let notKnownHere = "Waiting for the belfry to let you in again"
     /// SPEC 19.119: just let in, and the relay does not know it yet.
-    public static let notListedYet = "Waiting for the belfry to let you in"
+    public static let notListedYet = "The belfry doesn't know you're a member yet. Trying again by itself."
     /// MSG-82: an earlier version left it without a send job.
     public static let orphan = "Nothing on this phone was sending it"
     public static let clockNote = "This device's clock may be wrong"
@@ -110,7 +110,7 @@ public struct SendWhy: Hashable, Sendable {
             return w
         }
         if pending, Outbox.waitsToBeListed(error) {
-            w.state = .waiting; w.step = "The belfry to let you in"; w.waits = notListedYet
+            w.state = .waiting; w.step = "The belfry to know you're a member"; w.waits = notListedYet
             return w
         }
         if let e = error, !e.isEmpty {

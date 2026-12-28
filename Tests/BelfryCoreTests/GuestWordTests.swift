@@ -655,6 +655,64 @@ final class GuestWordTests: XCTestCase {
         XCTAssertFalse(wire.taken.contains(1059), "left unencrypted on an old answer")
     }
 
+    /// A receipt waits too, silently, and after the ten minutes it is dropped as before: never "Not sent".
+    func testAReceiptThatWaitedIsDroppedSilently() async throws {
+        let (e, _, _) = try sam(encryption: false)
+        defer { e.stop() }
+        let told = Told()
+        e.onFailed = { told.add($0.localId) }
+        let r = OutboxItem(target: .main, kind: Receipts.groupKind, content: "", tags: [Receipts.outerTag], createdAt: .now)
+        XCTAssertTrue(r.isReceipt)
+        e.put(r, fresh: true)
+        let wire = Wire()
+        wire.refuse = { kind, _ in kind == Receipts.groupKind ? GuestWordTests.notListed : nil }
+        e.makeRelay = { _ in wire.relay() }
+        e.setOnline(true)
+        let waits = try await until(10) { Outbox.waitsToBeListed(e.pending(r.localId)?.error) }
+        XCTAssertTrue(waits)
+        XCTAssertTrue(e.outboxItems().shown.isEmpty, "counted as something waiting")
+        var old = try XCTUnwrap(e.pending(r.localId))
+        old.queuedAt = Int.now - Outbox.notListedWait
+        e.put(old)
+        let gone = try await pushing(e, 15) { e.pending(r.localId) == nil }
+        XCTAssertTrue(gone)
+        XCTAssertEqual(told.ids, [], "said as not sent")
+        XCTAssertFalse(wire.taken.contains(Receipts.groupKind))
+    }
+    private final class Told: @unchecked Sendable {
+        private let lock = NSLock()
+        private var _ids = [String]()
+        var ids: [String] { lock.withLock { _ids } }
+        func add(_ id: String) { lock.withLock { _ids.append(id) } }
+    }
+
+    /// What an earlier build queued has no such time: it is read, its refusal is final, and it is kept.
+    func testWhatAnEarlierBuildQueuedIsReadAndKept() async throws {
+        let db = try Database.memory()
+        let (first, _, d1) = try sam(encryption: false, db: db)
+        first.setGuestSession(true, privateGroups: [])
+        try await d1.send("From the earlier build", in: "n:" + pk("lina"))
+        for var o in first.outboxItems() { o.queuedAt = nil; first.put(o) }
+        first.stop()
+        let stored = try XCTUnwrap(db.outbox().first)
+        XCTAssertFalse(String(decoding: try JSONEncoder().encode(stored), as: UTF8.self).contains("queuedAt"), "not as an earlier build wrote it")
+
+        let (e, _, d) = try sam(encryption: false, db: db)
+        defer { e.stop() }
+        XCTAssertEqual(e.outboxItems().filter { $0.wrapTo != nil && $0.queuedAt == nil }.count, 2, "lost or changed when read")
+        e.setGuestSession(true, privateGroups: [])
+        let b = Belfry([pk("sam"): "guest"]), wire = Wire()
+        d.guestWord = b.word()
+        wire.refuse = { kind, _ in kind == 1059 ? GuestWordTests.notListed : nil }
+        e.onFailed = { d.outboxFailed($0) }
+        e.makeRelay = { _ in wire.relay() }
+        e.setOnline(true)
+        let failed = try await until(10) { e.outboxItems().allSatisfy { $0.status == .failed } }
+        XCTAssertTrue(failed)
+        XCTAssertEqual(e.outboxItems().count, 2, "kept for Try again")
+        XCTAssertEqual(db.outbox().count, 2)
+    }
+
     func testOnlyTheCommunityRelaysWhitelistIsWaitedFor() {
         func says(_ why: String, _ target: Target = .main, age: Int? = 0) -> Outbox.ErrorClass {
             var o = OutboxItem(target: target, kind: 1059, content: "", tags: [], createdAt: 5)
@@ -681,6 +739,8 @@ final class GuestWordTests: XCTestCase {
         XCTAssertEqual(why(DirectMessages.notKnownHere).state, .waiting)
         XCTAssertEqual(why(Outbox.waitPrefix + GuestWordTests.notListed).waits, SendWhy.notListedYet)
         XCTAssertEqual(why(Outbox.waitPrefix + GuestWordTests.notListed).state, .waiting)
+        XCTAssertEqual(why(Outbox.waitPrefix + GuestWordTests.notListed).lead(), "The belfry doesn't know you're a member yet. Trying again by itself.")
+        XCTAssertEqual(why(DirectMessages.guestUnknown).lead(), "Waiting for the belfry to answer.")
         XCTAssertNil(why("timeout: x").waits)
     }
 
