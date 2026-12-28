@@ -48,7 +48,7 @@ final class PerformanceTests: XCTestCase {
         XCTAssertGreaterThan(log.count, 19_000)
         print("perf: \(log.count) events")
         // a fresh snapshot (after any change of the log) and the first channel opened on it
-        var d = Derive(events: log, me: me)
+        let d = Derive(events: log, me: me)
         let first = time("snapshot + groups + feedRows(channel-3)") {
             _ = d.groups()
             _ = d.feedRows("channel-3")
@@ -61,8 +61,12 @@ final class PerformanceTests: XCTestCase {
             _ = d.mentionsOfMe()
             for g in d.groups() { _ = d.unreadIn(g.id, .empty, now: Int.now) }
         }
-        d = Derive(events: log + [NostrEvent(id: String(repeating: "e", count: 64), pubkey: me, createdAt: Int.now, kind: 9, tags: [["h", "channel-3"]], content: "new")], me: me)
-        let after = time("a new message arrives: snapshot + feedRows(channel-3)") { _ = d.feedRows("channel-3") }
+        // three times, the quickest counts: a CI Mac that stalls for a moment is not the app being slow
+        // (2026-12-28: 2373 and 1940 ms where the same code took 346 before); slow code is slow three times
+        let after = (0..<3).map { i in
+            let d = Derive(events: log + [NostrEvent(id: String(repeating: "e", count: 63) + String(i), pubkey: me, createdAt: Int.now, kind: 9, tags: [["h", "channel-3"]], content: "new")], me: me)
+            return time("a new message arrives: snapshot + feedRows(channel-3)") { _ = d.feedRows("channel-3") }
+        }.min()!
         // budgets for a release build (CI runs it too); a debug build is about ten times slower
         #if DEBUG
         let k = 10.0
