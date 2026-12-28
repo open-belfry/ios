@@ -1621,7 +1621,8 @@ public final class SyncEngine: @unchecked Sendable {
         return try? await withTimeout(Typing.signerWait, "timeout: typing") { try await s.sign(t) }
     }
 
-    private func bufferIncoming(_ ev: NostrEvent) {
+    /// SAID: a 39000 the groups relay sent signed in: the connection it came on.
+    private func bufferIncoming(_ ev: NostrEvent, said: (Relay, Int)? = nil) {
         // MSG-105: an event to me made in the last 10 minutes: its arrival timed (not catch-up's old ones)
         let now = Date()
         if SyncEngine.timedKinds.contains(ev.kind), ev.hasTag("p", me), Double(ev.createdAt) > now.timeIntervalSince1970 - 600 {
@@ -1635,6 +1636,7 @@ public final class SyncEngine: @unchecked Sendable {
         }
         lock.lock()
         incoming.append(ev)
+        if let said { incomingSaid.append((ev, said.0, said.1)) }
         let full = incoming.count >= 100
         let schedule = !full && !incomingScheduled
         if schedule { incomingScheduled = true }
@@ -1650,11 +1652,27 @@ public final class SyncEngine: @unchecked Sendable {
 
     func flushIncoming() {
         lock.lock()
-        let batch = incoming
-        incoming = []
+        let batch = incoming, said = incomingSaid
+        incoming = []; incomingSaid = []
         incomingScheduled = false
         lock.unlock()
         if !batch.isEmpty { add(batch) }
+        if !said.isEmpty { groupsSaid(said) }
+    }
+
+    /// The live subscription brings every group's 39000 at the start of a connection: those by the relay's
+    /// own key count as read there, like the answer to a question (`readGroup`). They are in the log by now.
+    private var incomingSaid = [(NostrEvent, Relay, Int)]()
+    private func groupsSaid(_ list: [(NostrEvent, Relay, Int)]) {
+        guard expectsEncryption else { return }
+        Task { [weak self] in
+            guard let self, let key = await self.groupsRelayKey() else { return }
+            for (e, r, number) in list {
+                // the copy held here: its signature was checked when it was taken in
+                guard let held = self.lock.withLock({ self.events[e.id] }), held.kind == 39000, held.pubkey == key, let h = held.tag("d") else { continue }
+                _ = r.noteRead([h], on: number)
+            }
+        }
     }
 
     /// A relay's events, its ends of stored events and its subscriptions after AUTH (every
@@ -1672,6 +1690,12 @@ public final class SyncEngine: @unchecked Sendable {
                 return
             }
             self.bufferIncoming(ev)
+        }
+        if t == .groups {
+            r.onGroup = { [weak self, weak r] ev, number in
+                guard let self, let r else { return }
+                self.bufferIncoming(ev, said: (r, number))
+            }
         }
         r.onEOSE = { [weak self, weak r] sub in
             guard let self, let r else { return }

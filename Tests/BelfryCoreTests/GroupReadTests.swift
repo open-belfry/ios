@@ -17,6 +17,9 @@ final class GroupReadTests: XCTestCase {
         var silent: Bool { get { lock.withLock { _silent } } set { lock.withLock { _silent = newValue } } }
         /// "AUTH", "read", "EVENT <kind>", in the order they came.
         var frames: [String] { lock.withLock { _frames } }
+        enum Live { case nothing, beforeSignIn, always }
+        /// What the live subscriptions say of the groups.
+        var live = Live.nothing
         /// The first question is answered, then the socket is lost.
         private var _cut = false
         var cut: Bool { get { lock.withLock { _cut } } set { lock.withLock { _cut = newValue } } }
@@ -51,6 +54,9 @@ final class GroupReadTests: XCTestCase {
                         let ids = f["#d"] as? [String] ?? []
                         self.lock.withLock { self._most = max(self._most, ids.count) }
                         out = self.meta.filter { ids.contains($0.tag("d") ?? "") }.map { "[\"EVENT\",\"\(sub)\",\($0.json)]" }
+                    }
+                    if !sub.hasPrefix("q"), self.live == .always || (self.live == .beforeSignIn && !self.frames.contains("AUTH")) {
+                        out = self.meta.map { "[\"EVENT\",\"\(sub)\",\($0.json)]" }
                     }
                     out.append("[\"EOSE\",\"\(sub)\"]")
                     if sub.hasPrefix("q"), (a.last as? [String: Any])?["kinds"] as? [Int] == [39000], self.cut {
@@ -455,6 +461,44 @@ final class GroupReadTests: XCTestCase {
         _ = e.add([try meta(g, 2000, isPrivate: true)])
         await e.publishTyping(try typing(g), to: .groups)
         XCTAssertEqual(wire.frames.filter { $0 == "EVENT \(Typing.kind)" }.count, 1)
+    }
+
+    /// The live subscription says how the groups are at the start of every connection: typing goes at once, and
+    /// the first message needs no question of its own. Not what came before the sign-in, nor by another key.
+    func testWhatTheLiveSubscriptionSaysCounts() async throws {
+        func typing(_ h: String) throws -> NostrEvent { try Enc.signWith(sk("sam"), kind: Typing.kind, createdAt: .now, tags: Typing.tags(group: h, root: nil, stop: false), content: "") }
+        func start(_ live: Wire.Live, _ meta: [NostrEvent]) async throws -> (SyncEngine, Wire) {
+            let e = try sam(guest: false), wire = Wire()
+            wire.live = live
+            wire.meta = meta
+            e.makeRelay = { _ in wire.relay() }
+            e.setOnline(true)
+            await e.connect(.groups)
+            try await Task.sleep(nanoseconds: 1_000_000_000)
+            return (e, wire)
+        }
+        let typed = "EVENT \(Typing.kind)", open = try meta(g, 1000, isPrivate: false)
+        let (e, wire) = try await start(.always, [open])
+        defer { e.stop() }
+        await e.publishTyping(try typing(g), to: .groups)
+        XCTAssertEqual(wire.frames.filter { $0 == typed }.count, 1)
+        post(e, "hello", in: g)
+        let went = try await pushing(e, 10) { e.outboxItems().isEmpty }
+        XCTAssertTrue(went)
+        XCTAssertEqual(wire.reads, 0, "asked although it was said")
+
+        let other = try Enc.signWith(sk("someone"), kind: 39000, createdAt: 3000, tags: [["d", g], ["name", "Garden"], ["public"], ["open"]], content: "")
+        let cases: [(Wire.Live, [NostrEvent], String)] = [
+            (.always, [try meta(g, 2000, isPrivate: true)], "it is private"),
+            (.beforeSignIn, [open], "said before the sign-in"),
+            (.always, [other], "by another key"),
+        ]
+        for (live, meta, why) in cases {
+            let (e, wire) = try await start(live, meta)
+            defer { e.stop() }
+            await e.publishTyping(try typing(g), to: .groups)
+            XCTAssertFalse(wire.frames.contains(typed), why)
+        }
     }
 
     /// belfry.json was never read: a group that says it is private waits, any other goes.

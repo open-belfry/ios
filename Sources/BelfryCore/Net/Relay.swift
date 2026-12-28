@@ -22,6 +22,9 @@ public final class Relay: NSObject, @unchecked Sendable, URLSessionWebSocketDele
     /// The signer for NIP-42 (nil: no AUTH).
     public var authSigner: Signer?
     public var onEvent: ((String, NostrEvent) -> Void)?
+    /// In place of `onEvent`: a group's 39000 that answers a live subscription asked signed in, and the
+    /// connection it came on.
+    var onGroup: ((NostrEvent, Int) -> Void)?
     public var onEOSE: ((String) -> Void)?
     public var onClosed: ((String, String) -> Void)?
     public var onState: ((State) -> Void)?
@@ -79,9 +82,9 @@ public final class Relay: NSObject, @unchecked Sendable, URLSessionWebSocketDele
         cfg.timeoutIntervalForRequest = 86400
         let s = URLSession(configuration: cfg, delegate: self, delegateQueue: nil)
         let t = s.webSocketTask(with: u)
-        lock.lock(); session = s; task = t; opened = false; authEventId = nil; challengedFlag = false; waitsForChallenge = false; signIns = 0; connection += 1; read39000 = []; lastHeard = Date(); lock.unlock()
+        lock.lock(); session = s; task = t; opened = false; authEventId = nil; challengedFlag = false; waitsForChallenge = false; signIns = 0; connection += 1; let number = connection; read39000 = []; lastHeard = Date(); lock.unlock()
         t.resume()
-        receive(t)
+        receive(t, number)
         let key = UUID().uuidString
         do {
             try await withCheckedThrowingContinuation { (c: CheckedContinuation<Void, Error>) in
@@ -248,7 +251,7 @@ public final class Relay: NSObject, @unchecked Sendable, URLSessionWebSocketDele
     }
 
     /// Tests: a frame as if it came from the relay.
-    func receiveForTest(_ text: String) { handle(text) }
+    func receiveForTest(_ text: String) { handle(text, on: connectionNumber) }
 
     // ---- is it alive ---------------------------------------------------------------------------
 
@@ -367,7 +370,8 @@ public final class Relay: NSObject, @unchecked Sendable, URLSessionWebSocketDele
 
     // ---- receiving ----------------------------------------------------------------------------
 
-    private func receive(_ t: URLSessionWebSocketTask) {
+    /// NUMBER: the connection T is.
+    private func receive(_ t: URLSessionWebSocketTask, _ number: Int) {
         t.receive { [weak self] result in
             guard let self else { return }
             switch result {
@@ -376,24 +380,27 @@ public final class Relay: NSObject, @unchecked Sendable, URLSessionWebSocketDele
             case .success(let msg):
                 self.heard()
                 switch msg {
-                case .string(let s): self.handle(s)
-                case .data(let d): self.handle(String(decoding: d, as: UTF8.self))
+                case .string(let s): self.handle(s, on: number)
+                case .data(let d): self.handle(String(decoding: d, as: UTF8.self), on: number)
                 @unknown default: break
                 }
                 self.lock.lock(); let same = self.task === t; self.lock.unlock()
-                if same { self.receive(t) }
+                if same { self.receive(t, number) }
             }
         }
     }
 
-    private func handle(_ text: String) {
+    private func handle(_ text: String, on number: Int) {
         guard let arr = JSON.parse(text) as? [Any], let type = arr.first as? String else { return }
         switch type {
         case "EVENT":
             guard arr.count >= 3, let sub = arr[1] as? String, let obj = arr[2] as? [String: Any],
                   let ev = NostrEvent.from(object: obj) else { return }
             lock.lock(); let q = queries[sub]; lock.unlock()
-            if let q { q.add(ev) } else { onEvent?(owner(sub).id, ev) }
+            if let q { q.add(ev); return }
+            let o = owner(sub)
+            // the relay's word about a group, to a question asked signed in on this connection
+            if ev.kind == 39000, o.current, authed, let onGroup { onGroup(ev, number) } else { onEvent?(o.id, ev) }
         case "EOSE":
             guard arr.count >= 2, let sub = arr[1] as? String else { return }
             lock.lock(); let q = queries[sub]; lock.unlock()
