@@ -1656,7 +1656,13 @@ final class MenuShots: XCTestCase {
                 shot("151c-not-signed-out-\(start)")
                 return XCTFail("start \(start): no signed-out screen")
             }
-            XCTAssertEqual(app.staticTexts["closed-unsent"].firstMatch.label, "1 message hasn't been sent yet.", "start \(start)")
+            let unsent = app.staticTexts["closed-unsent"].firstMatch
+            if unsent.waitForExistence(timeout: 5) {
+                XCTAssertEqual(unsent.label, "1 message hasn't been sent yet.", "start \(start)")
+            } else {
+                shot("151c-nothing-unsent-\(start)")
+                XCTFail("start \(start): it does not say what waits")
+            }
             XCTAssertFalse(app.tabBars.firstMatch.exists, "the account still shows")
             if start == 1 { shot("151c-signed-out-by-belfry"); app.terminate() }
         }

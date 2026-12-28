@@ -41,7 +41,9 @@ enum PretendBelfry {
 
     /// The account's own key on this phone, in place of the belfry's signer.
     static func signer(_ s: StoredSession) -> Signer? {
-        mode != nil && s.domain == domain ? try? LocalSigner(secret: secret("me")) : nil
+        guard mode != nil, s.domain == domain else { return nil }
+        if mode == "ended" { return EndedSigner(pubkey: key("me")) }
+        return try? LocalSigner(secret: secret("me"))
     }
 
     static func wire(_ e: SyncEngine) {
@@ -104,6 +106,16 @@ enum PretendBelfry {
 }
 
 #if targetEnvironment(simulator)
+/// The belfry's signer once the session was ended: it signs nothing more for it, a relay's sign-in neither.
+final class EndedSigner: Signer, @unchecked Sendable {
+    let pubkey: String
+    init(pubkey: String) { self.pubkey = pubkey }
+    private let no = BelfryError.relay("error: this session was ended")
+    func sign(_ t: EventTemplate) async throws -> NostrEvent { throw no }
+    func nip44Encrypt(peer: String, plaintext: String) async throws -> String { throw no }
+    func nip44Decrypt(peer: String, payload: String) async throws -> String { throw no }
+}
+
 /// The belfry's HTTP answers. Whatever it does not know is a 404.
 final class PretendHTTP: URLProtocol, @unchecked Sendable {
     private static let lock = NSLock()
@@ -170,7 +182,7 @@ final class PretendRelay: @unchecked Sendable {
     /// Takes nothing: what is written stays on the phone.
     var silent: Bool { get { lock.withLock { _silent } } set { lock.withLock { _silent = newValue } } }
 
-    private final class Line { let push: (String) -> Void; var subs = [String: [[String: Any]]](); init(_ p: @escaping (String) -> Void) { push = p } }
+    private final class Line { let push: (String) -> Void; var signedIn = false; var subs = [String: [[String: Any]]](); init(_ p: @escaping (String) -> Void) { push = p } }
 
     /// How many events of KIND the app sent.
     func count(_ kind: Int) -> Int { lock.withLock { got[kind] ?? 0 } }
@@ -238,8 +250,10 @@ final class PretendRelay: @unchecked Sendable {
         switch what {
         case "AUTH", "EVENT":
             guard let o = a.last as? [String: Any], let e = NostrEvent.from(object: o) else { return }
+            if what == "AUTH" { lock.withLock { line.signedIn = true } }
             if what == "EVENT" {
                 if silent { return }
+                guard lock.withLock({ line.signedIn }) else { return line.push("[\"OK\",\"\(e.id)\",false,\"auth-required: sign in first\"]") }
                 let asked = PretendHTTP.askedAboutMe
                 lock.withLock {
                     if e.kind == 1059, got[1059] == nil { _askedAtFirstCopy = asked }
