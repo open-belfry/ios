@@ -213,10 +213,15 @@ public final class EncEngine: @unchecked Sendable {
     /// format unknown on a device that saw it, private or unknown groups wait. §16.9's kinds go plain.
     /// For a send: reads the log as it is now.
     public func groupMode(_ t: EventTemplate) -> SyncEngine.GroupMode { freshen(); return lastMode(t) }
+    /// Groups whose keys have rules of their own (an application's thread, a hosts' group:
+    /// event-applications.md §5, §6) and events' chats: no ordinary group key is ever made or used for
+    /// writing there, whatever their tags say. What would need one waits.
+    static func noOrdinaryKey(_ h: String) -> Bool { AppGroups.isAppGroup(h) || Group.typeOf(h) == .event }
     private func lastMode(_ t: EventTemplate) -> SyncEngine.GroupMode {
         guard let h = t.tags.first(where: { $0.count > 1 && $0[0] == "h" })?[1], !h.isEmpty else { return .plain }
         if t.kind == Enc.key || t.kind == Enc.msg || clearInGroup(kind: t.kind, pubkey: me, tags: t.tags) { return .plain }
         let (here, priv, known) = lock.withLock { (convs["g:" + h] != nil, world.privateIds.contains(h), world.known.contains(h)) }
+        if here || (priv && formatNow == 3), EncEngine.noOrdinaryKey(h) { return .hold }
         if here { return .enc }
         if formatNow == 3 { return priv ? .enc : known ? .plain : .hold }
         if formatNow == nil && seenEncrypted { return priv || !known ? .hold : .plain }
@@ -827,7 +832,7 @@ public final class EncEngine: @unchecked Sendable {
     /// would use now, matching current members' current device lists; no 39002 read, no new key.
     public func typingForGroup(_ h: String, rumor: NostrEvent) -> EventTemplate? {
         guard rumor.kind == Typing.kind, groupEncrypts(h), listedHere() == .yes else { return nil }
-        if AppGroups.isAppGroup(h) { return nil }
+        if EncEngine.noOrdinaryKey(h) { return nil }
         guard let members = membersForSend(h), members.contains(me) else { return nil }
         var devs = [String]()
         for a in members.sorted() {
@@ -1031,6 +1036,8 @@ public final class EncEngine: @unchecked Sendable {
     public func wrapForGroup(_ t: EventTemplate) async throws -> (before: [EventTemplate], event: EventTemplate)? {
         guard let h = t.tags.first(where: { $0.count > 1 && $0[0] == "h" })?[1], groupEncrypts(h),
               !clearInGroup(kind: t.kind, pubkey: me, tags: t.tags), t.kind != Enc.key, t.kind != Enc.msg else { return nil }
+        // the one place a group key is made: before anything else
+        if EncEngine.noOrdinaryKey(h) { throw BelfryError.relay(SyncEngine.encHold) }
         guard let got = await engine.queryAuthed(.groups, [["kinds": [39002], "#d": [h]]], timeout: 5) else { throw Held.cantCheckGroup }
         _ = engine.add(got)
         // the members from the 39002 just read, signed by the groups relay's own key (its NIP-11

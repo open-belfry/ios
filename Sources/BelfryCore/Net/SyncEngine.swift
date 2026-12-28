@@ -361,6 +361,8 @@ public final class SyncEngine: @unchecked Sendable {
     @discardableResult
     public func publishNow(_ d: Draft) async throws -> NostrEvent {
         try guestMode.check()
+        // as in the outbox: nothing is written in an application's thread or a hosts' group
+        if AppGroups.refuses(tags: d.tags) { throw BelfryError.relay(AppGroups.notSent) }
         let template = EventTemplate(kind: d.kind, content: d.content, tags: d.tags + [SyncEngine.clientTag], createdAt: nextCreatedAt())
         // format 3 (§24a): a press in a private group is encrypted into the group like any group
         // event, or refused while encryption can't tell; never clear

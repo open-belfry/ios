@@ -153,6 +153,45 @@ final class GroupReadTests: XCTestCase {
         XCTAssertEqual(world.members[g], [e.me, pk("lina")])
     }
 
+    /// An application's thread, a hosts' group and an event's chat, all private: nothing leaves, and no
+    /// ordinary group key is made, not by the outbox, a button, typing, a receipt or a seen mark.
+    func testGroupsWithRulesOfTheirOwnGetNoOrdinaryKey() async throws {
+        for (h, own) in [("pod-hosts-demo-4b7a", true), ("pod-apply-demo-7c2e", true), ("ev-gwday1", false)] {
+            let e = try sam(guest: false), wire = Wire()
+            defer { e.stop() }
+            let turned = try meta(h, 2000, isPrivate: true)
+            wire.meta = [turned, try meta(square, 1000, isPrivate: false)]
+            _ = e.add([turned, try Enc.signWith(sk("relay"), kind: 39002, createdAt: 2000, tags: [["d", h], ["p", e.me], ["p", pk("lina")]], content: "")])
+            let enc = EncEngine(engine: e, deviceSecret: sk("sam-phone"))
+            enc.assumeRead = true
+            enc.formatRead(3, at: Date())
+            enc.setWorld(from: Derive(events: e.snapshot(), context: WorldContext(me: e.me, groupsKey: pk("relay"))), data: e.dataVersion, answered: [])
+            e.groupMode = { enc.groupMode($0) }
+            e.groupWrap = { try await enc.wrapForGroup($0) }
+            XCTAssertTrue(enc.isPrivateForSend(h), "the control: it is private")
+            let words = EventTemplate(kind: 9, content: "between us", tags: [["h", h]], createdAt: .now)
+            XCTAssertEqual(e.writeMode(words), .hold, h)
+            do { _ = try await enc.wrapForGroup(words); XCTFail("a key was made for \(h)") } catch {}
+            XCTAssertNil(enc.typingForGroup(h, rumor: NostrEvent(pubkey: e.me, createdAt: .now, kind: Typing.kind, tags: [["h", h]], content: "")))
+
+            post(e, "between us", in: h)
+            _ = e.enqueue(Draft(kind: Receipts.privateKind, tags: [["h", h]]))
+            if own { _ = e.enqueue(Actions.seen(h)); XCTAssertTrue(e.outboxItems().isEmpty, "queued in \(h)") }
+            post(e, "hello square", in: square)
+            e.makeRelay = { _ in wire.relay() }
+            e.setOnline(true)
+            let went = try await pushing(e, 10) { wire.heard("hello square") }
+            XCTAssertTrue(went)
+            do { _ = try await e.publishNow(Draft(kind: 7, content: "pressed", tags: [["h", h]])); XCTFail("a button's press left in \(h)") } catch {}
+            await e.flush()
+            XCTAssertEqual(wire.frames.filter { $0.hasPrefix("EVENT") }, ["EVENT 9"], h)
+            XCTAssertFalse(wire.heard("between us"))
+            XCTAssertFalse(wire.heard("pressed"))
+            XCTAssertEqual(enc.keyCount, 0, h)
+            XCTAssertEqual(e.outboxItems().count, own ? 0 : 2, "what a person wrote in an event's chat waits")
+        }
+    }
+
     /// Signed in, then one question for all groups that wait, then the messages; asked again on a new connection only.
     func testOneQuestionPerConnection() async throws {
         let e = try sam(guest: false), wire = Wire()
