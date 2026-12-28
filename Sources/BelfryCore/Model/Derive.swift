@@ -1920,6 +1920,7 @@ public final class Derive {
                 t.movedFrom = TodoMove.movedFrom(e.tags)
                 tasks[e.id] = t
             } else if e.kind != 2102 {
+                if e.kind == 2103, deleted().contains(e.id) { continue }
                 guard let tid = e.tag("e"), var t = tasks[tid] else { continue }
                 // CH-109 (vectors/todo-move.json): once moved, nothing dated after the move counts
                 // here (the same second does); the earliest valid moved wins (events come in date order)

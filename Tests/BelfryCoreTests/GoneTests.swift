@@ -51,6 +51,30 @@ final class GoneTests: XCTestCase {
         XCTAssertNil(derive([m, ev(ana, 5, 200, [["h", "garden"], ["e", m.id]])]).mediaSource(url))
     }
 
+    func testATodoAndItsComments() {
+        let list = Derive.listIdFor("garden")
+        let todo = ev(ana, 2100, 100, [["h", "garden"], ["t", list]], "Water the beds")
+        let kept = ev(ana, 2103, 110, [["h", "garden"], ["t", list], ["e", todo.id]], "Twice a week")
+        let gone = ev(sam, 2103, 120, [["h", "garden"], ["t", list], ["e", todo.id]], "Never mind")
+        let done = ev(sam, 2101, 130, [["h", "garden"], ["t", list], ["e", todo.id], ["action", "done"]])
+        let all = [ev(key, 39000, 50, [["d", "garden"], ["name", "Garden"], ["public"], ["open"]]), todo, kept, gone, done]
+        func comments(_ e: [NostrEvent]) -> [[String]] {
+            let d = derive(e)
+            let lines = d.todoLines("garden", todo.id).compactMap { l -> String? in if case .comment(let t) = l.what { return t }; return nil }
+            return [d.tasks("garden").first?.comments.map(\.text) ?? [], lines]
+        }
+        let both = ["Twice a week", "Never mind"], one = ["Twice a week"]
+        func off(_ by: String, _ e: NostrEvent, _ kind: Int = 5) -> NostrEvent { ev(by, kind, 200, [["h", "garden"], ["e", e.id]]) }
+        XCTAssertEqual(comments(all), [both, both])
+        XCTAssertEqual(comments(all + [off(ana, gone)]), [both, both], "another person's kind 5")
+        XCTAssertEqual(comments(all + [off(sam, gone)]), [one, one])
+        XCTAssertEqual(comments(all + [off(key, gone, 9005)]), [one, one])
+        // a deleted to-do is in nobody's activity, neither made nor completed
+        XCTAssertEqual(derive(all).personActivity(of: sam).count, 1)
+        XCTAssertEqual(derive(all + [off(key, todo, 9005)]).personActivity(of: sam).count, 0)
+        XCTAssertEqual(derive(all + [off(key, todo, 9005)]).personActivity(of: ana).count, 0)
+    }
+
     func testADropBoxIsEndedOnlyByItsOwnAuthor() {
         let token = "token-of-ana"
         let later = Int.now + 86400

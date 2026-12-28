@@ -67,7 +67,7 @@ extension Derive {
             if authorOf(e) == pk, !gone.contains(e.id), !skip.contains(e.id) { add(e, .createdTodo(title: e.content.sliceUnits(140))) }
         }
         for e in ofKind(2101) where authorOf(e) == pk && e.tag("action") == "done" {
-            guard let t = e.tag("e"), !skip.contains(t), let title = titles[t] else { continue }
+            guard let t = e.tag("e"), !gone.contains(t), !skip.contains(t), let title = titles[t] else { continue }
             add(e, .completedTodo(title: title.sliceUnits(140)), target: t)
         }
         // groups started

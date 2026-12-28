@@ -243,6 +243,7 @@ public extension Derive {
         var onIt = [String: Int]()
         for e in inGroupSorted(groupId) where (e.kind == 2101 || e.kind == 2103) && e.tag("e") == taskId && e.tag("t") == listId {
             if e.kind == 2103 {
+                if deleted().contains(e.id) { continue }
                 let c = Derive.parseMedia(e)
                 out.append(TodoEntry(id: e.id, author: e.pubkey, at: e.createdAt, what: .comment(c.text.sliceUnits(2000)), media: c.media))
                 continue
