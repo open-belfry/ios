@@ -3519,6 +3519,7 @@ Kind 0, 30078 `belfry:profile`, `belfry:pins`, `belfry:settings`, `belfry:channe
 - Queued by an earlier version, without a FROM: what stands in it counts as changed, what is absent is no deletion.
 - Its date is the change's own, at least one second after the copy it replaces; more than 300 s ahead of now, which the relays refuse, it waits.
 - Several waiting changes go in the order they were made, each on the copy the one before left. A waiting change of pins or settings is replaced by the next one, which keeps the first one's FROM.
+- When a change goes out, its fields are taken out of every older change of the same event that still waits or was refused, so that Try again brings back only what nothing newer replaced (of a list: an entry the newer one still holds stays added; of `outside_people`: the other people). One with nothing left is dropped without a word.
 - A form that is open fills in, as they arrive, the fields nobody touched.
 - `belfry:read` is merged already (19.27).
 - Code: `Rebase`, `SyncEngine.newestCopy`, `OutboxItem.base`. Shared cases: vectors/rebase.json (made here). Tests: `RebaseTests`.

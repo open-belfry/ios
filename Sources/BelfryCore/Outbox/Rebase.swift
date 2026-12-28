@@ -37,6 +37,40 @@ public enum Rebase {
         return out
     }
 
+    /// The fields a change (BASE → NEW) is about: the same rule as `merge`.
+    static func changed(base: [String: Any], new: [String: Any], fills: [String] = []) -> Set<String> {
+        Set(base.keys).union(new.keys).filter { k in
+            let b = base[k], n = new[k]
+            if same(b, n) { return false }
+            guard b == nil, let n else { return true }
+            return !blank(n) && !fills.contains(k) && !(firstValues[k] != nil && n as? String == firstValues[k])
+        }
+    }
+
+    /// A newer change (NEWERBASE → NEWER) went out: what is left of an OLDER one that still waits or was refused,
+    /// as its new content; nil: nothing. A field the newer one is about is taken out of it. Of a list, what the
+    /// newer one still holds stays added and what it does not hold stays taken away; of `outside_people`, the others.
+    static func left(olderBase: [String: Any], older: [String: Any], newerBase: [String: Any], newer: [String: Any], fills: [String] = []) -> [String: Any]? {
+        var out = older
+        for k in changed(base: newerBase, new: newer, fills: fills) {
+            let b = olderBase[k]
+            if k == "outside_people", let people = older[k] as? [String: Any] {
+                let was = b as? [String: Any] ?? [:]
+                let theirs = changed(base: newerBase[k] as? [String: Any] ?? [:], new: newer[k] as? [String: Any] ?? [:])
+                var kept = people
+                for p in theirs { kept[p] = was[p] }
+                out[k] = kept
+            } else if let ol = older[k] as? [String], b == nil || b is [String], let nl = newer[k] as? [String] {
+                let was = b as? [String] ?? [], seen = newerBase[k] as? [String] ?? []
+                let added = ol.filter { !was.contains($0) && (nl.contains($0) || !seen.contains($0)) }
+                out[k] = was.filter { ol.contains($0) || nl.contains($0) } + added
+            } else {
+                out[k] = b
+            }
+        }
+        return changed(base: olderBase, new: out).isEmpty ? nil : out
+    }
+
     /// Person by person; a later decision (`at`) stands. What an entry holds beside is kept.
     static func decisions(base: [String: Any], new: [String: Any], onto current: [String: Any]) -> [String: Any] {
         var out = current

@@ -1,5 +1,5 @@
 {
- "about": "What is replaced whole is written on the newest copy (iOS SPEC 19.121). merge: what changed from base to new, done on current. base null: queued by an earlier version. current null: there is none. fills: fields the app only filled in. chain: changes that waited, one after the other. date: created_at of the write; null: it waits. Objects are compared as JSON values, lists in order.",
+ "about": "What is replaced whole is written on the newest copy (iOS SPEC 19.121). merge: what changed from base to new, done on current. base null: queued by an earlier version. current null: there is none. fills: fields the app only filled in. chain: changes that waited, one after the other. date: created_at of the write; null: it waits. Objects are compared as JSON values, lists in order. refused: this change was refused at its turn; every later one that goes out takes its fields out of it; what is left is tried again at the end. left: what is left of an older change once a newer one went out; null: nothing, it is dropped.",
  "merge": [
   {
    "event": "0",
@@ -1376,6 +1376,162 @@
      "a"
     ]
    }
+  },
+  {
+   "event": "0",
+   "name": "the first was refused, the second changed the same field: Try again brings nothing back",
+   "current": {
+    "name": "Sam",
+    "x": 1
+   },
+   "changes": [
+    {
+     "base": {
+      "name": "Sam"
+     },
+     "new": {
+      "name": "A"
+     },
+     "refused": true
+    },
+    {
+     "base": {
+      "name": "A"
+     },
+     "new": {
+      "name": "B"
+     }
+    }
+   ],
+   "expected": {
+    "name": "B",
+    "x": 1
+   }
+  },
+  {
+   "event": "0",
+   "name": "the first was refused, the second changed one of its two fields: the other one goes with Try again",
+   "current": {
+    "name": "Sam",
+    "about": "Bees"
+   },
+   "changes": [
+    {
+     "base": {
+      "name": "Sam",
+      "about": "Bees"
+     },
+     "new": {
+      "name": "A",
+      "about": "Honey"
+     },
+     "refused": true
+    },
+    {
+     "base": {
+      "name": "A",
+      "about": "Honey"
+     },
+     "new": {
+      "name": "B",
+      "about": "Honey"
+     }
+    }
+   ],
+   "expected": {
+    "name": "B",
+    "about": "Honey"
+   }
+  },
+  {
+   "event": "belfry:channel-order",
+   "name": "pinning one was refused, then another was pinned: Try again pins the first too",
+   "current": {
+    "pinned": [
+     "a"
+    ]
+   },
+   "changes": [
+    {
+     "base": {
+      "pinned": [
+       "a"
+      ]
+     },
+     "new": {
+      "pinned": [
+       "a",
+       "x"
+      ]
+     },
+     "refused": true
+    },
+    {
+     "base": {
+      "pinned": [
+       "a",
+       "x"
+      ]
+     },
+     "new": {
+      "pinned": [
+       "a",
+       "x",
+       "y"
+      ]
+     }
+    }
+   ],
+   "expected": {
+    "pinned": [
+     "a",
+     "y",
+     "x"
+    ]
+   }
+  },
+  {
+   "event": "belfry:channel-order",
+   "name": "pinning one was refused, then it was taken away again: Try again brings nothing back",
+   "current": {
+    "pinned": [
+     "a"
+    ]
+   },
+   "changes": [
+    {
+     "base": {
+      "pinned": [
+       "a"
+      ]
+     },
+     "new": {
+      "pinned": [
+       "a",
+       "x"
+      ]
+     },
+     "refused": true
+    },
+    {
+     "base": {
+      "pinned": [
+       "a",
+       "x"
+      ]
+     },
+     "new": {
+      "pinned": [
+       "a"
+      ]
+     }
+    }
+   ],
+   "expected": {
+    "pinned": [
+     "a"
+    ]
+   }
   }
  ],
  "date": [
@@ -1426,6 +1582,242 @@
    "change": 1000,
    "current": 1300,
    "now": 1000,
+   "expected": null
+  }
+ ],
+ "left": [
+  {
+   "name": "the same field: nothing is left",
+   "older": {
+    "base": {
+     "name": "Sam"
+    },
+    "new": {
+     "name": "A"
+    }
+   },
+   "newer": {
+    "base": {
+     "name": "A"
+    },
+    "new": {
+     "name": "B"
+    }
+   },
+   "expected": null
+  },
+  {
+   "name": "back to what it was: nothing is left",
+   "older": {
+    "base": {
+     "name": "Sam"
+    },
+    "new": {
+     "name": "A"
+    }
+   },
+   "newer": {
+    "base": {
+     "name": "A"
+    },
+    "new": {
+     "name": "Sam"
+    }
+   },
+   "expected": null
+  },
+  {
+   "name": "another field: all is left",
+   "older": {
+    "base": {
+     "name": "Sam",
+     "about": "x"
+    },
+    "new": {
+     "name": "A",
+     "about": "x"
+    }
+   },
+   "newer": {
+    "base": {
+     "name": "A",
+     "about": "x"
+    },
+    "new": {
+     "name": "A",
+     "about": "y"
+    }
+   },
+   "expected": {
+    "name": "A",
+    "about": "x"
+   }
+  },
+  {
+   "name": "a field that was not there before",
+   "older": {
+    "base": {},
+    "new": {
+     "name": "A",
+     "website": "w"
+    }
+   },
+   "newer": {
+    "base": {
+     "name": "A",
+     "website": "w"
+    },
+    "new": {
+     "name": "A",
+     "website": "v"
+    }
+   },
+   "expected": {
+    "name": "A"
+   }
+  },
+  {
+   "name": "an earlier version's, without a base",
+   "older": {
+    "base": null,
+    "new": {
+     "name": "A",
+     "about": "y"
+    }
+   },
+   "newer": {
+    "base": {
+     "name": "A",
+     "about": "y"
+    },
+    "new": {
+     "name": "B",
+     "about": "y"
+    }
+   },
+   "expected": {
+    "about": "y"
+   }
+  },
+  {
+   "name": "a list: taken away in both, added in the older",
+   "older": {
+    "base": {
+     "c": [
+      "a",
+      "b"
+     ]
+    },
+    "new": {
+     "c": [
+      "b",
+      "x"
+     ]
+    }
+   },
+   "newer": {
+    "base": {
+     "c": [
+      "b",
+      "x"
+     ]
+    },
+    "new": {
+     "c": [
+      "x"
+     ]
+    }
+   },
+   "expected": {
+    "c": [
+     "b",
+     "x"
+    ]
+   }
+  },
+  {
+   "name": "outside_people: the others are left",
+   "older": {
+    "base": {},
+    "new": {
+     "outside_people": {
+      "1111111111111111111111111111111111111111111111111111111111111111": {
+       "s": "accepted",
+       "at": 5
+      },
+      "2222222222222222222222222222222222222222222222222222222222222222": {
+       "s": "accepted",
+       "at": 6
+      }
+     }
+    }
+   },
+   "newer": {
+    "base": {
+     "outside_people": {
+      "1111111111111111111111111111111111111111111111111111111111111111": {
+       "s": "accepted",
+       "at": 5
+      },
+      "2222222222222222222222222222222222222222222222222222222222222222": {
+       "s": "accepted",
+       "at": 6
+      }
+     }
+    },
+    "new": {
+     "outside_people": {
+      "1111111111111111111111111111111111111111111111111111111111111111": {
+       "s": "blocked",
+       "at": 9
+      },
+      "2222222222222222222222222222222222222222222222222222222222222222": {
+       "s": "accepted",
+       "at": 6
+      }
+     }
+    }
+   },
+   "expected": {
+    "outside_people": {
+     "2222222222222222222222222222222222222222222222222222222222222222": {
+      "s": "accepted",
+      "at": 6
+     }
+    }
+   }
+  },
+  {
+   "name": "a list: moved in the older, added to by the newer: the move is gone",
+   "older": {
+    "base": {
+     "c": [
+      "a",
+      "b"
+     ]
+    },
+    "new": {
+     "c": [
+      "b",
+      "a"
+     ]
+    }
+   },
+   "newer": {
+    "base": {
+     "c": [
+      "b",
+      "a"
+     ]
+    },
+    "new": {
+     "c": [
+      "b",
+      "a",
+      "x"
+     ]
+    }
+   },
    "expected": null
   }
  ]

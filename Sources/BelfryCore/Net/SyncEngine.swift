@@ -910,7 +910,29 @@ public final class SyncEngine: @unchecked Sendable {
         // private meanwhile never gets it in clear; the next try encrypts it, files included
         if item.target == .groups, writeMode(template) != .plain { throw BelfryError.relay(SyncEngine.encHold) }
         try await publish(item.target, ev, step: step, group: item.target == .groups ? template : nil)
+        if whole { replaced(by: item) }
         return ev
+    }
+
+    /// ITEM went out: its fields leave every older change of the same event that waits or was refused, so that
+    /// Try again brings back only what nothing newer has replaced. One with nothing left is dropped, silently.
+    private func replaced(by item: OutboxItem) {
+        func name(_ i: OutboxItem) -> String? { i.tags.first { $0.count > 1 && $0[0] == "d" }?[1] }
+        let newerBase = Rebase.object(item.base ?? "{}"), newer = Rebase.object(item.content)
+        for old in outboxItems() where old.localId != item.localId && old.createdAt < item.createdAt && old.target == item.target && old.kind == item.kind
+            && name(old) == name(item) && old.signed == nil && old.wrapTo == nil && old.http == nil {
+            let base = Rebase.object(old.base ?? "{}"), was = Rebase.object(old.content)
+            guard let left = Rebase.left(olderBase: base, older: was, newerBase: newerBase, newer: newer, fills: item.baseFills ?? []) else {
+                drop(old.localId)
+                continue
+            }
+            if Rebase.same(left, was) { continue }
+            var o = old
+            o.content = JSON.encode(left)
+            // the picture is another one by now: not uploaded for nothing
+            if o.kind == 0, !Rebase.same(left["picture"], was["picture"]) { o.attachments = [] }
+            _ = putIfPresent(o)
+        }
     }
 
     static let datedAhead = "what is there now carries a later date than the relay takes yet"
