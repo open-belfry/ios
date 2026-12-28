@@ -145,7 +145,8 @@ final class PretendRelay: @unchecked Sendable {
     private var events = [String: NostrEvent]()
     private var got = [Int: Int]()
     private var lines = [Line]()
-    private var _guest = false, _silent = false
+    // an ended session is not let in: nothing it kept leaves
+    private var _guest = false, _silent = PretendBelfry.mode == "ended"
     var guest: Bool { lock.withLock { _guest } }
     /// Takes nothing: what is written stays on the phone.
     var silent: Bool { get { lock.withLock { _silent } } set { lock.withLock { _silent = newValue } } }
