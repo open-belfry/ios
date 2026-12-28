@@ -654,7 +654,7 @@ public final class SyncEngine: @unchecked Sendable {
             let outcome: SendOutcome
             let local = self.localOnly
             do { outcome = .ok(try await self.send(item) { if !local { self.trace.step(id, label: label, $0) } }) }
-            catch let e as BelfryError { outcome = .error(e.relayMessage) }
+            catch let e as BelfryError { outcome = .error(Outbox.refusal(e.relayMessage, of: item)) }
             catch { outcome = .error(NetWords.reason(error)) }
             if !self.localOnly { self.traceEnd(item, id, outcome) }
             if case .error(let m) = outcome { self.log.attempt(item, error: m) } else { self.log.attempt(item, error: nil) }

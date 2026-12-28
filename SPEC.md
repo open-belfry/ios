@@ -3491,3 +3491,10 @@ A line holding only `---` (spaces around allowed; the first one; never inside a 
 - Every 9002 for a private group carries `closed` and `private`, never `open` or `public`, whatever is changed and also from a form opened before it became private; the same for `/group-meta`. The groups relay refuses anything else, `/group-meta` answers 409 `always_private`. Public to private stays possible.
 - "Who can join" of a private group shows only "Private". Both refusals read "a private group stays private".
 - Test: `Round1222Tests.testAPrivateGroupStaysPrivate`; the form itself has none.
+
+### 19.119 Just let in, and the relay does not know it yet (the lead, 2026-12-28; the web's `notListedYet`)
+
+- A refusal by the community relay that names the whitelist (`/^restricted\b.*whitelist/i`) is tried again with the outbox's usual steps for ten minutes from when the item was queued (`OutboxItem.queuedAt`); then it is "Not sent" with Try again. Every other `restricted:` is final at once, and so is this one from the groups relay or for an item queued by an earlier build.
+- It holds only its own line (per person); the others are tried too. While it waits, Why? reads "Waiting for the belfry to let you in".
+- An unencrypted copy that waited is judged again right before it goes (19.114, 19.116).
+- Tests: `GuestWordTests` testRefusedTwiceThenTakenItLeavesByItselfAndOnce, testStillRefusedAfterTenMinutesItIsNotSent, testACopyThatWaitedToBeListedIsJudgedAgain, testOnlyTheCommunityRelaysWhitelistIsWaitedFor.

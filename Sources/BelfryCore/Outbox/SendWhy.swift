@@ -82,6 +82,8 @@ public struct SendWhy: Hashable, Sendable {
     public static let held = "Kept on this phone"
     /// SPEC 19.114: the belfry's answer leaves this account out.
     public static let notKnownHere = "Waiting for the belfry to let you in again"
+    /// SPEC 19.119: just let in, and the relay does not know it yet.
+    public static let notListedYet = "Waiting for the belfry to let you in"
     /// MSG-82: an earlier version left it without a send job.
     public static let orphan = "Nothing on this phone was sending it"
     public static let clockNote = "This device's clock may be wrong"
@@ -105,6 +107,10 @@ public struct SendWhy: Hashable, Sendable {
                 w.step = error == DirectMessages.guestUnknown ? "The belfry to answer" : waitWords(SendState.prepare)
                 w.waits = "Waiting for " + w.step.prefix(1).lowercased() + w.step.dropFirst()
             }
+            return w
+        }
+        if pending, Outbox.waitsToBeListed(error) {
+            w.state = .waiting; w.step = "The belfry to let you in"; w.waits = notListedYet
             return w
         }
         if let e = error, !e.isEmpty {

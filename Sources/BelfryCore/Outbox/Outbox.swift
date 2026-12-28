@@ -145,6 +145,9 @@ public struct OutboxItem: Codable, Hashable, Sendable, Identifiable {
     /// A receipt wrapped the old way for a guest's sake: its rumor (JSON), so that it is judged again
     /// right before it leaves (SPEC 19.116).
     public var oldWay: String?
+    /// When it was queued. `createdAt` is the event's own date, which a gift wrap makes up. Nil: queued
+    /// by an earlier build.
+    public var queuedAt: Int?
 
     /// A receipt an earlier version wrapped the old way: nothing says whether it was for a guest's sake,
     /// so it can't be judged before it leaves and is dropped (SPEC 19.116). Never a sealed one (`lb`).
@@ -160,6 +163,7 @@ public struct OutboxItem: Codable, Hashable, Sendable, Identifiable {
                 http: HttpCall? = nil, encryptToMe: Bool? = nil, wrapTo: String? = nil, v1key: Bool? = nil, asGuest: Bool? = nil) {
         self.v1key = v1key
         self.asGuest = asGuest
+        self.queuedAt = Int.now
         self.localId = localId
         self.target = target
         self.kind = kind
@@ -190,10 +194,26 @@ public enum Outbox {
     static let permanentWords = Rx("not allowed|denied|unauthori[sz]ed", [.caseInsensitive])
 
     public static func classify(_ message: String) -> ErrorClass {
+        if message.hasPrefix(waitPrefix) { return .retry }
         if message.hasPrefix("duplicate:") { return .duplicate }
         if permanentPrefix.test(message) || permanentWords.test(message) || refusedUpload(message) { return .failed }
         return .retry
     }
+
+    // ---- somebody just let in, whom the relay does not know yet (SPEC 19.119) ----
+
+    /// Before the relay's words of a refusal that is tried again.
+    static let waitPrefix = "wait: "
+    static let notListedRx = Rx("^restricted\\b.*whitelist", [.caseInsensitive])
+    public static let notListedWait = 600
+
+    /// What the outbox makes of the relay's refusal WHY of ITEM: "not on the whitelist", said by the community
+    /// relay, is tried again for ten minutes from when ITEM was queued. Any other is what it was.
+    static func refusal(_ why: String, of item: OutboxItem, now: Int = .now) -> String {
+        guard item.target == .main, let at = item.queuedAt, now - at < notListedWait, notListedRx.test(why) else { return why }
+        return waitPrefix + why
+    }
+    static func waitsToBeListed(_ error: String?) -> Bool { error?.hasPrefix(waitPrefix) == true }
 
     static let refusedUploadRx = Rx("^upload failed \\((4\\d\\d)")
     static let uploadMayPass: Set<String> = ["401", "408", "429"]

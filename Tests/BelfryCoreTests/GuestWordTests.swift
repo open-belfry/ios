@@ -261,8 +261,23 @@ final class GuestWordTests: XCTestCase {
     /// A relay without a socket: takes everything, and keeps the kinds of what it got.
     private final class Wire: @unchecked Sendable {
         private let lock = NSLock()
-        private var _got = [Int]()
+        private var _got = [Int](), _taken = [Int](), _to = [String: Int]()
         var got: [Int] { lock.withLock { _got } }
+        /// What it said yes to.
+        var taken: [Int] { lock.withLock { _taken } }
+        /// Its no to an event for WHO, the Nth time one for them comes; nil: yes.
+        var refuse: ((_ kind: Int, _ n: Int) -> String?)?
+        private func answer(_ ev: [String: Any], _ kind: Int) -> String? {
+            let who = (ev["tags"] as? [[String]])?.first { $0.first == "p" }?.last ?? ""
+            let n = lock.withLock { () -> Int in
+                _got.append(kind)
+                _to["\(kind) \(who)", default: 0] += 1
+                return _to["\(kind) \(who)"]!
+            }
+            let no = refuse?(kind, n)
+            if no == nil { lock.withLock { _taken.append(kind) } }
+            return no
+        }
         func relay() -> Relay {
             let r = Relay(url: "wss://relay.example.org")
             r.testSink = { [weak self, weak r] text in
@@ -271,8 +286,9 @@ final class GuestWordTests: XCTestCase {
                 switch what {
                 case "AUTH", "EVENT":
                     guard let ev = a.last as? [String: Any], let id = ev["id"] as? String else { return }
-                    if what == "EVENT", let k = ev["kind"] as? Int, let self { self.lock.withLock { self._got.append(k) } }
-                    answer = "[\"OK\",\"\(id)\",true,\"\"]"
+                    var no: String?
+                    if what == "EVENT", let k = ev["kind"] as? Int, let self { no = self.answer(ev, k) }
+                    answer = "[\"OK\",\"\(id)\",\(no == nil),\"\(no ?? "")\"]"
                 case "REQ":
                     if let sub = a[1] as? String { answer = "[\"EOSE\",\"\(sub)\"]" }
                 default: break
@@ -567,6 +583,94 @@ final class GuestWordTests: XCTestCase {
         XCTAssertEqual(e.outboxItems().filter { $0.kind == Enc.msg }.count, 2)
     }
 
+    // ---- just let in, and the relay does not know it yet (SPEC 19.119) ----
+
+    private static let notListed = "restricted: pubkey not in whitelist"
+
+    /// Refused twice, then taken: it leaves by itself, and once.
+    func testRefusedTwiceThenTakenItLeavesByItselfAndOnce() async throws {
+        let (e, _, d) = try sam(encryption: false)
+        defer { e.stop() }
+        e.setGuestSession(true, privateGroups: [])
+        try await d.send("My first words", in: "n:" + pk("lina"))
+        let b = Belfry([pk("sam"): "guest"]), wire = Wire()
+        d.guestWord = b.word()
+        wire.refuse = { kind, n in kind == 1059 && n <= 2 ? GuestWordTests.notListed : nil }
+        e.makeRelay = { _ in wire.relay() }
+        e.setOnline(true)
+        let waits = try await until(10) { e.outboxItems().contains { Outbox.waitsToBeListed($0.error) } }
+        XCTAssertTrue(waits)
+        XCTAssertNil(d.thread("n:" + pk("lina")).first?.failed, "it reads Not sent")
+        // nobody asks the outbox to go: its own steps
+        let gone = try await until(30) { e.outboxItems().allSatisfy { $0.wrapTo == nil } }
+        XCTAssertTrue(gone, "\(e.outboxItems().map(\.error))")
+        try await Task.sleep(nanoseconds: 1_000_000_000)
+        XCTAssertEqual(wire.taken.filter { $0 == 1059 }.count, 2, "Lina's copy and mine, once each")
+        XCTAssertEqual(wire.got.filter { $0 == 1059 }.count, 6)
+        let m = d.thread("n:" + pk("lina"))
+        XCTAssertEqual(m.map(\.text), ["My first words"])
+        XCTAssertNil(m.first?.failed)
+    }
+
+    /// Still refused ten minutes after it was written: "Not sent", as any refusal.
+    func testStillRefusedAfterTenMinutesItIsNotSent() async throws {
+        let (e, _, d) = try sam(encryption: false)
+        defer { e.stop() }
+        e.setGuestSession(true, privateGroups: [])
+        try await d.send("Anybody?", in: "n:" + pk("lina"))
+        for var o in e.outboxItems() { o.queuedAt = Int.now - Outbox.notListedWait; e.put(o) }
+        let b = Belfry([pk("sam"): "guest"]), wire = Wire()
+        d.guestWord = b.word()
+        e.onFailed = { d.outboxFailed($0) }
+        wire.refuse = { kind, _ in kind == 1059 ? GuestWordTests.notListed : nil }
+        e.makeRelay = { _ in wire.relay() }
+        e.setOnline(true)
+        let failed = try await until(10) { e.outboxItems().allSatisfy { $0.status == .failed } }
+        XCTAssertTrue(failed)
+        XCTAssertEqual(d.thread("n:" + pk("lina")).first?.failed, GuestWordTests.notListed)
+        XCTAssertEqual(e.outboxItems().count, 2, "kept for Try again")
+        XCTAssertFalse(wire.taken.contains(1059))
+    }
+
+    /// A copy that waited is judged again right before it goes (docs/encrypted.md §25): Sam is a member by then.
+    func testACopyThatWaitedToBeListedIsJudgedAgain() async throws {
+        let (e, enc, d) = try sam(encryption: false)
+        defer { e.stop() }
+        e.setGuestSession(true, privateGroups: [])
+        try await d.send("Waited", in: "n:" + pk("lina"))
+        let b = Belfry([pk("sam"): "guest"]), wire = Wire()
+        d.guestWord = b.word()
+        wire.refuse = { kind, _ in kind == 1059 ? GuestWordTests.notListed : nil }
+        e.makeRelay = { _ in wire.relay() }
+        e.setOnline(true)
+        let waits = try await until(10) { e.outboxItems().filter { Outbox.waitsToBeListed($0.error) }.count == 2 }
+        XCTAssertTrue(waits)
+        b.taken = { e.setGuestSession(false, privateGroups: []); d.enc = enc }
+        b.says = [pk("sam"): "member"]
+        b.now += 91
+        try await Task.sleep(nanoseconds: 500_000_000) // a try under way ends as it began
+        wire.refuse = nil // it would take anything now
+        let out = try await pushing(e, 20) { wire.taken.filter { $0 == Enc.msg }.count == 2 }
+        XCTAssertTrue(out, "\(wire.taken)")
+        XCTAssertFalse(wire.taken.contains(1059), "left unencrypted on an old answer")
+    }
+
+    func testOnlyTheCommunityRelaysWhitelistIsWaitedFor() {
+        func says(_ why: String, _ target: Target = .main, age: Int? = 0) -> Outbox.ErrorClass {
+            var o = OutboxItem(target: target, kind: 1059, content: "", tags: [], createdAt: 5)
+            o.queuedAt = age.map { 10_000 - $0 }
+            return Outbox.classify(Outbox.refusal(why, of: o, now: 10_000))
+        }
+        XCTAssertEqual(says(GuestWordTests.notListed), .retry)
+        XCTAssertEqual(says(GuestWordTests.notListed, age: 599), .retry)
+        XCTAssertEqual(says(GuestWordTests.notListed, age: 600), .failed)
+        XCTAssertEqual(says(GuestWordTests.notListed, age: nil), .failed, "queued by an earlier build")
+        XCTAssertEqual(says(GuestWordTests.notListed, .groups), .failed)
+        XCTAssertEqual(says("restricted: not a member"), .failed)
+        XCTAssertEqual(says("blocked: not in whitelist"), .failed)
+        XCTAssertEqual(says("rate-limited: slow down"), .retry)
+    }
+
     func testTheReasonShownIsTheTrueOne() {
         func why(_ e: String) -> SendWhy {
             SendWhy.make(what: "A direct message", traceStep: nil, error: e, held: nil, at: nil, tries: 1, online: true, pending: true)
@@ -575,6 +679,8 @@ final class GuestWordTests: XCTestCase {
         XCTAssertEqual(why(DirectMessages.notAGuest).waits, "Waiting for this phone to encrypt it")
         XCTAssertEqual(why(DirectMessages.notKnownHere).waits, SendWhy.notKnownHere)
         XCTAssertEqual(why(DirectMessages.notKnownHere).state, .waiting)
+        XCTAssertEqual(why(Outbox.waitPrefix + GuestWordTests.notListed).waits, SendWhy.notListedYet)
+        XCTAssertEqual(why(Outbox.waitPrefix + GuestWordTests.notListed).state, .waiting)
         XCTAssertNil(why("timeout: x").waits)
     }
 
