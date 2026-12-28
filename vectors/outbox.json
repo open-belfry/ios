@@ -1,5 +1,5 @@
 {
-  "about": "The outbox: every write is saved first, then published in created_at order. Per relay (\"target\"), a transient error stops that relay's later items for this pass (order kept), other relays go on; a permanent error marks the item failed (shown with Retry) and does not block; \"duplicate:\" counts as sent. A pass runs on: enqueue, online, foreground, relay connected, and every 15 s while something is queued. An upload the file storage refuses with 4xx (\"upload failed (<status>…)\") other than 401, 408 or 429 is permanent: that message fails (web sync.ts, village-app 1834584; Android addition). A pass reads each item again from the store at its turn (shared rule, the lead 2026-12-08): an item gone from the store is skipped, not attempted; an item changed since the pass began is sent as its current copy (same localId and client_id); a pass never writes back an item that is no longer in the store (one taken out while it was being sent and then failing is not kept). One already sent when it was taken out counts as sent (it cannot be taken back). In a round, \"while_sending\" says what changes in the store while an item is being sent: \"drop\" removes items, \"update\" replaces items by localId with the fields given; \"sent_content\" is the content each sent item went with. A \"while_sending\" change names only items in the same lane as the item being sent: lanes may run in parallel (the web does), so an item in another lane may already be out.",
+  "about": "The outbox: every write is saved first, then published in created_at order (a direct message's wrapped copies: see \"copies\"). Per relay (\"target\"), a transient error stops that relay's later items for this pass (order kept), other relays go on; a permanent error marks the item failed (shown with Retry) and does not block; \"duplicate:\" counts as sent. A pass runs on: enqueue, online, foreground, relay connected, and every 15 s while something is queued. An upload the file storage refuses with 4xx (\"upload failed (<status>…)\") other than 401, 408 or 429 is permanent: that message fails (web sync.ts, village-app 1834584; Android addition). A pass reads each item again from the store at its turn (shared rule, the lead 2026-12-08): an item gone from the store is skipped, not attempted; an item changed since the pass began is sent as its current copy (same localId and client_id); a pass never writes back an item that is no longer in the store (one taken out while it was being sent and then failing is not kept). One already sent when it was taken out counts as sent (it cannot be taken back). In a round, \"while_sending\" says what changes in the store while an item is being sent: \"drop\" removes items, \"update\" replaces items by localId with the fields given; \"sent_content\" is the content each sent item went with. A \"while_sending\" change names only items in the same lane as the item being sent: lanes may run in parallel (the web does), so an item in another lane may already be out.",
   "generated_by": "tools/vectors/build.mjs from the web chat (village-app, branch belfry-chat); the two \"during a pass\" sequences: belfry-ios (open-belfry/ios), from the lead's ruling 2026-12-08",
   "people": {
     "alice": {
@@ -425,5 +425,540 @@
         }
       ]
     }
-  ]
+  ],
+  "copies": {
+    "about": "A direct message's wrapped copies (1059, 21059; the lead, 2026-12-28). Each carries a random date of the last two days, so: (1) a copy stands in line by queued_at (milliseconds, compared by the second), never by its created_at; the same second: by seq. (2) \"queue\": among the copies of one message the other people's are queued before the writer's own. (3) \"lines\": one line per recipient: a copy the relay refuses for now (rate-limited:) holds only the later copies for the same person in this pass. (4) no answer or no connection stops the pass. (5) an item stored without queued_at (an older build) stands by its created_at, so before the new ones. (6) no copy goes before the file of its message is uploaded, whichever copy the file is with. Free to each app: whether a later message passes an earlier one whose file is still uploading; whether a copy stops holding the others after some tries without an answer; what any other passing refusal does to the other people's copies (\"rate-limited:\" lets them go on in every app). An app that queues the copies only after the upload skips the two cases with a file. attempted: in the order they are tried, where one line is worked at a time; with parallel lines only the order within a recipient counts, and sent and remaining (in the order they stand in line). Not here: an unencrypted copy is judged again right before it goes (docs/encrypted.md §25); one held by that is as if it weren't in line.",
+    "me": "40cdc7a8f540035aa9d3cd252c780b6e36b5b95815dbb45129895b93ca8ea072",
+    "queue": [
+      {
+        "name": "one other person: theirs first, whatever order they were made in",
+        "made": [
+          "40cdc7a8f540035aa9d3cd252c780b6e36b5b95815dbb45129895b93ca8ea072",
+          "f8e82d7ea5d216f93ce2513e674845d7fa774281bb2b830e7ee6639b0bec190e"
+        ],
+        "queued": [
+          "f8e82d7ea5d216f93ce2513e674845d7fa774281bb2b830e7ee6639b0bec190e",
+          "40cdc7a8f540035aa9d3cd252c780b6e36b5b95815dbb45129895b93ca8ea072"
+        ]
+      },
+      {
+        "name": "two other people: in their order, mine the last",
+        "made": [
+          "f8e82d7ea5d216f93ce2513e674845d7fa774281bb2b830e7ee6639b0bec190e",
+          "40cdc7a8f540035aa9d3cd252c780b6e36b5b95815dbb45129895b93ca8ea072",
+          "6a7808eb1e254a8b8b3c92c059606c4587f284b138270b9f12a9c72aacd7da4f"
+        ],
+        "queued": [
+          "f8e82d7ea5d216f93ce2513e674845d7fa774281bb2b830e7ee6639b0bec190e",
+          "6a7808eb1e254a8b8b3c92c059606c4587f284b138270b9f12a9c72aacd7da4f",
+          "40cdc7a8f540035aa9d3cd252c780b6e36b5b95815dbb45129895b93ca8ea072"
+        ]
+      },
+      {
+        "name": "a note to myself: the one copy",
+        "made": [
+          "40cdc7a8f540035aa9d3cd252c780b6e36b5b95815dbb45129895b93ca8ea072"
+        ],
+        "queued": [
+          "40cdc7a8f540035aa9d3cd252c780b6e36b5b95815dbb45129895b93ca8ea072"
+        ]
+      }
+    ],
+    "lines": [
+      {
+        "name": "my own copy has the older date and is refused: theirs went all the same",
+        "items": [
+          {
+            "id": "own",
+            "message": "m1",
+            "to": "40cdc7a8f540035aa9d3cd252c780b6e36b5b95815dbb45129895b93ca8ea072",
+            "created_at": 1798400000,
+            "queued_at": 1798490000000,
+            "seq": 2
+          },
+          {
+            "id": "bob",
+            "message": "m1",
+            "to": "f8e82d7ea5d216f93ce2513e674845d7fa774281bb2b830e7ee6639b0bec190e",
+            "created_at": 1798450000,
+            "queued_at": 1798490000000,
+            "seq": 1
+          }
+        ],
+        "passes": [
+          {
+            "refused": [
+              "own"
+            ],
+            "expect": {
+              "attempted": [
+                "bob",
+                "own"
+              ],
+              "sent": [
+                "bob"
+              ],
+              "remaining": [
+                "own"
+              ]
+            }
+          },
+          {
+            "expect": {
+              "attempted": [
+                "own"
+              ],
+              "sent": [
+                "own"
+              ],
+              "remaining": []
+            }
+          }
+        ]
+      },
+      {
+        "name": "my own copy was queued first (an older build) and is refused: theirs goes in the same pass",
+        "items": [
+          {
+            "id": "own",
+            "message": "m1",
+            "to": "40cdc7a8f540035aa9d3cd252c780b6e36b5b95815dbb45129895b93ca8ea072",
+            "created_at": 1798400000,
+            "queued_at": 1798490000000,
+            "seq": 1
+          },
+          {
+            "id": "bob",
+            "message": "m1",
+            "to": "f8e82d7ea5d216f93ce2513e674845d7fa774281bb2b830e7ee6639b0bec190e",
+            "created_at": 1798450000,
+            "queued_at": 1798490000000,
+            "seq": 2
+          }
+        ],
+        "passes": [
+          {
+            "refused": [
+              "own"
+            ],
+            "expect": {
+              "attempted": [
+                "own",
+                "bob"
+              ],
+              "sent": [
+                "bob"
+              ],
+              "remaining": [
+                "own"
+              ]
+            }
+          }
+        ]
+      },
+      {
+        "name": "bob's copy is refused: carol's and mine go",
+        "items": [
+          {
+            "id": "bob",
+            "message": "m1",
+            "to": "f8e82d7ea5d216f93ce2513e674845d7fa774281bb2b830e7ee6639b0bec190e",
+            "created_at": 1798400000,
+            "queued_at": 1798490000000,
+            "seq": 1
+          },
+          {
+            "id": "carol",
+            "message": "m1",
+            "to": "6a7808eb1e254a8b8b3c92c059606c4587f284b138270b9f12a9c72aacd7da4f",
+            "created_at": 1798450000,
+            "queued_at": 1798490000000,
+            "seq": 2
+          },
+          {
+            "id": "own",
+            "message": "m1",
+            "to": "40cdc7a8f540035aa9d3cd252c780b6e36b5b95815dbb45129895b93ca8ea072",
+            "created_at": 1798400100,
+            "queued_at": 1798490000000,
+            "seq": 3
+          }
+        ],
+        "passes": [
+          {
+            "refused": [
+              "bob"
+            ],
+            "expect": {
+              "attempted": [
+                "bob",
+                "carol",
+                "own"
+              ],
+              "sent": [
+                "carol",
+                "own"
+              ],
+              "remaining": [
+                "bob"
+              ]
+            }
+          },
+          {
+            "expect": {
+              "attempted": [
+                "bob"
+              ],
+              "sent": [
+                "bob"
+              ],
+              "remaining": []
+            }
+          }
+        ]
+      },
+      {
+        "name": "two messages to bob, their dates the wrong way round: in the order they were written",
+        "items": [
+          {
+            "id": "second",
+            "message": "m2",
+            "to": "f8e82d7ea5d216f93ce2513e674845d7fa774281bb2b830e7ee6639b0bec190e",
+            "created_at": 1798400000,
+            "queued_at": 1798490005000,
+            "seq": 3
+          },
+          {
+            "id": "first",
+            "message": "m1",
+            "to": "f8e82d7ea5d216f93ce2513e674845d7fa774281bb2b830e7ee6639b0bec190e",
+            "created_at": 1798480000,
+            "queued_at": 1798490000000,
+            "seq": 1
+          }
+        ],
+        "passes": [
+          {
+            "expect": {
+              "attempted": [
+                "first",
+                "second"
+              ],
+              "sent": [
+                "first",
+                "second"
+              ],
+              "remaining": []
+            }
+          }
+        ]
+      },
+      {
+        "name": "two messages in the same second: by seq",
+        "items": [
+          {
+            "id": "second",
+            "message": "m2",
+            "to": "f8e82d7ea5d216f93ce2513e674845d7fa774281bb2b830e7ee6639b0bec190e",
+            "created_at": 1798400000,
+            "queued_at": 1798490000900,
+            "seq": 3
+          },
+          {
+            "id": "first",
+            "message": "m1",
+            "to": "f8e82d7ea5d216f93ce2513e674845d7fa774281bb2b830e7ee6639b0bec190e",
+            "created_at": 1798480000,
+            "queued_at": 1798490000100,
+            "seq": 1
+          }
+        ],
+        "passes": [
+          {
+            "expect": {
+              "attempted": [
+                "first",
+                "second"
+              ],
+              "sent": [
+                "first",
+                "second"
+              ],
+              "remaining": []
+            }
+          }
+        ]
+      },
+      {
+        "name": "the first message to bob is refused: the second waits behind it, carol's go",
+        "items": [
+          {
+            "id": "b1",
+            "message": "m1",
+            "to": "f8e82d7ea5d216f93ce2513e674845d7fa774281bb2b830e7ee6639b0bec190e",
+            "created_at": 1798400003,
+            "queued_at": 1798490000000,
+            "seq": 1
+          },
+          {
+            "id": "c1",
+            "message": "m1",
+            "to": "6a7808eb1e254a8b8b3c92c059606c4587f284b138270b9f12a9c72aacd7da4f",
+            "created_at": 1798400002,
+            "queued_at": 1798490000000,
+            "seq": 2
+          },
+          {
+            "id": "b2",
+            "message": "m2",
+            "to": "f8e82d7ea5d216f93ce2513e674845d7fa774281bb2b830e7ee6639b0bec190e",
+            "created_at": 1798400001,
+            "queued_at": 1798490004000,
+            "seq": 3
+          },
+          {
+            "id": "c2",
+            "message": "m2",
+            "to": "6a7808eb1e254a8b8b3c92c059606c4587f284b138270b9f12a9c72aacd7da4f",
+            "created_at": 1798400000,
+            "queued_at": 1798490004000,
+            "seq": 4
+          }
+        ],
+        "passes": [
+          {
+            "refused": [
+              "b1"
+            ],
+            "expect": {
+              "attempted": [
+                "b1",
+                "c1",
+                "c2"
+              ],
+              "sent": [
+                "c1",
+                "c2"
+              ],
+              "remaining": [
+                "b1",
+                "b2"
+              ]
+            }
+          },
+          {
+            "expect": {
+              "attempted": [
+                "b1",
+                "b2"
+              ],
+              "sent": [
+                "b1",
+                "b2"
+              ],
+              "remaining": []
+            }
+          }
+        ]
+      },
+      {
+        "name": "no answer: the pass stops, nothing overtakes",
+        "items": [
+          {
+            "id": "bob",
+            "message": "m1",
+            "to": "f8e82d7ea5d216f93ce2513e674845d7fa774281bb2b830e7ee6639b0bec190e",
+            "created_at": 1798450000,
+            "queued_at": 1798490000000,
+            "seq": 1
+          },
+          {
+            "id": "carol",
+            "message": "m1",
+            "to": "6a7808eb1e254a8b8b3c92c059606c4587f284b138270b9f12a9c72aacd7da4f",
+            "created_at": 1798400000,
+            "queued_at": 1798490000000,
+            "seq": 2
+          }
+        ],
+        "passes": [
+          {
+            "no_answer": [
+              "bob"
+            ],
+            "expect": {
+              "attempted": [
+                "bob"
+              ],
+              "sent": [],
+              "remaining": [
+                "bob",
+                "carol"
+              ]
+            }
+          },
+          {
+            "expect": {
+              "attempted": [
+                "bob",
+                "carol"
+              ],
+              "sent": [
+                "bob",
+                "carol"
+              ],
+              "remaining": []
+            }
+          }
+        ]
+      },
+      {
+        "name": "an old item without queued_at goes before the new ones; without seq too",
+        "items": [
+          {
+            "id": "new",
+            "message": "m2",
+            "to": "f8e82d7ea5d216f93ce2513e674845d7fa774281bb2b830e7ee6639b0bec190e",
+            "created_at": 1798400000,
+            "queued_at": 1798490000000,
+            "seq": 7
+          },
+          {
+            "id": "old",
+            "message": "m1",
+            "to": "f8e82d7ea5d216f93ce2513e674845d7fa774281bb2b830e7ee6639b0bec190e",
+            "created_at": 1798486000,
+            "queued_at": null,
+            "seq": null
+          }
+        ],
+        "passes": [
+          {
+            "expect": {
+              "attempted": [
+                "old",
+                "new"
+              ],
+              "sent": [
+                "old",
+                "new"
+              ],
+              "remaining": []
+            }
+          }
+        ]
+      },
+      {
+        "name": "the file is with bob's copy and its upload gets no answer: no copy of the message goes without its file",
+        "items": [
+          {
+            "id": "own",
+            "message": "m1",
+            "to": "40cdc7a8f540035aa9d3cd252c780b6e36b5b95815dbb45129895b93ca8ea072",
+            "created_at": 1798400000,
+            "queued_at": 1798490000000,
+            "seq": 3
+          },
+          {
+            "id": "carol",
+            "message": "m1",
+            "to": "6a7808eb1e254a8b8b3c92c059606c4587f284b138270b9f12a9c72aacd7da4f",
+            "created_at": 1798400001,
+            "queued_at": 1798490000000,
+            "seq": 2
+          },
+          {
+            "id": "bob",
+            "message": "m1",
+            "to": "f8e82d7ea5d216f93ce2513e674845d7fa774281bb2b830e7ee6639b0bec190e",
+            "created_at": 1798480000,
+            "queued_at": 1798490000000,
+            "seq": 1,
+            "upload": "waiting"
+          }
+        ],
+        "passes": [
+          {
+            "no_answer": [
+              "bob"
+            ],
+            "expect": {
+              "attempted": [
+                "bob"
+              ],
+              "sent": [],
+              "remaining": [
+                "bob",
+                "carol",
+                "own"
+              ]
+            }
+          },
+          {
+            "expect": {
+              "attempted": [
+                "bob",
+                "carol",
+                "own"
+              ],
+              "sent": [
+                "bob",
+                "carol",
+                "own"
+              ],
+              "remaining": []
+            }
+          }
+        ]
+      },
+      {
+        "name": "the file is with the copy that stands last: it goes first",
+        "items": [
+          {
+            "id": "bob",
+            "message": "m1",
+            "to": "f8e82d7ea5d216f93ce2513e674845d7fa774281bb2b830e7ee6639b0bec190e",
+            "created_at": 1798400000,
+            "queued_at": 1798490000000,
+            "seq": 1
+          },
+          {
+            "id": "own",
+            "message": "m1",
+            "to": "40cdc7a8f540035aa9d3cd252c780b6e36b5b95815dbb45129895b93ca8ea072",
+            "created_at": 1798400000,
+            "queued_at": 1798490000000,
+            "seq": 2,
+            "upload": "waiting"
+          }
+        ],
+        "passes": [
+          {
+            "expect": {
+              "attempted": [
+                "own"
+              ],
+              "sent": [
+                "own"
+              ],
+              "remaining": [
+                "bob"
+              ]
+            }
+          },
+          {
+            "expect": {
+              "attempted": [
+                "bob"
+              ],
+              "sent": [
+                "bob"
+              ],
+              "remaining": []
+            }
+          }
+        ]
+      }
+    ]
+  }
 }
