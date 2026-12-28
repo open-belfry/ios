@@ -78,7 +78,10 @@ enum PretendBelfry {
     @MainActor private static func role(_ model: AppModel) async {
         let relay = PretendRelay.shared, conv = "n:" + key("lina")
         func done(_ s: String) { model.toast = "Role: " + s }
-        guard await until(20, { model.kinds[key("me")] == "guest" && model.online }) else { return done("never a guest") }
+        // the relay's lines make me one; the register's word may come later
+        guard await until(40, { model.engine?.isGuestSession == true && model.online }) else {
+            return done("never a guest, the register says \(model.kinds[key("me")] ?? "nothing"), \(model.derive.allGroups().count) groups, \(model.online ? "online" : "offline")")
+        }
         guard model.encEngine == nil else { return done("a guest has encryption") }
         do { try await model.dms?.send("Written as a guest", in: conv) } catch { return done("the guest's message failed") }
         guard await until(20, { relay.count(1059) >= 2 }) else { return done("the guest's message did not leave") }

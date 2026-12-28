@@ -155,13 +155,14 @@ jobs:
           path: build/SourcePackages
           key: spm-app26-${{ runner.os }}-${{ hashFiles('Package.swift', 'project.yml') }}
       - name: Build for the simulator (app + UI tests)
+        # signed to run locally: without it there is no Keychain, and no account is left at the next start
         run: |
           set -o pipefail
           xcodebuild -project Belfry.xcodeproj -scheme Belfry -configuration Debug \
             -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' \
             -derivedDataPath build -clonedSourcePackagesDirPath build/SourcePackages \
             -skipPackagePluginValidation -skipMacroValidation \
-            CODE_SIGNING_ALLOWED=NO build-for-testing 2>&1 | tee xcodebuild.log | grep -E "error:|warning: .*BelfryApp|BUILD (SUCCEEDED|FAILED)|TEST BUILD (SUCCEEDED|FAILED)" || true
+            CODE_SIGN_STYLE=Manual CODE_SIGN_IDENTITY=- PROVISIONING_PROFILE_SPECIFIER= DEVELOPMENT_TEAM= build-for-testing 2>&1 | tee xcodebuild.log | grep -E "error:|warning: .*BelfryApp|BUILD (SUCCEEDED|FAILED)|TEST BUILD (SUCCEEDED|FAILED)" || true
           if grep -q "BUILD FAILED" xcodebuild.log; then exit 1; fi
           test -d build/Build/Products/Debug-iphonesimulator/Belfry.app
       - name: Build log

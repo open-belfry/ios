@@ -1652,7 +1652,10 @@ final class MenuShots: XCTestCase {
         for start in 1...2 {
             app = pretend("ended")
             let title = app.staticTexts["You were signed out on this phone."].firstMatch
-            XCTAssertTrue(title.waitForExistence(timeout: 30), "start \(start): no signed-out screen")
+            guard title.waitForExistence(timeout: 30) else {
+                shot("151c-not-signed-out-\(start)")
+                return XCTFail("start \(start): no signed-out screen")
+            }
             XCTAssertEqual(app.staticTexts["closed-unsent"].firstMatch.label, "1 message hasn't been sent yet.", "start \(start)")
             XCTAssertFalse(app.tabBars.firstMatch.exists, "the account still shows")
             if start == 1 { shot("151c-signed-out-by-belfry"); app.terminate() }
@@ -1682,6 +1685,7 @@ final class MenuShots: XCTestCase {
         let app = pretend(mode)
         let said = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "Role: ")).firstMatch
         XCTAssertTrue(said.waitForExistence(timeout: 240), "it did not come to an end")
+        if said.label != "Role: encrypted 2, unencrypted 0" { shot("174e-\(mode)") }
         XCTAssertEqual(said.label, "Role: encrypted 2, unencrypted 0")
     }
 }
