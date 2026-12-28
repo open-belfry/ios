@@ -617,6 +617,9 @@ public final class SyncEngine: @unchecked Sendable {
         return true
     }
 
+    /// The clock of the ten minutes in SPEC 19.119 (tests move it).
+    var outboxNow: () -> Int = { Int.now }
+
     public func flush() async {
         lock.lock()
         if stopped { lock.unlock(); return }
@@ -643,6 +646,8 @@ public final class SyncEngine: @unchecked Sendable {
             self.onSent?(item, ev)
         }, onUpdate: { updated in
             if self.receiptUpdate(updated) { return }
+            var updated = updated
+            if Outbox.waitsToBeListed(updated.error), updated.notListedAt == nil { updated.notListedAt = self.outboxNow() }
             // only if it is still queued: a cancel that lands meanwhile is never undone
             guard self.putIfPresent(updated) else { return }
             if updated.status == .failed { self.onFailed?(updated) }
@@ -654,7 +659,7 @@ public final class SyncEngine: @unchecked Sendable {
             let outcome: SendOutcome
             let local = self.localOnly
             do { outcome = .ok(try await self.send(item) { if !local { self.trace.step(id, label: label, $0) } }) }
-            catch let e as BelfryError { outcome = .error(Outbox.refusal(e.relayMessage, of: item)) }
+            catch let e as BelfryError { outcome = .error(Outbox.refusal(e.relayMessage, of: item, now: self.outboxNow())) }
             catch { outcome = .error(NetWords.reason(error)) }
             if !self.localOnly { self.traceEnd(item, id, outcome) }
             if case .error(let m) = outcome { self.log.attempt(item, error: m) } else { self.log.attempt(item, error: nil) }

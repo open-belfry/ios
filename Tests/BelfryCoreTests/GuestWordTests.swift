@@ -598,6 +598,7 @@ final class GuestWordTests: XCTestCase {
         wire.refuse = { kind, n in kind == 1059 && n <= 2 ? GuestWordTests.notListed : nil }
         e.makeRelay = { _ in wire.relay() }
         e.setOnline(true)
+        await e.flush()
         let waits = try await until(10) { e.outboxItems().contains { Outbox.waitsToBeListed($0.error) } }
         XCTAssertTrue(waits)
         XCTAssertNil(d.thread("n:" + pk("lina")).first?.failed, "it reads Not sent")
@@ -612,24 +613,84 @@ final class GuestWordTests: XCTestCase {
         XCTAssertNil(m.first?.failed)
     }
 
-    /// Still refused ten minutes after it was written: "Not sent", as any refusal.
-    func testStillRefusedAfterTenMinutesItIsNotSent() async throws {
+    /// Written offline twenty minutes before its first try: the ten minutes begin with the refusal.
+    func testWrittenOfflineLongBeforeItStillWaits() async throws {
         let (e, _, d) = try sam(encryption: false)
         defer { e.stop() }
+        let clock = Clock()
+        e.outboxNow = { clock.now }
         e.setGuestSession(true, privateGroups: [])
-        try await d.send("Anybody?", in: "n:" + pk("lina"))
-        for var o in e.outboxItems() { o.queuedAt = Int.now - Outbox.notListedWait; e.put(o) }
+        try await d.send("From the train", in: "n:" + pk("lina"))
+        clock.now += 1200
         let b = Belfry([pk("sam"): "guest"]), wire = Wire()
         d.guestWord = b.word()
         e.onFailed = { d.outboxFailed($0) }
-        wire.refuse = { kind, _ in kind == 1059 ? GuestWordTests.notListed : nil }
+        wire.refuse = { kind, n in kind == 1059 && n == 1 ? GuestWordTests.notListed : nil }
         e.makeRelay = { _ in wire.relay() }
         e.setOnline(true)
-        let failed = try await until(10) { e.outboxItems().allSatisfy { $0.status == .failed } }
+        let gone = try await pushing(e, 20) { e.outboxItems().allSatisfy { $0.wrapTo == nil } }
+        XCTAssertTrue(gone, "\(e.outboxItems().map(\.error))")
+        XCTAssertEqual(wire.taken.filter { $0 == 1059 }.count, 2)
+        XCTAssertEqual(wire.got.filter { $0 == 1059 }.count, 4, "each refused once")
+        XCTAssertNil(d.thread("n:" + pk("lina")).first?.failed)
+    }
+
+    /// Still refused ten minutes after the first refusal: "Not sent", as any refusal. A restart does not
+    /// begin them again, nor does Try again.
+    func testTenMinutesAfterTheFirstRefusalItIsNotSent() async throws {
+        let db = try Database.memory(), clock = Clock(), b = Belfry([pk("sam"): "guest"]), wire = Wire()
+        wire.refuse = { kind, _ in kind == 1059 ? GuestWordTests.notListed : nil }
+        func start() throws -> (SyncEngine, DirectMessages) {
+            let (e, _, d) = try sam(encryption: false, db: db)
+            e.outboxNow = { clock.now }
+            e.setGuestSession(true, privateGroups: [])
+            d.guestWord = b.word()
+            e.onFailed = { d.outboxFailed($0) }
+            e.makeRelay = { _ in wire.relay() }
+            return (e, d)
+        }
+        let (first, d1) = try start(), since = clock.now
+        try await d1.send("Anybody?", in: "n:" + pk("lina"))
+        // as an earlier build stored it: without the time
+        let stored = String(decoding: try JSONEncoder().encode(try XCTUnwrap(db.outbox().first)), as: UTF8.self)
+        XCTAssertFalse(stored.contains("notListedAt"))
+        first.setOnline(true)
+        let waits = try await pushing(first, 10) { first.outboxItems().filter { $0.notListedAt == since }.count == 2 }
+        XCTAssertTrue(waits)
+        clock.now += 599
+        let tries = wire.got.count
+        let again = try await pushing(first, 10) { wire.got.count >= tries + 4 }
+        XCTAssertTrue(again)
+        XCTAssertTrue(first.outboxItems().allSatisfy { $0.status == .queued && $0.notListedAt == since }, "it moved with a later refusal")
+        first.stop()
+
+        let (e, d) = try start()
+        defer { e.stop() }
+        XCTAssertEqual(e.outboxItems().map(\.notListedAt), [since, since], "lost with the restart")
+        clock.now += 1
+        e.setOnline(true)
+        let failed = try await pushing(e, 10) { e.outboxItems().allSatisfy { $0.status == .failed } }
         XCTAssertTrue(failed)
-        XCTAssertEqual(d.thread("n:" + pk("lina")).first?.failed, GuestWordTests.notListed)
         XCTAssertEqual(e.outboxItems().count, 2, "kept for Try again")
+        let m = try XCTUnwrap(d.thread("n:" + pk("lina")).first)
+        XCTAssertEqual(m.failed, GuestWordTests.notListed)
+        // Try again, still refused: at once
+        let before = wire.got.count
+        d.retry(m)
+        let refused = try await pushing(e, 10) { wire.got.count == before + 2 && e.outboxItems().allSatisfy { $0.status == .failed } }
+        XCTAssertTrue(refused)
+        // let in after all: Try again sends it
         XCTAssertFalse(wire.taken.contains(1059))
+        wire.refuse = nil
+        d.retry(m)
+        let gone = try await pushing(e, 10) { e.outboxItems().isEmpty }
+        XCTAssertTrue(gone)
+        XCTAssertEqual(wire.taken.filter { $0 == 1059 }.count, 2)
+    }
+    private final class Clock: @unchecked Sendable {
+        private let lock = NSLock()
+        private var _now = 2_000_000
+        var now: Int { get { lock.withLock { _now } } set { lock.withLock { _now = newValue } } }
     }
 
     /// A copy that waited is judged again right before it goes (docs/encrypted.md §25): Sam is a member by then.
@@ -643,7 +704,7 @@ final class GuestWordTests: XCTestCase {
         wire.refuse = { kind, _ in kind == 1059 ? GuestWordTests.notListed : nil }
         e.makeRelay = { _ in wire.relay() }
         e.setOnline(true)
-        let waits = try await until(10) { e.outboxItems().filter { Outbox.waitsToBeListed($0.error) }.count == 2 }
+        let waits = try await pushing(e, 10) { e.outboxItems().filter { Outbox.waitsToBeListed($0.error) }.count == 2 }
         XCTAssertTrue(waits)
         b.taken = { e.setGuestSession(false, privateGroups: []); d.enc = enc }
         b.says = [pk("sam"): "member"]
@@ -661,6 +722,8 @@ final class GuestWordTests: XCTestCase {
         defer { e.stop() }
         let told = Told()
         e.onFailed = { told.add($0.localId) }
+        let clock = Clock()
+        e.outboxNow = { clock.now }
         let r = OutboxItem(target: .main, kind: Receipts.groupKind, content: "", tags: [Receipts.outerTag], createdAt: .now)
         XCTAssertTrue(r.isReceipt)
         e.put(r, fresh: true)
@@ -668,12 +731,10 @@ final class GuestWordTests: XCTestCase {
         wire.refuse = { kind, _ in kind == Receipts.groupKind ? GuestWordTests.notListed : nil }
         e.makeRelay = { _ in wire.relay() }
         e.setOnline(true)
-        let waits = try await until(10) { Outbox.waitsToBeListed(e.pending(r.localId)?.error) }
+        let waits = try await pushing(e, 10) { Outbox.waitsToBeListed(e.pending(r.localId)?.error) }
         XCTAssertTrue(waits)
         XCTAssertTrue(e.outboxItems().shown.isEmpty, "counted as something waiting")
-        var old = try XCTUnwrap(e.pending(r.localId))
-        old.queuedAt = Int.now - Outbox.notListedWait
-        e.put(old)
+        clock.now += Outbox.notListedWait
         let gone = try await pushing(e, 15) { e.pending(r.localId) == nil }
         XCTAssertTrue(gone)
         XCTAssertEqual(told.ids, [], "said as not sent")
@@ -686,43 +747,15 @@ final class GuestWordTests: XCTestCase {
         func add(_ id: String) { lock.withLock { _ids.append(id) } }
     }
 
-    /// What an earlier build queued has no such time: it is read, its refusal is final, and it is kept.
-    func testWhatAnEarlierBuildQueuedIsReadAndKept() async throws {
-        let db = try Database.memory()
-        let (first, _, d1) = try sam(encryption: false, db: db)
-        first.setGuestSession(true, privateGroups: [])
-        try await d1.send("From the earlier build", in: "n:" + pk("lina"))
-        for var o in first.outboxItems() { o.queuedAt = nil; first.put(o) }
-        first.stop()
-        let stored = try XCTUnwrap(db.outbox().first)
-        XCTAssertFalse(String(decoding: try JSONEncoder().encode(stored), as: UTF8.self).contains("queuedAt"), "not as an earlier build wrote it")
-
-        let (e, _, d) = try sam(encryption: false, db: db)
-        defer { e.stop() }
-        XCTAssertEqual(e.outboxItems().filter { $0.wrapTo != nil && $0.queuedAt == nil }.count, 2, "lost or changed when read")
-        e.setGuestSession(true, privateGroups: [])
-        let b = Belfry([pk("sam"): "guest"]), wire = Wire()
-        d.guestWord = b.word()
-        wire.refuse = { kind, _ in kind == 1059 ? GuestWordTests.notListed : nil }
-        e.onFailed = { d.outboxFailed($0) }
-        e.makeRelay = { _ in wire.relay() }
-        e.setOnline(true)
-        let failed = try await until(10) { e.outboxItems().allSatisfy { $0.status == .failed } }
-        XCTAssertTrue(failed)
-        XCTAssertEqual(e.outboxItems().count, 2, "kept for Try again")
-        XCTAssertEqual(db.outbox().count, 2)
-    }
-
     func testOnlyTheCommunityRelaysWhitelistIsWaitedFor() {
-        func says(_ why: String, _ target: Target = .main, age: Int? = 0) -> Outbox.ErrorClass {
+        func says(_ why: String, _ target: Target = .main, age: Int? = nil) -> Outbox.ErrorClass {
             var o = OutboxItem(target: target, kind: 1059, content: "", tags: [], createdAt: 5)
-            o.queuedAt = age.map { 10_000 - $0 }
+            o.notListedAt = age.map { 10_000 - $0 }
             return Outbox.classify(Outbox.refusal(why, of: o, now: 10_000))
         }
         XCTAssertEqual(says(GuestWordTests.notListed), .retry)
         XCTAssertEqual(says(GuestWordTests.notListed, age: 599), .retry)
         XCTAssertEqual(says(GuestWordTests.notListed, age: 600), .failed)
-        XCTAssertEqual(says(GuestWordTests.notListed, age: nil), .failed, "queued by an earlier build")
         XCTAssertEqual(says(GuestWordTests.notListed, .groups), .failed)
         XCTAssertEqual(says("restricted: not a member"), .failed)
         XCTAssertEqual(says("blocked: not in whitelist"), .failed)
