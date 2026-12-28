@@ -229,7 +229,7 @@ public extension Derive {
 
     /// A comment of the to-do as a message (what a held comment reacts to): its 2103, not deleted.
     func todoComment(_ id: String) -> Message? {
-        ofKind(2103).first { $0.id == id && !isDeleted($0.id) }.map(Derive.parseMedia)
+        ofKind(2103).first { $0.id == id && !deleted().contains($0.id) }.map(Derive.parseMedia)
     }
 
     /// The to-do's conversation, oldest first: the quiet lines and its comments.

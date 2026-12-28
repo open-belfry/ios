@@ -211,10 +211,11 @@ public extension Derive {
     private func computeMentions() -> [NostrEvent] {
         guard !me.isEmpty else { return [] }
         let npub = Bech32.npub(me).map { "nostr:" + $0 }
+        let gone = deleted() // a deleted message is no mention
         var seen = Set<String>()
         var out = [NostrEvent]()
         for list in [ofKind(9), ofKind(1111)] {
-            for e in list where e.pubkey != me {
+            for e in list where e.pubkey != me && !gone.contains(e.id) {
                 guard e.tags.contains(where: { $0.count > 1 && $0[0] == "p" && $0[1] == me }) || (npub.map { e.content.contains($0) } ?? false) else { continue }
                 guard let h = e.tag("h"), !isDeleted(h), seen.insert(e.id).inserted else { continue }
                 out.append(e)

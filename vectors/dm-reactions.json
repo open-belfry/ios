@@ -504,6 +504,209 @@
       "chips": []
     },
     {
+      "name": "before the reaction: its author's kind 5, then someone else's: it stays away",
+      "viewer": "a2aaecacffe6376d9826d889e5e2985381edab77924eeec51b8e2c25373a5d27",
+      "rumors": [
+        {
+          "id": "2222222222222222222222222222222222222222222222222222222222222222",
+          "kind": 5,
+          "pubkey": "3bf0c63fcb93463407af97a5e5ee64fa883d107ef9e558472c4eb9aaaefa459d",
+          "created_at": 110,
+          "content": "",
+          "tags": [
+            [
+              "e",
+              "1111111111111111111111111111111111111111111111111111111111111111"
+            ],
+            [
+              "k",
+              "7"
+            ],
+            [
+              "p",
+              "959c24202b2b46602cf8614c4d930f571518551fbf121930b371a2ca321beddd"
+            ]
+          ]
+        },
+        {
+          "id": "3333333333333333333333333333333333333333333333333333333333333333",
+          "kind": 5,
+          "pubkey": "959c24202b2b46602cf8614c4d930f571518551fbf121930b371a2ca321beddd",
+          "created_at": 120,
+          "content": "",
+          "tags": [
+            [
+              "e",
+              "1111111111111111111111111111111111111111111111111111111111111111"
+            ],
+            [
+              "k",
+              "7"
+            ],
+            [
+              "p",
+              "3bf0c63fcb93463407af97a5e5ee64fa883d107ef9e558472c4eb9aaaefa459d"
+            ]
+          ]
+        },
+        {
+          "id": "1111111111111111111111111111111111111111111111111111111111111111",
+          "kind": 7,
+          "pubkey": "3bf0c63fcb93463407af97a5e5ee64fa883d107ef9e558472c4eb9aaaefa459d",
+          "created_at": 100,
+          "content": "👍",
+          "tags": [
+            [
+              "e",
+              "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+              "",
+              "959c24202b2b46602cf8614c4d930f571518551fbf121930b371a2ca321beddd"
+            ],
+            [
+              "p",
+              "959c24202b2b46602cf8614c4d930f571518551fbf121930b371a2ca321beddd"
+            ],
+            [
+              "k",
+              "14"
+            ]
+          ]
+        }
+      ],
+      "chips": []
+    },
+    {
+      "name": "before the reaction: someone else's kind 5, then its author's: it stays away",
+      "viewer": "a2aaecacffe6376d9826d889e5e2985381edab77924eeec51b8e2c25373a5d27",
+      "rumors": [
+        {
+          "id": "3333333333333333333333333333333333333333333333333333333333333333",
+          "kind": 5,
+          "pubkey": "959c24202b2b46602cf8614c4d930f571518551fbf121930b371a2ca321beddd",
+          "created_at": 120,
+          "content": "",
+          "tags": [
+            [
+              "e",
+              "1111111111111111111111111111111111111111111111111111111111111111"
+            ],
+            [
+              "k",
+              "7"
+            ],
+            [
+              "p",
+              "3bf0c63fcb93463407af97a5e5ee64fa883d107ef9e558472c4eb9aaaefa459d"
+            ]
+          ]
+        },
+        {
+          "id": "2222222222222222222222222222222222222222222222222222222222222222",
+          "kind": 5,
+          "pubkey": "3bf0c63fcb93463407af97a5e5ee64fa883d107ef9e558472c4eb9aaaefa459d",
+          "created_at": 110,
+          "content": "",
+          "tags": [
+            [
+              "e",
+              "1111111111111111111111111111111111111111111111111111111111111111"
+            ],
+            [
+              "k",
+              "7"
+            ],
+            [
+              "p",
+              "959c24202b2b46602cf8614c4d930f571518551fbf121930b371a2ca321beddd"
+            ]
+          ]
+        },
+        {
+          "id": "1111111111111111111111111111111111111111111111111111111111111111",
+          "kind": 7,
+          "pubkey": "3bf0c63fcb93463407af97a5e5ee64fa883d107ef9e558472c4eb9aaaefa459d",
+          "created_at": 100,
+          "content": "👍",
+          "tags": [
+            [
+              "e",
+              "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+              "",
+              "959c24202b2b46602cf8614c4d930f571518551fbf121930b371a2ca321beddd"
+            ],
+            [
+              "p",
+              "959c24202b2b46602cf8614c4d930f571518551fbf121930b371a2ca321beddd"
+            ],
+            [
+              "k",
+              "14"
+            ]
+          ]
+        }
+      ],
+      "chips": []
+    },
+    {
+      "name": "before the reaction: only someone else's kind 5: it shows",
+      "viewer": "a2aaecacffe6376d9826d889e5e2985381edab77924eeec51b8e2c25373a5d27",
+      "rumors": [
+        {
+          "id": "3333333333333333333333333333333333333333333333333333333333333333",
+          "kind": 5,
+          "pubkey": "959c24202b2b46602cf8614c4d930f571518551fbf121930b371a2ca321beddd",
+          "created_at": 120,
+          "content": "",
+          "tags": [
+            [
+              "e",
+              "1111111111111111111111111111111111111111111111111111111111111111"
+            ],
+            [
+              "k",
+              "7"
+            ],
+            [
+              "p",
+              "3bf0c63fcb93463407af97a5e5ee64fa883d107ef9e558472c4eb9aaaefa459d"
+            ]
+          ]
+        },
+        {
+          "id": "1111111111111111111111111111111111111111111111111111111111111111",
+          "kind": 7,
+          "pubkey": "3bf0c63fcb93463407af97a5e5ee64fa883d107ef9e558472c4eb9aaaefa459d",
+          "created_at": 100,
+          "content": "👍",
+          "tags": [
+            [
+              "e",
+              "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+              "",
+              "959c24202b2b46602cf8614c4d930f571518551fbf121930b371a2ca321beddd"
+            ],
+            [
+              "p",
+              "959c24202b2b46602cf8614c4d930f571518551fbf121930b371a2ca321beddd"
+            ],
+            [
+              "k",
+              "14"
+            ]
+          ]
+        }
+      ],
+      "chips": [
+        {
+          "emoji": "👍",
+          "who": [
+            "3bf0c63fcb93463407af97a5e5ee64fa883d107ef9e558472c4eb9aaaefa459d"
+          ],
+          "mine": false
+        }
+      ]
+    },
+    {
       "name": "longer than 16 UTF-16 units is ignored",
       "viewer": "a2aaecacffe6376d9826d889e5e2985381edab77924eeec51b8e2c25373a5d27",
       "rumors": [

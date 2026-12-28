@@ -1,0 +1,76 @@
+import XCTest
+@testable import BelfryCore
+
+/// A kind 5 counts only for what its own author wrote; a 9005 for all. What is gone is gone everywhere.
+final class GoneTests: XCTestCase {
+    private let me = String(repeating: "a", count: 64)
+    private let ana = String(repeating: "b", count: 64)
+    private let sam = String(repeating: "c", count: 64)
+    private let key = String(repeating: "d", count: 64)
+    private var n = 0
+
+    private func ev(_ by: String, _ kind: Int, _ at: Int, _ tags: [Tag], _ text: String = "") -> NostrEvent {
+        n += 1
+        let hex = String(n, radix: 16)
+        return NostrEvent(id: String(repeating: "0", count: 64 - hex.count) + hex, pubkey: by, createdAt: at, kind: kind, tags: tags, content: text)
+    }
+
+    private func derive(_ e: [NostrEvent]) -> Derive { Derive(events: e, me: me) }
+
+    func testMessagesRepliesAndReactions() {
+        let m = ev(ana, 9, 100, [["h", "garden"]], "Seeds are here")
+        let reply = ev(ana, 1111, 110, [["h", "garden"], ["E", m.id], ["e", m.id]], "In the shed")
+        let heart = ev(ana, 7, 120, [["h", "garden"], ["e", m.id]], "❤️")
+        let all = [m, reply, heart]
+        func off(_ by: String, _ kind: Int = 5) -> [NostrEvent] { all.map { ev(by, kind, 200, [["h", "garden"], ["e", $0.id]]) } }
+        func shown(_ e: [NostrEvent]) -> [Bool] {
+            let d = derive(e)
+            return [d.message("garden", m.id) != nil, !d.threadReplies("garden", m.id).isEmpty, d.reactions("garden")[m.id]?.isEmpty == false]
+        }
+        XCTAssertEqual(shown(all), [true, true, true])
+        XCTAssertEqual(shown(all + off(sam)), [true, true, true], "another person's kind 5 counts for nothing")
+        // in every order the author's counts, also next to another person's
+        XCTAssertEqual(shown(all + off(ana) + off(sam)), [false, false, false])
+        XCTAssertEqual(shown(off(sam) + off(ana) + all), [false, false, false])
+        XCTAssertEqual(shown(all + off(key, 9005)), [false, false, false])
+    }
+
+    func testMentionsLeaveOutWhatIsDeleted() {
+        let m = ev(ana, 9, 100, [["h", "garden"], ["p", me]], "Can you come?")
+        let r = ev(sam, 1111, 110, [["h", "garden"], ["E", m.id], ["e", m.id], ["p", me]], "Please do")
+        XCTAssertEqual(derive([m, r]).mentionsOfMe().map(\.id), [r.id, m.id])
+        XCTAssertEqual(derive([m, r, ev(sam, 5, 200, [["h", "garden"], ["e", m.id]])]).mentionsOfMe().map(\.id), [r.id, m.id])
+        XCTAssertEqual(derive([m, r, ev(ana, 5, 200, [["h", "garden"], ["e", m.id]])]).mentionsOfMe().map(\.id), [r.id])
+        XCTAssertEqual(derive([m, r, ev(key, 9005, 200, [["h", "garden"], ["e", r.id]])]).mentionsOfMe().map(\.id), [m.id])
+    }
+
+    func testAPictureOfADeletedMessageHasNoSource() {
+        let url = "https://files.example.org/seeds.jpg"
+        let m = ev(ana, 9, 100, [["h", "garden"], ["imeta", "url " + url, "m image/jpeg"]])
+        XCTAssertEqual(derive([m]).mediaSource(url)?.message, m.id)
+        XCTAssertNil(derive([m, ev(ana, 5, 200, [["h", "garden"], ["e", m.id]])]).mediaSource(url))
+    }
+
+    func testADropBoxIsEndedOnlyByItsOwnAuthor() {
+        let token = "token-of-ana"
+        let later = Int.now + 86400
+        func box(_ by: String, _ at: Int, _ until: Int) -> NostrEvent {
+            ev(by, 30078, at, [["d", "drop:" + token], ["h", "garden"], ["expiration", String(until)]])
+        }
+        func off(_ e: NostrEvent) -> NostrEvent {
+            ev(e.pubkey, 5, 300, [["h", "garden"], ["e", e.id], ["a", "30078:\(e.pubkey):drop:\(token)"]])
+        }
+        func kind(_ e: [NostrEvent]) -> RefShown { derive(e).refShown(.drop(token)) }
+        let real = box(ana, 100, later), other = box(sam, 90, later), old = box(sam, 90, 95)
+        XCTAssertEqual(kind([real]).kind, .drop)
+        for list in [[other, real, off(other)], [off(other), real, other], [old, real], [real, old]] {
+            XCTAssertEqual(kind(list).kind, .drop, "somebody else's event with the same token ends nothing")
+            XCTAssertEqual(kind(list).until, later)
+        }
+        XCTAssertEqual(kind([real, off(real)]).kind, .deleted)
+        XCTAssertEqual(kind([old]).kind, .deleted)
+        // the newest of one person decides
+        XCTAssertEqual(kind([real, box(ana, 200, 250)]).kind, .deleted)
+        XCTAssertEqual(derive([]).refShown(.drop(token)).name, "a drop box")
+    }
+}
