@@ -17,6 +17,11 @@ final class GroupReadTests: XCTestCase {
         var silent: Bool { get { lock.withLock { _silent } } set { lock.withLock { _silent = newValue } } }
         /// "AUTH", "read", "EVENT <kind>", in the order they came.
         var frames: [String] { lock.withLock { _frames } }
+        /// The first question is answered, then the socket is lost.
+        private var _cut = false
+        var cut: Bool { get { lock.withLock { _cut } } set { lock.withLock { _cut = newValue } } }
+        /// What the relay says once the socket was lost.
+        var afterCut: [NostrEvent]?
         /// A 9007 came.
         var made: (() -> Void)?
         private var _most = 0
@@ -48,6 +53,12 @@ final class GroupReadTests: XCTestCase {
                         out = self.meta.filter { ids.contains($0.tag("d") ?? "") }.map { "[\"EVENT\",\"\(sub)\",\($0.json)]" }
                     }
                     out.append("[\"EOSE\",\"\(sub)\"]")
+                    if sub.hasPrefix("q"), (a.last as? [String: Any])?["kinds"] as? [Int] == [39000], self.cut {
+                        self.cut = false
+                        if let m = self.afterCut { self.meta = m }
+                        DispatchQueue.global().async { for o in out { r?.receiveForTest(o) }; r?.dropForTest() }
+                        return
+                    }
                 default: break
                 }
                 DispatchQueue.global().async { for o in out { r?.receiveForTest(o) } }
@@ -62,13 +73,14 @@ final class GroupReadTests: XCTestCase {
     }
 
     /// Sam's phone, offline, on a belfry that encrypts; it holds both groups, open, and the screens' snapshot of them.
-    private func sam(guest: Bool) throws -> SyncEngine {
+    private func sam(guest: Bool, relayKey: Bool = true) throws -> SyncEngine {
         var cfg = BelfryConfig.defaults(domain: "example.org")
         cfg.belfryKey = pk("belfry")
         cfg.groupsKeyHex = pk("relay")
         cfg.encryptedFormat = 3
         let e = SyncEngine(config: cfg, db: try Database.memory(), signer: try LocalSigner(secret: sk("sam")), localOnly: false,
                            attachmentsDir: FileManager.default.temporaryDirectory)
+        if relayKey { e.setGroupsRelayKey(pk("relay")) }
         e.setOnline(false)
         _ = e.add([try meta(g, 1000, isPrivate: false), try meta(square, 1000, isPrivate: false)])
         let d = Derive(events: e.snapshot(), context: WorldContext(me: e.me, groupsKey: pk("relay"))), data = e.dataVersion
@@ -328,6 +340,144 @@ final class GroupReadTests: XCTestCase {
         XCTAssertEqual(wire.frames.filter { $0 == "EVENT 9" }.count, 59)
         XCTAssertTrue(wire.heard("to \(ids[50])."))
         XCTAssertFalse(wire.heard("to \(ids[59])."))
+    }
+
+    /// Another key's word of the group is not the relay's: nothing goes on it, and the key is asked for again.
+    func testOnlyTheRelaysOwnWordCounts() async throws {
+        for guest in [true, false] {
+            let e = try sam(guest: guest), wire = Wire()
+            defer { e.stop() }
+            let other = try Enc.signWith(sk("someone"), kind: 39000, createdAt: 3000, tags: [["d", g], ["name", "Garden"], ["public"], ["open"]], content: "")
+            final class Asked: @unchecked Sendable { let lock = NSLock(); private var n = 0; func one() { lock.withLock { n += 1 } }; var count: Int { lock.withLock { n } } }
+            let asked = Asked(), key = pk("relay")
+            e.askRelayKey = { _ in asked.one(); return key }
+            wire.meta = [other]
+            post(e, "is it open?", in: g)
+            e.makeRelay = { _ in wire.relay() }
+            e.setOnline(true)
+            let waits = try await pushing(e, 10) { e.outboxItems().first?.error == SyncEngine.groupUnread && asked.count > 0 }
+            XCTAssertTrue(waits, "\(e.outboxItems().map(\.error)), asked \(asked.count)")
+            XCTAssertFalse(wire.heard("is it open?"))
+            XCTAssertFalse(e.snapshot().contains { $0.id == other.id }, "taken in")
+            wire.meta = [other, try meta(g, 2000, isPrivate: true)]
+            let held = try await pushing(e, 10) { e.outboxItems().first?.error == SyncEngine.encHold }
+            XCTAssertTrue(held, "\(e.outboxItems().map(\.error))")
+            XCTAssertFalse(wire.heard("is it open?"))
+        }
+    }
+
+    /// The relay's key is not known yet: nothing counts as read; it goes once the key is there.
+    func testTheRelaysKeyIsNotKnownYet() async throws {
+        let e = try sam(guest: false, relayKey: false), wire = Wire(), key = pk("relay")
+        defer { e.stop() }
+        final class Known: @unchecked Sendable { let lock = NSLock(); private var k: String?; var key: String? { get { lock.withLock { k } } set { lock.withLock { k = newValue } } } }
+        let known = Known()
+        e.setGroupsRelayKey("") // forgotten below
+        e.askRelayKey = { _ in known.key }
+        wire.meta = [try meta(g, 1000, isPrivate: false)]
+        post(e, "is it open?", in: g)
+        e.makeRelay = { _ in wire.relay() }
+        e.setOnline(true)
+        let waits = try await pushing(e, 10) { e.outboxItems().first?.error == SyncEngine.groupUnread && wire.reads > 1 }
+        XCTAssertTrue(waits)
+        XCTAssertFalse(wire.heard("is it open?"))
+        known.key = key
+        let went = try await pushing(e, 20) { e.outboxItems().isEmpty }
+        XCTAssertTrue(went, "\(e.outboxItems().map(\.error))")
+    }
+
+    /// The socket is lost between the answer and the send; the group turned private meanwhile.
+    func testAnAnswerCountsForItsOwnSocketOnly() async throws {
+        for guest in [true, false] {
+            let e = try sam(guest: guest), wire = Wire()
+            defer { e.stop() }
+            wire.meta = [try meta(g, 1000, isPrivate: false)]
+            wire.afterCut = [try meta(g, 2000, isPrivate: true)]
+            wire.cut = true
+            post(e, "for the garden only", in: g)
+            e.makeRelay = { _ in wire.relay() }
+            e.setOnline(true)
+            let held = try await pushing(e, 20) { e.outboxItems().first?.error == SyncEngine.encHold }
+            XCTAssertTrue(held, "\(e.outboxItems().map(\.error)), \(wire.reads) reads")
+            XCTAssertFalse(wire.heard("for the garden only"))
+        }
+    }
+
+    /// The same on one connection object that is opened again: the old answer is not noted, and an event
+    /// that was allowed on the old socket is looked at again before it goes on the new one.
+    func testTheConnectionItself() async throws {
+        final class Seen: @unchecked Sendable { let lock = NSLock(); private var l = [String](); func add(_ s: String) { lock.withLock { l.append(s) } }; var all: [String] { lock.withLock { l } } }
+        let seen = Seen(), r = Relay(url: "wss://groups.example.org")
+        r.testSink = { [weak r] text in
+            guard let a = JSON.parse(text) as? [Any], a.first as? String == "EVENT", let id = (a.last as? [String: Any])?["id"] as? String else { return }
+            seen.add("EVENT")
+            DispatchQueue.global().async { r?.receiveForTest("[\"OK\",\"\(id)\",true,\"\"]") }
+        }
+        try await r.connect()
+        let first = r.connectionNumber
+        XCTAssertTrue(r.noteRead([g], on: first))
+        XCTAssertTrue(r.hasRead(g))
+        r.dropForTest()
+        XCTAssertFalse(r.hasRead(g))
+        try await r.connect()
+        XCTAssertFalse(r.noteRead([g], on: first), "an answer of the lost socket")
+        XCTAssertFalse(r.hasRead(g))
+
+        let ev = try meta(g, 1000, isPrivate: false)
+        try await r.publish(ev, before: {
+            seen.add("before")
+            if seen.all.count == 1 { r.dropForTest(); try await r.connect() }
+        })
+        XCTAssertEqual(seen.all, ["before", "before", "EVENT"])
+    }
+
+    /// Readable typing goes only where the group was read on this connection; it never asks, and nothing waits.
+    func testTypingWaitsForNothing() async throws {
+        let e = try sam(guest: false), wire = Wire()
+        defer { e.stop() }
+        wire.meta = [try meta(g, 1000, isPrivate: false), try meta(square, 1000, isPrivate: false)]
+        e.makeRelay = { _ in wire.relay() }
+        e.setOnline(true)
+        await e.connect(.groups)
+        try await Task.sleep(nanoseconds: 300_000_000)
+        func typing(_ h: String) throws -> NostrEvent { try Enc.signWith(sk("sam"), kind: Typing.kind, createdAt: .now, tags: Typing.tags(group: h, root: nil, stop: false), content: "") }
+        await e.publishTyping(try typing(g), to: .groups)
+        XCTAssertEqual(wire.reads, 0)
+        XCTAssertFalse(wire.frames.contains("EVENT \(Typing.kind)"))
+        XCTAssertTrue(e.outboxItems().isEmpty)
+        post(e, "hello", in: g)
+        let went = try await pushing(e, 10) { e.outboxItems().isEmpty }
+        XCTAssertTrue(went)
+        await e.publishTyping(try typing(g), to: .groups)
+        await e.publishTyping(try typing(square), to: .groups)
+        XCTAssertEqual(wire.frames.filter { $0 == "EVENT \(Typing.kind)" }.count, 1, "in the group that was read, not in the other")
+        // it turns private: no more
+        _ = e.add([try meta(g, 2000, isPrivate: true)])
+        await e.publishTyping(try typing(g), to: .groups)
+        XCTAssertEqual(wire.frames.filter { $0 == "EVENT \(Typing.kind)" }.count, 1)
+    }
+
+    /// belfry.json was never read: a group that says it is private waits, any other goes.
+    func testTheBelfrysDocumentWasNeverRead() throws {
+        func engine(_ cfg: BelfryConfig) throws -> SyncEngine {
+            let e = SyncEngine(config: cfg, db: try Database.memory(), signer: try LocalSigner(secret: sk("sam")), localOnly: false,
+                               attachmentsDir: FileManager.default.temporaryDirectory)
+            e.setOnline(false)
+            _ = e.add([try meta(g, 1000, isPrivate: true), try meta(square, 1000, isPrivate: false)])
+            return e
+        }
+        func t(_ h: String, _ kind: Int = 9) -> EventTemplate { EventTemplate(kind: kind, content: "x", tags: [["h", h]], createdAt: 0) }
+        let e = try engine(.defaults(domain: "example.org"))
+        defer { e.stop() }
+        XCTAssertFalse(e.configRead)
+        XCTAssertEqual(e.writeMode(t(g)), .hold)
+        XCTAssertEqual(e.writeMode(t(square)), .plain)
+        XCTAssertEqual(e.writeMode(t(g, 9021)), .plain, "asking to join")
+        e.configRead = true // it says nothing about encryption
+        XCTAssertEqual(e.writeMode(t(g)), .plain)
+        let kept = try engine(.from(domain: "example.org", document: ["name": "Riverside"]))
+        defer { kept.stop() }
+        XCTAssertTrue(kept.configRead)
     }
 
     /// Before anything was read from the phone: nobody says how the group is, so it waits, a group not known too.

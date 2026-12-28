@@ -1103,18 +1103,49 @@ public final class SyncEngine: @unchecked Sendable {
         let r: Relay
         if let connection { r = connection } else { r = try await relay(.groups) }
         if r.hasRead(h) { return }
+        let number = r.connectionNumber
         try await r.untilSignedIn()
         let waiting = Set(outboxItems().filter { $0.target == .groups && $0.status == .queued }.compactMap { i in i.tags.first { $0.count > 1 && $0[0] == "h" }?[1] })
         let ids = [h] + waiting.subtracting([h, ""]).sorted().prefix(49)
-        guard let found = await r.queryComplete([["kinds": [39000], "#d": ids]], timeout: SyncEngine.groupReadTimeout), r.authed || r.authSigner == nil else {
+        async let relayKey = groupsRelayKey()
+        let answer = await r.queryComplete([["kinds": [39000], "#d": ids]], timeout: SyncEngine.groupReadTimeout)
+        // only the relay's own word counts (its NIP-11 `self`); its key not known: asked again with the next try
+        guard let key = await relayKey, let answer, r.authed || r.authSigner == nil else { throw BelfryError.relay(SyncEngine.groupUnread) }
+        let found = answer.filter { $0.kind == 39000 && $0.pubkey == key && $0.isValid }
+        let said = Set(found.compactMap { $0.tag("d") })
+        if !said.contains(h), answer.contains(where: { $0.kind == 39000 && $0.tag("d") == h }) {
+            // by another key: no word of the relay's, or its key is a new one
+            forgetGroupsRelayKey()
             throw BelfryError.relay(SyncEngine.groupUnread)
         }
-        let said = Set(found.filter { $0.kind == 39000 }.compactMap { $0.tag("d") })
         add(found)
-        r.noteRead(ids.filter { said.contains($0) })
+        // the answer of a socket that is gone says nothing about the one there is now
+        guard r.noteRead(ids.filter { said.contains($0) }, on: number) else { throw BelfryError.relay(SyncEngine.groupUnread) }
         // the relay has none: one I just made or set up is on its way, asked again; any other is not there
         // (any more, or for this account), and nothing is written in it
         if !said.contains(h) { throw BelfryError.relay(settingUp(h) ? SyncEngine.groupNotYet : SyncEngine.groupGone) }
+    }
+    /// The groups relay's own key, read once per relay address: NIP-11 `self` (zooid signs 39000–39002
+    /// with it; `pubkey` is the relay's operator). No `self`: nil (group writes wait).
+    private var relayKeys = [String: String]()
+    func setGroupsRelayKey(_ k: String) { lock.withLock { relayKeys[config.groupsRelay] = k } }
+    private func forgetGroupsRelayKey() { lock.withLock { relayKeys[config.groupsRelay] = nil } }
+    /// How the key is asked for (tests: without the network).
+    var askRelayKey: (String) async -> String? = { url in
+        let http = url.replacingOccurrences(of: "wss://", with: "https://").replacingOccurrences(of: "ws://", with: "http://")
+        guard let u = URL(string: http) else { return nil }
+        var req = URLRequest(url: u, timeoutInterval: 5)
+        req.setValue("application/nostr+json", forHTTPHeaderField: "Accept")
+        guard let (data, resp) = try? await URLSession.shared.data(for: req), (resp as? HTTPURLResponse)?.statusCode == 200,
+              let d = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] else { return nil }
+        return EncEngine.relaySelf(d)
+    }
+    func groupsRelayKey() async -> String? {
+        let url = config.groupsRelay
+        if let k = lock.withLock({ relayKeys[url] }) { return k }
+        guard let k = await askRelayKey(url) else { return nil }
+        lock.withLock { relayKeys[url] = k }
+        return k
     }
     static let groupNotYet = "the relay has not made the group yet"
     static let settingUpFor = 120
@@ -1383,7 +1414,23 @@ public final class SyncEngine: @unchecked Sendable {
             let (priv, known) = lock.withLock { (guestPrivate.contains(h), guestKnown.contains(h)) }
             return priv || (!known && expectsEncryption) ? .hold : .plain
         }
-        return groupMode?(t) ?? (expectsEncryption ? .hold : .plain)
+        let mode = groupMode?(t) ?? (expectsEncryption ? .hold : .plain)
+        // belfry.json was never read: nobody knows whether this belfry encrypts. A group that says it is
+        // private waits; any other goes, or a belfry whose document can't be read would send nothing at all
+        if mode == .plain, !configRead, !expectsEncryption,
+           !Enc.clearInGroup(kind: t.kind, pubkey: me, tags: t.tags, groupsKey: config.groupsKeyHex ?? ""), heldPrivate(h) { return .hold }
+        return mode
+    }
+    /// belfry.json was read, on this run or an earlier one whose copy is kept.
+    public var configRead: Bool {
+        get { lock.withLock { _configRead ?? (config.reading != nil) } }
+        set { lock.withLock { _configRead = newValue } }
+    }
+    private var _configRead: Bool?
+    /// Group H as the log has it now.
+    private func heldPrivate(_ h: String) -> Bool {
+        let own = snapshot().filter { [9007, 9002, 39000].contains($0.kind) && ($0.kind == 39000 ? $0.tag("d") : $0.tag("h")) == h }
+        return Derive(events: own, context: WorldContext(me: me)).group(h)?.isPrivate == true
     }
     /// After a group wrap's envelopes went out.
     public var groupBeforeOut: ((String) -> Void)?
@@ -1552,7 +1599,16 @@ public final class SyncEngine: @unchecked Sendable {
         let r = relays[t]
         lock.unlock()
         guard !paused, let r, r.isUp else { return }
-        do { try await r.publish(ev, timeout: 5, before: before) } catch let e as BelfryError {
+        // readable typing in a group: only where the group was read on this connection already. Never asked
+        // for, never kept: it is dropped
+        let clear = t == .groups && ev.kind == Typing.kind
+        let template = EventTemplate(kind: ev.kind, content: ev.content, tags: ev.tags, createdAt: ev.createdAt)
+        do { try await r.publish(ev, timeout: 5, before: {
+            try await before?()
+            guard clear else { return }
+            if self.expectsEncryption, !r.hasRead(ev.tag("h") ?? "") { throw BelfryError.relay(SyncEngine.groupUnread) }
+            if self.writeMode(template) != .plain { throw BelfryError.relay(SyncEngine.encHold) }
+        }) } catch let e as BelfryError {
             if e.relayMessage.lowercased().hasPrefix("rate-limited") {
                 lock.lock(); typingPausedUntil[t] = Date().addingTimeInterval(Typing.refusedPause); lock.unlock()
             }

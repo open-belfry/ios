@@ -132,6 +132,7 @@ final class PretendHTTP: URLProtocol, @unchecked Sendable {
         let path = request.url?.path ?? ""
         var status = 200, body: [String: Any] = [:]
         if path.hasSuffix("/belfry.json") { body = PretendBelfry.document }
+        else if path.isEmpty || path == "/" { body = ["self": PretendBelfry.key("groups")] } // the relays' own document
         else if path.hasSuffix("/apply/status") {
             // pending for eight seconds, then approved
             let first = PretendHTTP.lock.withLock { () -> Date in

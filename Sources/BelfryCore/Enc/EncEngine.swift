@@ -1102,21 +1102,9 @@ public final class EncEngine: @unchecked Sendable {
         return Set(Enc.values(newest.tags, "p").filter(Enc.isKey))
     }
 
-    /// The groups relay's own key, read once per relay address: NIP-11 `self` (zooid signs 39000–39002
-    /// with it; `pubkey` is the relay's operator). No `self`: nil (group writes wait).
-    private var relayKeys = [String: String]()
-    public func setGroupsRelayKey(_ k: String) { lock.withLock { relayKeys[engine.config.groupsRelay] = k } }
-    func groupsRelayKey() async -> String? {
-        let url = engine.config.groupsRelay
-        if let k = lock.withLock({ relayKeys[url] }) { return k }
-        let http = url.replacingOccurrences(of: "wss://", with: "https://").replacingOccurrences(of: "ws://", with: "http://")
-        guard let u = URL(string: http) else { return nil }
-        var req = URLRequest(url: u, timeoutInterval: 5)
-        req.setValue("application/nostr+json", forHTTPHeaderField: "Accept")
-        guard let (data, resp) = try? await URLSession.shared.data(for: req), (resp as? HTTPURLResponse)?.statusCode == 200,
-              let d = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] else { return nil }
-        return EncEngine.relaySelf(d).map { k in lock.withLock { relayKeys[url] = k }; return k }
-    }
+    /// The groups relay's own key (SyncEngine): it signs 39000–39002.
+    public func setGroupsRelayKey(_ k: String) { engine.setGroupsRelayKey(k) }
+    func groupsRelayKey() async -> String? { await engine.groupsRelayKey() }
     /// The key in a NIP-11 document that signs the groups' metadata: `self`, never `pubkey`.
     public static func relaySelf(_ nip11: [String: Any]) -> String? {
         guard let k = nip11["self"] as? String, Enc.isKey(k) else { return nil }
