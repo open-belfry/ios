@@ -3498,3 +3498,12 @@ A line holding only `---` (spaces around allowed; the first one; never inside a 
 - It holds only its own line (per person); the others are tried too. While it waits, Why? reads "The belfry doesn't know you're a member yet. Trying again by itself." (the lead's words). A receipt waits as silently as it is dropped after the ten minutes.
 - An unencrypted copy that waited is judged again right before it goes (19.114, 19.116).
 - Tests: `GuestWordTests` testRefusedTwiceThenTakenItLeavesByItselfAndOnce, testWrittenOfflineLongBeforeItStillWaits, testTenMinutesAfterTheFirstRefusalItIsNotSent (over a restart, and Try again), testACopyThatWaitedToBeListedIsJudgedAgain, testAReceiptThatWaitedIsDroppedSilently, testOnlyTheCommunityRelaysWhitelistIsWaitedFor.
+
+### 19.120 What is deleted (MSG-24, CH-107; the server's docs/moderation.md)
+
+- A kind 5 counts only for what its own author wrote; a 9005 counts for all; a 2101 `delete` counts from the to-do's author. Every kind 5 is looked at on its own: another person's never replaces the author's. In people conversations, where it may be read before its reaction, everyone who sent one is remembered and compared when the reaction comes (vectors/dm-reactions.json).
+- What is deleted is shown nowhere: feeds, replies, reactions, Mentions and their count, a to-do's comments, what a person did on their profile, "Go to the message" of a picture.
+- A drop box link looked up by its token: each person's newest 30078 with that token; of those neither deleted nor expired the oldest counts; "ended" only when none is left.
+- The channel's log keeps the line of a deleted thing without its words (text, subject, title, file names), and it opens nothing; the same for an edit of it and for the comments of a deleted to-do.
+- A 9005 in the log: "<by> deleted a message by <p>" (`k` 2100 "a to-do", 7 "a reaction", 1010 "an edit", 30023 "a note"; `thread` "a thread"; `p` = the groups key "an e-mail", or "a message by <the belfry>" while the phone holds the event and it is none; `by` = `p` "deleted their message"). `by` counts only from the groups key; any other 9005 names its own signer. With `part`, or from the groups key without `by`: no line.
+- Tests: `GoneTests`.
