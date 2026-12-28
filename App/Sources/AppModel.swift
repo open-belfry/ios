@@ -486,6 +486,8 @@ final class AppModel: ObservableObject {
     /// This session was a guest's at some moment and nobody has said "member" yet: the lines on the relay
     /// may already read so (then `amGuest` is over), the word is the register's.
     var seenAsGuest = false
+    /// The last snapshot took me for a guest.
+    var linesSaidGuest = false
     let launch = LaunchOptions()
 
     static let redirectScheme = "sh.belfry.app"
@@ -835,6 +837,7 @@ final class AppModel: ObservableObject {
         e.guestMode.onRefused = { [weak self] in DispatchQueue.main.async { self?.joinAsked = true } }
         guestReading = s.reading == true
         seenAsGuest = guestReading
+        linesSaidGuest = false
         myRoleAskedAt = .distantPast; myRoleTries = 0
         if let ch = UserDefaults.standard.string(forKey: AppModel.openAfterSignInKey) {
             // signed in after guest mode said "this address has an account": the channel they read

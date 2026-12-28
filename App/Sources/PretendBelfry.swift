@@ -78,13 +78,16 @@ enum PretendBelfry {
     @MainActor private static func role(_ model: AppModel) async {
         let relay = PretendRelay.shared, conv = "n:" + key("lina")
         func done(_ s: String) { model.toast = "Role: " + s }
-        // the relay's lines make me one; the register's word may come later
-        guard await until(40, { model.engine?.isGuestSession == true && model.online }) else {
+        // the relay's lines make me one, and the register is asked then
+        guard await until(40, { model.engine?.isGuestSession == true && model.kinds[key("me")] == "guest" && model.online }) else {
             return done("never a guest, the register says \(model.kinds[key("me")] ?? "nothing"), \(model.derive.allGroups().count) groups, \(model.online ? "online" : "offline")")
         }
         guard model.encEngine == nil else { return done("a guest has encryption") }
+        let asked = PretendHTTP.askedAboutMe
         do { try await model.dms?.send("Written as a guest", in: conv) } catch { return done("the guest's message failed") }
         guard await until(20, { relay.count(1059) >= 2 }) else { return done("the guest's message did not leave") }
+        // docs/encrypted.md section 25: the register's word first, then the unencrypted copy
+        guard relay.askedAtFirstCopy > asked else { return done("it left before the register was asked") }
         guard relay.count(8572) == 0 else { return done("a guest wrote encrypted") }
         // Lina writes encrypted; then the belfry makes me a member and a line about me arrives
         guard relay.linaWrites("Lina wrote this before") else { return done("Lina could not write") }
@@ -105,6 +108,19 @@ enum PretendBelfry {
 final class PretendHTTP: URLProtocol, @unchecked Sendable {
     private static let lock = NSLock()
     nonisolated(unsafe) private static var firstAsked: Date?
+    nonisolated(unsafe) private static var aboutMe = 0
+    /// How often the register was asked who I am.
+    static var askedAboutMe: Int { lock.withLock { aboutMe } }
+
+    /// The question's text (a protocol gets it as a stream).
+    private var asks: String {
+        if let d = request.httpBody { return String(decoding: d, as: UTF8.self) }
+        guard let s = request.httpBodyStream else { return "" }
+        s.open(); defer { s.close() }
+        var out = Data(), part = [UInt8](repeating: 0, count: 4096)
+        while true { let n = s.read(&part, maxLength: part.count); if n <= 0 { break }; out.append(contentsOf: part[0..<n]) }
+        return String(decoding: out, as: UTF8.self)
+    }
 
     override class func canInit(with request: URLRequest) -> Bool {
         guard let h = request.url?.host else { return false }
@@ -126,6 +142,7 @@ final class PretendHTTP: URLProtocol, @unchecked Sendable {
             body = Date().timeIntervalSince(first) < 8 ? ["state": "pending", "name": "Lina Moreau"]
                 : ["state": "approved", "signed_in": true, "bunker_url": PretendBelfry.bunker, "pubkey": PretendBelfry.key("me"), "nip05": "lina@" + PretendBelfry.domain]
         } else if path.hasSuffix("/whois") {
+            if asks.contains(PretendBelfry.key("me")) { PretendHTTP.lock.withLock { PretendHTTP.aboutMe += 1 } }
             body = ["people": [PretendBelfry.key("me"): PretendRelay.shared.guest ? "guest" : "member", PretendBelfry.key("lina"): "member"]]
         } else if path.hasSuffix("/sessions/removed") {
             body = PretendBelfry.mode == "ended" ? ["removed": true, "why": "belfry", "at": Int(Date().timeIntervalSince1970) - 60] : ["removed": false]
@@ -145,7 +162,9 @@ final class PretendRelay: @unchecked Sendable {
     private var events = [String: NostrEvent]()
     private var got = [Int: Int]()
     private var lines = [Line]()
-    private var _guest = false, _silent = false
+    private var _guest = false, _silent = false, _askedAtFirstCopy = 0
+    /// How often the register had been asked about me when the first unencrypted copy came.
+    var askedAtFirstCopy: Int { lock.withLock { _askedAtFirstCopy } }
     var guest: Bool { lock.withLock { _guest } }
     /// Takes nothing: what is written stays on the phone.
     var silent: Bool { get { lock.withLock { _silent } } set { lock.withLock { _silent = newValue } } }
@@ -220,7 +239,11 @@ final class PretendRelay: @unchecked Sendable {
             guard let o = a.last as? [String: Any], let e = NostrEvent.from(object: o) else { return }
             if what == "EVENT" {
                 if silent { return }
-                lock.withLock { got[e.kind, default: 0] += 1 }
+                let asked = PretendHTTP.askedAboutMe
+                lock.withLock {
+                    if e.kind == 1059, got[1059] == nil { _askedAtFirstCopy = asked }
+                    got[e.kind, default: 0] += 1
+                }
                 send(e)
             }
             line.push("[\"OK\",\"\(e.id)\",true,\"\"]")
