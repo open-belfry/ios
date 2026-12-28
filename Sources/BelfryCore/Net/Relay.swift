@@ -68,7 +68,10 @@ public final class Relay: NSObject, @unchecked Sendable, URLSessionWebSocketDele
     public func connect(timeout: TimeInterval = 15) async throws {
         if isUp { return }
         guard let u = URL(string: url) else { throw BelfryError.relay("bad relay url") }
-        if testSink != nil { set(.up); return } // tests: no socket
+        if testSink != nil { // tests: no socket
+            lock.lock(); connection += 1; read39000 = []; lock.unlock()
+            set(.up); return
+        }
         set(.connecting)
         let cfg = URLSessionConfiguration.default
         // a web socket task fails with "timed out" when nothing arrives for this long: a quiet
@@ -76,7 +79,7 @@ public final class Relay: NSObject, @unchecked Sendable, URLSessionWebSocketDele
         cfg.timeoutIntervalForRequest = 86400
         let s = URLSession(configuration: cfg, delegate: self, delegateQueue: nil)
         let t = s.webSocketTask(with: u)
-        lock.lock(); session = s; task = t; opened = false; authEventId = nil; challengedFlag = false; waitsForChallenge = false; signIns = 0; read39000 = []; lastHeard = Date(); lock.unlock()
+        lock.lock(); session = s; task = t; opened = false; authEventId = nil; challengedFlag = false; waitsForChallenge = false; signIns = 0; connection += 1; read39000 = []; lastHeard = Date(); lock.unlock()
         t.resume()
         receive(t)
         let key = UUID().uuidString
@@ -128,6 +131,7 @@ public final class Relay: NSObject, @unchecked Sendable, URLSessionWebSocketDele
         if let t, task !== t { lock.unlock(); return }
         let wasActive = task != nil
         task = nil
+        connection += 1; read39000 = []
         session?.invalidateAndCancel()
         session = nil
         let oks = pendingOK
@@ -151,6 +155,7 @@ public final class Relay: NSObject, @unchecked Sendable, URLSessionWebSocketDele
         let s = session
         task = nil
         session = nil
+        connection += 1; read39000 = []
         let oks = pendingOK
         pendingOK = [:]
         let w = Array(openWaiters.values) + Array(authWaiters.values)
@@ -187,10 +192,19 @@ public final class Relay: NSObject, @unchecked Sendable, URLSessionWebSocketDele
     /// so an end that belongs to the question asked before the sign-in is never taken for the one
     /// asked again after it (MSG-115). The owner sees only its own ids.
     private var signIns = 0
+    /// Which socket this is: another number once it is opened, lost or closed.
+    private var connection = 0
+    var connectionNumber: Int { lock.lock(); defer { lock.unlock() }; return connection }
     /// Groups whose 39000 was read on this connection, signed in.
     private var read39000 = Set<String>()
     func hasRead(_ group: String) -> Bool { lock.lock(); defer { lock.unlock() }; return read39000.contains(group) }
-    func noteRead(_ groups: [String]) { lock.lock(); read39000.formUnion(groups); lock.unlock() }
+    /// NUMBER: the connection the question was asked on. False, and nothing noted: it is another one now.
+    func noteRead(_ groups: [String], on number: Int) -> Bool {
+        lock.lock(); defer { lock.unlock() }
+        guard connection == number else { return false }
+        read39000.formUnion(groups)
+        return true
+    }
 
     /// Returns once this connection is signed in; throws when it is not in time, or refused.
     func untilSignedIn(timeout: TimeInterval = 15) async throws {
@@ -288,32 +302,44 @@ public final class Relay: NSObject, @unchecked Sendable, URLSessionWebSocketDele
 
     /// Publishes EVENT and waits for OK (15 s). Throws the relay's reason ("restricted: …"). No
     /// OK in time drops the socket (SPEC 19.50): the next try goes on a fresh one.
-    /// BEFORE: asked right before the event goes on the socket, each time; it throws when it may not.
+    /// BEFORE: asked right before the event goes on the socket, each time; it throws when it may not. Its yes
+    /// counts for the socket it was asked on only: on another one it is asked again.
     public func publish(_ event: NostrEvent, timeout: TimeInterval = 15, before: (() async throws -> Void)? = nil) async throws {
         do {
-            try await before?()
-            try await publishOnce(event, timeout: timeout)
+            try await publishAsked(event, timeout: timeout, before: before)
         } catch let e as BelfryError {
             guard e.relayMessage.hasPrefix("auth-required"), authSigner != nil else { throw e }
             try await waitForAuth(timeout: timeout)
-            try await before?()
-            try await publishOnce(event, timeout: timeout)
+            try await publishAsked(event, timeout: timeout, before: before)
         }
+    }
+
+    private func publishAsked(_ event: NostrEvent, timeout: TimeInterval, before: (() async throws -> Void)?) async throws {
+        for _ in 0..<3 {
+            let number = connectionNumber
+            try await before?()
+            if try await publishOnce(event, timeout: timeout, on: number) { return }
+        }
+        throw BelfryError.relay("timeout: the connection changed")
     }
 
     private func expire(after seconds: TimeInterval, _ f: @escaping () -> Void) {
         DispatchQueue.global().asyncAfter(deadline: .now() + seconds, execute: f)
     }
 
-    private func publishOnce(_ event: NostrEvent, timeout: TimeInterval) async throws {
-        lock.lock(); let t = task; let sink = testSink; lock.unlock()
+    /// False, and nothing was sent: connection NUMBER is not the one there is now. The event goes on the very
+    /// socket looked at here, never on one that came since.
+    private func publishOnce(_ event: NostrEvent, timeout: TimeInterval, on number: Int) async throws -> Bool {
+        lock.lock(); let t = task; let sink = testSink; let same = connection == number; lock.unlock()
         guard t != nil || sink != nil else { throw BelfryError.relay("timeout: no connection to the relay") }
+        guard same else { return false }
         try await withCheckedThrowingContinuation { (c: CheckedContinuation<Void, Error>) in
             self.lock.lock()
             if let old = self.pendingOK[event.id] { old.resume(throwing: BelfryError.relay("timeout: replaced")) }
             self.pendingOK[event.id] = c
             self.lock.unlock()
-            self.sendRaw("[\"EVENT\",\(event.json)]")
+            let text = "[\"EVENT\",\(event.json)]"
+            if let sink { sink(text) } else { t?.send(.string(text)) { _ in } }
             self.expire(after: timeout) {
                 self.lock.lock(); let w = self.pendingOK.removeValue(forKey: event.id); self.lock.unlock()
                 guard let w else { return }
@@ -322,6 +348,7 @@ public final class Relay: NSObject, @unchecked Sendable, URLSessionWebSocketDele
                 if let t { self.dropSocket(t) }
             }
         }
+        return true
     }
 
     private func waitForAuth(timeout: TimeInterval) async throws {

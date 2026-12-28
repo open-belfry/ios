@@ -18,6 +18,9 @@ on:
       stores:
         description: Say "yes" to check that main and this branch read what the other one stored, several accounts, and the start times; or "places" for all but the start times
         default: ''
+      upload:
+        description: Say "yes" on main to run the core tests and upload to TestFlight although the last commit touched no app code (an earlier run of main stopped before its upload)
+        default: ''
 
 # Concurrency is per job (below), not for the whole run: a newer push stops the older run's tests,
 # but never a TestFlight upload that has started (run 44402826705's simulator jobs were cancelled by
@@ -55,6 +58,7 @@ jobs:
           BEFORE: ${{ github.event.before }}
           INPUT_SHOTS: ${{ inputs.shots }}
           INPUT_UITESTS: ${{ inputs.uitests }}
+          INPUT_UPLOAD: ${{ inputs.upload }}
         run: python3 scripts/ci-plan.py
 
   core:

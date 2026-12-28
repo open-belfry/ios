@@ -947,6 +947,8 @@ final class AppModel: ObservableObject {
             }
             if self.engine === engine {
                 configReadAt = Date()
+                engine.configRead = true
+                if EncEngine.expected(db: engine.db, config: config) { engine.encExpected = true }
                 encEngine?.formatRead(config.encryptedFormat, at: configReadAt)
                 dms?.retryHeld() // messages that waited for this read
             }
