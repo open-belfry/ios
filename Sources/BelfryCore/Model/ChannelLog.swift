@@ -103,7 +103,7 @@ public extension Derive {
         lazy var cards = Set(messages(groupId).map(\.id))
         for e in inGroupSorted(groupId).reversed() {
             if Derive.isInboxLabel(e), !cards.contains(e.tag("e") ?? "") { continue }
-            if var it = e.kind == 9005 ? deletionLine(e) : ChannelLog.item(e, titles: titles, name: { displayName($0) }) {
+            if var it = e.kind == 9005 || e.kind == 5 ? deletionLine(e) : ChannelLog.item(e, titles: titles, name: { displayName($0) }) {
                 // MSG-24: what was deleted keeps its line, never its words, and opens nothing; an edit of it and a
                 // comment on it (a to-do) too: the log would be the last place that shows them
                 if gone.contains(e.id) || gone.contains("\(e.kind):\(e.pubkey):\(e.tag("d") ?? "")") || ([1010, 2103].contains(e.kind) && gone.contains(e.tag("e") ?? "")) {
@@ -117,36 +117,54 @@ public extension Derive {
         return out
     }
 
-    /// A 9005 as one line, "<by> deleted a message by <p>" (docs/moderation.md, "The Activity log"). `by`
-    /// counts only from the groups key; any other 9005 names its own signer (`logAuthor`). Nil: a part of a
-    /// larger deletion, or the belfry's own housekeeping.
+    /// A deletion as one line, "<by> deleted a message by <p>" (docs/moderation.md, "The Activity log"). `by`
+    /// counts only from the groups key; any other 9005 names its own signer (`logAuthor`), and an author's own
+    /// kind 5 reads as a 9005 whose `by` is its `p`. Nil: a part of a larger deletion, the belfry's own
+    /// housekeeping, a kind 5 for something somebody else wrote (it deletes nothing).
     func deletionLine(_ e: NostrEvent) -> LogItem? {
         if e.hasTag("part") { return nil }
-        let key = ctx.groupsKey ?? "", ofBelfry = !key.isEmpty && e.pubkey == key
+        let key = ctx.groupsKey ?? "", ofBelfry = !key.isEmpty && e.pubkey == key && e.kind == 9005
         let by = ofBelfry ? e.tag("by") ?? "" : e.pubkey
         guard isHex64(by) else { return nil }
-        let p = e.tag("p") ?? ""
+        // what it names, while it is held here: a 9005 its first `e`, a kind 5 the first of its author's own
+        let ids = e.tagValues("e")
+        var line = ids.first.flatMap { heldById[$0] }
+        if e.kind == 5 {
+            let held = ids.compactMap { heldById[$0] }
+            line = held.first { $0.pubkey == e.pubkey }
+            if line == nil, !held.isEmpty { return nil }
+        }
+        let p = e.kind == 5 ? by : e.tag("p") ?? ""
+        let address = e.tag("a").flatMap { Int($0.prefix { $0 != ":" }) }
+        let kind = e.tag("k").flatMap { Int($0) } ?? line?.kind ?? address
+        if e.kind == 5, kind == 7 { return LogItem(ev: e, icon: "🗑", text: "took back a reaction") }
         let what: String
         if e.tag("thread") == "1" { what = "thread" } else {
-            switch e.tag("k") {
-            case "2100": what = "to-do"
-            case "7": what = "reaction"
-            case "1010": what = "edit"
-            case "30023": what = "note"
-            default: what = "message"
+            switch kind {
+            case 2100: what = "to-do"
+            case 2103: what = "comment"
+            case 7: what = "reaction"
+            case 1010: what = "edit"
+            case 30023: what = "note"
+            case nil, 9, 10, 11, 12, 20, 1063, 1068, 1111, 9802, 8572: what = "message"
+            // an event, a drop box link, a setting: no word of its own there
+            default: return LogItem(ev: e, icon: "🗑", text: "deleted something")
             }
         }
         let a = (what == "edit" ? "an " : "a ") + what
         let text: String
-        if by == p { text = "deleted \(by == me ? "your" : "their") \(what)" }
+        if p == me { text = "deleted your \(what)" }
+        else if by == p { text = "deleted their \(what)" }
         else if !key.isEmpty, p == key {
             // an e-mail's card or a line of the belfry's own: the event says which, while it is held here
-            let line = e.tag("e").flatMap { id in inGroup(e.tag("h") ?? "").first { $0.id == id } }
             let mail = line.map { $0.tag("mail-from") != nil || ($0.tag("client") ?? "").hasPrefix("belfry-mail") } ?? true
             text = what == "thread" ? "deleted a thread" : mail ? "deleted an e-mail"
                 : "deleted \(a) by \(ctx.communityName.isEmpty ? "the belfry" : ctx.communityName)"
-        } else if isHex64(p) { text = "deleted \(a) by \(p == me ? "you" : displayName(p))" }
-        else { text = "deleted \(a)" }
+        } else if isHex64(p) {
+            // no name known: "somebody", in the middle of a sentence
+            let name = displayName(p)
+            text = "deleted \(a) by \(realName(p).isEmpty ? name.prefix(1).lowercased() + name.dropFirst() : name)"
+        } else { text = "deleted \(a)" }
         return LogItem(ev: e, icon: "🗑", text: text)
     }
 

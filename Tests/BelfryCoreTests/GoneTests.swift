@@ -108,8 +108,8 @@ final class GoneTests: XCTestCase {
     func testTheLogSaysWhoDeletedWhat() {
         let h = ["h", "garden"], target = String(repeating: "9", count: 64)
         let names = [ev(ana, 0, 10, [], #"{"name":"Ana"}"#), ev(sam, 0, 10, [], #"{"name":"Sam"}"#)]
-        func line(_ by: String, _ tags: [Tag], held: [NostrEvent] = [], e: String? = nil) -> String? {
-            let x = ev(by, 9005, 200, [h, ["e", e ?? target]] + tags)
+        func line(_ by: String, _ tags: [Tag], held: [NostrEvent] = [], e: String? = nil, kind: Int = 9005) -> String? {
+            let x = ev(by, kind, 200, [h, ["e", e ?? target]] + tags)
             let d = Derive(events: names + held + [x], context: WorldContext(me: me, groupsKey: key))
             return d.channelLog("garden").first { $0.ev.id == x.id }.map { d.logWho("garden", d.logAuthor(x)) + " " + $0.text }
         }
@@ -118,13 +118,25 @@ final class GoneTests: XCTestCase {
         XCTAssertEqual(line(key, [["by", sam], ["p", ana], ["k", "9"], ["thread", "1"]]), "Sam deleted a thread by Ana")
         XCTAssertEqual(line(key, [["by", ana], ["p", ana], ["k", "9"]]), "Ana deleted their message")
         XCTAssertEqual(line(key, [["by", me], ["p", me], ["k", "9"]]), "You deleted your message")
-        XCTAssertEqual(line(key, [["by", sam], ["p", me], ["k", "9"]]), "Sam deleted a message by you")
+        XCTAssertEqual(line(key, [["by", sam], ["p", me], ["k", "9"]]), "Sam deleted your message")
+        XCTAssertEqual(line(key, [["by", me], ["p", ana], ["k", "9"]]), "You deleted a message by Ana")
+        XCTAssertEqual(line(key, [["by", sam], ["p", ana], ["k", "2103"]]), "Sam deleted a comment by Ana")
+        XCTAssertEqual(line(key, [["by", sam], ["p", target], ["k", "9"]]), "Sam deleted a message by somebody")
         XCTAssertEqual(line(key, [["by", sam], ["p", key], ["k", "9"]]), "Sam deleted an e-mail")
         let own = ev(key, 9, 100, [h], "Ana joined")
         XCTAssertEqual(line(key, [["by", sam], ["p", key], ["k", "9"]], held: [own], e: own.id), "Sam deleted a message by the belfry")
         // `by` counts from the groups key only: anyone else is named themselves
         XCTAssertEqual(line(ana, [["by", sam], ["p", sam], ["k", "9"]]), "Ana deleted a message by Sam")
         XCTAssertEqual(line(ana, []), "Ana deleted a message")
+        // the author's own kind 5 reads the same; its kind from `k`, else from the event while it is held
+        XCTAssertEqual(line(ana, [["k", "9"]], kind: 5), "Ana deleted their message")
+        XCTAssertEqual(line(me, [], kind: 5), "You deleted your message")
+        XCTAssertEqual(line(ana, [["k", "7"]], kind: 5), "Ana took back a reaction")
+        let comment = ev(ana, 2103, 100, [h], "Twice a week"), heart = ev(ana, 7, 100, [h, ["e", target]], "❤️")
+        XCTAssertEqual(line(ana, [], held: [comment], e: comment.id, kind: 5), "Ana deleted their comment")
+        XCTAssertEqual(line(ana, [], held: [heart], e: heart.id, kind: 5), "Ana took back a reaction")
+        XCTAssertEqual(line(ana, [["k", "30078"]], kind: 5), "Ana deleted something")
+        XCTAssertNil(line(sam, [], held: [comment], e: comment.id, kind: 5), "it deletes nothing")
         // no line: a part of a larger deletion, the belfry's housekeeping
         XCTAssertNil(line(key, [["by", sam], ["p", ana], ["k", "9"], ["part", target]]))
         XCTAssertNil(line(key, []))

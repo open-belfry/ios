@@ -728,6 +728,9 @@ public final class Derive {
         return out
     }()
 
+    /// Every event of the log by its id (worked out when the channel's log is opened).
+    private(set) lazy var heldById: [String: NostrEvent] = Dictionary(events.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
+
     /// Events carrying this `h`, in arrival order.
     func inGroup(_ id: String) -> [NostrEvent] { byH[id] ?? [] }
     func inGroupSorted(_ id: String) -> [NostrEvent] {
