@@ -12,7 +12,7 @@ extension AppModel {
         // with format 3 seen and no engine (yet), a group write waits: never clear (the review's P1-2)
         e.encExpected = EncEngine.expected(db: e.db, config: config)
         // no engine for any guest (§25); the guest rule itself is decided per call (updateGuestSession)
-        updateGuestSession(derive)
+        updateGuestSession(derive, data: deriveData)
         if e.isGuestSession { return }
         guard let s = session, let d = dms, isHex64(e.me), let secret = Data(hex: s.clientSecret), secret.count == 32 else { return }
         let enc = EncEngine(engine: e, deviceSecret: secret)
@@ -126,7 +126,8 @@ extension AppModel {
     /// on every new snapshot (the review's P1-2: a group turning private is encrypted at once).
     /// Guest or not, as the app knows it now (the register may answer after launch): the outbox and
     /// the DM path ask per call; an engine started before a guest status arrived is stopped.
-    func updateGuestSession(_ d: Derive) {
+    /// DATA: the data version D was built from.
+    func updateGuestSession(_ d: Derive, data: Int) {
         guard let e = engine else { return }
         if d.amGuest || guestReading { seenAsGuest = true }
         // the lines make me a guest and the register has not said so: asked once each time that happens. The
@@ -138,7 +139,7 @@ extension AppModel {
         // left out of the belfry's answer (SPEC 19.114): no encryption is set up for this account
         // until an answer names it
         let guest = d.amGuest || guestReading || session?.reading == true || (leftOut && kinds[e.me] == nil)
-        e.setGuestSession(guest, privateGroups: guest ? Set(d.allGroups().filter { $0.isPod && $0.isPrivate }.map(\.id)) : [])
+        e.setGuestSession(guest, from: d, data: data)
         if guest, encEngine != nil {
             encEngine = nil
             dms?.enc = nil
@@ -154,7 +155,7 @@ extension AppModel {
         guard engine === e, let got = await askWhois(keys), engine === e else { return nil }
         if keys.contains(e.me) { leftOut = got[e.me] == nil }
         let d = derive
-        updateGuestSession(d)
+        updateGuestSession(d, data: deriveData)
         ensureEnc()
         updateEncWorld(d, data: deriveData)
         return got

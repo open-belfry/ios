@@ -1,0 +1,299 @@
+import XCTest
+@testable import BelfryCore
+
+/// How a group is now is read at the moment a write leaves, on the connection it leaves on.
+final class GroupReadTests: XCTestCase {
+    private func sk(_ n: String) -> Data { Crypto.sha256(Data("group-read-\(n)".utf8)) }
+    private func pk(_ n: String) -> String { Enc.pub(sk(n)) }
+    private let g = "pod-garden-1a2b", square = "general"
+
+    /// A groups relay: keeps what it is given, asks for the sign-in, says how a group is only to a question
+    /// of its own (its live subscriptions say nothing: the news is always late).
+    private final class Wire: @unchecked Sendable {
+        private let lock = NSLock()
+        private var _meta = [NostrEvent](), _silent = false, _frames = [String](), _asked = 0
+        var meta: [NostrEvent] { get { lock.withLock { _meta } } set { lock.withLock { _meta = newValue } } }
+        var silent: Bool { get { lock.withLock { _silent } } set { lock.withLock { _silent = newValue } } }
+        /// "AUTH", "read", "EVENT <kind>", in the order they came.
+        var frames: [String] { lock.withLock { _frames } }
+        /// A 9007 came.
+        var made: (() -> Void)?
+        private var _most = 0
+        /// The most groups one question named.
+        var most: Int { lock.withLock { _most } }
+        var reads: Int { frames.filter { $0 == "read" }.count }
+        private var _texts = ""
+        func heard(_ text: String) -> Bool { lock.withLock { _texts.contains(text) } }
+
+        func relay() -> Relay {
+            let r = Relay(url: "wss://groups.example.org")
+            r.testSink = { [weak self, weak r] text in
+                guard let self, let a = JSON.parse(text) as? [Any], let what = a.first as? String else { return }
+                self.lock.withLock { self._texts += text }
+                var out = [String]()
+                switch what {
+                case "AUTH", "EVENT":
+                    guard let ev = a.last as? [String: Any], let id = ev["id"] as? String else { return }
+                    self.lock.withLock { self._frames.append(what == "AUTH" ? what : "EVENT \(ev["kind"] as? Int ?? -1)") }
+                    out = ["[\"OK\",\"\(id)\",true,\"\"]"]
+                    if what == "EVENT", ev["kind"] as? Int == 9007 { self.made?() }
+                case "REQ":
+                    guard let sub = a[1] as? String else { return }
+                    if sub.hasPrefix("q"), let f = a.last as? [String: Any], (f["kinds"] as? [Int]) == [39000] {
+                        self.lock.withLock { self._frames.append("read") }
+                        if self.silent { return }
+                        let ids = f["#d"] as? [String] ?? []
+                        self.lock.withLock { self._most = max(self._most, ids.count) }
+                        out = self.meta.filter { ids.contains($0.tag("d") ?? "") }.map { "[\"EVENT\",\"\(sub)\",\($0.json)]" }
+                    }
+                    out.append("[\"EOSE\",\"\(sub)\"]")
+                default: break
+                }
+                DispatchQueue.global().async { for o in out { r?.receiveForTest(o) } }
+            }
+            DispatchQueue.global().asyncAfter(deadline: .now() + 0.05) { r.receiveForTest(#"["AUTH","c1"]"#) }
+            return r
+        }
+    }
+
+    private func meta(_ group: String, _ at: Int, isPrivate: Bool) throws -> NostrEvent {
+        try Enc.signWith(sk("relay"), kind: 39000, createdAt: at, tags: [["d", group], ["name", "Garden"]] + (isPrivate ? [["private"], ["closed"]] : [["public"], ["open"]]), content: "")
+    }
+
+    /// Sam's phone, offline, on a belfry that encrypts; it holds both groups, open, and the screens' snapshot of them.
+    private func sam(guest: Bool) throws -> SyncEngine {
+        var cfg = BelfryConfig.defaults(domain: "example.org")
+        cfg.belfryKey = pk("belfry")
+        cfg.groupsKeyHex = pk("relay")
+        cfg.encryptedFormat = 3
+        let e = SyncEngine(config: cfg, db: try Database.memory(), signer: try LocalSigner(secret: sk("sam")), localOnly: false,
+                           attachmentsDir: FileManager.default.temporaryDirectory)
+        e.setOnline(false)
+        _ = e.add([try meta(g, 1000, isPrivate: false), try meta(square, 1000, isPrivate: false)])
+        let d = Derive(events: e.snapshot(), context: WorldContext(me: e.me, groupsKey: pk("relay"))), data = e.dataVersion
+        if guest { e.setGuestSession(true, from: d, data: data) } else {
+            let enc = EncEngine(engine: e, deviceSecret: sk("sam-phone"))
+            enc.assumeRead = true
+            enc.formatRead(3, at: Date())
+            enc.setWorld(from: d, data: data, answered: [])
+            // no way to encrypt here: what must not go plain waits, its file too
+            e.groupMode = { enc.groupMode($0) == .plain ? .plain : .hold }
+        }
+        return e
+    }
+    private func post(_ e: SyncEngine, _ text: String, in group: String, files: [Attachment] = []) {
+        _ = e.enqueue(Draft(.groups, kind: 9, content: text, tags: [["h", group]]), attachments: files)
+    }
+    private func pushing(_ e: SyncEngine, _ seconds: Int, _ ok: () -> Bool) async throws -> Bool {
+        for _ in 0..<seconds {
+            await e.flush()
+            for _ in 0..<20 { if ok() { return true }; try await Task.sleep(nanoseconds: 50_000_000) }
+        }
+        return ok()
+    }
+
+    private final class Files: URLProtocol, @unchecked Sendable {
+        nonisolated(unsafe) static var uploads = 0
+        override class func canInit(with request: URLRequest) -> Bool { request.httpMethod == "PUT" }
+        override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+        override func stopLoading() {}
+        override func startLoading() {
+            Files.uploads += 1
+            guard let u = request.url, let r = HTTPURLResponse(url: u, statusCode: 200, httpVersion: "HTTP/1.1", headerFields: nil) else { return }
+            client?.urlProtocol(self, didReceive: r, cacheStoragePolicy: .notAllowed)
+            client?.urlProtocol(self, didLoad: Data(#"{"url":"https://blossom.example.org/f1"}"#.utf8))
+            client?.urlProtocolDidFinishLoading(self)
+        }
+    }
+
+    /// INLOG: how the news comes: already in the log, or only on the relay.
+    private func turnsPrivate(guest: Bool, inLog: Bool) async throws {
+        URLProtocol.registerClass(Files.self)
+        Files.uploads = 0
+        defer { URLProtocol.unregisterClass(Files.self) }
+        let e = try sam(guest: guest), wire = Wire(), who = "\(guest ? "guest" : "member"), \(inLog ? "in the log" : "on the relay")"
+        defer { e.stop() }
+        let name = "group-read-\(guest)-\(inLog).txt"
+        try Data("the plan".utf8).write(to: FileManager.default.temporaryDirectory.appendingPathComponent(name))
+        post(e, "for the garden only", in: g)
+        post(e, "with a file", in: g, files: [Attachment(file: name, name: name, mime: "text/plain", size: 8)])
+        post(e, "hello square", in: square)
+        let turned = try meta(g, 2000, isPrivate: true)
+        wire.meta = [turned, try meta(square, 1000, isPrivate: false)]
+        if inLog { _ = e.add([turned]) }
+        e.makeRelay = { _ in wire.relay() }
+        e.setOnline(true)
+        let went = try await pushing(e, 10) { wire.frames.contains("EVENT 9") }
+        XCTAssertTrue(went, "the open group's message waits too (\(who)): \(e.outboxItems().map(\.error))")
+        for _ in 0..<3 { await e.flush() }
+        XCTAssertEqual(wire.frames.filter { $0 == "EVENT 9" }.count, 1, who)
+        XCTAssertTrue(wire.heard("hello square"), who)
+        XCTAssertFalse(wire.heard("for the garden only"), who)
+        XCTAssertFalse(wire.heard("with a file"), who)
+        XCTAssertEqual(Files.uploads, 0, "the file left before its message was looked at (\(who))")
+        XCTAssertEqual(e.outboxItems().map(\.status), [.queued, .queued], who)
+        XCTAssertTrue(e.outboxItems().allSatisfy { $0.error == SyncEngine.encHold }, "\(who): \(e.outboxItems().map(\.error))")
+    }
+    func testAGuestsWriteReadsTheLogAsItIsNow() async throws { try await turnsPrivate(guest: true, inLog: true) }
+    func testAGuestsWriteWaitsForTheGroupOnThisConnection() async throws { try await turnsPrivate(guest: true, inLog: false) }
+    func testAMembersWriteReadsTheLogAsItIsNow() async throws { try await turnsPrivate(guest: false, inLog: true) }
+    func testAMembersWriteWaitsForTheGroupOnThisConnection() async throws { try await turnsPrivate(guest: false, inLog: false) }
+
+    /// Signed in, then one question for all groups that wait, then the messages; asked again on a new connection only.
+    func testOneQuestionPerConnection() async throws {
+        let e = try sam(guest: false), wire = Wire()
+        defer { e.stop() }
+        wire.meta = [try meta(g, 1000, isPrivate: false), try meta(square, 1000, isPrivate: false)]
+        e.makeRelay = { _ in wire.relay() }
+        e.setOnline(true)
+        await e.connect(.groups)
+        try await Task.sleep(nanoseconds: 300_000_000)
+        XCTAssertEqual(wire.reads, 0, "asked with nothing to send")
+        e.setOnline(false)
+        post(e, "one", in: g)
+        post(e, "two", in: square)
+        e.setOnline(true)
+        let went = try await pushing(e, 10) { e.outboxItems().isEmpty }
+        XCTAssertTrue(went, "\(e.outboxItems().map(\.error))")
+        post(e, "three", in: g)
+        let again = try await pushing(e, 10) { e.outboxItems().isEmpty }
+        XCTAssertTrue(again)
+        XCTAssertEqual(wire.frames.filter { $0 != "AUTH" }, ["read", "EVENT 9", "EVENT 9", "EVENT 9"])
+        XCTAssertEqual(wire.frames.first, "AUTH", "asked before the sign-in")
+    }
+
+    /// No answer: it waits, and goes once there is one.
+    func testNoAnswerItWaits() async throws {
+        let before = SyncEngine.groupReadTimeout
+        SyncEngine.groupReadTimeout = 0.5
+        defer { SyncEngine.groupReadTimeout = before }
+        for guest in [true, false] {
+            let e = try sam(guest: guest), wire = Wire()
+            defer { e.stop() }
+            wire.meta = [try meta(g, 1000, isPrivate: false)]
+            wire.silent = true
+            post(e, "is it open?", in: g)
+            e.makeRelay = { _ in wire.relay() }
+            e.setOnline(true)
+            let waits = try await pushing(e, 10) { e.outboxItems().first?.error == SyncEngine.groupUnread }
+            XCTAssertTrue(waits)
+            XCTAssertFalse(wire.heard("is it open?"))
+            wire.silent = false
+            let went = try await pushing(e, 20) { e.outboxItems().isEmpty }
+            XCTAssertTrue(went)
+            XCTAssertEqual(wire.frames.filter { $0 == "EVENT 9" }.count, 1)
+        }
+    }
+
+    /// A group the relay no longer gives to this account gets nothing.
+    func testAGroupThatIsNotThereAnyMore() async throws {
+        let e = try sam(guest: true), wire = Wire()
+        defer { e.stop() }
+        wire.meta = [try meta(square, 1000, isPrivate: false)]
+        post(e, "still here?", in: g)
+        e.makeRelay = { _ in wire.relay() }
+        e.setOnline(true)
+        let failed = try await pushing(e, 10) { e.outboxItems().first?.status == .failed }
+        XCTAssertTrue(failed)
+        XCTAssertEqual(e.outboxItems().first?.error, SyncEngine.groupGone)
+        XCTAssertFalse(wire.heard("still here?"))
+    }
+
+    /// A group made offline with a message in it: the relay's own word of it comes some seconds late. Both
+    /// arrive, in order, and nothing reads "Not sent".
+    func testAGroupMadeOfflineWithAMessageInIt() async throws {
+        do {
+            let e = try sam(guest: false), wire = Wire(), new = "pod-choir-7c7c"
+            defer { e.stop() }
+            let failed = Failed()
+            e.onFailed = { failed.add($0.localId) }
+            _ = e.enqueue(Draft(.groups, kind: 9007, tags: [["h", new]]))
+            _ = e.enqueue(Draft(.groups, kind: 9002, tags: [["h", new], ["name", "Choir"], ["public"], ["open"]]))
+            post(e, "first song", in: new)
+            let word = try meta(new, 3000, isPrivate: false)
+            wire.made = { DispatchQueue.global().asyncAfter(deadline: .now() + 2) { wire.meta = [word] } }
+            e.makeRelay = { _ in wire.relay() }
+            e.setOnline(true)
+            let waits = try await pushing(e, 10) { e.outboxItems().first?.error == SyncEngine.groupNotYet }
+            XCTAssertTrue(waits, "\(e.outboxItems().map(\.error))")
+            XCTAssertFalse(wire.heard("first song"))
+            let went = try await pushing(e, 20) { e.outboxItems().isEmpty }
+            XCTAssertTrue(went, "\(e.outboxItems().map(\.error))")
+            XCTAssertEqual(wire.frames.filter { $0.hasPrefix("EVENT") }, ["EVENT 9007", "EVENT 9002", "EVENT 9"])
+            XCTAssertEqual(failed.ids, [], "something read Not sent")
+        }
+    }
+    private final class Failed: @unchecked Sendable {
+        private let lock = NSLock()
+        private var _ids = [String]()
+        var ids: [String] { lock.withLock { _ids } }
+        func add(_ id: String) { lock.withLock { _ids.append(id) } }
+    }
+
+    /// Set up more than two minutes ago, over a restart, and still not there: "Not sent".
+    func testAGroupThatNeverCame() async throws {
+        let e = try sam(guest: false), wire = Wire(), new = "pod-choir-7c7c", start = Int.now
+        defer { e.stop() }
+        final class Clock: @unchecked Sendable { var now = 0 }
+        let clock = Clock()
+        clock.now = start
+        e.outboxNow = { clock.now }
+        _ = e.enqueue(Draft(.groups, kind: 9007, tags: [["h", new]]))
+        _ = e.enqueue(Draft(.groups, kind: 9002, tags: [["h", new], ["name", "Choir"], ["public"], ["open"]]))
+        post(e, "first song", in: new)
+        e.makeRelay = { _ in wire.relay() }
+        e.setOnline(true)
+        let waits = try await pushing(e, 10) { e.outboxItems().first?.error == SyncEngine.groupNotYet }
+        XCTAssertTrue(waits)
+        XCTAssertNotNil(e.db.get("groups-set-up", as: [String: Int].self)?[new], "forgotten at a restart")
+        clock.now += 119
+        for _ in 0..<2 { await e.flush() }
+        XCTAssertEqual(e.outboxItems().first?.status, .queued)
+        clock.now += 60
+        let failed = try await pushing(e, 10) { e.outboxItems().first?.status == .failed }
+        XCTAssertTrue(failed)
+        XCTAssertEqual(e.outboxItems().first?.error, SyncEngine.groupGone)
+        XCTAssertFalse(wire.heard("first song"))
+    }
+
+    /// More groups wait than one question names: the others are asked about when their turn comes, never sent unasked.
+    func testMoreGroupsThanOneQuestionNames() async throws {
+        let e = try sam(guest: false), wire = Wire()
+        defer { e.stop() }
+        let ids = (0..<60).map { String(format: "pod-many-%04d", $0) }
+        _ = e.add(try ids.map { try meta($0, 1000, isPrivate: false) })
+        // the last one turned private meanwhile
+        wire.meta = try ids.map { try meta($0, 2000, isPrivate: $0 == ids[59]) }
+        for id in ids { post(e, "to \(id).", in: id) }
+        e.makeRelay = { _ in wire.relay() }
+        e.setOnline(true)
+        let went = try await pushing(e, 40) { e.outboxItems().count == 1 }
+        XCTAssertTrue(went, "\(e.outboxItems().count) left")
+        await e.flush()
+        XCTAssertEqual(wire.reads, 2)
+        XCTAssertEqual(wire.most, 50)
+        XCTAssertEqual(wire.frames.filter { $0 == "EVENT 9" }.count, 59)
+        XCTAssertTrue(wire.heard("to \(ids[50])."))
+        XCTAssertFalse(wire.heard("to \(ids[59])."))
+    }
+
+    /// Before anything was read from the phone: nobody says how the group is, so it waits, a group not known too.
+    func testNothingKnownYetItWaits() throws {
+        let e = try sam(guest: false)
+        defer { e.stop() }
+        func t(_ h: String, _ kind: Int = 9) -> EventTemplate { EventTemplate(kind: kind, content: "x", tags: [["h", h]], createdAt: 0) }
+        e.groupMode = nil
+        XCTAssertEqual(e.writeMode(t(g)), .hold)
+        let guest = try sam(guest: true)
+        defer { guest.stop() }
+        XCTAssertEqual(guest.writeMode(t(g)), .plain)
+        XCTAssertEqual(guest.writeMode(t("pod-new-9z9z")), .hold)
+        XCTAssertEqual(guest.writeMode(t("pod-new-9z9z", 9021)), .plain, "asking to join")
+        // a snapshot from before takes nothing back
+        let old = Derive(events: guest.snapshot(), context: WorldContext(me: guest.me, groupsKey: pk("relay"))), data = guest.dataVersion
+        _ = guest.add([try meta(g, 2000, isPrivate: true)])
+        XCTAssertEqual(guest.writeMode(t(g)), .hold)
+        guest.setGuestSession(true, from: old, data: data)
+        XCTAssertEqual(guest.writeMode(t(g)), .hold)
+    }
+}

@@ -76,6 +76,7 @@ import SwiftUI
                 t = sealed
             } else {
                 t = EventTemplate(kind: Typing.kind, content: "", tags: tags, createdAt: .now)
+                if e.writeMode(t) != .plain { return }
             }
             guard let ev = await e.signTyping(t) else { return }
             await e.publishTyping(ev, to: .groups)

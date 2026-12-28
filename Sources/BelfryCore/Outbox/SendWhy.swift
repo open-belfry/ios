@@ -113,6 +113,10 @@ public struct SendWhy: Hashable, Sendable {
             w.state = .waiting; w.step = "The belfry to know you're a member"; w.waits = notListedYet
             return w
         }
+        if pending, error == SyncEngine.groupNotYet {
+            w.state = .waiting; w.step = "The belfry to make the group"; w.waits = "Waiting for the belfry to make the group"
+            return w
+        }
         if let e = error, !e.isEmpty {
             if e.hasPrefix("timeout: the signer") { w.step = signer }
             else if e.hasPrefix("timeout") || e == "connection closed" { w.step = byBelfry ? belfryLate : relayLate }

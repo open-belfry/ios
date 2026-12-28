@@ -365,6 +365,7 @@ public final class SyncEngine: @unchecked Sendable {
         // format 3 (§24a): a press in a private group is encrypted into the group like any group
         // event, or refused while encryption can't tell; never clear
         if d.target == .groups {
+            if online, writeMode(template) == .plain { try await readGroup(of: template) }
             switch writeMode(template) {
             case .hold: throw BelfryError.relay("timeout: encryption isn’t ready on this device yet")
             case .enc:
@@ -386,7 +387,7 @@ public final class SyncEngine: @unchecked Sendable {
             guard online else { throw BelfryError.relay("timeout: offline") }
             // signing can take seconds (a remote signer): still clear now?
             if d.target == .groups, writeMode(template) != .plain { throw BelfryError.relay("timeout: encryption isn’t ready on this device yet") }
-            try await publish(d.target, ev)
+            try await publish(d.target, ev, group: d.target == .groups ? template : nil)
         }
         lock.lock(); outboxVersion += 1; lock.unlock() // my own action: shown at once
         add([ev], verify: false)
@@ -642,6 +643,7 @@ public final class SyncEngine: @unchecked Sendable {
         let result = await OutboxPass.run(items, onSent: { item, ev in
             // persist and drop each sent item incrementally so a crash/kill mid-pass never replays it
             if let ev, item.http == nil { self.rememberSent(item.localId, as: ev.id) }
+            self.noteSetUp(item) // before the item is gone from the outbox
             self.settle(item, as: item.signed == nil && item.wrapTo == nil ? ev : nil)
             self.onSent?(item, ev)
         }, onUpdate: { updated in
@@ -804,7 +806,13 @@ public final class SyncEngine: @unchecked Sendable {
         // format 3: a write in a private group is encrypted, or waits; decided BEFORE any upload
         // an application's thread or a hosts' group: nothing leaves, whatever queued it
         if AppGroups.refuses(tags: tags) { throw BelfryError.relay(AppGroups.notSent) }
-        let mode = item.target == .groups ? writeMode(EventTemplate(kind: item.kind, content: content, tags: tags, createdAt: item.createdAt)) : .plain
+        let written = EventTemplate(kind: item.kind, content: content, tags: tags, createdAt: item.createdAt)
+        var mode = item.target == .groups ? writeMode(written) : .plain
+        if item.target == .groups, mode == .plain, !localOnly {
+            step(SendState.relayWait)
+            try await readGroup(of: written)
+            mode = writeMode(written)
+        }
         if mode == .hold { throw BelfryError.relay(SyncEngine.encHold) }
         for a in item.attachments {
             let file = attachmentsDir.appendingPathComponent(a.file)
@@ -874,7 +882,7 @@ public final class SyncEngine: @unchecked Sendable {
         // decided before the uploads and the signature, which can take minutes: a group that became
         // private meanwhile never gets it in clear; the next try encrypts it, files included
         if item.target == .groups, writeMode(template) != .plain { throw BelfryError.relay(SyncEngine.encHold) }
-        try await publish(item.target, ev, step: step)
+        try await publish(item.target, ev, step: step, group: item.target == .groups ? template : nil)
         return ev
     }
 
@@ -1053,7 +1061,8 @@ public final class SyncEngine: @unchecked Sendable {
 
     /// Publishes EV on T's socket: a socket quiet for more than 10 s is asked first, a dead one is
     /// replaced before the EVENT goes; no OK in time drops it (Relay).
-    func publish(_ t: Target, _ ev: NostrEvent, step: (String) -> Void = { _ in }, before: (() async throws -> Void)? = nil) async throws {
+    /// GROUP: a write in a group that goes as it is: looked at once more on the connection it leaves on.
+    func publish(_ t: Target, _ ev: NostrEvent, step: (String) -> Void = { _ in }, before: (() async throws -> Void)? = nil, group: EventTemplate? = nil) async throws {
         lock.lock(); let up = relays[t]?.isUp == true; lock.unlock()
         if !up { step(SendState.connecting) }
         var r = try await relay(t)
@@ -1066,11 +1075,65 @@ public final class SyncEngine: @unchecked Sendable {
         }
         step(SendState.relayWait)
         do {
-            try await r.publish(ev, before: before)
+            let on = r
+            try await on.publish(ev, before: {
+                try await before?()
+                guard let group else { return }
+                try await self.readGroup(of: group, on: on)
+                if self.writeMode(group) != .plain { throw BelfryError.relay(SyncEngine.encHold) }
+            })
         } catch let e as BelfryError where e.relayMessage == "timeout: the relay did not answer" {
             trace.note("\(t.rawValue): no answer in 15s, socket dropped")
             throw e
         }
+    }
+
+    /// A write T in a group goes as it is only once the group's 39000 was read, signed in, on the connection
+    /// it leaves on (the lead, 2026-12-28): what this phone holds may be from before it was offline. One
+    /// question per connection for the groups of everything that waits, asked at the first such write; what
+    /// changes later arrives by the live subscription. No answer: it is tried again.
+    static var groupReadTimeout: TimeInterval = 8
+    static let groupUnread = "timeout: the relay did not say how the group is now"
+    static let groupGone = "restricted: the group is not there for this account"
+    func readGroup(of t: EventTemplate, on connection: Relay? = nil) async throws {
+        guard !localOnly, expectsEncryption, let h = t.tags.first(where: { $0.count > 1 && $0[0] == "h" })?[1], !h.isEmpty,
+              !Enc.clearInGroup(kind: t.kind, pubkey: me, tags: t.tags, groupsKey: config.groupsKeyHex ?? "") else { return }
+        let r: Relay
+        if let connection { r = connection } else { r = try await relay(.groups) }
+        if r.hasRead(h) { return }
+        try await r.untilSignedIn()
+        let waiting = Set(outboxItems().filter { $0.target == .groups && $0.status == .queued }.compactMap { i in i.tags.first { $0.count > 1 && $0[0] == "h" }?[1] })
+        let ids = [h] + waiting.subtracting([h, ""]).sorted().prefix(49)
+        guard let found = await r.queryComplete([["kinds": [39000], "#d": ids]], timeout: SyncEngine.groupReadTimeout), r.authed || r.authSigner == nil else {
+            throw BelfryError.relay(SyncEngine.groupUnread)
+        }
+        let said = Set(found.filter { $0.kind == 39000 }.compactMap { $0.tag("d") })
+        add(found)
+        r.noteRead(ids.filter { said.contains($0) })
+        // the relay has none: one I just made or set up is on its way, asked again; any other is not there
+        // (any more, or for this account), and nothing is written in it
+        if !said.contains(h) { throw BelfryError.relay(settingUp(h) ? SyncEngine.groupNotYet : SyncEngine.groupGone) }
+    }
+    static let groupNotYet = "the relay has not made the group yet"
+    static let settingUpFor = 120
+    /// My creation (9007) or settings (9002) of group H wait in the outbox, or went out in the last two minutes.
+    private func settingUp(_ h: String) -> Bool {
+        if outboxItems().contains(where: { SyncEngine.setsUp($0) == h && $0.status == .queued }) { return true }
+        guard let at = (db.get("groups-set-up", as: [String: Int].self) ?? [:])[h] else { return false }
+        return outboxNow() - at < SyncEngine.settingUpFor
+    }
+    /// The group I makes or sets up; nil: none.
+    private static func setsUp(_ i: OutboxItem) -> String? {
+        guard i.target == .groups, i.kind == 9007 || i.kind == 9002 else { return nil }
+        return i.tags.first { $0.count > 1 && $0[0] == "h" }?[1]
+    }
+    /// Kept in the store: the app may be started again in between.
+    private func noteSetUp(_ i: OutboxItem) {
+        guard let h = SyncEngine.setsUp(i) else { return }
+        let now = outboxNow()
+        var all = (db.get("groups-set-up", as: [String: Int].self) ?? [:]).filter { now - $0.value < SyncEngine.settingUpFor }
+        all[h] = now
+        db.set("groups-set-up", all)
     }
 
     /// One-off query that counts only when answered to EOSE (nil: no answer).
@@ -1270,19 +1333,55 @@ public final class SyncEngine: @unchecked Sendable {
     /// a group write waits (never clear).
     public var encExpected = false
     static let encHold = "hold: encryption isn’t ready on this device yet"
+    /// The same, without waiting for the app to say so.
+    private var expectsEncryption: Bool {
+        if encExpected { return true }
+        guard EncEngine.expected(db: db, config: config) else { return false }
+        encExpected = true
+        return true
+    }
     /// A guest's session (§25: out of encryption): decided per call from what the app knows now.
     private var guestNow = false
-    private var guestPrivate = Set<String>()
-    public func setGuestSession(_ guest: Bool, privateGroups: Set<String>) { lock.lock(); guestNow = guest; guestPrivate = privateGroups; lock.unlock() }
+    private var guestPrivate = Set<String>(), guestKnown = Set<String>()
+    /// The data version the two were read from, and what is needed to read them again.
+    private var guestData = -1
+    private var guestFrom: WorldContext?
+    private let guestReads = NSLock()
+    /// D: the app's snapshot, built from DATA. An older one than was read here since takes nothing back.
+    public func setGuestSession(_ guest: Bool, from d: Derive, data: Int) {
+        let w = guest ? EncEngine.World.of(d, answered: []) : EncEngine.World()
+        lock.lock(); defer { lock.unlock() }
+        guestNow = guest
+        guestFrom = guest ? d.ctx : nil
+        if !guest { guestData = -1; guestPrivate = []; guestKnown = [] }
+        else if data >= guestData { guestData = data; guestPrivate = w.privateIds; guestKnown = w.known }
+    }
+    /// Tests: as given, never read again.
+    func setGuestSession(_ guest: Bool, privateGroups: Set<String>) {
+        lock.lock(); guestNow = guest; guestPrivate = privateGroups; guestKnown = []; guestData = -1; guestFrom = nil; lock.unlock()
+    }
+    /// The groups as the log has them now, as `EncEngine.freshen`.
+    private func freshenGuest() {
+        guestReads.lock(); defer { guestReads.unlock() }
+        let (from, held) = lock.withLock { (guestFrom, guestData) }
+        let data = dataVersion
+        guard let from, held < data else { return }
+        let w = EncEngine.World.of(Derive(events: snapshot(), context: from), answered: [])
+        lock.withLock { if guestFrom != nil, data >= guestData { guestData = data; guestPrivate = w.privateIds; guestKnown = w.known } }
+    }
     public var isGuestSession: Bool { lock.lock(); defer { lock.unlock() }; return guestNow }
 
     /// The mode of a write of TEMPLATE in a group (nil for a write outside groups).
     public func writeMode(_ t: EventTemplate) -> GroupMode {
         guard !localOnly, let h = t.tags.first(where: { $0.count > 1 && $0[0] == "h" })?[1] else { return .plain }
-        // a guest never posts in a private group, and everywhere else writes plain
-        lock.lock(); let guest = guestNow, priv = guestPrivate.contains(h); lock.unlock()
-        if guest { return priv ? .hold : .plain }
-        return groupMode?(t) ?? (encExpected ? .hold : .plain)
+        // a guest never posts in a private group; one not known yet waits; everywhere else plain
+        if isGuestSession {
+            if Enc.clearInGroup(kind: t.kind, pubkey: me, tags: t.tags, groupsKey: config.groupsKeyHex ?? "") { return .plain }
+            freshenGuest()
+            let (priv, known) = lock.withLock { (guestPrivate.contains(h), guestKnown.contains(h)) }
+            return priv || (!known && expectsEncryption) ? .hold : .plain
+        }
+        return groupMode?(t) ?? (expectsEncryption ? .hold : .plain)
     }
     /// After a group wrap's envelopes went out.
     public var groupBeforeOut: ((String) -> Void)?

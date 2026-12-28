@@ -76,7 +76,7 @@ public final class Relay: NSObject, @unchecked Sendable, URLSessionWebSocketDele
         cfg.timeoutIntervalForRequest = 86400
         let s = URLSession(configuration: cfg, delegate: self, delegateQueue: nil)
         let t = s.webSocketTask(with: u)
-        lock.lock(); session = s; task = t; opened = false; authEventId = nil; challengedFlag = false; waitsForChallenge = false; signIns = 0; lastHeard = Date(); lock.unlock()
+        lock.lock(); session = s; task = t; opened = false; authEventId = nil; challengedFlag = false; waitsForChallenge = false; signIns = 0; read39000 = []; lastHeard = Date(); lock.unlock()
         t.resume()
         receive(t)
         let key = UUID().uuidString
@@ -187,6 +187,17 @@ public final class Relay: NSObject, @unchecked Sendable, URLSessionWebSocketDele
     /// so an end that belongs to the question asked before the sign-in is never taken for the one
     /// asked again after it (MSG-115). The owner sees only its own ids.
     private var signIns = 0
+    /// Groups whose 39000 was read on this connection, signed in.
+    private var read39000 = Set<String>()
+    func hasRead(_ group: String) -> Bool { lock.lock(); defer { lock.unlock() }; return read39000.contains(group) }
+    func noteRead(_ groups: [String]) { lock.lock(); read39000.formUnion(groups); lock.unlock() }
+
+    /// Returns once this connection is signed in; throws when it is not in time, or refused.
+    func untilSignedIn(timeout: TimeInterval = 15) async throws {
+        guard authSigner != nil, !authed else { return }
+        if !challenged { expectChallenge() }
+        try await waitForAuth(timeout: timeout)
+    }
     private func wire(_ id: String, _ n: Int) -> String { n == 0 ? id : "\(id)~\(n)" }
     private func wire(_ id: String) -> String { lock.lock(); defer { lock.unlock() }; return wire(id, signIns) }
     /// The owner's id of WIRE, and whether it belongs to the newest question.

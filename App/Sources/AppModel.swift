@@ -593,7 +593,7 @@ final class AppModel: ObservableObject {
         cachedDerive = (version, ev, d)
         deriveKey = (engine, data, at)
         // format 3: the engine's view of the groups follows every snapshot
-        updateGuestSession(d)
+        updateGuestSession(d, data: data)
         if encEngine != nil { updateEncWorld(d, data: data) }
         // nothing is queued for an archived or deleted group (SPEC 19.30)
         engine?.setLocked(d.lockedGroups)
