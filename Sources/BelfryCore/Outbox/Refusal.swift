@@ -22,7 +22,7 @@ public enum Refusal {
         }
         let prefix = m.range(of: "^[a-z-]+:", options: .regularExpression).map { String(m[$0].dropLast()) }
         switch prefix {
-        case "duplicate": return duplicate
+        case "duplicate", "replaced": return duplicate
         case "restricted", "auth-required": return restricted
         case "invalid": return invalid
         case "rate-limited": return rateLimited

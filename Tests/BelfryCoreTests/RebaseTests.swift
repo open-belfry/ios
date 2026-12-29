@@ -26,6 +26,8 @@ final class RebaseTests: XCTestCase {
 
         /// Another device's, written right before this phone's next write.
         private var _between: NostrEvent?
+        /// What the relay says then.
+        var newer = "duplicate: have a newer event"
         var between: NostrEvent? { get { lock.withLock { _between } } set { lock.withLock { _between = newValue } } }
 
         func relay() -> Relay {
@@ -43,7 +45,7 @@ final class RebaseTests: XCTestCase {
                     if what == "EVENT", let b = self.between {
                         self.between = nil
                         self.held.append(b)
-                        out = ["[\"OK\",\"\(e.id)\",false,\"duplicate: have a newer event\"]"]
+                        out = ["[\"OK\",\"\(e.id)\",false,\"\(self.newer)\"]"]
                         break
                     }
                     if what == "EVENT" { self.lock.withLock { self._got.append(e); self._held.append(e) } }
@@ -173,10 +175,14 @@ final class RebaseTests: XCTestCase {
         XCTAssertEqual(o["picture"] as? String, "https://files.example.org/b.jpg")
     }
 
-    /// Another device writes between the question and this write, the relay says "duplicate": not taken for sent.
+    /// Another device writes between the question and this write, the relay says so: not taken for sent.
     func testADuplicateMeansReadAgain() async throws {
+        for words in ["duplicate: have a newer event", "replaced: have newer event"] { try await readAgain(words) }
+    }
+    private func readAgain(_ words: String) async throws {
         let wire = Wire(), e = try fresh(wire)
         defer { e.stop() }
+        wire.newer = words
         wire.held = [try mine(0, #"{"name":"Sam","about":"Old words"}"#)]
         let ahead = Int.now + 100
         wire.between = try mine(0, #"{"name":"Sam","about":"Old words","picture":"https://files.example.org/b.jpg"}"#, at: ahead)
@@ -190,6 +196,22 @@ final class RebaseTests: XCTestCase {
         XCTAssertEqual(o["about"] as? String, "New words")
         XCTAssertEqual(o["picture"] as? String, "https://files.example.org/b.jpg")
         XCTAssertEqual(got.first?.createdAt, ahead + 1)
+    }
+
+    /// What is sent as it was made, the read state: a newer one is there, so it is out, and holds nothing up.
+    func testANewerReadStateEndsTheWait() async throws {
+        XCTAssertEqual(Outbox.classify("replaced: have newer event"), .duplicate)
+        let wire = Wire(), e = try fresh(wire), read: [Tag] = [["d", ReadState.readD]]
+        defer { e.stop() }
+        wire.newer = "replaced: have newer event"
+        wire.between = try mine(ReadState.kind, "newer", read, at: Int.now + 50)
+        e.setOnline(false)
+        _ = e.enqueueEncryptedToMe(Draft(.main, kind: ReadState.kind, content: "{}", tags: read))
+        e.setOnline(true)
+        let out = try await pushing(e, 5) { e.outboxItems().isEmpty }
+        XCTAssertTrue(out, "\(e.outboxItems().map(\.error))")
+        for _ in 0..<2 { await e.flush() }
+        XCTAssertTrue(wire.got.isEmpty, "sent again")
     }
 
     /// My pins, encrypted to myself: two taps on a phone that held none, the pins of the other device stay.
