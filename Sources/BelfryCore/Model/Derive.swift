@@ -1050,18 +1050,24 @@ public final class Derive {
     }
 
     private func applyMeta(_ e: NostrEvent, to g: inout Group, at m: inout GroupMetaAt) {
-        if let v = e.tag("name"), m.name <= e.createdAt { g.name = v; g.rawName = v; m.name = e.createdAt }
-        if let v = e.tag("about"), m.about <= e.createdAt { g.about = v; m.about = e.createdAt }
-        if let v = e.tag("picture"), m.picture <= e.createdAt { g.picture = v; m.picture = e.createdAt }
+        // of the same second: the relay's word (39000) over the acts it was made from (9007, 9002)
+        let at = e.createdAt * 2 + (e.kind == 39000 ? 1 : 0)
+        if let v = e.tag("name"), m.name <= at { g.name = v; g.rawName = v; m.name = at }
+        if let v = e.tag("about"), m.about <= at { g.about = v; m.about = at }
+        if let v = e.tag("picture"), m.picture <= at { g.picture = v; m.picture = at }
         let access: Bool? = e.hasTag("closed") ? true : e.hasTag("open") ? false : nil
-        if let a = access, m.closed <= e.createdAt { g.closed = a; m.closed = e.createdAt }
+        if let a = access, m.closed <= at { g.closed = a; m.closed = at }
         let hidden: Bool? = e.hasTag("private") ? true : e.hasTag("public") ? false : nil
-        if let h = hidden, m.isPrivate <= e.createdAt { g.isPrivate = h; m.isPrivate = e.createdAt }
-        if let p = e.tag("prompt"), m.prompt <= e.createdAt { g.prompt = p; m.prompt = e.createdAt }
-        if (access != nil || e.tag("vouches") != nil) && m.vouches <= e.createdAt {
+        // and private, whoever of them says it: a private group never becomes public
+        if let h = hidden {
+            if m.isPrivate / 2 == e.createdAt, m.isPrivate > 0 { g.isPrivate = g.isPrivate || h } else if m.isPrivate <= at { g.isPrivate = h }
+            m.isPrivate = max(m.isPrivate, at)
+        }
+        if let p = e.tag("prompt"), m.prompt <= at { g.prompt = p; m.prompt = at }
+        if (access != nil || e.tag("vouches") != nil) && m.vouches <= at {
             let n = Int(e.tag("vouches") ?? "0") ?? 0
             g.vouches = access == false ? 0 : max(0, min(n, 5))
-            m.vouches = e.createdAt
+            m.vouches = at
         }
     }
 

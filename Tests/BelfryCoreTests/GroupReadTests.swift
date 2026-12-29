@@ -581,7 +581,7 @@ final class GroupReadTests: XCTestCase {
         let r = Relay(url: "wss://groups.example.org"), said = Said(), signer = try LocalSigner(secret: sk("sam"))
         let ids = Said()
         r.authSigner = signer
-        r.onGroup = { _, n in said.add(n) }
+        r.onGroup = { _, n, _ in said.add(n) }
         r.testSink = { [weak r] text in
             guard let a = JSON.parse(text) as? [Any], a.first as? String == "AUTH", let id = (a.last as? [String: Any])?["id"] as? String else { return }
             DispatchQueue.global().async { r?.receiveForTest("[\"OK\",\"\(id)\",true,\"\"]"); ids.add(1) }
@@ -668,6 +668,117 @@ final class GroupReadTests: XCTestCase {
         await pressed(e, wire, "for the garden only")
         try await types(e)
         XCTAssertFalse(wire.frames.contains("EVENT \(Typing.kind)"))
+    }
+
+    // ---- two copies of one second ----
+
+    /// Two 39000s of the second 2000, the first with the lower id or with the higher one.
+    private func two(_ a: [Tag], _ b: [Tag], firstLower: Bool, key: String = "relay") throws -> (NostrEvent, NostrEvent) {
+        let first = try Enc.signWith(sk(key), kind: 39000, createdAt: 2000, tags: [["d", g]] + a, content: "")
+        for n in 0..<200 {
+            let second = try Enc.signWith(sk(key), kind: 39000, createdAt: 2000, tags: [["d", g]] + b + [["n", String(n)]], content: "")
+            if (first.id < second.id) == firstLower { return (first, second) }
+        }
+        throw BelfryError.invalid("no such pair")
+    }
+    private func shown(_ e: SyncEngine) -> Group? { Derive(events: e.snapshot(), context: WorldContext(me: e.me, groupsKey: pk("relay"))).group(g) }
+    /// The same store, the app started again.
+    private func again(_ e: SyncEngine) throws -> SyncEngine {
+        let n = SyncEngine(config: e.config, db: e.db, signer: e.signer, localOnly: false, attachmentsDir: FileManager.default.temporaryDirectory)
+        n.setGroupsRelayKey(pk("relay"))
+        n.setOnline(false)
+        return n
+    }
+    private let open: [Tag] = [["name", "Garden"], ["public"], ["open"]], closed: [Tag] = [["name", "Garden"], ["private"], ["closed"]]
+
+    func testOfOneSecondThePrivateOneStands() async throws {
+        for lower in [true, false] {
+            for privateFirst in [true, false] {
+                let why = "\(lower) \(privateFirst)", (p, o) = try two(closed, open, firstLower: lower), e = try sam(guest: false)
+                defer { e.stop() }
+                for x in privateFirst ? [p, o] : [o, p] { _ = e.add([x]) }
+                XCTAssertEqual(shown(e)?.isPrivate, true, why)
+                XCTAssertEqual(e.newest39000(g, by: pk("relay"))?.id, p.id, why)
+                XCTAssertEqual(e.writeMode(EventTemplate(kind: 9, content: "x", tags: [["h", g]], createdAt: 0)), .hold, why)
+                // the relay kept the other one, asked after both were here
+                _ = e.add([o], came: [:], asked: GroupTies.Came.tick)
+                XCTAssertEqual(shown(e)?.isPrivate, true, why)
+                let n = try again(e)
+                defer { n.stop() }
+                XCTAssertEqual(shown(n)?.isPrivate, true, "after a restart: \(why)")
+                XCTAssertEqual(n.snapshot().filter { $0.kind == 39000 && $0.createdAt == 2000 }.map(\.id), [p.id], why)
+                // the act it was made from, of the same second
+                for lowerAct in 0..<4 {
+                    let act = NostrEvent(id: String(repeating: ["0", "5", "a", "f"][lowerAct], count: 64), pubkey: e.me, createdAt: 2000, kind: 9007, tags: [["h", g], ["public"], ["open"]], content: "")
+                    XCTAssertEqual(Derive(events: [act, p], context: WorldContext(me: e.me)).group(g)?.isPrivate, true, why)
+                }
+            }
+        }
+    }
+
+    /// The same as they arrive from the relay, one right behind the other.
+    func testOfOneSecondAsTheyArrive() async throws {
+        for lower in [true, false] {
+            for privateFirst in [true, false] {
+                let wire = Wire(), e = try await reading(wire), (p, o) = try two(closed, open, firstLower: lower)
+                defer { e.stop() }
+                try await sent(e, "one")
+                for x in privateFirst ? [p, o] : [o, p] { wire.say(x) }
+                await pressed(e, wire, "for the garden only")
+            }
+        }
+    }
+
+    /// Two alike: news over an answer; then what the relay gives to a question asked once both were here.
+    func testOfOneSecondTheRelaysAnswerSettles() throws {
+        for lower in [true, false] {
+            let (a, b) = try two([["name", "Garden"], ["public"], ["open"]], [["name", "Orchard"], ["public"], ["open"]], firstLower: lower), key = pk("relay")
+            func came(_ x: NostrEvent, _ at: UInt64, live: Bool = false, asked: UInt64 = 0) -> [String: GroupTies.Came] { [x.id: GroupTies.Came(at: at, live: live, asked: asked)] }
+            let e = try sam(guest: false)
+            defer { e.stop() }
+            _ = e.add([b], came: came(b, 10, live: true))
+            XCTAssertEqual(e.newest39000(g, by: key)?.settled, true, "one copy only")
+            // asked before the news, answered after it
+            _ = e.add([a], came: came(a, 20, asked: 5))
+            XCTAssertEqual(shown(e)?.name, "Orchard")
+            XCTAssertEqual(e.newest39000(g, by: key)?.settled, false)
+            _ = e.add([a], came: came(a, 30, asked: 15))
+            XCTAssertEqual(shown(e)?.name, "Orchard", "asked before both were here")
+            _ = e.add([a], came: came(a, 40, asked: 25))
+            XCTAssertEqual(shown(e)?.name, "Garden")
+            XCTAssertEqual(e.newest39000(g, by: key)?.settled, true)
+            _ = e.add([b], came: came(b, 50, asked: 12))
+            XCTAssertEqual(shown(e)?.name, "Garden", "an older answer undoes it")
+            let n = try again(e)
+            defer { n.stop() }
+            XCTAssertEqual(shown(n)?.name, "Garden", "after a restart")
+
+            // the one that is held, said again, settles it too
+            let f = try sam(guest: false)
+            defer { f.stop() }
+            _ = f.add([a], came: came(a, 10))
+            _ = f.add([b], came: came(b, 20))
+            XCTAssertEqual(shown(f)?.name, "Orchard", "the later one")
+            XCTAssertEqual(f.newest39000(g, by: key)?.settled, false)
+            _ = f.add([b], came: came(b, 40, asked: 30))
+            XCTAssertEqual(f.newest39000(g, by: key)?.settled, true)
+            XCTAssertEqual(shown(f)?.name, "Orchard")
+        }
+    }
+
+    /// Another key's copy counts for nothing beside the relay's, of the same second or a later one.
+    func testAnotherKeysCopyIsNotShown() throws {
+        for at in [2000, 3000] {
+            for isPrivate in [true, false] {
+                let e = try sam(guest: false)
+                defer { e.stop() }
+                let own = try Enc.signWith(sk("relay"), kind: 39000, createdAt: 2000, tags: [["d", g]] + (isPrivate ? closed : open), content: "")
+                let other = try Enc.signWith(sk("someone"), kind: 39000, createdAt: at, tags: [["d", g], ["name", "Not this"]] + [isPrivate ? ["public"] : ["private"]], content: "")
+                _ = e.add([own, other])
+                XCTAssertEqual(shown(e)?.isPrivate, isPrivate)
+                XCTAssertEqual(shown(e)?.name, "Garden")
+            }
+        }
     }
 
     /// belfry.json was never read: a group that says it is private waits, any other goes.

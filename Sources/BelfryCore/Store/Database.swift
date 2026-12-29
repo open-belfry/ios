@@ -109,7 +109,7 @@ public final class Database: @unchecked Sendable {
     public func allEvents() -> [NostrEvent] {
         var out = [NostrEvent]()
         let decoder = JSONDecoder()
-        run("SELECT json FROM events", []) { s in
+        run("SELECT json FROM events ORDER BY rowid", []) { s in
             if let data = Database.utf8Data(s, 0), let e = try? decoder.decode(NostrEvent.self, from: data) { out.append(e) }
         }
         return out
