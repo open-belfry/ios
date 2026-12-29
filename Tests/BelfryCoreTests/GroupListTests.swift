@@ -148,6 +148,18 @@ final class GroupListTests: XCTestCase {
         }
     }
 
+    /// The phone holds a list of a later date from before the question: the relay's answer counts, asked once.
+    func testTheRelaysAnswerCountsOverALaterDateHeld() async throws {
+        let wire = Wire(), (e, enc) = try await sam(wire)
+        defer { e.stop() }
+        wire.say(try members(3000, ["sam", "ana", "lina"]))
+        e.flushIncoming()
+        wire.list = [try members(2000, ["sam", "ana"])]
+        let made = try await enc.wrapForGroup(words)
+        XCTAssertEqual(try given(try XCTUnwrap(made).before), ["ana", "sam"])
+        XCTAssertEqual(wire.asked, 1)
+    }
+
     /// A key is there. One left in the second another came: nothing goes on the old key before the answer, then
     /// a new key for the list it gives.
     func testNothingGoesOnTheOldKeyMeanwhile() async throws {
