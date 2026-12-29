@@ -716,6 +716,25 @@ final class GroupReadTests: XCTestCase {
         }
     }
 
+    /// Both on the disk, from an earlier version.
+    func testOfOneSecondBothFromTheDisk() throws {
+        for lower in [true, false] {
+            for privateFirst in [true, false] {
+                let (p, o) = try two(closed, open, firstLower: lower), old = try sam(guest: false)
+                defer { old.stop() }
+                for x in privateFirst ? [p, o] : [o, p] { XCTAssertTrue(old.db.write([x])) }
+                XCTAssertEqual(old.db.allEvents().filter { $0.createdAt == 2000 }.count, 2, "the control: both are there")
+                for start in 1...2 {
+                    let e = try again(old)
+                    defer { e.stop() }
+                    XCTAssertEqual(shown(e)?.isPrivate, true, "\(lower) \(privateFirst), start \(start)")
+                    XCTAssertEqual(e.snapshot().filter { $0.createdAt == 2000 }.map(\.id), [p.id])
+                    XCTAssertEqual(e.newest39000(g, by: pk("relay"))?.id, p.id)
+                }
+            }
+        }
+    }
+
     /// The same as they arrive from the relay, one right behind the other.
     func testOfOneSecondAsTheyArrive() async throws {
         for lower in [true, false] {
