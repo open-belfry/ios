@@ -203,48 +203,37 @@ final class GroupListTests: XCTestCase {
         }
     }
 
-    /// The app is started again while two lists stand open: they still do.
-    func testARestartSettlesNothing() async throws {
+    /// The app is started again while two lists stand open: no typing before the relay's word, an older list too.
+    func testAfterARestartTypingWaitsForTheRelay() async throws {
         for lower in [true, false] {
-            for leftLast in [true, false] {
-                let why = "\(lower) \(leftLast)", wire = Wire(), (e, enc) = try await sam(wire)
+            for older in [true, false] {
+                let why = "\(lower) \(older)", wire = Wire(), (e, enc) = try await sam(wire)
                 let before = try members(2000, ["sam", "ana"])
                 wire.say(before)
                 wire.list = [before]
-                let first = try await enc.wrapForGroup(words), K = try XCTUnwrap(try XCTUnwrap(first).event.tags.first { $0[0] == "d" }?[1])
-                enc.groupBeforeOut(K)
-                let (left, came) = try two(3000, ["sam"], ["sam", "ana", "lina"], firstLower: lower)
-                for x in leftLast ? [came, left] : [left, came] { wire.say(x) }
+                let first = try await enc.wrapForGroup(words)
+                enc.groupBeforeOut(try XCTUnwrap(try XCTUnwrap(first).event.tags.first { $0[0] == "d" }?[1]))
+                // the same people in both: the old key would do for either
+                let (one, other) = try two(3000, ["sam", "ana"], ["ana", "sam"], firstLower: lower)
+                wire.say(one)
+                wire.say(other)
                 e.flushIncoming()
-                XCTAssertFalse(e.membersSettled(g), why)
+                XCTAssertNil(enc.typingForGroup(g, rumor: typing(e)), why)
                 e.stop()
-                XCTAssertEqual(Set(e.db.allEvents().filter { $0.createdAt == 3000 }.map(\.id)), [left.id, came.id], why)
 
                 let (n, again) = try await sam(wire, e.db)
                 defer { n.stop() }
-                XCTAssertEqual(n.snapshot().filter { $0.createdAt == 3000 }.count, 1, "one of them is shown (\(why))")
                 XCTAssertFalse(n.membersSettled(g), why)
                 XCTAssertNil(again.typingForGroup(g, rumor: typing(n)), why)
-                // the relay gives an older one only: that says nothing of the two
-                await waits(again, why)
-                XCTAssertEqual(again.keyCount, 1, why)
-                let none = await again.groupsToGive()
-                XCTAssertNil(none, why)
-                wire.list = [left]
-                let next = try await again.wrapForGroup(words)
-                XCTAssertEqual(try given(try XCTUnwrap(next).before), ["sam"], why)
-                XCTAssertEqual(n.db.allEvents().filter { $0.createdAt == 3000 }.map(\.id), [left.id], "the other one stays on the disk (\(why))")
-                // settled is settled at the next start too, and a newer one ends a tie as well
-                let third = SyncEngine(config: n.config, db: n.db, signer: n.signer, localOnly: false, attachmentsDir: FileManager.default.temporaryDirectory)
-                defer { third.stop() }
-                third.setOnline(false)
-                XCTAssertTrue(third.membersSettled(g), why)
-                _ = third.add([came])
-                XCTAssertFalse(third.membersSettled(g), why)
-                let later = try members(4000, ["sam"])
-                _ = third.add([later])
-                XCTAssertTrue(third.membersSettled(g), why)
-                XCTAssertEqual(third.db.allEvents().filter { $0.kind == 39002 && $0.createdAt >= 3000 }.count, 2, why)
+                wire.say(older ? before : other)
+                n.flushIncoming()
+                if !older { // the one that was not kept may open the tie again: a question ends that
+                    wire.list = [other]
+                    _ = try await again.wrapForGroup(words)
+                    _ = try await again.wrapForGroup(words)
+                }
+                XCTAssertTrue(n.membersSettled(g), why)
+                XCTAssertNotNil(again.typingForGroup(g, rumor: typing(n)), why)
             }
         }
     }
