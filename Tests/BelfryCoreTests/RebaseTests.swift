@@ -24,6 +24,10 @@ final class RebaseTests: XCTestCase {
         private var _refuses = ""
         var refuses: String { get { lock.withLock { _refuses } } set { lock.withLock { _refuses = newValue } } }
 
+        /// Another device's, written right before this phone's next write.
+        private var _between: NostrEvent?
+        var between: NostrEvent? { get { lock.withLock { _between } } set { lock.withLock { _between = newValue } } }
+
         func relay() -> Relay {
             let r = Relay(url: "wss://relay.example.org")
             r.testSink = { [weak self, weak r] text in
@@ -34,6 +38,12 @@ final class RebaseTests: XCTestCase {
                     guard let o = a.last as? [String: Any], let e = NostrEvent.from(object: o) else { return }
                     if what == "EVENT", !self.refuses.isEmpty, e.content.contains(self.refuses) {
                         out = ["[\"OK\",\"\(e.id)\",false,\"blocked: not this\"]"]
+                        break
+                    }
+                    if what == "EVENT", let b = self.between {
+                        self.between = nil
+                        self.held.append(b)
+                        out = ["[\"OK\",\"\(e.id)\",false,\"duplicate: have a newer event\"]"]
                         break
                     }
                     if what == "EVENT" { self.lock.withLock { self._got.append(e); self._held.append(e) } }
@@ -161,6 +171,25 @@ final class RebaseTests: XCTestCase {
         XCTAssertEqual(got.createdAt, ahead + 1)
         XCTAssertEqual(o["about"] as? String, "New words")
         XCTAssertEqual(o["picture"] as? String, "https://files.example.org/b.jpg")
+    }
+
+    /// Another device writes between the question and this write, the relay says "duplicate": not taken for sent.
+    func testADuplicateMeansReadAgain() async throws {
+        let wire = Wire(), e = try fresh(wire)
+        defer { e.stop() }
+        wire.held = [try mine(0, #"{"name":"Sam","about":"Old words"}"#)]
+        let ahead = Int.now + 100
+        wire.between = try mine(0, #"{"name":"Sam","about":"Old words","picture":"https://files.example.org/b.jpg"}"#, at: ahead)
+        _ = e.enqueue(Actions.saveProfile(current: ["name": "Sam", "about": "Old words"], name: "Sam", about: "New words"), over: #"{"name":"Sam","about":"Old words"}"#)
+        e.setOnline(true)
+        let went = try await pushing(e, 10) { e.outboxItems().isEmpty }
+        XCTAssertTrue(went, "\(e.outboxItems().map(\.error))")
+        let got = wire.got.filter { $0.kind == 0 }
+        XCTAssertEqual(got.count, 1, "taken for sent")
+        let o = Rebase.object(got.first?.content ?? "")
+        XCTAssertEqual(o["about"] as? String, "New words")
+        XCTAssertEqual(o["picture"] as? String, "https://files.example.org/b.jpg")
+        XCTAssertEqual(got.first?.createdAt, ahead + 1)
     }
 
     /// My pins, encrypted to myself: two taps on a phone that held none, the pins of the other device stay.

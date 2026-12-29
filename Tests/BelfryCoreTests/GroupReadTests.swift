@@ -30,12 +30,22 @@ final class GroupReadTests: XCTestCase {
         private var _most = 0
         /// The most groups one question named.
         var most: Int { lock.withLock { _most } }
+        /// What the relay says comes in the order it said it.
+        private let line = DispatchQueue(label: "group-read-wire")
+        private var _sub = "", _relay: Relay?
+        /// The newest connection.
+        var last: Relay? { lock.withLock { _relay } }
+        /// The relay says EV on the live subscription as it was last asked; it is there when this returns.
+        func say(_ ev: NostrEvent) { let (r, s) = lock.withLock { (_relay, _sub) }; line.sync { r?.receiveForTest("[\"EVENT\",\"\(s)\",\(ev.json)]") } }
+        /// The relay closes the live subscription; the engine asks again after two minutes.
+        func closeLive() { let (r, s) = lock.withLock { (_relay, _sub) }; line.sync { r?.receiveForTest("[\"CLOSED\",\"\(s)\",\"rate-limited: slow down\"]") } }
         var reads: Int { frames.filter { $0 == "read" }.count }
         private var _texts = ""
         func heard(_ text: String) -> Bool { lock.withLock { _texts.contains(text) } }
 
         func relay() -> Relay {
             let r = Relay(url: "wss://groups.example.org")
+            lock.withLock { _relay = r }
             r.testSink = { [weak self, weak r] text in
                 guard let self, let a = JSON.parse(text) as? [Any], let what = a.first as? String else { return }
                 self.lock.withLock { self._texts += text }
@@ -48,6 +58,7 @@ final class GroupReadTests: XCTestCase {
                     if what == "EVENT", ev["kind"] as? Int == 9007 { self.made?() }
                 case "REQ":
                     guard let sub = a[1] as? String else { return }
+                    if sub.hasPrefix("live-groups") { self.lock.withLock { self._sub = sub } }
                     if sub.hasPrefix("q"), let f = a.last as? [String: Any], (f["kinds"] as? [Int]) == [39000] {
                         self.lock.withLock { self._frames.append("read") }
                         if self.silent { return }
@@ -62,14 +73,14 @@ final class GroupReadTests: XCTestCase {
                     if sub.hasPrefix("q"), (a.last as? [String: Any])?["kinds"] as? [Int] == [39000], self.cut {
                         self.cut = false
                         if let m = self.afterCut { self.meta = m }
-                        DispatchQueue.global().async { for o in out { r?.receiveForTest(o) }; r?.dropForTest() }
+                        self.line.async { for o in out { r?.receiveForTest(o) }; r?.dropForTest() }
                         return
                     }
                 default: break
                 }
-                DispatchQueue.global().async { for o in out { r?.receiveForTest(o) } }
+                self.line.async { for o in out { r?.receiveForTest(o) } }
             }
-            DispatchQueue.global().asyncAfter(deadline: .now() + 0.05) { r.receiveForTest(#"["AUTH","c1"]"#) }
+            line.asyncAfter(deadline: .now() + 0.05) { r.receiveForTest(#"["AUTH","c1"]"#) }
             return r
         }
     }
@@ -341,7 +352,8 @@ final class GroupReadTests: XCTestCase {
         let went = try await pushing(e, 40) { e.outboxItems().count == 1 }
         XCTAssertTrue(went, "\(e.outboxItems().count) left")
         await e.flush()
-        XCTAssertEqual(wire.reads, 2)
+        // the private one, once known, has the live subscription asked again: one question more
+        XCTAssertLessThanOrEqual(wire.reads, 4)
         XCTAssertEqual(wire.most, 50)
         XCTAssertEqual(wire.frames.filter { $0 == "EVENT 9" }.count, 59)
         XCTAssertTrue(wire.heard("to \(ids[50])."))
@@ -420,13 +432,17 @@ final class GroupReadTests: XCTestCase {
             DispatchQueue.global().async { r?.receiveForTest("[\"OK\",\"\(id)\",true,\"\"]") }
         }
         try await r.connect()
-        let first = r.connectionNumber
-        XCTAssertTrue(r.noteRead([g], on: first))
+        XCTAssertFalse(r.noteRead([g], asking: r.groupsAsking, answer: true), "nothing would bring its next change")
+        r.subscribe("live-groups", filters: [SyncEngine.metadataFilter])
+        let first = r.groupsAsking
+        XCTAssertFalse(r.noteRead([g], asking: first, answer: true), "the relay did not take it yet")
+        r.receiveForTest(#"["EOSE","live-groups"]"#)
+        XCTAssertTrue(r.noteRead([g], asking: first, answer: true))
         XCTAssertTrue(r.hasRead(g))
         r.dropForTest()
         XCTAssertFalse(r.hasRead(g))
         try await r.connect()
-        XCTAssertFalse(r.noteRead([g], on: first), "an answer of the lost socket")
+        XCTAssertFalse(r.noteRead([g], asking: first, answer: true), "an answer of the lost socket")
         XCTAssertFalse(r.hasRead(g))
 
         let ev = try meta(g, 1000, isPrivate: false)
@@ -499,6 +515,159 @@ final class GroupReadTests: XCTestCase {
             await e.publishTyping(try typing(g), to: .groups)
             XCTAssertFalse(wire.frames.contains(typed), why)
         }
+    }
+
+    /// Signed in, the group read, a first message out.
+    private func reading(_ wire: Wire, relayKey: Bool = true) async throws -> SyncEngine {
+        let e = try sam(guest: false, relayKey: relayKey)
+        wire.meta = [try meta(g, 1000, isPrivate: false), try meta(square, 1000, isPrivate: false)]
+        e.makeRelay = { _ in wire.relay() }
+        e.setOnline(true)
+        return e
+    }
+    private func sent(_ e: SyncEngine, _ text: String) async throws {
+        post(e, text, in: g)
+        let went = try await pushing(e, 10) { e.outboxItems().isEmpty }
+        XCTAssertTrue(went, "\(text): \(e.outboxItems().map(\.error))")
+    }
+    private func held(_ e: SyncEngine, _ wire: Wire, _ text: String) async throws {
+        post(e, text, in: g)
+        let waits = try await pushing(e, 10) { e.outboxItems().first?.error == SyncEngine.encHold }
+        XCTAssertTrue(waits, "\(e.outboxItems().map(\.error))")
+        XCTAssertFalse(wire.heard(text))
+    }
+    private func pressed(_ e: SyncEngine, _ wire: Wire, _ text: String) async {
+        do { _ = try await e.publishNow(Draft(.groups, kind: 9, content: text, tags: [["h", g]])); XCTFail("\(text): it left") } catch {}
+        XCTAssertFalse(wire.heard(text))
+    }
+    private func types(_ e: SyncEngine) async throws {
+        await e.publishTyping(try Enc.signWith(sk("sam"), kind: Typing.kind, createdAt: .now, tags: Typing.tags(group: g, root: nil, stop: false), content: ""), to: .groups)
+    }
+
+    /// The relay ended the live subscription, the socket stays: nothing would bring a change, so each write asks
+    /// for itself, and what one was told does not serve the next.
+    func testWithoutTheLiveSubscriptionAReadServesOneWrite() async throws {
+        let wire = Wire(), e = try await reading(wire)
+        defer { e.stop() }
+        try await sent(e, "one")
+        XCTAssertTrue(wire.last?.hasRead(g) == true, "the control: it is marked")
+        let before = wire.reads
+        wire.closeLive()
+        XCTAssertFalse(wire.last?.hasRead(g) == true, "the mark outlived the subscription")
+        try await types(e)
+        XCTAssertFalse(wire.frames.contains("EVENT \(Typing.kind)"))
+        try await sent(e, "two")
+        XCTAssertGreaterThan(wire.reads, before)
+        XCTAssertFalse(wire.last?.hasRead(g) == true, "a lasting mark with no subscription")
+        wire.meta = [try meta(g, 2000, isPrivate: true)]
+        try await held(e, wire, "for the garden only")
+    }
+
+    /// The live subscription asked again on the same socket: the marks go at that moment, and what still comes
+    /// from the asking before marks nothing.
+    func testAskedAgainTheMarksGo() async throws {
+        let wire = Wire(), e = try await reading(wire)
+        defer { e.stop() }
+        try await sent(e, "one")
+        XCTAssertTrue(wire.last?.hasRead(g) == true, "the control: it is marked")
+        wire.meta = [try meta(g, 2000, isPrivate: true)]
+        e.refreshFilters(.groups)
+        XCTAssertFalse(wire.last?.hasRead(g) == true)
+        try await types(e)
+        XCTAssertFalse(wire.frames.contains("EVENT \(Typing.kind)"))
+        try await held(e, wire, "for the garden only")
+
+        final class Said: @unchecked Sendable { let lock = NSLock(); private var l = [Int](); func add(_ n: Int) { lock.withLock { l.append(n) } }; var all: [Int] { lock.withLock { l } } }
+        let r = Relay(url: "wss://groups.example.org"), said = Said(), signer = try LocalSigner(secret: sk("sam"))
+        let ids = Said()
+        r.authSigner = signer
+        r.onGroup = { _, n in said.add(n) }
+        r.testSink = { [weak r] text in
+            guard let a = JSON.parse(text) as? [Any], a.first as? String == "AUTH", let id = (a.last as? [String: Any])?["id"] as? String else { return }
+            DispatchQueue.global().async { r?.receiveForTest("[\"OK\",\"\(id)\",true,\"\"]"); ids.add(1) }
+        }
+        try await r.connect()
+        r.subscribe("live-groups", filters: [SyncEngine.metadataFilter])
+        r.receiveForTest(#"["AUTH","c1"]"#)
+        try await r.untilSignedIn()
+        for _ in 0..<100 where ids.all.isEmpty { try await Task.sleep(nanoseconds: 10_000_000) }
+        let ev = try meta(g, 1000, isPrivate: false), first = r.groupsAsking
+        r.receiveForTest("[\"EVENT\",\"live-groups~1\",\(ev.json)]")
+        XCTAssertEqual(said.all, [first])
+        r.subscribe("live-groups", filters: [SyncEngine.metadataFilter])
+        r.receiveForTest("[\"EVENT\",\"live-groups~1\",\(ev.json)]")
+        r.receiveForTest(#"["EOSE","live-groups~1"]"#)
+        XCTAssertEqual(said.all, [first], "from the asking before")
+        XCTAssertFalse(r.noteRead([g], asking: first, answer: false))
+        XCTAssertFalse(r.noteRead([g], asking: r.groupsAsking, answer: true), "ended by the asking before")
+        r.receiveForTest(#"["EOSE","live-groups~2"]"#)
+        XCTAssertTrue(r.noteRead([g], asking: r.groupsAsking, answer: true))
+        // one that leaves groups out brings no news of them
+        r.subscribe("live-groups", filters: [["kinds": [39000], "#d": [square]]])
+        r.receiveForTest(#"["EOSE","live-groups~3"]"#)
+        XCTAssertFalse(r.noteRead([g], asking: r.groupsAsking, answer: true))
+    }
+
+    /// The group is marked, and the news that it is private just came: it is not in the log yet.
+    func testNewsOnItsWayIsWaitedFor() async throws {
+        for how in ["a press", "typing", "a message"] {
+            let wire = Wire(), e = try await reading(wire)
+            defer { e.stop() }
+            try await sent(e, "one")
+            XCTAssertTrue(wire.last?.hasRead(g) == true, "the control: it is marked")
+            let typed = "EVENT \(Typing.kind)"
+            wire.say(try meta(g, 2000, isPrivate: true))
+            switch how {
+            case "a press": await pressed(e, wire, "for the garden only")
+            case "typing": try await types(e); XCTAssertFalse(wire.frames.contains(typed))
+            default: try await held(e, wire, "for the garden only")
+            }
+        }
+    }
+
+    /// The same while its signature is checked or it is written: longer than the buffer.
+    func testNewsBeingStoredIsWaitedFor() async throws {
+        let wire = Wire(), e = try await reading(wire), gate = DispatchSemaphore(value: 0)
+        defer { e.stop() }
+        try await sent(e, "one")
+        let news = try meta(g, 2000, isPrivate: true)
+        e.encRefuse = { ev in if ev.id == news.id { gate.wait() }; return false }
+        DispatchQueue.global().async { _ = e.add([news]) }
+        try await Task.sleep(nanoseconds: 200_000_000)
+        try await types(e)
+        XCTAssertFalse(wire.frames.contains("EVENT \(Typing.kind)"))
+        DispatchQueue.global().asyncAfter(deadline: .now() + 0.5) { gate.signal() }
+        await pressed(e, wire, "for the garden only")
+    }
+
+    /// An older word of the relay said again: no mark, the newest held is another one.
+    func testAnOlderWordSaidAgainMarksNothing() async throws {
+        let wire = Wire(), e = try await reading(wire)
+        defer { e.stop() }
+        await e.connect(.groups)
+        try await Task.sleep(nanoseconds: 500_000_000)
+        XCTAssertFalse(wire.last?.hasRead(g) == true)
+        _ = e.add([try meta(g, 2000, isPrivate: true)])
+        wire.say(try meta(g, 1000, isPrivate: false))
+        try await Task.sleep(nanoseconds: 500_000_000)
+        XCTAssertFalse(wire.last?.hasRead(g) == true)
+        wire.say(try meta(square, 1000, isPrivate: false))
+        try await Task.sleep(nanoseconds: 500_000_000)
+        XCTAssertTrue(wire.last?.hasRead(square) == true, "the control")
+    }
+
+    /// The phone is full: the news is not on the disk, but every decision is taken from what is in memory.
+    func testNewsThatCannotBeWrittenCounts() async throws {
+        let wire = Wire(), e = try await reading(wire)
+        defer { e.stop() }
+        try await sent(e, "one")
+        e.db.close()
+        wire.say(try meta(g, 2000, isPrivate: true))
+        try await Task.sleep(nanoseconds: 300_000_000)
+        XCTAssertFalse(e.writeOwed(), "the control: it can't be written")
+        await pressed(e, wire, "for the garden only")
+        try await types(e)
+        XCTAssertFalse(wire.frames.contains("EVENT \(Typing.kind)"))
     }
 
     /// belfry.json was never read: a group that says it is private waits, any other goes.

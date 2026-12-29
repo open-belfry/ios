@@ -111,7 +111,7 @@ public final class SyncEngine: @unchecked Sendable {
         let me = signer.pubkey
         for e in db.allEvents() {
             events[e.id] = e
-            if e.kind == 39000, let d = e.tag("d") { knownGroups.insert(d) }
+            if e.kind == 39000, let d = e.tag("d") { knownGroups.insert(d); noteNewest(e, d) }
             if e.pubkey == me && e.createdAt > lastCreatedAt { lastCreatedAt = e.createdAt }
             if e.createdAt > (maxAtByKind[e.kind] ?? 0) { maxAtByKind[e.kind] = e.createdAt }
             if e.kind == 30078 && e.createdAt > maxProfileExtrasAt && e.hasTag("d", Derive.profileD) { maxProfileExtrasAt = e.createdAt }
@@ -204,6 +204,10 @@ public final class SyncEngine: @unchecked Sendable {
     /// Stores events (signatures checked for relay events), returns the new ones.
     @discardableResult
     public func add(_ list: [NostrEvent], verify: Bool = true) -> [NostrEvent] {
+        // from here until the log has them and says so, no decision is taken about these groups
+        let metas = SyncEngine.metaGroups(list)
+        if !metas.isEmpty { lock.withLock { holdMeta(metas) } }
+        defer { if !metas.isEmpty { releaseMeta(metas) } }
         // known ids first: a replayed subscription (a reconnect) costs no signature checks
         lock.lock()
         let fresh = list.filter { events[$0.id] == nil }
@@ -218,6 +222,7 @@ public final class SyncEngine: @unchecked Sendable {
         for e in unseen {
             events[e.id] = e
             unwritten[e.id] = e
+            if e.kind == 39000, let d = e.tag("d") { noteNewest(e, d) }
             if e.createdAt > (maxAtByKind[e.kind] ?? 0) { maxAtByKind[e.kind] = e.createdAt }
             if e.kind == 30078 && e.createdAt > maxProfileExtrasAt && e.hasTag("d", Derive.profileD) { maxProfileExtrasAt = e.createdAt }
             if (e.kind == Enc.key || e.kind == Enc.msg || e.kind == Enc.pack), e.createdAt > maxEncForMeAt, e.hasTag("p", me), e.tag("h") == nil { maxEncForMeAt = e.createdAt }
@@ -255,6 +260,53 @@ public final class SyncEngine: @unchecked Sendable {
         // (the first read from the beginning brings every old 9000: it reads those groups anyway)
         if !back.isEmpty, !localOnly, db.get(SyncEngine.caughtUpKey(.groups), as: Int.self) != nil || unseen.contains(where: { $0.createdAt > madeAt - 300 }) { cameBack(Set(back)) }
         return unseen
+    }
+
+    // ---- a group's 39000 on its way into the log ----
+
+    /// How many 39000s of a group came and are not in the log yet (received, buffered, being checked or
+    /// stored); how often one was done; and the newest held of each group by each key.
+    private var pendingMeta = [String: Int](), doneMeta = [String: Int]()
+    private var newestMeta = [String: (at: Int, id: String)]()
+    private static func metaGroups(_ list: [NostrEvent]) -> [String] { list.compactMap { $0.kind == 39000 ? $0.tag("d") : nil } }
+    /// Under the lock, these two.
+    private func holdMeta(_ groups: [String]) { for h in groups { pendingMeta[h, default: 0] += 1 } }
+    private func noteNewest(_ e: NostrEvent, _ h: String) {
+        let k = e.pubkey + ":" + h
+        if let n = newestMeta[k], n.at > e.createdAt || (n.at == e.createdAt && n.id <= e.id) { return }
+        newestMeta[k] = (e.createdAt, e.id)
+    }
+    private func releaseMeta(_ groups: [String]) {
+        lock.withLock {
+            for h in groups {
+                doneMeta[h, default: 0] += 1
+                let n = (pendingMeta[h] ?? 1) - 1
+                pendingMeta[h] = n > 0 ? n : nil
+            }
+        }
+    }
+    /// Nil while a 39000 of H is on its way; else a number that is another one once a further one came through.
+    private func metaState(_ h: String) -> Int? { lock.withLock { (pendingMeta[h] ?? 0) > 0 ? nil : (doneMeta[h] ?? 0) } }
+    /// Until every 39000 of H that came is in the log.
+    private func settleMeta(_ h: String) async throws -> Int {
+        if let n = metaState(h) { return n }
+        flushIncoming()
+        let end = Date().addingTimeInterval(SyncEngine.groupReadTimeout)
+        while true {
+            if let n = metaState(h) { return n }
+            guard Date() < end else { throw BelfryError.relay(SyncEngine.groupUnread) }
+            try await Task.sleep(nanoseconds: 10_000_000)
+        }
+    }
+    /// Of these 39000s, the groups whose newest held one by the relay's KEY it is, with none on its way.
+    private func newestSaid(_ list: [NostrEvent], by key: String) -> [String] {
+        lock.withLock {
+            list.compactMap { e in
+                guard let held = events[e.id], held.kind == 39000, held.pubkey == key, let h = held.tag("d"),
+                      (pendingMeta[h] ?? 0) == 0, newestMeta[key + ":" + h]?.id == e.id else { return nil }
+                return h
+            }
+        }
     }
 
     /// Held in memory and not on the disk yet: a write that failed (the disk was full) is tried again with
@@ -877,41 +929,55 @@ public final class SyncEngine: @unchecked Sendable {
             tags.append(imeta)
             content = content.isEmpty ? url : content + "\n" + url
         }
-        var at = item.createdAt
-        if whole {
-            content = Rebase.content(base: item.base, new: content, current: newest?.content, fills: item.baseFills ?? [])
-            guard let date = Rebase.date(change: at, current: newest?.at, now: .now) else { throw BelfryError.relay(SyncEngine.datedAhead) }
-            at = date
-        }
-        if item.encryptToMe == true {
-            step(SendState.prepare)
-            content = try await signer.nip44Encrypt(peer: me, plaintext: content)
-        }
-        step(SendState.sign)
-        let template = EventTemplate(kind: item.kind, content: content, tags: tags, createdAt: at)
-        // format 3 in a private group: the key's envelopes first, then the write as an 8572; what this
-        // device keeps and shows is the write itself (the rumor), as the group's members will open it
-        if mode == .enc {
-            guard let wrap = groupWrap, let w = try await wrap(template) else { throw BelfryError.relay(SyncEngine.encHold) }
-            for b in w.before { try await publish(.groups, try await signer.sign(b), step: step) }
-            if !w.before.isEmpty, let K = w.event.tags.first(where: { $0.count > 1 && $0[0] == "d" })?[1] { groupBeforeOut?(K) }
-            try await publish(.groups, try await signer.sign(w.event), step: step)
-            var shown = NostrEvent(pubkey: me, createdAt: template.createdAt, kind: template.kind, tags: template.tags, content: template.content)
-            shown.id = shown.computedId
-            // into the log when the item leaves the outbox (`settle`), never beside it
-            return shown
-        }
-        let ev = try await signer.sign(template)
-        if localOnly {
-            synthesizeRelayEvents(ev)
+        // what the person made of it, before it is put on what is there
+        let made = content
+        for round in 1...3 {
+            content = made
+            var at = item.createdAt
+            if whole {
+                content = Rebase.content(base: item.base, new: content, current: newest?.content, fills: item.baseFills ?? [])
+                guard let date = Rebase.date(change: at, current: newest?.at, now: .now) else { throw BelfryError.relay(SyncEngine.datedAhead) }
+                at = date
+            }
+            if item.encryptToMe == true {
+                step(SendState.prepare)
+                content = try await signer.nip44Encrypt(peer: me, plaintext: content)
+            }
+            step(SendState.sign)
+            let template = EventTemplate(kind: item.kind, content: content, tags: tags, createdAt: at)
+            // format 3 in a private group: the key's envelopes first, then the write as an 8572; what this
+            // device keeps and shows is the write itself (the rumor), as the group's members will open it
+            if mode == .enc {
+                guard let wrap = groupWrap, let w = try await wrap(template) else { throw BelfryError.relay(SyncEngine.encHold) }
+                for b in w.before { try await publish(.groups, try await signer.sign(b), step: step) }
+                if !w.before.isEmpty, let K = w.event.tags.first(where: { $0.count > 1 && $0[0] == "d" })?[1] { groupBeforeOut?(K) }
+                try await publish(.groups, try await signer.sign(w.event), step: step)
+                var shown = NostrEvent(pubkey: me, createdAt: template.createdAt, kind: template.kind, tags: template.tags, content: template.content)
+                shown.id = shown.computedId
+                // into the log when the item leaves the outbox (`settle`), never beside it
+                return shown
+            }
+            let ev = try await signer.sign(template)
+            if localOnly {
+                synthesizeRelayEvents(ev)
+                return ev
+            }
+            // decided before the uploads and the signature, which can take minutes: a group that became
+            // private meanwhile never gets it in clear; the next try encrypts it, files included
+            if item.target == .groups, writeMode(template) != .plain { throw BelfryError.relay(SyncEngine.encHold) }
+            do {
+                try await publish(item.target, ev, step: step, group: item.target == .groups ? template : nil)
+            } catch let e as BelfryError where whole && Outbox.classify(e.relayMessage) == .duplicate {
+                // "I have a newer one": another device wrote between the question and this write. Never taken for
+                // sent: read again and put on that one
+                guard round < 3 else { throw BelfryError.relay(SyncEngine.mineUnread) }
+                newest = try await newestCopy(item, encrypted: false)
+                continue
+            }
+            if whole { replaced(by: item) }
             return ev
         }
-        // decided before the uploads and the signature, which can take minutes: a group that became
-        // private meanwhile never gets it in clear; the next try encrypts it, files included
-        if item.target == .groups, writeMode(template) != .plain { throw BelfryError.relay(SyncEngine.encHold) }
-        try await publish(item.target, ev, step: step, group: item.target == .groups ? template : nil)
-        if whole { replaced(by: item) }
-        return ev
+        throw BelfryError.relay(SyncEngine.mineUnread)
     }
 
     /// ITEM went out: its fields leave every older change of the same event that waits or was refused, so that
@@ -1156,8 +1222,7 @@ public final class SyncEngine: @unchecked Sendable {
             try await on.publish(ev, before: {
                 try await before?()
                 guard let group else { return }
-                try await self.readGroup(of: group, on: on)
-                if self.writeMode(group) != .plain { throw BelfryError.relay(SyncEngine.encHold) }
+                try await self.mayGoReadable(group, on: on)
             })
         } catch let e as BelfryError where e.relayMessage == "timeout: the relay did not answer" {
             trace.note("\(t.rawValue): no answer in 15s, socket dropped")
@@ -1165,21 +1230,44 @@ public final class SyncEngine: @unchecked Sendable {
         }
     }
 
+    /// The last look at a write T in a group before it goes as it is: the group read, every 39000 of it that
+    /// came in the log, and none come while it was decided.
+    private func mayGoReadable(_ t: EventTemplate, on r: Relay) async throws {
+        for _ in 0..<5 {
+            try await readGroup(of: t, on: r)
+            let h = groupToRead(t)
+            var n: Int?
+            if let h { n = try await settleMeta(h) }
+            if writeMode(t) != .plain { throw BelfryError.relay(SyncEngine.encHold) }
+            guard let h, let n else { return }
+            if metaState(h) == n { return }
+        }
+        throw BelfryError.relay(SyncEngine.groupUnread)
+    }
+    /// The group a write T has to be looked at for (nil: none, it goes as it is).
+    private func groupToRead(_ t: EventTemplate) -> String? {
+        guard !localOnly, expectsEncryption, let h = t.tags.first(where: { $0.count > 1 && $0[0] == "h" })?[1], !h.isEmpty,
+              !Enc.clearInGroup(kind: t.kind, pubkey: me, tags: t.tags, groupsKey: config.groupsKeyHex ?? "") else { return nil }
+        return h
+    }
+
     /// A write T in a group goes as it is only once the group's 39000 was read, signed in, on the connection
     /// it leaves on (the lead, 2026-12-28): what this phone holds may be from before it was offline. One
-    /// question per connection for the groups of everything that waits, asked at the first such write; what
-    /// changes later arrives by the live subscription. No answer: it is tried again.
+    /// question for the groups of everything that waits, asked at the first such write; what changes later
+    /// arrives by the live subscription. So the answer counts for as long as that one stands as it was asked;
+    /// while none stands it serves this write only. No answer: it is tried again.
     static var groupReadTimeout: TimeInterval = 8
     static let groupUnread = "timeout: the relay did not say how the group is now"
     static let groupGone = "restricted: the group is not there for this account"
     func readGroup(of t: EventTemplate, on connection: Relay? = nil) async throws {
-        guard !localOnly, expectsEncryption, let h = t.tags.first(where: { $0.count > 1 && $0[0] == "h" })?[1], !h.isEmpty,
-              !Enc.clearInGroup(kind: t.kind, pubkey: me, tags: t.tags, groupsKey: config.groupsKeyHex ?? "") else { return }
+        guard let h = groupToRead(t) else { return }
         let r: Relay
         if let connection { r = connection } else { r = try await relay(.groups) }
+        _ = try await settleMeta(h)
         if r.hasRead(h) { return }
         let number = r.connectionNumber
         try await r.untilSignedIn()
+        let asking = r.groupsAsking
         let waiting = Set(outboxItems().filter { $0.target == .groups && $0.status == .queued }.compactMap { i in i.tags.first { $0.count > 1 && $0[0] == "h" }?[1] })
         let ids = [h] + waiting.subtracting([h, ""]).sorted().prefix(49)
         async let relayKey = groupsRelayKey()
@@ -1195,7 +1283,8 @@ public final class SyncEngine: @unchecked Sendable {
         }
         add(found)
         // the answer of a socket that is gone says nothing about the one there is now
-        guard r.noteRead(ids.filter { said.contains($0) }, on: number) else { throw BelfryError.relay(SyncEngine.groupUnread) }
+        guard r.connectionNumber == number else { throw BelfryError.relay(SyncEngine.groupUnread) }
+        r.noteRead(newestSaid(found, by: key), asking: asking, answer: true)
         // the relay has none: one I just made or set up is on its way, asked again; any other is not there
         // (any more, or for this account), and nothing is written in it
         if !said.contains(h) { throw BelfryError.relay(settingUp(h) ? SyncEngine.groupNotYet : SyncEngine.groupGone) }
@@ -1681,8 +1770,10 @@ public final class SyncEngine: @unchecked Sendable {
         do { try await r.publish(ev, timeout: 5, before: {
             try await before?()
             guard clear else { return }
-            if self.expectsEncryption, !r.hasRead(ev.tag("h") ?? "") { throw BelfryError.relay(SyncEngine.groupUnread) }
+            let h = ev.tag("h") ?? "", n = self.metaState(h)
+            if self.expectsEncryption, n == nil || !r.hasRead(h) { throw BelfryError.relay(SyncEngine.groupUnread) }
             if self.writeMode(template) != .plain { throw BelfryError.relay(SyncEngine.encHold) }
+            if self.expectsEncryption, self.metaState(h) != n { throw BelfryError.relay(SyncEngine.groupUnread) }
         }) } catch let e as BelfryError {
             if e.relayMessage.lowercased().hasPrefix("rate-limited") {
                 lock.lock(); typingPausedUntil[t] = Date().addingTimeInterval(Typing.refusedPause); lock.unlock()
@@ -1696,7 +1787,7 @@ public final class SyncEngine: @unchecked Sendable {
         return try? await withTimeout(Typing.signerWait, "timeout: typing") { try await s.sign(t) }
     }
 
-    /// SAID: a 39000 the groups relay sent signed in: the connection it came on.
+    /// SAID: a 39000 the groups relay sent signed in: the asking of the live subscription it answers.
     private func bufferIncoming(_ ev: NostrEvent, said: (Relay, Int)? = nil) {
         // MSG-105: an event to me made in the last 10 minutes: its arrival timed (not catch-up's old ones)
         let now = Date()
@@ -1711,6 +1802,7 @@ public final class SyncEngine: @unchecked Sendable {
         }
         lock.lock()
         incoming.append(ev)
+        holdMeta(SyncEngine.metaGroups([ev]))
         if let said { incomingSaid.append((ev, said.0, said.1)) }
         let full = incoming.count >= 100
         let schedule = !full && !incomingScheduled
@@ -1731,22 +1823,20 @@ public final class SyncEngine: @unchecked Sendable {
         incoming = []; incomingSaid = []
         incomingScheduled = false
         lock.unlock()
-        if !batch.isEmpty { add(batch) }
+        if !batch.isEmpty { add(batch); releaseMeta(SyncEngine.metaGroups(batch)) }
         if !said.isEmpty { groupsSaid(said) }
     }
 
-    /// The live subscription brings every group's 39000 at the start of a connection: those by the relay's
-    /// own key count as read there, like the answer to a question (`readGroup`). They are in the log by now.
+    /// The live subscription brings every group's 39000 each time it is asked: those by the relay's own key
+    /// count as read, like the answer to a question (`readGroup`). They are in the log by now. One that is not
+    /// the newest held, or with another on its way, says nothing.
     private var incomingSaid = [(NostrEvent, Relay, Int)]()
     private func groupsSaid(_ list: [(NostrEvent, Relay, Int)]) {
         guard expectsEncryption else { return }
         Task { [weak self] in
             guard let self, let key = await self.groupsRelayKey() else { return }
-            for (e, r, number) in list {
-                // the copy held here: its signature was checked when it was taken in
-                guard let held = self.lock.withLock({ self.events[e.id] }), held.kind == 39000, held.pubkey == key, let h = held.tag("d") else { continue }
-                _ = r.noteRead([h], on: number)
-            }
+            // the copies held here: their signatures were checked when they were taken in
+            for (e, r, asking) in list { r.noteRead(self.newestSaid([e], by: key), asking: asking, answer: false) }
         }
     }
 
@@ -1767,9 +1857,9 @@ public final class SyncEngine: @unchecked Sendable {
             self.bufferIncoming(ev)
         }
         if t == .groups {
-            r.onGroup = { [weak self, weak r] ev, number in
+            r.onGroup = { [weak self, weak r] ev, asking in
                 guard let self, let r else { return }
-                self.bufferIncoming(ev, said: (r, number))
+                self.bufferIncoming(ev, said: (r, asking))
             }
         }
         r.onEOSE = { [weak self, weak r] sub in
