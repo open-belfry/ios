@@ -198,6 +198,7 @@ final class RebaseTests: XCTestCase {
         defer { e.stop() }
         let there = try await signer.nip44Encrypt(peer: me, plaintext: Pins.serialize(["garden", "kitchen"]))
         wire.held = [try mine(30078, there, [["d", Pins.d]])]
+        e.setOnline(false) // both wait: else the first may be on its way before the second is there
         func pin(_ was: [String], _ now: [String]) { _ = e.enqueueEncryptedToMe(Draft(.main, kind: 30078, content: Pins.serialize(now), tags: [["d", Pins.d]]), over: Pins.serialize(was)) }
         pin([], ["bikes"])
         pin(["bikes"], ["bikes", "library"])
