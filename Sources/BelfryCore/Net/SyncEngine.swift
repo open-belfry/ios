@@ -312,8 +312,9 @@ public final class SyncEngine: @unchecked Sendable {
         let w = "39002:" + h
         return lock.withLock { (pendingMeta[w] ?? 0) == 0 && !newestMeta.contains { !$0.value.settled && $0.key.hasSuffix(":" + w) } }
     }
-    /// The member list the relay (KEY) gives of H in GOT, the whole answer to a question sent at SENT (all of
-    /// GOT is in the log by now). ASKAGAIN: another list came since, or this answer brought a second one of the
+    /// The member list of H that counts, given GOT, the relay's (KEY) whole answer to a question sent at SENT
+    /// (all of GOT is in the log by now): the newest by its key, given now or held, so an older one never brings
+    /// back who was removed; nil when the relay gives this account none. ASKAGAIN: another list came since, or this answer brought a second one of the
     /// same second: what is there now, the next answer says.
     func memberList(_ h: String, in got: [NostrEvent], by key: String, sent: UInt64) async -> (list: NostrEvent?, askAgain: Bool) {
         guard (try? await settleMeta(h, 39002)) != nil else { return (nil, true) }
@@ -321,9 +322,8 @@ public final class SyncEngine: @unchecked Sendable {
         guard let t = newestMembers(h, by: key) else { return (nil, !own.isEmpty) }
         let ids = Set(own.map(\.id))
         if t.seen.contains(where: { !ids.contains($0.key) && $0.value >= sent }) { return (nil, true) }
-        guard let second = own.map(\.createdAt).max() else { return (nil, false) }
-        if t.second > second { return (own.first { $0.createdAt == second }, own.filter { $0.createdAt == second }.count > 1) }
-        guard t.settled, let list = own.first(where: { $0.id == t.id }) else { return (nil, true) }
+        if own.isEmpty { return (nil, false) }
+        guard t.settled, let list = lock.withLock({ events[t.id] }) else { return (nil, true) }
         return (list, false)
     }
     private func releaseMeta(_ groups: [String]) {

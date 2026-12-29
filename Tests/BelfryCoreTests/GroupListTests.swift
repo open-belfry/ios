@@ -148,16 +148,28 @@ final class GroupListTests: XCTestCase {
         }
     }
 
-    /// The phone holds a list of a later date from before the question: the relay's answer counts, asked once.
-    func testTheRelaysAnswerCountsOverALaterDateHeld() async throws {
+    /// The relay gives an older list than one held by its own key: the newest counts, asked once.
+    func testAnOlderListGivenChangesNothing() async throws {
         let wire = Wire(), (e, enc) = try await sam(wire)
         defer { e.stop() }
-        wire.say(try members(3000, ["sam", "ana", "lina"]))
+        wire.say(try members(3000, ["sam", "ana"]))
         e.flushIncoming()
-        wire.list = [try members(2000, ["sam", "ana"])]
+        wire.list = [try members(2000, ["sam", "ana", "lina"])]
         let made = try await enc.wrapForGroup(words)
         XCTAssertEqual(try given(try XCTUnwrap(made).before), ["ana", "sam"])
         XCTAssertEqual(wire.asked, 1)
+        let groups = await enc.groupsToGive()
+        XCTAssertEqual(groups, [g])
+        // one that no longer names me
+        wire.say(try members(4000, ["ana"]))
+        e.flushIncoming()
+        let none = await enc.groupsToGive()
+        XCTAssertEqual(none, [])
+        await waits(enc, "taken out")
+        // by another key: nothing
+        _ = e.add([try Enc.signWith(sk("someone"), kind: 39002, createdAt: 5000, tags: [["d", g], ["p", pk("sam")]], content: "")])
+        let still = await enc.groupsToGive()
+        XCTAssertEqual(still, [])
     }
 
     /// A key is there. One left in the second another came: nothing goes on the old key before the answer, then
