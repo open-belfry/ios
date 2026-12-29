@@ -199,7 +199,8 @@ public enum Outbox {
 
     public static func classify(_ message: String) -> ErrorClass {
         if message.hasPrefix(waitPrefix) { return .retry }
-        if message.hasPrefix("duplicate:") { return .duplicate }
+        // "replaced: have newer event": the community relay's words for the same
+        if message.hasPrefix("duplicate:") || message.hasPrefix("replaced:") { return .duplicate }
         if permanentPrefix.test(message) || permanentWords.test(message) || refusedUpload(message) { return .failed }
         return .retry
     }

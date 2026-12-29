@@ -1635,7 +1635,7 @@ public final class DirectMessages: @unchecked Sendable {
         // must be within <max_skew> seconds of the relay's clock"; other relays by their words
         if message.hasPrefix("invalid: created_at must be within ") { return true }
         let m = message.lowercased()
-        guard !m.hasPrefix("duplicate") else { return false }
+        guard !m.hasPrefix("duplicate"), !m.hasPrefix("replaced") else { return false }
         return Rx("created[_ ]at|timestamp|too old|too far|too early|too late|in the future|clock|time window|stale").test(m)
     }
 
