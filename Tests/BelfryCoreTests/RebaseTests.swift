@@ -30,6 +30,8 @@ final class RebaseTests: XCTestCase {
         /// The next write gets no answer, the connection breaks; ARRIVES: the relay has it all the same.
         var loses: Bool { get { lock.withLock { _loses } } set { lock.withLock { _loses = newValue } } }
         var arrives = false
+        /// The relay keeps this phone's write beside another person's later one (`between`).
+        var keepsBoth = false
         /// What the relay says then; empty: OK, as the groups relay does.
         var newer = "duplicate: have a newer event"
         var between: NostrEvent? { get { lock.withLock { _between } } set { lock.withLock { _between = newValue } } }
@@ -56,6 +58,7 @@ final class RebaseTests: XCTestCase {
                     if what == "EVENT", let b = self.between {
                         self.between = nil
                         self.held.append(b)
+                        if self.keepsBoth { self.held.append(e); self.lock.withLock { self._got.append(e) } }
                         out = ["[\"OK\",\"\(e.id)\",\(self.newer.isEmpty),\"\(self.newer)\"]"]
                         break
                     }
@@ -275,6 +278,41 @@ final class RebaseTests: XCTestCase {
                 XCTAssertTrue(wire.got.isEmpty)
             }
         }
+    }
+
+    /// The channels' order: each admin has their own, the latest counts. Mine is stored, but Ana's came later.
+    func testAnotherAdminsLaterOneIsTheOneThatCounts() async throws {
+        let ana = Crypto.sha256(Data("rebase-ana".utf8)), wire = Wire(), e = try fresh(wire)
+        defer { e.stop() }
+        wire.newer = ""
+        wire.keepsBoth = true
+        wire.between = try Enc.signWith(ana, kind: 30078, createdAt: Int.now + 50, tags: [["d", Derive.orderD]], content: #"{"order":["x","y"]}"#)
+        e.setOnline(false)
+        _ = e.enqueue(Actions.pinForEveryone("a", previous: [:]), over: "{}", by: [me, Enc.pub(ana)])
+        e.setOnline(true)
+        let went = try await pushing(e, 10) { e.outboxItems().isEmpty }
+        XCTAssertTrue(went, "\(e.outboxItems().map(\.error))")
+        XCTAssertEqual(wire.got.count, 2, "mine was taken for read")
+        let o = Rebase.object(wire.got.last?.content ?? "")
+        XCTAssertEqual(o["order"] as? [String], ["x", "y"])
+        XCTAssertEqual(o["pinned"] as? [String], ["a"])
+    }
+
+    /// A newer copy held here that the relay does not have: the write goes on the relay's, and is dated after both.
+    func testTheRelaysCopyIsTheOneItIsPutOn() async throws {
+        let wire = Wire(), e = try fresh(wire), old = #"{"name":"Sam","display_name":"Sam","about":"Bees"}"#, ahead = Int.now + 60
+        defer { e.stop() }
+        wire.held = [try mine(0, old)]
+        _ = e.add([try mine(0, #"{"name":"Sam","display_name":"Sam","about":"Bees","website":"https://never.example.org"}"#, at: ahead)])
+        e.setOnline(false)
+        _ = e.enqueue(Actions.saveProfile(current: Rebase.object(old), name: "Sam", about: "Honey"), over: old)
+        e.setOnline(true)
+        let went = try await pushing(e, 10) { e.outboxItems().isEmpty }
+        XCTAssertTrue(went, "\(e.outboxItems().map(\.error))")
+        let got = try XCTUnwrap(wire.got.last), o = Rebase.object(got.content)
+        XCTAssertEqual(o["about"] as? String, "Honey")
+        XCTAssertNil(o["website"])
+        XCTAssertGreaterThan(got.createdAt, ahead)
     }
 
     /// A tag this app does not write survives.

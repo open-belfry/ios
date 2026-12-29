@@ -950,11 +950,11 @@ public final class SyncEngine: @unchecked Sendable {
         // something of mine that is replaced whole: what is there now, before anything is uploaded
         let whole = !localOnly && (item.base != nil || Rebase.needsBase(item))
         var now = item
-        var newest: Copy?
+        var newest: Copy?, latest: Int?
         if whole {
             step(SendState.relayWait)
             let there = try await copies(item, encrypted: mode == .enc)
-            newest = there.newest
+            newest = there.newest; latest = there.latest
             // it went out before, and what the relay had then was never read
             if mode != .enc, let s = now.sent {
                 let mine = there.relay.first { $0.id == s.id }
@@ -1026,7 +1026,7 @@ public final class SyncEngine: @unchecked Sendable {
             var at = item.createdAt
             if whole {
                 content = Rebase.content(base: item.base, new: content, current: newest?.content, fills: item.baseFills ?? [])
-                guard let date = Rebase.date(change: at, current: newest?.at, now: .now) else { throw BelfryError.relay(SyncEngine.datedAhead) }
+                guard let date = Rebase.date(change: at, current: latest, now: .now) else { throw BelfryError.relay(SyncEngine.datedAhead) }
                 at = date
                 tags = newest.map { Rebase.tags(made0, onto: $0.tags) } ?? made0
             }
@@ -1075,7 +1075,9 @@ public final class SyncEngine: @unchecked Sendable {
             }
             // an OK does not say that it was kept: another device may have written between the question and this
             guard let there = try? await copies(item, encrypted: false) else { throw BelfryError.relay(SyncEngine.mineUnread) }
-            let given = there.relay.contains { $0.id == ev.id }
+            // where several people each have their own (a channel's settings), the latest counts: mine is there, but
+            // with a later one by another of them nobody reads it
+            let given = there.relay.contains { $0.id == ev.id } && !there.relay.contains { $0.event.pubkey != ev.pubkey && $0.at > at }
             switch Rebase.next(base: item.base, mine: made, on: newest?.content ?? "{}", at: at, answer: there.relay.first.map { ($0.at, $0.content) }, given: given, ok: ok, later: false, own: item.encryptToMe == true) {
             case .out:
                 replaced(by: now)
@@ -1087,7 +1089,7 @@ public final class SyncEngine: @unchecked Sendable {
                 now.content = l; now.attachments = []; now.sent = nil
             }
             try keep(now)
-            newest = there.newest
+            newest = there.newest; latest = there.latest
         }
         throw BelfryError.relay(SyncEngine.mineUnread)
     }
@@ -1124,11 +1126,12 @@ public final class SyncEngine: @unchecked Sendable {
     static let mineUnread = "timeout: the relay did not say what is there now"
     /// A copy of something replaced whole, its content readable.
     struct Copy { let event: NostrEvent, content: String; var id: String { event.id }; var at: Int { event.createdAt }; var tags: [Tag] { event.tags } }
-    /// The copies of what ITEM replaces whole: those the relay gives, the newest first, and the newest of these and
-    /// the held ones (nil: there is none). The relay is asked, signed in, up to its end: "none" is an answer; no
+    /// The copies of what ITEM replaces whole: those the relay gives, the newest first; the one a write is put on,
+    /// the relay's newest, or a held one when it gives none (nil: there is none); and the latest date of them all,
+    /// which the write has to pass. A newer one held here may never have been stored there. The relay is asked, signed in, up to its end: "none" is an answer; no
     /// answer: the write waits and is tried again.
     /// ENCRYPTED: in a private group the relay can't tell which event it is; the copy in the log counts.
-    private func copies(_ item: OutboxItem, encrypted: Bool) async throws -> (relay: [Copy], newest: Copy?) {
+    private func copies(_ item: OutboxItem, encrypted: Bool) async throws -> (relay: [Copy], newest: Copy?, latest: Int?) {
         let d = item.tags.first { $0.count > 1 && $0[0] == "d" }?[1]
         let authors = Set(item.baseAuthors ?? []).union([me])
         func fits(_ e: NostrEvent) -> Bool { e.kind == item.kind && authors.contains(e.pubkey) && (d == nil || e.tag("d") == d) }
@@ -1152,8 +1155,9 @@ public final class SyncEngine: @unchecked Sendable {
         var out = [Copy]()
         for e in found { out.append(try await read(e)) }
         let held = lock.withLock { Array(events.values) }.filter(fits).min(by: newer)
-        guard let held, out.first.map({ $0.id != held.id && newer(held, $0.event) }) ?? true else { return (out, out.first) }
-        return (out, try await read(held))
+        if let first = out.first { return (out, first, max(first.at, held?.createdAt ?? 0)) }
+        guard let held else { return (out, nil, nil) }
+        return (out, try await read(held), held.createdAt)
     }
 
     /// Local-only mode: what the relay would publish for 9007 / 9002 / 9000.
