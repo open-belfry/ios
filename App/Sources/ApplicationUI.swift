@@ -35,6 +35,8 @@ struct ApplicationRead: Codable, Equatable {
 /// NOT behind it, in every build: applying opens the web page, nothing is written in
 /// pod-apply-… / pod-hosts-… groups, "Answer in the web chat for now", the Not sent leftovers.
 enum HostApplications {
+    // Before this is turned on in an uploaded build: GroupKeys.membersNow takes the newest member list by its
+    // date alone; it has to go through SyncEngine.memberList first (belfry-encryption, 2026-12-29).
     #if DEBUG
     /// `-hostapps-off`: a debug build as an uploaded one is (the lead, 23 Dec: a test shows that
     /// state, testHostScreensOff).

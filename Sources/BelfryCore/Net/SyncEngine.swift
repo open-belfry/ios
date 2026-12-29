@@ -775,6 +775,12 @@ public final class SyncEngine: @unchecked Sendable {
         }, onUpdate: { updated in
             if self.receiptUpdate(updated) { return }
             var updated = updated
+            // what its send wrote on it meanwhile stays: the pass's copy is older
+            if let cur = self.pending(updated.localId), cur.base != nil || Rebase.needsBase(cur) {
+                var c = cur
+                c.status = updated.status; c.tries = updated.tries; c.error = updated.error
+                updated = c
+            }
             if Outbox.waitsToBeListed(updated.error), updated.notListedAt == nil { updated.notListedAt = self.outboxNow() }
             // only if it is still queued: a cancel that lands meanwhile is never undone
             guard self.putIfPresent(updated) else { return }
@@ -943,12 +949,34 @@ public final class SyncEngine: @unchecked Sendable {
         if mode == .hold { throw BelfryError.relay(SyncEngine.encHold) }
         // something of mine that is replaced whole: what is there now, before anything is uploaded
         let whole = !localOnly && (item.base != nil || Rebase.needsBase(item))
-        var newest: (content: String, at: Int)?
+        var now = item
+        var newest: Copy?
         if whole {
             step(SendState.relayWait)
-            newest = try await newestCopy(item, encrypted: mode == .enc)
+            let there = try await copies(item, encrypted: mode == .enc)
+            newest = there.newest
+            // it went out before, and what the relay had then was never read
+            if mode != .enc, let s = now.sent {
+                let mine = there.relay.first { $0.id == s.id }
+                switch Rebase.next(base: item.base, mine: s.mine, on: s.on, at: s.at, answer: there.relay.first.map { ($0.at, $0.content) }, given: mine != nil, ok: false, later: true, own: item.encryptToMe == true) {
+                case .out:
+                    replaced(by: now)
+                    return (mine ?? there.relay.first)?.event
+                case .first: break
+                case .on(let l):
+                    now.content = l; now.attachments = []; now.sent = nil
+                    content = l
+                    try keep(now)
+                case .notSent(let l):
+                    now.content = l; now.attachments = []; now.sent = nil
+                    try keep(now)
+                    throw BelfryError.relay(SyncEngine.changedElsewhere)
+                }
+            }
         }
-        for a in item.attachments {
+        let before = mode == .enc ? nil : now.sent // its picture is uploaded already
+        if let before { content = before.mine }
+        for a in before == nil ? now.attachments : [] {
             let file = attachmentsDir.appendingPathComponent(a.file)
             let url: String
             var x: String?
@@ -991,14 +1019,16 @@ public final class SyncEngine: @unchecked Sendable {
             content = content.isEmpty ? url : content + "\n" + url
         }
         // what the person made of it, before it is put on what is there
-        let made = content
-        for round in 1...3 {
+        var made = content
+        let made0 = tags
+        for _ in 1...3 {
             content = made
             var at = item.createdAt
             if whole {
                 content = Rebase.content(base: item.base, new: content, current: newest?.content, fills: item.baseFills ?? [])
                 guard let date = Rebase.date(change: at, current: newest?.at, now: .now) else { throw BelfryError.relay(SyncEngine.datedAhead) }
                 at = date
+                tags = newest.map { Rebase.tags(made0, onto: $0.tags) } ?? made0
             }
             if item.encryptToMe == true {
                 step(SendState.prepare)
@@ -1026,19 +1056,47 @@ public final class SyncEngine: @unchecked Sendable {
             // decided before the uploads and the signature, which can take minutes: a group that became
             // private meanwhile never gets it in clear; the next try encrypts it, files included
             if item.target == .groups, writeMode(template) != .plain { throw BelfryError.relay(SyncEngine.encHold) }
+            guard whole else {
+                try await publish(item.target, ev, step: step, group: item.target == .groups ? template : nil)
+                return ev
+            }
+            // kept before it goes: whatever happens now, a later try knows what this one was put on
+            now.sent = OutboxItem.Sent(on: newest?.content ?? "{}", id: ev.id, at: at, mine: made)
+            try keep(now)
+            var ok = true
             do {
                 try await publish(item.target, ev, step: step, group: item.target == .groups ? template : nil)
-            } catch let e as BelfryError where whole && Outbox.classify(e.relayMessage) == .duplicate {
-                // "I have a newer one": another device wrote between the question and this write. Never taken for
-                // sent: read again and put on that one
-                guard round < 3 else { throw BelfryError.relay(SyncEngine.mineUnread) }
-                newest = try await newestCopy(item, encrypted: false)
-                continue
+            } catch let e as BelfryError where Outbox.classify(e.relayMessage) == .duplicate {
+                ok = false // "I have a newer one"
+            } catch let e as BelfryError {
+                // refused, or it never left: the next try is a first one
+                if !SyncEngine.mayHaveArrived(e.relayMessage) { now.sent = nil; try keep(now) }
+                throw e
             }
-            if whole { replaced(by: item) }
-            return ev
+            // an OK does not say that it was kept: another device may have written between the question and this
+            guard let there = try? await copies(item, encrypted: false) else { throw BelfryError.relay(SyncEngine.mineUnread) }
+            let given = there.relay.contains { $0.id == ev.id }
+            switch Rebase.next(base: item.base, mine: made, on: newest?.content ?? "{}", at: at, answer: there.relay.first.map { ($0.at, $0.content) }, given: given, ok: ok, later: false, own: item.encryptToMe == true) {
+            case .out:
+                replaced(by: now)
+                guard !given, let theirs = there.relay.first, theirs.at >= at else { return ev }
+                return theirs.event
+            case .first: now.sent = nil
+            case .on(let l), .notSent(let l):
+                made = l
+                now.content = l; now.attachments = []; now.sent = nil
+            }
+            try keep(now)
+            newest = there.newest
         }
         throw BelfryError.relay(SyncEngine.mineUnread)
+    }
+    static let changedElsewhere = "error: It was changed on another device meanwhile"
+    /// The event was on the socket and no answer came: nobody knows whether the relay has it.
+    static func mayHaveArrived(_ m: String) -> Bool { ["timeout: the relay did not answer", "timeout: replaced", "connection closed"].contains(m) }
+    /// ITEM as it stands now; one that was taken back meanwhile goes no further.
+    private func keep(_ item: OutboxItem) throws {
+        guard putIfPresent(item) else { throw BelfryError.relay("hold: taken back") }
     }
 
     /// ITEM went out: its fields leave every older change of the same event that waits or was refused, so that
@@ -1064,13 +1122,17 @@ public final class SyncEngine: @unchecked Sendable {
 
     static let datedAhead = "what is there now carries a later date than the relay takes yet"
     static let mineUnread = "timeout: the relay did not say what is there now"
-    /// The newest copy of what ITEM replaces whole; nil: there is none. The relay is asked, signed in, up to
-    /// its end: "none" is an answer; no answer: the write waits and is tried again.
+    /// A copy of something replaced whole, its content readable.
+    struct Copy { let event: NostrEvent, content: String; var id: String { event.id }; var at: Int { event.createdAt }; var tags: [Tag] { event.tags } }
+    /// The copies of what ITEM replaces whole: those the relay gives, the newest first, and the newest of these and
+    /// the held ones (nil: there is none). The relay is asked, signed in, up to its end: "none" is an answer; no
+    /// answer: the write waits and is tried again.
     /// ENCRYPTED: in a private group the relay can't tell which event it is; the copy in the log counts.
-    private func newestCopy(_ item: OutboxItem, encrypted: Bool) async throws -> (content: String, at: Int)? {
+    private func copies(_ item: OutboxItem, encrypted: Bool) async throws -> (relay: [Copy], newest: Copy?) {
         let d = item.tags.first { $0.count > 1 && $0[0] == "d" }?[1]
         let authors = Set(item.baseAuthors ?? []).union([me])
         func fits(_ e: NostrEvent) -> Bool { e.kind == item.kind && authors.contains(e.pubkey) && (d == nil || e.tag("d") == d) }
+        func newer(_ a: NostrEvent, _ b: NostrEvent) -> Bool { a.createdAt != b.createdAt ? a.createdAt > b.createdAt : a.id < b.id }
         var found = [NostrEvent]()
         if !encrypted {
             let r = try await relay(item.target), number = r.connectionNumber
@@ -1081,13 +1143,17 @@ public final class SyncEngine: @unchecked Sendable {
             // refused, not unanswered: what holds for a refused write holds here (19.119, else "Not sent")
             if !got.eose, got.why.hasPrefix("restricted") || got.why.hasPrefix("blocked") { throw BelfryError.relay(got.why) }
             guard got.eose, r.authed || r.authSigner == nil, r.connectionNumber == number else { throw BelfryError.relay(SyncEngine.mineUnread) }
-            found = got.events.filter { fits($0) && $0.isValid }
+            found = got.events.filter { fits($0) && $0.isValid }.sorted(by: newer)
             add(found)
         }
-        found += lock.withLock { Array(events.values) }.filter(fits)
-        guard let newest = found.max(by: { $0.createdAt != $1.createdAt ? $0.createdAt < $1.createdAt : $0.id > $1.id }) else { return nil }
-        guard item.encryptToMe == true else { return (newest.content, newest.createdAt) }
-        return (try await signer.nip44Decrypt(peer: me, payload: newest.content), newest.createdAt)
+        func read(_ e: NostrEvent) async throws -> Copy {
+            Copy(event: e, content: item.encryptToMe == true ? try await signer.nip44Decrypt(peer: me, payload: e.content) : e.content)
+        }
+        var out = [Copy]()
+        for e in found { out.append(try await read(e)) }
+        let held = lock.withLock { Array(events.values) }.filter(fits).min(by: newer)
+        guard let held, out.first.map({ $0.id != held.id && newer(held, $0.event) }) ?? true else { return (out, out.first) }
+        return (out, try await read(held))
     }
 
     /// Local-only mode: what the relay would publish for 9007 / 9002 / 9000.

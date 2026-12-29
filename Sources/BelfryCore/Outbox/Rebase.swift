@@ -71,6 +71,33 @@ public enum Rebase {
         return changed(base: olderBase, new: out).isEmpty ? nil : out
     }
 
+    /// What becomes of a write once the relay was asked what it has.
+    public enum Next: Equatable, Sendable {
+        /// It is out (or nothing of it is left to say).
+        case out
+        /// It never arrived: written as the first time.
+        case first
+        /// Another copy took its place: only this, what is left of it, goes on that one.
+        case on(String)
+        /// The same, but nobody can say whether it arrived and was undone: it waits for the person's word.
+        case notSent(String)
+    }
+    /// A write (BASE → MINE, put on the copy ON, dated AT). ANSWER: the relay's newest copy and its date; no app
+    /// works out by date or id who won. GIVEN: the relay gave this very event back, now or before. OK: the relay
+    /// took it on this try. LATER: a later try than the one that sent it. OWN: only this person writes and reads it.
+    static func next(base: String?, mine: String, on: String, at: Int, answer: (at: Int, content: String)?, given: Bool, ok: Bool, later: Bool, own: Bool) -> Next {
+        if given { return .out }
+        guard let answer, answer.at >= at else { return ok ? .out : .first }
+        guard let l = left(olderBase: object(base ?? "{}"), older: object(mine), newerBase: object(on), newer: object(answer.content)) else { return .out }
+        return later && !own ? .notSent(JSON.encode(l)) : .on(JSON.encode(l))
+    }
+
+    /// The tags of a write put on a copy with the tags CURRENT: those whose name it does not set are kept.
+    static func tags(_ mine: [Tag], onto current: [Tag]) -> [Tag] {
+        let names = Set(mine.compactMap(\.first))
+        return mine + current.filter { $0.first.map { !names.contains($0) } ?? false }
+    }
+
     /// Person by person; a later decision (`at`) stands. What an entry holds beside is kept.
     static func decisions(base: [String: Any], new: [String: Any], onto current: [String: Any]) -> [String: Any] {
         var out = current

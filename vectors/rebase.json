@@ -1,5 +1,5 @@
 {
- "about": "What is replaced whole is written on the newest copy (iOS SPEC 19.121). merge: what changed from base to new, done on current. base null: queued by an earlier version. current null: there is none. fills: fields the app only filled in. chain: changes that waited, one after the other. date: created_at of the write; null: it waits. Objects are compared as JSON values, lists in order. refused: this change was refused at its turn; every later one that goes out takes its fields out of it; what is left is tried again at the end. left: what is left of an older change once a newer one went out; null: nothing, it is dropped.",
+ "about": "What is replaced whole is written on the newest copy (iOS SPEC 19.121). merge: what changed from base to new, done on current. base null: queued by an earlier version. current null: there is none. fills: fields the app only filled in. chain: changes that waited, one after the other. date: created_at of the write; null: it waits. Objects are compared as JSON values, lists in order. refused: this change was refused at its turn; every later one that goes out takes its fields out of it; what is left is tried again at the end. left: what is left of an older change once a newer one went out; null: nothing, it is dropped. again: what becomes of a write once the relay was asked what it has (base -> mine, put on the copy `on`, signed as `sent`). ok: the relay took it on this try; false: \"duplicate:\" or \"replaced:\", or no answer yet. later: a later try than the one that sent it. given: the relay gave this very event back in an answer to a question, now or before. own: only this person writes and reads it. answer null: none. next: out; first: written as the first time; on: `write` goes on the answer by itself; not sent: it waits for the person, and Try again writes `write`. tags: the tags of a write put on a copy: those whose name it does not set are kept.",
  "merge": [
   {
    "event": "0",
@@ -1837,6 +1837,765 @@
     }
    },
    "expected": null
+  }
+ ],
+ "again": [
+  {
+   "name": "the relay gives this event back",
+   "base": {
+    "name": "Sam",
+    "about": "Bees"
+   },
+   "mine": {
+    "name": "Sam",
+    "about": "Honey"
+   },
+   "on": {
+    "name": "Sam",
+    "about": "Bees"
+   },
+   "sent": {
+    "id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "at": 100
+   },
+   "answer": {
+    "id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "at": 100,
+    "content": {
+     "name": "Sam",
+     "about": "Honey"
+    }
+   },
+   "ok": true,
+   "later": false,
+   "given": true,
+   "own": false,
+   "next": "out"
+  },
+  {
+   "name": "OK, and it gives nothing yet",
+   "base": {
+    "name": "Sam",
+    "about": "Bees"
+   },
+   "mine": {
+    "name": "Sam",
+    "about": "Honey"
+   },
+   "on": {
+    "name": "Sam",
+    "about": "Bees"
+   },
+   "sent": {
+    "id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "at": 100
+   },
+   "answer": null,
+   "ok": true,
+   "later": false,
+   "given": false,
+   "own": false,
+   "next": "out"
+  },
+  {
+   "name": "OK, and it gives an earlier one still",
+   "base": {
+    "name": "Sam",
+    "about": "Bees"
+   },
+   "mine": {
+    "name": "Sam",
+    "about": "Honey"
+   },
+   "on": {
+    "name": "Sam",
+    "about": "Bees"
+   },
+   "sent": {
+    "id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "at": 100
+   },
+   "answer": {
+    "id": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+    "at": 90,
+    "content": {
+     "name": "Sam",
+     "about": "Bees"
+    }
+   },
+   "ok": true,
+   "later": false,
+   "given": false,
+   "own": false,
+   "next": "out"
+  },
+  {
+   "name": "OK, but a later copy is there: another field changed, both stand",
+   "base": {
+    "name": "Sam",
+    "about": "Bees"
+   },
+   "mine": {
+    "name": "Sam",
+    "about": "Honey"
+   },
+   "on": {
+    "name": "Sam",
+    "about": "Bees"
+   },
+   "sent": {
+    "id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "at": 100
+   },
+   "answer": {
+    "id": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+    "at": 120,
+    "content": {
+     "name": "Sam",
+     "about": "Bees",
+     "picture": "b.jpg"
+    }
+   },
+   "ok": true,
+   "later": false,
+   "given": false,
+   "own": false,
+   "next": "on",
+   "write": {
+    "name": "Sam",
+    "about": "Honey",
+    "picture": "b.jpg"
+   }
+  },
+  {
+   "name": "OK, but a later copy is there: the same field changed, theirs stands",
+   "base": {
+    "name": "Sam",
+    "about": "Bees"
+   },
+   "mine": {
+    "name": "Sam",
+    "about": "Honey"
+   },
+   "on": {
+    "name": "Sam",
+    "about": "Bees"
+   },
+   "sent": {
+    "id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "at": 100
+   },
+   "answer": {
+    "id": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+    "at": 120,
+    "content": {
+     "name": "Sam",
+     "about": "Bread"
+    }
+   },
+   "ok": true,
+   "later": false,
+   "given": false,
+   "own": false,
+   "next": "out"
+  },
+  {
+   "name": "another copy of the same second, its id is the higher one",
+   "base": {
+    "name": "Sam",
+    "about": "Bees"
+   },
+   "mine": {
+    "name": "Sam",
+    "about": "Honey"
+   },
+   "on": {
+    "name": "Sam",
+    "about": "Bees"
+   },
+   "sent": {
+    "id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "at": 100
+   },
+   "answer": {
+    "id": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+    "at": 100,
+    "content": {
+     "name": "Sam",
+     "about": "Bees",
+     "picture": "b.jpg"
+    }
+   },
+   "ok": true,
+   "later": false,
+   "given": false,
+   "own": false,
+   "next": "on",
+   "write": {
+    "name": "Sam",
+    "about": "Honey",
+    "picture": "b.jpg"
+   }
+  },
+  {
+   "name": "another copy of the same second, its id is the lower one",
+   "base": {
+    "name": "Sam",
+    "about": "Bees"
+   },
+   "mine": {
+    "name": "Sam",
+    "about": "Honey"
+   },
+   "on": {
+    "name": "Sam",
+    "about": "Bees"
+   },
+   "sent": {
+    "id": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+    "at": 100
+   },
+   "answer": {
+    "id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "at": 100,
+    "content": {
+     "name": "Sam",
+     "about": "Bees",
+     "picture": "b.jpg"
+    }
+   },
+   "ok": true,
+   "later": false,
+   "given": false,
+   "own": false,
+   "next": "on",
+   "write": {
+    "name": "Sam",
+    "about": "Honey",
+    "picture": "b.jpg"
+   }
+  },
+  {
+   "name": "duplicate or replaced, another field changed",
+   "base": {
+    "name": "Sam",
+    "about": "Bees"
+   },
+   "mine": {
+    "name": "Sam",
+    "about": "Honey"
+   },
+   "on": {
+    "name": "Sam",
+    "about": "Bees"
+   },
+   "sent": {
+    "id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "at": 100
+   },
+   "answer": {
+    "id": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+    "at": 120,
+    "content": {
+     "name": "Sam",
+     "about": "Bees",
+     "picture": "b.jpg"
+    }
+   },
+   "ok": false,
+   "later": false,
+   "given": false,
+   "own": false,
+   "next": "on",
+   "write": {
+    "name": "Sam",
+    "about": "Honey",
+    "picture": "b.jpg"
+   }
+  },
+  {
+   "name": "duplicate or replaced, and it gives an earlier one: written as the first time",
+   "base": {
+    "name": "Sam",
+    "about": "Bees"
+   },
+   "mine": {
+    "name": "Sam",
+    "about": "Honey"
+   },
+   "on": {
+    "name": "Sam",
+    "about": "Bees"
+   },
+   "sent": {
+    "id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "at": 100
+   },
+   "answer": {
+    "id": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+    "at": 90,
+    "content": {
+     "name": "Sam",
+     "about": "Bees"
+    }
+   },
+   "ok": false,
+   "later": false,
+   "given": false,
+   "own": false,
+   "next": "first"
+  },
+  {
+   "name": "another field changed from an old copy: what it was put on counts, not what the form showed",
+   "base": {
+    "name": "Sam"
+   },
+   "mine": {
+    "name": "Sam",
+    "about": "Honey"
+   },
+   "on": {
+    "name": "Sam",
+    "picture": "b.jpg"
+   },
+   "sent": {
+    "id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "at": 100
+   },
+   "answer": {
+    "id": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+    "at": 120,
+    "content": {
+     "name": "Sam",
+     "picture": "c.jpg"
+    }
+   },
+   "ok": true,
+   "later": false,
+   "given": false,
+   "own": false,
+   "next": "on",
+   "write": {
+    "name": "Sam",
+    "picture": "c.jpg",
+    "about": "Honey"
+   }
+  },
+  {
+   "name": "two fields of mine, one of them changed by the other: only the rest goes",
+   "base": {
+    "name": "Sam",
+    "about": "Bees"
+   },
+   "mine": {
+    "name": "Samira",
+    "about": "Honey"
+   },
+   "on": {
+    "name": "Sam",
+    "about": "Bees"
+   },
+   "sent": {
+    "id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "at": 100
+   },
+   "answer": {
+    "id": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+    "at": 120,
+    "content": {
+     "name": "Sam",
+     "about": "Bread"
+    }
+   },
+   "ok": true,
+   "later": false,
+   "given": false,
+   "own": false,
+   "next": "on",
+   "write": {
+    "name": "Samira",
+    "about": "Bread"
+   }
+  },
+  {
+   "name": "a list: theirs and mine",
+   "base": {
+    "tags": [
+     "bees"
+    ]
+   },
+   "mine": {
+    "tags": [
+     "bees",
+     "honey"
+    ]
+   },
+   "on": {
+    "tags": [
+     "bees"
+    ]
+   },
+   "sent": {
+    "id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "at": 100
+   },
+   "answer": {
+    "id": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+    "at": 120,
+    "content": {
+     "tags": [
+      "bees",
+      "bread"
+     ]
+    }
+   },
+   "ok": true,
+   "later": false,
+   "given": false,
+   "own": false,
+   "next": "on",
+   "write": {
+    "tags": [
+     "bees",
+     "bread",
+     "honey"
+    ]
+   }
+  },
+  {
+   "name": "a later try, it was given back before: any newer copy stands",
+   "base": {
+    "name": "Sam",
+    "about": "Bees"
+   },
+   "mine": {
+    "name": "Sam",
+    "about": "Honey"
+   },
+   "on": {
+    "name": "Sam",
+    "about": "Bees"
+   },
+   "sent": {
+    "id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "at": 100
+   },
+   "answer": {
+    "id": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+    "at": 120,
+    "content": {
+     "name": "Sam",
+     "about": "Bees",
+     "picture": "b.jpg"
+    }
+   },
+   "ok": false,
+   "later": true,
+   "given": true,
+   "own": false,
+   "next": "out"
+  },
+  {
+   "name": "a later try, never given back, a newer copy, something left: not sent",
+   "base": {
+    "name": "Sam",
+    "about": "Bees"
+   },
+   "mine": {
+    "name": "Sam",
+    "about": "Honey"
+   },
+   "on": {
+    "name": "Sam",
+    "about": "Bees"
+   },
+   "sent": {
+    "id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "at": 100
+   },
+   "answer": {
+    "id": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+    "at": 120,
+    "content": {
+     "name": "Sam",
+     "about": "Bees",
+     "picture": "b.jpg"
+    }
+   },
+   "ok": false,
+   "later": true,
+   "given": false,
+   "own": false,
+   "next": "not sent",
+   "write": {
+    "name": "Sam",
+    "about": "Honey",
+    "picture": "b.jpg"
+   }
+  },
+  {
+   "name": "a later try, never given back, two fields of mine, one changed: not sent, Try again sends the rest only",
+   "base": {
+    "name": "Sam",
+    "about": "Bees"
+   },
+   "mine": {
+    "name": "Samira",
+    "about": "Honey"
+   },
+   "on": {
+    "name": "Sam",
+    "about": "Bees"
+   },
+   "sent": {
+    "id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "at": 100
+   },
+   "answer": {
+    "id": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+    "at": 120,
+    "content": {
+     "name": "Sam",
+     "about": "Bread"
+    }
+   },
+   "ok": false,
+   "later": true,
+   "given": false,
+   "own": false,
+   "next": "not sent",
+   "write": {
+    "name": "Samira",
+    "about": "Bread"
+   }
+  },
+  {
+   "name": "a later try, never given back, a newer copy, nothing left",
+   "base": {
+    "name": "Sam",
+    "about": "Bees"
+   },
+   "mine": {
+    "name": "Sam",
+    "about": "Honey"
+   },
+   "on": {
+    "name": "Sam",
+    "about": "Bees"
+   },
+   "sent": {
+    "id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "at": 100
+   },
+   "answer": {
+    "id": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+    "at": 120,
+    "content": {
+     "name": "Sam",
+     "about": "Bread"
+    }
+   },
+   "ok": false,
+   "later": true,
+   "given": false,
+   "own": false,
+   "next": "out"
+  },
+  {
+   "name": "a later try finds nothing: it never arrived",
+   "base": {
+    "name": "Sam",
+    "about": "Bees"
+   },
+   "mine": {
+    "name": "Sam",
+    "about": "Honey"
+   },
+   "on": {
+    "name": "Sam",
+    "about": "Bees"
+   },
+   "sent": {
+    "id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "at": 100
+   },
+   "answer": null,
+   "ok": false,
+   "later": true,
+   "given": false,
+   "own": false,
+   "next": "first"
+  },
+  {
+   "name": "a later try finds an earlier one: it never arrived",
+   "base": {
+    "name": "Sam",
+    "about": "Bees"
+   },
+   "mine": {
+    "name": "Sam",
+    "about": "Honey"
+   },
+   "on": {
+    "name": "Sam",
+    "about": "Bees"
+   },
+   "sent": {
+    "id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "at": 100
+   },
+   "answer": {
+    "id": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+    "at": 90,
+    "content": {
+     "name": "Sam",
+     "about": "Bees"
+    }
+   },
+   "ok": false,
+   "later": true,
+   "given": false,
+   "own": false,
+   "next": "first"
+  },
+  {
+   "name": "a later try, what only this person writes and reads: the rest goes by itself",
+   "base": {
+    "c": [
+     "a"
+    ]
+   },
+   "mine": {
+    "c": [
+     "a",
+     "b"
+    ]
+   },
+   "on": {
+    "c": [
+     "a"
+    ]
+   },
+   "sent": {
+    "id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "at": 100
+   },
+   "answer": {
+    "id": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+    "at": 120,
+    "content": {
+     "c": [
+      "a",
+      "x"
+     ]
+    }
+   },
+   "ok": false,
+   "later": true,
+   "given": false,
+   "own": true,
+   "next": "on",
+   "write": {
+    "c": [
+     "a",
+     "x",
+     "b"
+    ]
+   }
+  }
+ ],
+ "tags": [
+  {
+   "name": "a tag this write does not set is kept",
+   "mine": [
+    [
+     "client",
+     "belfry"
+    ]
+   ],
+   "current": [
+    [
+     "client",
+     "other"
+    ],
+    [
+     "zap",
+     "x",
+     "1"
+    ]
+   ],
+   "expected": [
+    [
+     "client",
+     "belfry"
+    ],
+    [
+     "zap",
+     "x",
+     "1"
+    ]
+   ]
+  },
+  {
+   "name": "a name this write sets is this write's, all of them",
+   "mine": [
+    [
+     "d",
+     "belfry:web:g"
+    ],
+    [
+     "t",
+     "bees"
+    ]
+   ],
+   "current": [
+    [
+     "d",
+     "belfry:web:g"
+    ],
+    [
+     "t",
+     "bread"
+    ],
+    [
+     "t",
+     "honey"
+    ],
+    [
+     "alt",
+     "a page"
+    ]
+   ],
+   "expected": [
+    [
+     "d",
+     "belfry:web:g"
+    ],
+    [
+     "t",
+     "bees"
+    ],
+    [
+     "alt",
+     "a page"
+    ]
+   ]
+  },
+  {
+   "name": "no copy there",
+   "mine": [
+    [
+     "d",
+     "belfry:pins"
+    ]
+   ],
+   "current": [],
+   "expected": [
+    [
+     "d",
+     "belfry:pins"
+    ]
+   ]
   }
  ]
 }

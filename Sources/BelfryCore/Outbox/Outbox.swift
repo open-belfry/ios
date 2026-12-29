@@ -153,6 +153,13 @@ public struct OutboxItem: Codable, Hashable, Sendable, Identifiable {
     public var baseAuthors: [String]?
     /// Fields the app only filled in (`Rebase.content`).
     public var baseFills: [String]?
+    /// It went out and what the relay has now was not read yet (`Rebase.next`).
+    public var sent: Sent?
+    public struct Sent: Codable, Hashable, Sendable {
+        /// The copy it was put on ("{}": there was none), the signed event's id and date, what the person made
+        /// of it (its picture uploaded).
+        public var on: String, id: String, at: Int, mine: String
+    }
 
     /// A receipt an earlier version wrapped the old way: nothing says whether it was for a guest's sake,
     /// so it can't be judged before it leaves and is dropped (SPEC 19.116). Never a sealed one (`lb`).

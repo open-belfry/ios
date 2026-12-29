@@ -152,13 +152,15 @@ public final class ReadSync: @unchecked Sendable {
             engine.cancel(item.localId)
         }
         let serialized = out.serialize()
-        engine.enqueueEncryptedToMe(Draft(.main, kind: ReadState.kind, content: serialized, tags: [["d", ReadState.readD]]))
+        let id = engine.enqueueEncryptedToMe(Draft(.main, kind: ReadState.kind, content: serialized, tags: [["d", ReadState.readD]]))
+        // its own date: another device's of the same second may be the one the relay keeps
+        let made = engine.pending(id)?.createdAt ?? at
         lock.lock()
         lastPublish = Date()
         remote = out
-        remoteAt = at
+        remoteAt = made
         lock.unlock()
-        engine.db.set(ReadSync.kRemote, Remote(at: at, state: serialized))
+        engine.db.set(ReadSync.kRemote, Remote(at: made, state: serialized))
     }
 }
 

@@ -41,6 +41,31 @@ final class ReadStateTests: XCTestCase {
         XCTAssertEqual(ops, ["merge", "parse", "serialize", "readUpTo", "mark", "prune", "covers"])
     }
 
+    /// Another device's copy, of the very second of mine, is the one the relay kept: what only this phone knows is
+    /// written again.
+    func testWhatTheOtherCopyLacksIsWrittenAgain() async throws {
+        let signer = try LocalSigner(secret: Crypto.sha256(Data("read-sam".utf8))), start = Int.now
+        let e = SyncEngine(config: .defaults(domain: "example.org"), db: try Database.memory(), signer: signer, localOnly: false,
+                           attachmentsDir: FileManager.default.temporaryDirectory)
+        e.setOnline(false)
+        defer { e.stop() }
+        let rs = ReadSync(engine: e, seedD: { [:] })
+        rs.clock = { start + 100 }
+        rs.relayAnswered()
+        rs.mark("c", "garden", start + 50)
+        rs.flush()
+        let mine = try XCTUnwrap(e.outboxItems().first)
+        XCTAssertEqual(ReadState.parse(mine.content).c["garden"], start + 50)
+        e.cancel(mine.localId) // out: the relay has a newer one
+        let theirs = ReadState(s: start).mark("c", "kitchen", start + 40).mark("c", "garden", start + 20)
+        let content = try await signer.nip44Encrypt(peer: e.me, plaintext: theirs.serialize())
+        await rs.process([try signer.signNow(EventTemplate(kind: ReadState.kind, content: content, tags: [["d", ReadState.readD]], createdAt: mine.createdAt))])
+        rs.flush()
+        let again = ReadState.parse(try XCTUnwrap(e.outboxItems().first).content)
+        XCTAssertEqual(again.c["garden"], start + 50)
+        XCTAssertEqual(again.c["kitchen"], start + 40)
+    }
+
     func testRoundTrip() {
         let s = ReadState(s: 5, m: 6, c: ["b": 2, "a": 1], extra: ["q": "\"x\""])
         XCTAssertEqual(s.serialize(), #"{"q":"x","v":1,"s":5,"m":6,"c":{"a":1,"b":2},"t":{},"d":{}}"#)

@@ -26,7 +26,11 @@ final class RebaseTests: XCTestCase {
 
         /// Another device's, written right before this phone's next write.
         private var _between: NostrEvent?
-        /// What the relay says then.
+        private var _loses = false
+        /// The next write gets no answer, the connection breaks; ARRIVES: the relay has it all the same.
+        var loses: Bool { get { lock.withLock { _loses } } set { lock.withLock { _loses = newValue } } }
+        var arrives = false
+        /// What the relay says then; empty: OK, as the groups relay does.
         var newer = "duplicate: have a newer event"
         var between: NostrEvent? { get { lock.withLock { _between } } set { lock.withLock { _between = newValue } } }
 
@@ -42,10 +46,17 @@ final class RebaseTests: XCTestCase {
                         out = ["[\"OK\",\"\(e.id)\",false,\"blocked: not this\"]"]
                         break
                     }
+                    if what == "EVENT", self.loses { // it came, the answer never does
+                        self.loses = false
+                        if self.arrives { self.held.append(e) }
+                        if let b = self.between { self.between = nil; self.held.append(b) }
+                        DispatchQueue.global().async { r?.dropForTest() }
+                        return
+                    }
                     if what == "EVENT", let b = self.between {
                         self.between = nil
                         self.held.append(b)
-                        out = ["[\"OK\",\"\(e.id)\",false,\"\(self.newer)\"]"]
+                        out = ["[\"OK\",\"\(e.id)\",\(self.newer.isEmpty),\"\(self.newer)\"]"]
                         break
                     }
                     if what == "EVENT" { self.lock.withLock { self._got.append(e); self._held.append(e) } }
@@ -155,7 +166,7 @@ final class RebaseTests: XCTestCase {
         let went = try await pushing(e, 10) { e.outboxItems().isEmpty }
         XCTAssertTrue(went)
         XCTAssertEqual(Rebase.object(wire.got.first?.content ?? "")["about"] as? String, "Hello")
-        XCTAssertEqual(wire.asked, 1)
+        XCTAssertEqual(wire.asked, 2, "before it, and once more after it")
     }
 
     /// Changed on another device while this one was offline, with a clock ahead: both changes stand, and it is newer.
@@ -177,7 +188,7 @@ final class RebaseTests: XCTestCase {
 
     /// Another device writes between the question and this write, the relay says so: not taken for sent.
     func testADuplicateMeansReadAgain() async throws {
-        for words in ["duplicate: have a newer event", "replaced: have newer event"] { try await readAgain(words) }
+        for words in ["duplicate: have a newer event", "replaced: have newer event", ""] { try await readAgain(words) }
     }
     private func readAgain(_ words: String) async throws {
         let wire = Wire(), e = try fresh(wire)
@@ -196,6 +207,87 @@ final class RebaseTests: XCTestCase {
         XCTAssertEqual(o["about"] as? String, "New words")
         XCTAssertEqual(o["picture"] as? String, "https://files.example.org/b.jpg")
         XCTAssertEqual(got.first?.createdAt, ahead + 1)
+    }
+
+    /// The same field changed there meanwhile: theirs stands, nothing more is written.
+    func testTheirLaterChangeOfTheSameFieldStands() async throws {
+        for words in ["replaced: have newer event", ""] {
+            let wire = Wire(), e = try fresh(wire), old = #"{"name":"Sam","display_name":"Sam","about":"Bees"}"#
+            defer { e.stop() }
+            wire.held = [try mine(0, old)]
+            wire.newer = words
+            wire.between = try mine(0, #"{"name":"Sam","display_name":"Sam","about":"Bread"}"#, at: Int.now + 50)
+            e.setOnline(false)
+            _ = e.enqueue(Actions.saveProfile(current: Rebase.object(old), name: "Sam", about: "Honey"), over: old)
+            e.setOnline(true)
+            let went = try await pushing(e, 10) { e.outboxItems().isEmpty }
+            XCTAssertTrue(went, "\(e.outboxItems().map(\.error))")
+            XCTAssertTrue(wire.got.isEmpty, "written over it")
+            XCTAssertEqual(Derive(events: e.snapshot(), me: me).myProfileJSON["about"] as? String, "Bread")
+        }
+    }
+
+    /// No answer to the write. Next time: it arrived; it never did; or another device's is there: then it waits
+    /// for the person, and Try again writes only what is left. Over a restart too.
+    func testNoAnswerToTheWrite() async throws {
+        let old = #"{"name":"Sam","display_name":"Sam","about":"Bees"}"#
+        for how in ["arrived", "lost", "another", "another, nothing left"] {
+            let wire = Wire()
+            var e = try fresh(wire)
+            wire.held = [try mine(0, old)]
+            wire.loses = true
+            wire.arrives = how == "arrived"
+            if how.hasPrefix("another") { wire.between = try mine(0, how == "another" ? #"{"name":"Sam","display_name":"Sam","about":"Bread"}"# : #"{"name":"Ana","display_name":"Ana","about":"Bread"}"#, at: Int.now + 50) }
+            e.setOnline(false)
+            _ = e.enqueue(Actions.saveProfile(current: Rebase.object(old), name: "Samira", about: "Honey"), over: old)
+            e.setOnline(true)
+            let lost = try await pushing(e, 10) { !wire.loses }
+            XCTAssertTrue(lost, how)
+            for _ in 0..<100 where e.outboxItems().first?.error == nil { try await Task.sleep(nanoseconds: 10_000_000) }
+            // the app is started again
+            e.stop()
+            if how == "arrived" || how == "lost" { XCTAssertNotNil(e.db.outbox().first?.sent, how) }
+            e = SyncEngine(config: e.config, db: e.db, signer: e.signer, localOnly: false, attachmentsDir: FileManager.default.temporaryDirectory)
+            e.makeRelay = { _ in wire.relay() }
+            defer { e.stop() }
+            let over = try await pushing(e, 20) { e.outboxItems().isEmpty || e.outboxItems().first?.status == .failed }
+            XCTAssertTrue(over, "\(how): \(e.outboxItems().map(\.error))")
+            switch how {
+            case "arrived":
+                XCTAssertTrue(e.outboxItems().isEmpty)
+                XCTAssertTrue(wire.got.isEmpty, "sent twice")
+            case "lost":
+                XCTAssertTrue(e.outboxItems().isEmpty)
+                XCTAssertEqual(Rebase.object(wire.got.first?.content ?? "")["name"] as? String, "Samira")
+            case "another":
+                let i = try XCTUnwrap(e.outboxItems().first)
+                XCTAssertEqual(i.error, SyncEngine.changedElsewhere)
+                XCTAssertTrue(wire.got.isEmpty, "sent by itself")
+                XCTAssertEqual(Refusal.shown(SyncEngine.changedElsewhere), "It was changed on another device meanwhile")
+                e.retry(i.localId)
+                let went = try await pushing(e, 10) { e.outboxItems().isEmpty }
+                XCTAssertTrue(went)
+                let o = Rebase.object(wire.got.last?.content ?? "")
+                XCTAssertEqual(o["name"] as? String, "Samira")
+                XCTAssertEqual(o["about"] as? String, "Bread", "the whole first change went")
+            default:
+                XCTAssertTrue(e.outboxItems().isEmpty)
+                XCTAssertTrue(wire.got.isEmpty)
+            }
+        }
+    }
+
+    /// A tag this app does not write survives.
+    func testTagsOfTheCopyThereAreKept() async throws {
+        let wire = Wire(), e = try fresh(wire)
+        defer { e.stop() }
+        wire.held = [try mine(0, #"{"name":"Sam"}"#, [["client", "other"], ["zap", "x", "1"]])]
+        _ = e.enqueue(Actions.saveProfile(current: ["name": "Sam"], name: "Samira", about: ""), over: #"{"name":"Sam"}"#)
+        let went = try await pushing(e, 10) { e.outboxItems().isEmpty }
+        XCTAssertTrue(went)
+        let tags = try XCTUnwrap(wire.got.last).tags
+        XCTAssertTrue(tags.contains(["zap", "x", "1"]))
+        XCTAssertFalse(tags.contains(["client", "other"]))
     }
 
     /// What is sent as it was made, the read state: a newer one is there, so it is out, and holds nothing up.
@@ -362,6 +454,25 @@ final class RebaseTests: XCTestCase {
             let got = Rebase.left(olderBase: o(older["base"]), older: o(older["new"]), newerBase: o(newer["base"]), newer: o(newer["new"]))
             XCTAssertEqual(got.map { $0 as NSDictionary }, (c["expected"] as? [String: Any]).map { $0 as NSDictionary }, c.str("name") ?? "")
         }
+        let again = v.list("again"), tags = v.list("tags")
+        XCTAssertEqual([again.count, tags.count], [19, 3])
+        for c in again {
+            let name = c.str("name") ?? "", a = c["answer"] as? [String: Any]
+            func yes(_ k: String) -> Bool { c[k] as? Bool == true }
+            let sent = c.dict("sent")
+            let got = Rebase.next(base: text(c["base"]), mine: text(c["mine"]) ?? "", on: text(c["on"]) ?? "{}", at: sent.int("at") ?? 0,
+                                  answer: a.map { ($0.int("at") ?? 0, text($0["content"]) ?? "") }, given: yes("given") || (a != nil && a?.str("id") == sent.str("id")),
+                                  ok: yes("ok"), later: yes("later"), own: yes("own"))
+            let there = text(a?["content"])
+            switch got {
+            case .out: XCTAssertEqual("out", c.str("next"), name)
+            case .first: XCTAssertEqual("first", c.str("next"), name)
+            case .on(let l), .notSent(let l):
+                if case .on = got { XCTAssertEqual("on", c.str("next"), name) } else { XCTAssertEqual("not sent", c.str("next"), name) }
+                check(Rebase.content(base: text(c["base"]), new: l, current: there), c["write"], name)
+            }
+        }
+        for c in tags { XCTAssertEqual(Rebase.tags(c["mine"] as? [Tag] ?? [], onto: c["current"] as? [Tag] ?? []), c["expected"] as? [Tag], c.str("name") ?? "") }
         for c in dates {
             XCTAssertEqual(Rebase.date(change: c.int("change") ?? 0, current: c.int("current"), now: c.int("now") ?? 0), c.int("expected"), c.str("name") ?? "")
         }
