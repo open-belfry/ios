@@ -1052,8 +1052,8 @@ public final class Derive {
     }
 
     private func applyMeta(_ e: NostrEvent, to g: inout Group, at m: inout GroupMetaAt) {
-        // of the same second: the relay's word (39000) over the acts it was made from (9007, 9002)
-        let at = e.createdAt * 2 + (e.kind == 39000 ? 1 : 0)
+        // of the same second: the relay's word (39000) over the acts it was made from (9002 over 9007)
+        let at = e.createdAt * 3 + (e.kind == 39000 ? 2 : e.kind == 9002 ? 1 : 0)
         if let v = e.tag("name"), m.name <= at { g.name = v; g.rawName = v; m.name = at }
         if let v = e.tag("about"), m.about <= at { g.about = v; m.about = at }
         if let v = e.tag("picture"), m.picture <= at { g.picture = v; m.picture = at }
@@ -1064,7 +1064,7 @@ public final class Derive {
         // the relay's private is undone by the relay's word only, never by an act (9002) of a later date: it may
         // still wait here, or have been refused
         if let h = hidden, h || e.kind == 39000 || !m.saidPrivate {
-            if m.isPrivate / 2 == e.createdAt, m.isPrivate > 0 { g.isPrivate = g.isPrivate || h } else if m.isPrivate <= at { g.isPrivate = h }
+            if m.isPrivate / 3 == e.createdAt, m.isPrivate > 0 { g.isPrivate = g.isPrivate || h } else if m.isPrivate <= at { g.isPrivate = h }
             m.isPrivate = max(m.isPrivate, at)
             if e.kind == 39000 { m.saidPrivate = g.isPrivate }
         }

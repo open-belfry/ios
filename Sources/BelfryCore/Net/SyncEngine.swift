@@ -110,7 +110,7 @@ public final class SyncEngine: @unchecked Sendable {
         self.log = SyncLog(db.get("sync-log", as: [SyncRecord].self) ?? [])
         let me = signer.pubkey
         for e in db.allEvents() {
-            guard let old = take39000(e, GroupTies.Came(at: 0)) else { continue }
+            guard let old = takeWord(e, GroupTies.Came(at: 0)) else { continue }
             for id in old { events[id] = nil }
             events[e.id] = e
             if e.kind == 39000, let d = e.tag("d") { knownGroups.insert(d) }
@@ -172,8 +172,9 @@ public final class SyncEngine: @unchecked Sendable {
         var list = Array(events.values)
         // a group the relay's own key speaks of: nobody else's word of it counts
         if let key = relayKeys[config.groupsRelay], !key.isEmpty {
-            let own = Set(list.lazy.filter { $0.kind == 39000 && $0.pubkey == key }.compactMap { $0.tag("d") })
-            list.removeAll { $0.kind == 39000 && $0.pubkey != key && own.contains($0.tag("d") ?? "") }
+            let words = 39000...39003
+            let own = Set(list.lazy.filter { words.contains($0.kind) && $0.pubkey == key }.compactMap(SyncEngine.wordOf))
+            list.removeAll { words.contains($0.kind) && $0.pubkey != key && own.contains(SyncEngine.wordOf($0) ?? "") }
         }
         for o in outbox.values where o.signed == nil && o.encryptToMe != true && o.wrapTo == nil { list.append(shownWaiting(o.asEvent(me: me))) }
         cache = (version, list)
@@ -211,11 +212,11 @@ public final class SyncEngine: @unchecked Sendable {
     /// Stores events (signatures checked for relay events), returns the new ones.
     @discardableResult
     public func add(_ list: [NostrEvent], verify: Bool = true) -> [NostrEvent] { add(list, verify: verify, came: [:]) }
-    /// CAME: how the 39000s came, by id. ASKED: when the question went out these answer (0: not told).
+    /// CAME: how the relay's words of groups (39000-39003) came, by id. ASKED: when the question went out these answer (0: not told).
     @discardableResult
     func add(_ list: [NostrEvent], verify: Bool = true, came: [String: GroupTies.Came], asked: UInt64 = 0) -> [NostrEvent] {
         // from here until the log has them and says so, no decision is taken about these groups
-        let metas = SyncEngine.metaGroups(list)
+        let metas = list.compactMap(SyncEngine.wordOf)
         if !metas.isEmpty { lock.withLock { holdMeta(metas) } }
         defer { if !metas.isEmpty { releaseMeta(metas) } }
         // known ids first: a replayed subscription (a reconnect) costs no signature checks
@@ -223,17 +224,18 @@ public final class SyncEngine: @unchecked Sendable {
         lock.lock()
         let fresh = list.filter { events[$0.id] == nil }
         // one that is held, said again
-        if !metas.isEmpty { for e in list where e.kind == 39000 { if let h = events[e.id] { _ = take39000(h, came[e.id] ?? now) } } }
+        if !metas.isEmpty { for e in list where SyncEngine.wordOf(e) != nil { if let h = events[e.id] { _ = takeWord(h, came[e.id] ?? now) } } }
         lock.unlock()
         guard !fresh.isEmpty else { return [] }
         var ok = verify ? fresh.filter(\.isValid) : fresh
         // §17.2: a clear event of a private group after its first key never counts
         if let refuse = encRefuse { ok = ok.filter { !refuse($0) } }
         lock.lock()
-        var unseen = [NostrEvent](), replaced = [String]()
+        var unseen = [NostrEvent](), replaced = [String](), before = [NostrEvent]()
         let me = signer.pubkey
         for e in ok where events[e.id] == nil {
-            guard let old = take39000(e, came[e.id] ?? now) else { continue }
+            guard let old = takeWord(e, came[e.id] ?? now) else { continue }
+            before += old.compactMap { events[$0] }
             for id in old { events[id] = nil; unwritten[id] = nil }
             replaced += old
             unseen.append(e)
@@ -247,7 +249,7 @@ public final class SyncEngine: @unchecked Sendable {
         // I was put in a group, the first time or again after I was taken out: what was written there
         // meanwhile lies before the marks (MSG-115). Found by the act itself (9000 names me, my own 9021)
         // or by a member list that has me again.
-        let lists = unseen.contains { $0.kind == 39002 && $0.hasTag("p", me) } ? events.values.filter { $0.kind == 39002 } : []
+        let lists = unseen.contains { $0.kind == 39002 && $0.hasTag("p", me) } ? events.values.filter { $0.kind == 39002 } + before.filter { $0.kind == 39002 } : []
         let back = unseen.compactMap { e -> String? in
             switch e.kind {
             case 9000 where e.hasTag("p", me): return e.tag("h")
@@ -279,20 +281,21 @@ public final class SyncEngine: @unchecked Sendable {
         return unseen
     }
 
-    // ---- a group's 39000 on its way into the log ----
+    // ---- the relay's words of a group (39000-39003) on their way into the log ----
 
-    /// How many 39000s of a group came and are not in the log yet (received, buffered, being checked or
-    /// stored); how often one was done; and the newest of each group by each key.
+    /// How many of a kind and a group came and are not in the log yet (received, buffered, being checked or
+    /// stored); how often one was done; and the newest of each by each key.
     private var pendingMeta = [String: Int](), doneMeta = [String: Int]()
     private var newestMeta = [String: GroupTies]()
-    private static func metaGroups(_ list: [NostrEvent]) -> [String] { list.compactMap { $0.kind == 39000 ? $0.tag("d") : nil } }
+    /// "39002:<group>"; nil: another kind.
+    private static func wordOf(_ e: NostrEvent) -> String? { (39000...39003).contains(e.kind) ? e.tag("d").map { "\(e.kind):\($0)" } : nil }
     /// Under the lock, these two.
     private func holdMeta(_ groups: [String]) { for h in groups { pendingMeta[h, default: 0] += 1 } }
     /// E is to be kept: the ids it replaces. Nil: another copy of the same second stands, E is not kept. So
     /// there is one winner for everything that reads the log, also after a restart.
-    private func take39000(_ e: NostrEvent, _ c: GroupTies.Came) -> [String]? {
-        guard e.kind == 39000, let h = e.tag("d") else { return [] }
-        let k = e.pubkey + ":" + h
+    private func takeWord(_ e: NostrEvent, _ c: GroupTies.Came) -> [String]? {
+        guard let w = SyncEngine.wordOf(e) else { return [] }
+        let k = e.pubkey + ":" + w
         guard var n = newestMeta[k], n.second >= e.createdAt else { newestMeta[k] = GroupTies(e, c); return [] }
         if n.second > e.createdAt { return [] }
         let was = n.id
@@ -301,7 +304,28 @@ public final class SyncEngine: @unchecked Sendable {
         return n.id != e.id ? nil : was == e.id ? [] : [was]
     }
     /// How the newest 39000 of H by KEY stands (tests).
-    func newest39000(_ h: String, by key: String) -> GroupTies? { lock.withLock { newestMeta[key + ":" + h] } }
+    func newest39000(_ h: String, by key: String) -> GroupTies? { lock.withLock { newestMeta[key + ":39000:" + h] } }
+    /// The same of its member list.
+    func newestMembers(_ h: String, by key: String) -> GroupTies? { lock.withLock { newestMeta[key + ":39002:" + h] } }
+    /// No member list of H is on its way, nor are there two of one second the relay was not asked about since.
+    func membersSettled(_ h: String) -> Bool {
+        let w = "39002:" + h
+        return lock.withLock { (pendingMeta[w] ?? 0) == 0 && !newestMeta.contains { !$0.value.settled && $0.key.hasSuffix(":" + w) } }
+    }
+    /// The member list the relay (KEY) gives of H in GOT, the whole answer to a question sent at SENT (all of
+    /// GOT is in the log by now). ASKAGAIN: another list came since, or this answer brought a second one of the
+    /// same second: what is there now, the next answer says.
+    func memberList(_ h: String, in got: [NostrEvent], by key: String, sent: UInt64) async -> (list: NostrEvent?, askAgain: Bool) {
+        guard (try? await settleMeta(h, 39002)) != nil else { return (nil, true) }
+        let own = got.filter { $0.kind == 39002 && $0.tag("d") == h && $0.pubkey == key && $0.isValid }
+        guard let t = newestMembers(h, by: key) else { return (nil, !own.isEmpty) }
+        let ids = Set(own.map(\.id))
+        if t.seen.contains(where: { !ids.contains($0.key) && $0.value >= sent }) { return (nil, true) }
+        guard let second = own.map(\.createdAt).max() else { return (nil, false) }
+        if t.second > second { return (own.first { $0.createdAt == second }, own.filter { $0.createdAt == second }.count > 1) }
+        guard t.settled, let list = own.first(where: { $0.id == t.id }) else { return (nil, true) }
+        return (list, false)
+    }
     private func releaseMeta(_ groups: [String]) {
         lock.withLock {
             for h in groups {
@@ -312,14 +336,17 @@ public final class SyncEngine: @unchecked Sendable {
         }
     }
     /// Nil while a 39000 of H is on its way; else a number that is another one once a further one came through.
-    private func metaState(_ h: String) -> Int? { lock.withLock { (pendingMeta[h] ?? 0) > 0 ? nil : (doneMeta[h] ?? 0) } }
-    /// Until every 39000 of H that came is in the log.
-    private func settleMeta(_ h: String) async throws -> Int {
-        if let n = metaState(h) { return n }
+    private func metaState(_ h: String, _ kind: Int = 39000) -> Int? {
+        let w = "\(kind):\(h)"
+        return lock.withLock { (pendingMeta[w] ?? 0) > 0 ? nil : (doneMeta[w] ?? 0) }
+    }
+    /// Until every 39000 (KIND) of H that came is in the log.
+    private func settleMeta(_ h: String, _ kind: Int = 39000) async throws -> Int {
+        if let n = metaState(h, kind) { return n }
         flushIncoming()
         let end = Date().addingTimeInterval(SyncEngine.groupReadTimeout)
         while true {
-            if let n = metaState(h) { return n }
+            if let n = metaState(h, kind) { return n }
             guard Date() < end else { throw BelfryError.relay(SyncEngine.groupUnread) }
             try await Task.sleep(nanoseconds: 10_000_000)
         }
@@ -329,7 +356,7 @@ public final class SyncEngine: @unchecked Sendable {
         lock.withLock {
             list.compactMap { e in
                 guard let held = events[e.id], held.kind == 39000, held.pubkey == key, let h = held.tag("d"),
-                      (pendingMeta[h] ?? 0) == 0, newestMeta[key + ":" + h]?.id == e.id else { return nil }
+                      (pendingMeta["39000:" + h] ?? 0) == 0, newestMeta[key + ":39000:" + h]?.id == e.id else { return nil }
                 return h
             }
         }
@@ -1832,7 +1859,7 @@ public final class SyncEngine: @unchecked Sendable {
         }
         lock.lock()
         incoming.append(ev)
-        holdMeta(SyncEngine.metaGroups([ev]))
+        holdMeta([ev].compactMap(SyncEngine.wordOf))
         if let came { incomingCame[ev.id] = came }
         if let said { incomingSaid.append((ev, said.0, said.1)) }
         let full = incoming.count >= 100
@@ -1854,7 +1881,7 @@ public final class SyncEngine: @unchecked Sendable {
         incoming = []; incomingSaid = []; incomingCame = [:]
         incomingScheduled = false
         lock.unlock()
-        if !batch.isEmpty { add(batch, came: came); releaseMeta(SyncEngine.metaGroups(batch)) }
+        if !batch.isEmpty { add(batch, came: came); releaseMeta(batch.compactMap(SyncEngine.wordOf)) }
         if !said.isEmpty { groupsSaid(said) }
     }
 
@@ -1891,7 +1918,7 @@ public final class SyncEngine: @unchecked Sendable {
         if t == .groups {
             r.onGroup = { [weak self, weak r] ev, asking, came in
                 guard let self, let r else { return }
-                self.bufferIncoming(ev, said: (r, asking), came: came)
+                self.bufferIncoming(ev, said: ev.kind == 39000 ? (r, asking) : nil, came: came)
             }
         }
         r.onEOSE = { [weak self, weak r] sub in

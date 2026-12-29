@@ -22,7 +22,7 @@ public final class Relay: NSObject, @unchecked Sendable, URLSessionWebSocketDele
     /// The signer for NIP-42 (nil: no AUTH).
     public var authSigner: Signer?
     public var onEvent: ((String, NostrEvent) -> Void)?
-    /// In place of `onEvent`: a group's 39000 that answers a live subscription asked signed in, and the
+    /// In place of `onEvent`: a group's 39000 (or 39001-39003) that answers a live subscription asked signed in, and the
     /// asking of the live subscription it answers (`groupsAsking`), and how it came.
     var onGroup: ((NostrEvent, Int, GroupTies.Came) -> Void)?
     public var onEOSE: ((String) -> Void)?
@@ -447,7 +447,7 @@ public final class Relay: NSObject, @unchecked Sendable, URLSessionWebSocketDele
             if let q { q.add(ev); return }
             let o = owner(sub)
             // the relay's word about a group, by the live subscription as it was last asked, signed in
-            if ev.kind == 39000, let asking = o.asking, authed, let onGroup { onGroup(ev, asking, o.came) } else { onEvent?(o.id, ev) }
+            if (39000...39003).contains(ev.kind), let asking = o.asking, authed, let onGroup { onGroup(ev, asking, o.came) } else { onEvent?(o.id, ev) }
         case "EOSE":
             guard arr.count >= 2, let sub = arr[1] as? String else { return }
             lock.lock(); let q = queries[sub]; lock.unlock()

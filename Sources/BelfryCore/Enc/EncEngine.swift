@@ -833,7 +833,8 @@ public final class EncEngine: @unchecked Sendable {
     public func typingForGroup(_ h: String, rumor: NostrEvent) -> EventTemplate? {
         guard rumor.kind == Typing.kind, groupEncrypts(h), listedHere() == .yes else { return nil }
         if EncEngine.noOrdinaryKey(h) { return nil }
-        guard let members = membersForSend(h), members.contains(me) else { return nil }
+        // two member lists of one second: who is in it is not known before the relay was asked
+        guard engine.membersSettled(h), let members = membersForSend(h), members.contains(me) else { return nil }
         var devs = [String]()
         for a in members.sorted() {
             switch devices(a) {
@@ -1038,13 +1039,26 @@ public final class EncEngine: @unchecked Sendable {
               !clearInGroup(kind: t.kind, pubkey: me, tags: t.tags), t.kind != Enc.key, t.kind != Enc.msg else { return nil }
         // the one place a group key is made: before anything else
         if EncEngine.noOrdinaryKey(h) { throw BelfryError.relay(SyncEngine.encHold) }
-        guard let got = await engine.queryAuthed(.groups, [["kinds": [39002], "#d": [h]]], timeout: 5) else { throw Held.cantCheckGroup }
-        _ = engine.add(got)
+        guard let rk = await groupsRelayKey() else { throw Held.cantCheckGroup }
         // the members from the 39002 just read, signed by the groups relay's own key (its NIP-11
-        // pubkey: 39000–39002 are the relay's, not the groups key's), never an older copy (§8)
-        guard let rk = await groupsRelayKey(), let members = EncEngine.membersFrom(got, group: h, relayKey: rk), members.contains(me)
-        else { throw Held.cantCheckGroup }
-        let people = Array(members.union([me])).sorted()
+        // pubkey: 39000–39002 are the relay's, not the groups key's), never an older copy (§8). One that
+        // comes while the devices are looked up, or two of one second: asked again, nothing is made meanwhile
+        for _ in 0..<3 {
+            let sent = GroupTies.Came.tick
+            guard let got = await engine.queryAuthed(.groups, [["kinds": [39002], "#d": [h]]], timeout: 5) else { throw Held.cantCheckGroup }
+            _ = engine.add(got, came: [:], asked: sent)
+            let said = await engine.memberList(h, in: got, by: rk, sent: sent)
+            if said.askAgain { continue }
+            guard let list = said.list, let members = EncEngine.membersFrom([list], group: h, relayKey: rk), members.contains(me) else { throw Held.cantCheckGroup }
+            let people = Array(members.union([me])).sorted()
+            let devs = try await groupDevices(people)
+            if (await engine.memberList(h, in: got, by: rk, sent: sent)).askAgain { continue }
+            return try wrap(t, group: h, devs.all, devs.lines)
+        }
+        throw Held.cantCheckGroup
+    }
+    /// The devices of a group's PEOPLE, by their lists as they are now, and the lists they stand in.
+    private func groupDevices(_ people: [String]) async throws -> (all: [String], lines: [(account: String, id: String)]) {
         let toRead = people.filter { a in devices(a) != .service && (!readOnThisConnection(a) || devices(a) == .unknown) }
         if !toRead.isEmpty, !(await readLists(toRead, timeout: 5)) { throw Held.cantCheckGroup }
         let none = people.filter { devices($0) == .unknown }
@@ -1062,6 +1076,9 @@ public final class EncEngine: @unchecked Sendable {
                 lines.append((a, c.current.id))
             }
         }
+        return (devs, lines)
+    }
+    private func wrap(_ t: EventTemplate, group h: String, _ devs: [String], _ lines: [(account: String, id: String)]) throws -> (before: [EventTemplate], event: EventTemplate) {
         if devs.count > Enc.maxGroupDevices { throw BelfryError.relay("error: Too many devices in this group to encrypt for everyone.") }
         let set = Enc.deviceSet(devs)
         var key = lock.withLock { Enc.pickKey(keys.values.map(\.held), conv: "g:" + h, lists: set).flatMap { keys[$0.K] } }
@@ -1256,10 +1273,21 @@ public final class EncEngine: @unchecked Sendable {
         guard let rk = await groupsRelayKey() else { return nil }
         var out = [String: Set<String>]()
         for i in stride(from: 0, to: groups.count, by: 100) {
-            let some = Array(groups[i..<min(i + 100, groups.count)])
-            guard let got = await engine.queryPaged(.groups, [["kinds": [39000, 39002], "#d": some]], timeout: 5, total: 15) else { return nil }
-            _ = engine.add(got)
-            for g in some { if let m = EncEngine.saidOf(got, group: g, relayKey: rk) { out[g] = m } }
+            var some = Array(groups[i..<min(i + 100, groups.count)])
+            // two lists of one second, or one that came meanwhile: those groups are asked about again
+            for _ in 0..<3 where !some.isEmpty {
+                let sent = GroupTies.Came.tick
+                guard let got = await engine.queryPaged(.groups, [["kinds": [39000, 39002], "#d": some]], timeout: 5, total: 15) else { return nil }
+                _ = engine.add(got, came: [:], asked: sent)
+                let others = got.filter { $0.kind != 39002 }
+                var again = [String]()
+                for g in some {
+                    let said = await engine.memberList(g, in: got, by: rk, sent: sent)
+                    if said.askAgain { again.append(g) } else if let m = EncEngine.saidOf(others + [said.list].compactMap { $0 }, group: g, relayKey: rk) { out[g] = m }
+                }
+                some = again
+            }
+            if !some.isEmpty { return nil }
         }
         return out
     }
