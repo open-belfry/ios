@@ -625,14 +625,17 @@ public final class SyncEngine: @unchecked Sendable {
     /// one version), so no snapshot ever holds both (shown twice) or neither (gone for a moment).
     /// The database follows; a restart between its two writes is undone when the outbox is loaded
     /// (`init`: an item the log already holds as sent is not queued again).
-    private func settle(_ item: OutboxItem, as ev: NostrEvent?) {
+    /// ID: what it was sent as, noted in the same step: what waits behind it names it by that from then on.
+    private func settle(_ item: OutboxItem, as ev: NostrEvent?, id: String?) {
         lock.lock()
+        let sent = id.map { noteSentAs(item.localId, $0) }
         if let ev { events[ev.id] = ev; unwritten[ev.id] = ev }
         let gone = outbox.removeValue(forKey: item.localId)
         outboxVersion += 1
         version += 1
         let others = gone?.dm.map { dm in outbox.values.contains { $0.dm == dm } } ?? false
         lock.unlock()
+        if let sent { db.set("outbox-sent", sent) }
         if ev != nil { writeOwed() }
         if let gone, !others { trace.forget(gone.dm ?? gone.localId) }
         db.dropOutbox(item.localId)
@@ -734,9 +737,8 @@ public final class SyncEngine: @unchecked Sendable {
         let items = outboxItems().filter { gate == .allowed || !$0.isV1Key }
         let result = await OutboxPass.run(items, onSent: { item, ev in
             // persist and drop each sent item incrementally so a crash/kill mid-pass never replays it
-            if let ev, item.http == nil { self.rememberSent(item.localId, as: ev.id) }
             self.noteSetUp(item) // before the item is gone from the outbox
-            self.settle(item, as: item.signed == nil && item.wrapTo == nil ? ev : nil)
+            self.settle(item, as: item.signed == nil && item.wrapTo == nil ? ev : nil, id: item.http == nil ? ev?.id : nil)
             self.onSent?(item, ev)
         }, onUpdate: { updated in
             if self.receiptUpdate(updated) { return }
@@ -793,16 +795,17 @@ public final class SyncEngine: @unchecked Sendable {
 
     /// What a queued item was sent as (local id → event id), for the items queued behind it that
     /// name it by `e`. Kept (the newest 200) so a step still waiting after a restart finds it.
-    func noteSent(_ local: String, as id: String) { rememberSent(local, as: id) } // tests
-    private func rememberSent(_ local: String, as id: String) {
-        lock.lock()
+    func noteSent(_ local: String, as id: String) { // tests
+        let m = lock.withLock { () -> [String: String] in version += 1; return noteSentAs(local, id) }
+        db.set("outbox-sent", m)
+    }
+    /// Under the lock; the caller stores what it gives back.
+    private func noteSentAs(_ local: String, _ id: String) -> [String: String] {
         var m = sentAs ?? (db.get("outbox-sent", as: [String: String].self) ?? [:])
         m[local] = id
         if m.count > 200 { for k in m.keys.sorted().prefix(m.count - 200) { m[k] = nil } }
         sentAs = m
-        version += 1 // what waits behind it is shown by this id from now on
-        lock.unlock()
-        db.set("outbox-sent", m)
+        return m
     }
     private var sentAs: [String: String]?
 
