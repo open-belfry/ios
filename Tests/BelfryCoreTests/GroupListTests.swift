@@ -68,12 +68,13 @@ final class GroupListTests: XCTestCase {
     }
 
     /// Sam's phone in a private group; Sam, Ana and Lina have one device each; signed in at both relays.
-    private func sam(_ wire: Wire) async throws -> (SyncEngine, EncEngine) {
+    /// DB: the store of an earlier run.
+    private func sam(_ wire: Wire, _ db: Database? = nil) async throws -> (SyncEngine, EncEngine) {
         var cfg = BelfryConfig.defaults(domain: "example.org")
         cfg.belfryKey = pk("belfry")
         cfg.groupsKeyHex = pk("groups")
         cfg.encryptedFormat = 3
-        let e = SyncEngine(config: cfg, db: try Database.memory(), signer: try LocalSigner(secret: sk("sam")), localOnly: false,
+        let e = SyncEngine(config: cfg, db: try db ?? Database.memory(), signer: try LocalSigner(secret: sk("sam")), localOnly: false,
                            attachmentsDir: FileManager.default.temporaryDirectory)
         e.setGroupsRelayKey(pk("relay"))
         e.setOnline(false)
@@ -198,6 +199,52 @@ final class GroupListTests: XCTestCase {
                 let next = try await enc.wrapForGroup(words)
                 XCTAssertNotEqual(next?.event.tags.first { $0[0] == "d" }?[1], K, why)
                 XCTAssertEqual(try given(try XCTUnwrap(next).before), ["sam"], why)
+            }
+        }
+    }
+
+    /// The app is started again while two lists stand open: they still do.
+    func testARestartSettlesNothing() async throws {
+        for lower in [true, false] {
+            for leftLast in [true, false] {
+                let why = "\(lower) \(leftLast)", wire = Wire(), (e, enc) = try await sam(wire)
+                let before = try members(2000, ["sam", "ana"])
+                wire.say(before)
+                wire.list = [before]
+                let first = try await enc.wrapForGroup(words), K = try XCTUnwrap(try XCTUnwrap(first).event.tags.first { $0[0] == "d" }?[1])
+                enc.groupBeforeOut(K)
+                let (left, came) = try two(3000, ["sam"], ["sam", "ana", "lina"], firstLower: lower)
+                for x in leftLast ? [came, left] : [left, came] { wire.say(x) }
+                e.flushIncoming()
+                XCTAssertFalse(e.membersSettled(g), why)
+                e.stop()
+                XCTAssertEqual(Set(e.db.allEvents().filter { $0.createdAt == 3000 }.map(\.id)), [left.id, came.id], why)
+
+                let (n, again) = try await sam(wire, e.db)
+                defer { n.stop() }
+                XCTAssertEqual(n.snapshot().filter { $0.createdAt == 3000 }.count, 1, "one of them is shown (\(why))")
+                XCTAssertFalse(n.membersSettled(g), why)
+                XCTAssertNil(again.typingForGroup(g, rumor: typing(n)), why)
+                // the relay gives an older one only: that says nothing of the two
+                await waits(again, why)
+                XCTAssertEqual(again.keyCount, 1, why)
+                let none = await again.groupsToGive()
+                XCTAssertNil(none, why)
+                wire.list = [left]
+                let next = try await again.wrapForGroup(words)
+                XCTAssertEqual(try given(try XCTUnwrap(next).before), ["sam"], why)
+                XCTAssertEqual(n.db.allEvents().filter { $0.createdAt == 3000 }.map(\.id), [left.id], "the other one stays on the disk (\(why))")
+                // settled is settled at the next start too, and a newer one ends a tie as well
+                let third = SyncEngine(config: n.config, db: n.db, signer: n.signer, localOnly: false, attachmentsDir: FileManager.default.temporaryDirectory)
+                defer { third.stop() }
+                third.setOnline(false)
+                XCTAssertTrue(third.membersSettled(g), why)
+                _ = third.add([came])
+                XCTAssertFalse(third.membersSettled(g), why)
+                let later = try members(4000, ["sam"])
+                _ = third.add([later])
+                XCTAssertTrue(third.membersSettled(g), why)
+                XCTAssertEqual(third.db.allEvents().filter { $0.kind == 39002 && $0.createdAt >= 3000 }.count, 2, why)
             }
         }
     }

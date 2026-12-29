@@ -226,18 +226,17 @@ public final class SyncEngine: @unchecked Sendable {
         // one that is held, said again
         if !metas.isEmpty { for e in list where SyncEngine.wordOf(e) != nil { if let h = events[e.id] { _ = takeWord(h, came[e.id] ?? now) } } }
         lock.unlock()
-        guard !fresh.isEmpty else { return [] }
+        guard !fresh.isEmpty else { sweepTied(); return [] }
         var ok = verify ? fresh.filter(\.isValid) : fresh
         // §17.2: a clear event of a private group after its first key never counts
         if let refuse = encRefuse { ok = ok.filter { !refuse($0) } }
         lock.lock()
-        var unseen = [NostrEvent](), replaced = [String](), before = [NostrEvent]()
+        var unseen = [NostrEvent](), before = [NostrEvent]()
         let me = signer.pubkey
         for e in ok where events[e.id] == nil {
             guard let old = takeWord(e, came[e.id] ?? now) else { continue }
             before += old.compactMap { events[$0] }
-            for id in old { events[id] = nil; unwritten[id] = nil }
-            replaced += old
+            for id in old { events[id] = nil }
             unseen.append(e)
             events[e.id] = e
             unwritten[e.id] = e
@@ -268,9 +267,8 @@ public final class SyncEngine: @unchecked Sendable {
         // the same second would tie, and the lower id would win over mine)
         if let newest = unseen.filter({ $0.pubkey == me }).map(\.createdAt).max(), newest > lastCreatedAt { lastCreatedAt = newest }
         lock.unlock()
+        sweepTied()
         guard !unseen.isEmpty else { return [] }
-        // the one it replaces goes once this one is written: a restart finds the same one
-        if writeOwed(), !replaced.isEmpty { db.deleteEvents(replaced) }
         if verify { log.received(unseen) }
         receipts.take(unseen)
         changed()
@@ -291,16 +289,38 @@ public final class SyncEngine: @unchecked Sendable {
     private static func wordOf(_ e: NostrEvent) -> String? { (39000...39003).contains(e.kind) ? e.tag("d").map { "\(e.kind):\($0)" } : nil }
     /// Under the lock, these two.
     private func holdMeta(_ groups: [String]) { for h in groups { pendingMeta[h, default: 0] += 1 } }
-    /// E is to be kept: the ids it replaces. Nil: another copy of the same second stands, E is not kept. So
-    /// there is one winner for everything that reads the log, also after a restart.
+    /// While two of one second stand open: the copies that are not in the log. They stay on the disk, so that a
+    /// restart finds the question still open; they go once the relay's answer settled it.
+    private var tied = [String: NostrEvent]()
+    private var tiedOver = [String]()
+    /// What came is written first, then what was settled goes.
+    private func sweepTied() {
+        let over = lock.withLock { () -> [String] in let l = tiedOver; tiedOver = []; return l }
+        guard writeOwed() else { lock.withLock { tiedOver += over }; return }
+        if !over.isEmpty { db.deleteEvents(over) }
+    }
+    /// Under the lock: the copies of N that lost go.
+    private func dropTied(_ n: GroupTies) {
+        for id in n.seen.keys where id != n.id && n.seen.count > 1 { tied[id] = nil; unwritten[id] = nil; tiedOver.append(id) }
+    }
+    /// E is to be in the log: the ids it replaces there. Nil: another copy of the same second stands. So there
+    /// is one winner for everything that reads the log.
     private func takeWord(_ e: NostrEvent, _ c: GroupTies.Came) -> [String]? {
         guard let w = SyncEngine.wordOf(e) else { return [] }
         let k = e.pubkey + ":" + w
-        guard var n = newestMeta[k], n.second >= e.createdAt else { newestMeta[k] = GroupTies(e, c); return [] }
+        guard var n = newestMeta[k], n.second >= e.createdAt else {
+            if let old = newestMeta[k] { dropTied(old) }
+            newestMeta[k] = GroupTies(e, c)
+            return []
+        }
         if n.second > e.createdAt { return [] }
         let was = n.id
         n.hear(e, c)
         newestMeta[k] = n
+        if n.settled { dropTied(n) } else {
+            if n.id != e.id { tied[e.id] = e; unwritten[e.id] = e } else if was != e.id, let old = events[was] { tied[was] = old }
+        }
+        if n.id == e.id { tied[e.id] = nil }
         return n.id != e.id ? nil : was == e.id ? [] : [was]
     }
     /// How the newest 39000 of H by KEY stands (tests).
@@ -370,7 +390,7 @@ public final class SyncEngine: @unchecked Sendable {
     @discardableResult
     func writeOwed() -> Bool {
         let list = lock.withLock { () -> [NostrEvent] in
-            unwritten = unwritten.filter { events[$0.key] != nil } // refused or deleted meanwhile
+            unwritten = unwritten.filter { events[$0.key] != nil || tied[$0.key] != nil } // refused or deleted meanwhile
             return Array(unwritten.values)
         }
         if list.isEmpty { return true }
