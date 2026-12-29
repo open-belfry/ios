@@ -894,6 +894,8 @@ public final class Derive {
 
     private struct GroupMetaAt {
         var archived = 0, name = 0, about = 0, picture = 0, closed = 0, isPrivate = 0, prompt = 0, vouches = 0, extra = 0
+        /// The relay's newest word (39000) is private.
+        var saidPrivate = false
     }
 
     private func computeGroups() -> GroupIndex {
@@ -1059,9 +1061,12 @@ public final class Derive {
         if let a = access, m.closed <= at { g.closed = a; m.closed = at }
         let hidden: Bool? = e.hasTag("private") ? true : e.hasTag("public") ? false : nil
         // and private, whoever of them says it: a private group never becomes public
-        if let h = hidden {
+        // the relay's private is undone by the relay's word only, never by an act (9002) of a later date: it may
+        // still wait here, or have been refused
+        if let h = hidden, h || e.kind == 39000 || !m.saidPrivate {
             if m.isPrivate / 2 == e.createdAt, m.isPrivate > 0 { g.isPrivate = g.isPrivate || h } else if m.isPrivate <= at { g.isPrivate = h }
             m.isPrivate = max(m.isPrivate, at)
+            if e.kind == 39000 { m.saidPrivate = g.isPrivate }
         }
         if let p = e.tag("prompt"), m.prompt <= at { g.prompt = p; m.prompt = at }
         if (access != nil || e.tag("vouches") != nil) && m.vouches <= at {

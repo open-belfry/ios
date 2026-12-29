@@ -785,6 +785,25 @@ final class GroupReadTests: XCTestCase {
         }
     }
 
+    /// A change of settings of mine, written while the group read open, waits or was refused; the relay's word
+    /// is from before it.
+    func testAWaitingChangeOfMineDecidesNothing() async throws {
+        let e = try sam(guest: false)
+        defer { e.stop() }
+        _ = e.enqueue(Draft(.groups, kind: 9002, tags: [["h", g], ["name", "Our garden"], ["public"], ["open"]]))
+        XCTAssertEqual(shown(e)?.name, "Our garden", "the control: it is shown while it waits")
+        XCTAssertGreaterThan(try XCTUnwrap(e.outboxItems().first).createdAt, 2000)
+        _ = e.add([try meta(g, 2000, isPrivate: true)])
+        XCTAssertEqual(shown(e)?.isPrivate, true)
+        XCTAssertEqual(e.writeMode(EventTemplate(kind: 9, content: "x", tags: [["h", g]], createdAt: 0)), .hold)
+        // the relay's own later word does count, and an act before the relay said anything too
+        func act(_ at: Int, _ how: String) -> NostrEvent { NostrEvent(id: String(repeating: "c", count: 60) + String(at), pubkey: e.me, createdAt: at, kind: 9002, tags: [["h", g], [how]], content: "") }
+        func isPrivate(_ l: [NostrEvent]) -> Bool? { Derive(events: l, context: WorldContext(me: e.me)).group(g)?.isPrivate }
+        XCTAssertEqual(isPrivate([try meta(g, 2000, isPrivate: true), act(3000, "public"), try meta(g, 3000, isPrivate: false)]), false)
+        XCTAssertEqual(isPrivate([act(2000, "private"), act(3000, "public")]), false)
+        XCTAssertEqual(isPrivate([try meta(g, 2000, isPrivate: false), act(3000, "private")]), true)
+    }
+
     /// Another key's copy counts for nothing beside the relay's, of the same second or a later one.
     func testAnotherKeysCopyIsNotShown() throws {
         for at in [2000, 3000] {
