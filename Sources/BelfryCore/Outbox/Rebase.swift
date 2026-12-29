@@ -50,15 +50,20 @@ public enum Rebase {
     /// A newer change (NEWERBASE → NEWER) went out: what is left of an OLDER one that still waits or was refused,
     /// as its new content; nil: nothing. A field the newer one is about is taken out of it. Of a list, what the
     /// newer one still holds stays added and what it does not hold stays taken away; of `outside_people`, the others.
+    /// `name` and `display_name` are one field here.
     static func left(olderBase: [String: Any], older: [String: Any], newerBase: [String: Any], newer: [String: Any], fills: [String] = []) -> [String: Any]? {
         var out = older
-        for k in changed(base: newerBase, new: newer, fills: fills) {
+        var theirs = changed(base: newerBase, new: newer, fills: fills)
+        // a person's name, written in two places: one field
+        let names: Set<String> = ["name", "display_name"]
+        if !theirs.isDisjoint(with: names) { theirs.formUnion(names) }
+        for k in theirs {
             let b = olderBase[k]
             if k == "outside_people", let people = older[k] as? [String: Any] {
                 let was = b as? [String: Any] ?? [:]
-                let theirs = changed(base: newerBase[k] as? [String: Any] ?? [:], new: newer[k] as? [String: Any] ?? [:])
+                let decided = changed(base: newerBase[k] as? [String: Any] ?? [:], new: newer[k] as? [String: Any] ?? [:])
                 var kept = people
-                for p in theirs { kept[p] = was[p] }
+                for p in decided { kept[p] = was[p] }
                 out[k] = kept
             } else if let ol = older[k] as? [String], b == nil || b is [String], let nl = newer[k] as? [String] {
                 let was = b as? [String] ?? [], seen = newerBase[k] as? [String] ?? []

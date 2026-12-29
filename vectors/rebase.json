@@ -1,5 +1,5 @@
 {
- "about": "What is replaced whole is written on the newest copy (iOS SPEC 19.121). merge: what changed from base to new, done on current. base null: queued by an earlier version. current null: there is none. fills: fields the app only filled in. chain: changes that waited, one after the other. date: created_at of the write; null: it waits. Objects are compared as JSON values, lists in order. refused: this change was refused at its turn; every later one that goes out takes its fields out of it; what is left is tried again at the end. left: what is left of an older change once a newer one went out; null: nothing, it is dropped. again: what becomes of a write once the relay was asked what it has (base -> mine, put on the copy `on`, signed as `sent`). ok: the relay took it on this try; false: \"duplicate:\" or \"replaced:\", or no answer yet. later: a later try than the one that sent it. given: the relay gave this very event back in an answer to a question, now or before. own: only this person writes and reads it. answer null: none. next: out; first: written as the first time; on: `write` goes on the answer by itself; not sent: it waits for the person, and Try again writes `write`. tags: the tags of a write put on a copy: those whose name it does not set are kept.",
+ "about": "What is replaced whole is written on the newest copy (iOS SPEC 19.121). merge: what changed from base to new, done on current. base null: queued by an earlier version. current null: there is none. fills: fields the app only filled in. chain: changes that waited, one after the other. date: created_at of the write; null: it waits. Objects are compared as JSON values, lists in order. refused: this change was refused at its turn; every later one that goes out takes its fields out of it; what is left is tried again at the end. left: what is left of an older change once a newer one went out; null: nothing, it is dropped. again: what becomes of a write once the relay was asked what it has (base -> mine, put on the copy `on`, signed as `sent`). ok: the relay took it on this try; false: \"duplicate:\" or \"replaced:\", or no answer yet. later: a later try than the one that sent it. given: the relay gave this very event back in an answer to a question, now or before. own: only this person writes and reads it. answer null: none. next: out; first: written as the first time; on: `write` goes on the answer by itself; not sent: it waits for the person, and Try again writes `write`. tags: the tags of a write put on a copy: those whose name it does not set are kept. For left and again, name and display_name are one field.",
  "merge": [
   {
    "event": "0",
@@ -2501,6 +2501,88 @@
      "x",
      "b"
     ]
+   }
+  },
+  {
+   "name": "only name changed by the other app: both name fields leave mine",
+   "base": {
+    "name": "Sam",
+    "display_name": "Sam",
+    "about": "Bees"
+   },
+   "mine": {
+    "name": "Samira",
+    "display_name": "Samira",
+    "about": "Honey"
+   },
+   "on": {
+    "name": "Sam",
+    "display_name": "Sam",
+    "about": "Bees"
+   },
+   "sent": {
+    "id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "at": 100
+   },
+   "answer": {
+    "id": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+    "at": 120,
+    "content": {
+     "name": "Sami",
+     "display_name": "Sam",
+     "about": "Bees"
+    }
+   },
+   "ok": true,
+   "later": false,
+   "given": false,
+   "own": false,
+   "next": "on",
+   "write": {
+    "name": "Sami",
+    "display_name": "Sam",
+    "about": "Honey"
+   }
+  },
+  {
+   "name": "only display_name changed by the other app: both name fields leave mine",
+   "base": {
+    "name": "Sam",
+    "display_name": "Sam",
+    "about": "Bees"
+   },
+   "mine": {
+    "name": "Samira",
+    "display_name": "Samira",
+    "about": "Honey"
+   },
+   "on": {
+    "name": "Sam",
+    "display_name": "Sam",
+    "about": "Bees"
+   },
+   "sent": {
+    "id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "at": 100
+   },
+   "answer": {
+    "id": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+    "at": 120,
+    "content": {
+     "name": "Sam",
+     "display_name": "Sami",
+     "about": "Bees"
+    }
+   },
+   "ok": true,
+   "later": false,
+   "given": false,
+   "own": false,
+   "next": "on",
+   "write": {
+    "name": "Sam",
+    "display_name": "Sami",
+    "about": "Honey"
    }
   }
  ],

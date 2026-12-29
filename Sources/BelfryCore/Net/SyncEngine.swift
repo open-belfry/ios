@@ -1091,7 +1091,7 @@ public final class SyncEngine: @unchecked Sendable {
         }
         throw BelfryError.relay(SyncEngine.mineUnread)
     }
-    static let changedElsewhere = "error: It was changed on another device meanwhile"
+    static let changedElsewhere = "error: This was changed elsewhere meanwhile. Try again puts your change on it."
     /// The event was on the socket and no answer came: nobody knows whether the relay has it.
     static func mayHaveArrived(_ m: String) -> Bool { ["timeout: the relay did not answer", "timeout: replaced", "connection closed"].contains(m) }
     /// ITEM as it stands now; one that was taken back meanwhile goes no further.

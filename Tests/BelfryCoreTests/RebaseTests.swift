@@ -263,7 +263,7 @@ final class RebaseTests: XCTestCase {
                 let i = try XCTUnwrap(e.outboxItems().first)
                 XCTAssertEqual(i.error, SyncEngine.changedElsewhere)
                 XCTAssertTrue(wire.got.isEmpty, "sent by itself")
-                XCTAssertEqual(Refusal.shown(SyncEngine.changedElsewhere), "It was changed on another device meanwhile")
+                XCTAssertEqual(Refusal.shown(SyncEngine.changedElsewhere), "This was changed elsewhere meanwhile. Try again puts your change on it.")
                 e.retry(i.localId)
                 let went = try await pushing(e, 10) { e.outboxItems().isEmpty }
                 XCTAssertTrue(went)
@@ -455,7 +455,7 @@ final class RebaseTests: XCTestCase {
             XCTAssertEqual(got.map { $0 as NSDictionary }, (c["expected"] as? [String: Any]).map { $0 as NSDictionary }, c.str("name") ?? "")
         }
         let again = v.list("again"), tags = v.list("tags")
-        XCTAssertEqual([again.count, tags.count], [19, 3])
+        XCTAssertEqual([again.count, tags.count], [21, 3])
         for c in again {
             let name = c.str("name") ?? "", a = c["answer"] as? [String: Any]
             func yes(_ k: String) -> Bool { c[k] as? Bool == true }
