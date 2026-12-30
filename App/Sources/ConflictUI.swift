@@ -5,8 +5,7 @@ import SwiftUI
 struct ConflictMark: View {
     @EnvironmentObject var model: AppModel
     let item: OutboxItem
-    @State private var open = false
-    @State private var both = ""
+    @State private var open = false, both = ""
 
     var body: some View {
         Button { Task { await ask() } } label: { SendMarkGlyph(mark: .failed).frame(minWidth: 22, minHeight: 22).contentShape(Rectangle()) }
