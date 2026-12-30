@@ -39,6 +39,7 @@ struct ChannelView: View {
     @State private var notify = false
     @State private var search = false
     @State private var settingsIssue = false
+    @State private var clash: OutboxItem?
     /// Settings changes of this channel refused for good (SPEC 19.37).
     private var failedSettings: [OutboxItem] { model.failedSettings(id) }
     @State private var didLaunch = false
@@ -381,10 +382,11 @@ struct ChannelView: View {
                     if let page = ChannelView.publicAddress(model, g), let u = URL(string: "https://" + page) { UIApplication.shared.open(u) }
                 }
                 // a settings change refused for good (SPEC 19.37): tap for what failed
-                if let c = failedSettings.first(where: { $0.error == SyncEngine.changed }) {
-                    ConflictMark(item: c)
-                } else if !failedSettings.isEmpty {
-                    Button { settingsIssue = true } label: {
+                if !failedSettings.isEmpty {
+                    Button {
+                        clash = failedSettings.first { $0.error == SyncEngine.changed }
+                        settingsIssue = clash == nil
+                    } label: {
                         Image(systemName: "exclamationmark.circle.fill").foregroundStyle(.red).font(.body)
                     }
                     .accessibilityLabel("A change wasn't saved")
@@ -407,6 +409,7 @@ struct ChannelView: View {
         } message: {
             Text(failedSettings.map(SettingsQueue.message).first ?? "")
         }
+        .sheet(item: $clash) { ConflictSheet(item: $0) }
         .navigationDestination(item: $thread) { r in
             ThreadView(group: r.group, rootId: r.root, focusReply: r.reply, focusId: r.focus).overRoot()
                 // a link tapped in the thread (a message box, a channel) closes the thread first, then
@@ -594,6 +597,7 @@ struct ChannelView: View {
         case "grouptags", "grouptagstyping": DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { place = .settings }
         case "chsettings", "chsettingsend", "chvisibility", "chpublic", "channelpin": DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { place = .settings }
         case "closedrequests": DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { place = .members }
+        case "conflictone": DispatchQueue.main.asyncAfter(deadline: .now() + 2) { clash = failedSettings.first }
         case "settingsfailedalert": DispatchQueue.main.asyncAfter(deadline: .now() + 2) { settingsIssue = true }
         case "pinned": DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { place = .pinned }
         case "notify": DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { notify = true }

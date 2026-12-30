@@ -649,7 +649,7 @@ struct RootView: View {
         case "accounts", "about", "diagnostics":
             selection = .channel(generalId)
             DispatchQueue.main.asyncAfter(deadline: .now() + 2) { openAccounts(); if (model.launch.screen == "about" || model.launch.screen == "diagnostics") && phone { push(PlaceRoute.about) } }
-        case "editprofile", "me":
+        case "editprofile", "me", "conflictseveral", "conflictpicture":
             selection = .channel(generalId)
             DispatchQueue.main.asyncAfter(deadline: .now() + 2) { account = true }
         case "members", "todos", "todo", "todoassign", "photos", "log", "chsettings", "pinned", "membersinvitech": selection = .channel(generalId)
@@ -663,7 +663,7 @@ struct RootView: View {
         case "publicline", "publiclines", "publicsheet", "publicchannel", "publiclong": selection = .channel("repair-cafe-91bc")
         case "ogpreview", "ogcomposer", "longfeed", "longfeedseen", "longfeedhome": selection = .channel("tools-2b8e")
         case "closedask", "closedpending", "closedrequests": selection = .channel("board-5d1e")
-        case "settingsfailed", "settingsfailedalert": selection = .channel("garden-3f2a")
+        case "settingsfailed", "settingsfailedalert", "conflictone": selection = .channel("garden-3f2a")
         // Navigation v2 (2026-11-22)
         case "messagestab": model.tab = .messages
         case "addchannel", "addchanneltyping":

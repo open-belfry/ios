@@ -429,6 +429,13 @@ public final class SyncEngine: @unchecked Sendable {
         item.base = base
         item.baseAuthors = authors
         item.baseFills = fills
+        // made on top of one of mine that was refused (it still shows here): the two are one change, from what was there before
+        if let base, let was = outboxItems().first(where: { $0.status == .failed && $0.base != nil && $0.target == d.target && $0.kind == d.kind
+            && $0.tags == item.tags && Rebase.same(Rebase.object($0.content), Rebase.object(base)) }) {
+            item.base = was.base
+            if item.attachments.isEmpty { item.attachments = was.attachments }
+            cancel(was.localId)
+        }
         put(item, fresh: true)
         flushSoon()
         return item.localId
@@ -524,10 +531,11 @@ public final class SyncEngine: @unchecked Sendable {
         if guestMode.refuse() { return "" }
         var item = OutboxItem(target: d.target, kind: d.kind, content: d.content, tags: d.tags + [SyncEngine.clientTag],
                               createdAt: nextCreatedAt(), encryptToMe: true)
-        // one of the same still waiting is replaced; what it was changed from stays the base
+        // one of the same still waiting is replaced; what it was changed from stays the base. One on its way is let go:
+        // this one starts from what that one wrote
         if let base, let name = d.tags.first(where: { $0.first == "d" }) {
             item.base = base
-            for w in outboxItems().filter({ $0.kind == d.kind && $0.tags.contains(name) && $0.signed == nil }).reversed() {
+            for w in outboxItems().filter({ $0.kind == d.kind && $0.tags.contains(name) && $0.signed == nil && $0.localId != lock.withLock { trying } }).reversed() {
                 if let b = w.base { item.base = b }
                 cancel(w.localId)
             }
@@ -601,6 +609,9 @@ public final class SyncEngine: @unchecked Sendable {
 
     /// Bumped by every change of the outbox (my own actions): the app's snapshot follows it at once.
     public private(set) var outboxVersion = 0
+
+    /// The one whose try is running.
+    private var trying: String?
 
     func put(_ item: OutboxItem, fresh: Bool = false) {
         lock.lock()
@@ -788,6 +799,8 @@ public final class SyncEngine: @unchecked Sendable {
             let label = SendTrace.label(item)
             let outcome: SendOutcome
             let local = self.localOnly
+            self.lock.withLock { self.trying = item.localId }
+            defer { self.lock.withLock { self.trying = nil } }
             do { outcome = .ok(try await self.send(item) { if !local { self.trace.step(id, label: label, $0) } }) }
             catch let e as BelfryError { outcome = .error(Outbox.refusal(e.relayMessage, of: item, now: self.outboxNow())) }
             catch { outcome = .error(NetWords.reason(error)) }

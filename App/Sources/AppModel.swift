@@ -1272,6 +1272,7 @@ final class AppModel: ObservableObject {
                 }
                 self.updateAddress()
                 if !reader { self.sealed = Demo.sealed(me: e.me, dms: d, screen: self.launch.screen) }
+                Demo.conflict(e, self.launch.screen ?? "")
                 // SPEC 19.37: a settings change the relay refused (the mark by the channel's name)
                 if self.launch.screen?.hasPrefix("settingsfailed") == true {
                     e.demoPut(OutboxItem(target: .groups, kind: 9002, content: "",

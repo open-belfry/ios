@@ -214,6 +214,12 @@ shot 161b-composer-attach-dark composerattach dark
 shot 162a-waiting-sheet waitingsheet light
 shot 162b-waiting-sheet-dark waitingsheet dark
 shot 151-settings-failed settingsfailed light
+shot 153-conflict-one conflictone light
+shot 153b-conflict-one-dark conflictone dark
+shot 154-conflict-several conflictseveral light
+shot 154b-conflict-several-dark conflictseveral dark
+shot 155-conflict-picture conflictpicture light
+shot 155b-conflict-picture-dark conflictpicture dark
 shot 152-settings-failed-alert settingsfailedalert light
 shot 152b-settings-failed-alert-dark settingsfailedalert dark
 shot 138-pinned pinned light

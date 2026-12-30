@@ -67,6 +67,20 @@ enum DemoPictures {
 enum Demo {
     static func secret(_ name: String) -> Data { Crypto.sha256("belfry-ios-demo:" + name) }
     static let meSecret = secret("you")
+    /// SPEC 19.121: a change of Sam's that somebody else's newer copy stands against (screens conflictone, -several, -picture).
+    static func conflict(_ e: SyncEngine, _ screen: String) {
+        guard screen.hasPrefix("conflict") else { return }
+        let was = #"{"name":"Sam Rivera","about":"","picture":""}"#, one = screen == "conflictone", tags: [Tag] = one ? [["d", Derive.webD + "garden-3f2a"], ["h", "garden-3f2a"]] : []
+        let (base, theirs, mine) = one ? (#"{"accepts":["message","thread","event","proposal"],"posts":""}"#, #"{"accepts":["thread"],"posts":"thread"}"#, #"{"accepts":["event"],"posts":"event"}"#)
+            : screen == "conflictseveral" ? (was, #"{"name":"Samuel Rivera","about":"I look after the tool library.","picture":""}"#, #"{"name":"Sam R.","about":"I look after the tool library and the repair café.","picture":""}"#)
+            : (was, was.replacingOccurrences(of: #""picture":"""#, with: #""picture":"\#(DemoPictures.url("p1"))""#), was.replacingOccurrences(of: #""picture":"""#, with: #""picture":"\#(DemoPictures.url("p3"))""#))
+        let by = one ? signer("ben") : signer("you")
+        if let x = try? by.signNow(EventTemplate(kind: one ? 30078 : 0, content: theirs, tags: tags, createdAt: Int.now - 600)) { e.add([x], verify: false) }
+        var i = OutboxItem(target: one ? .groups : .main, kind: one ? 30078 : 0, content: mine, tags: tags, createdAt: Int.now - 30, status: .failed, tries: 1, error: SyncEngine.changed)
+        i.base = base
+        i.baseAuthors = one ? [by.pubkey] : nil
+        e.demoPut(i)
+    }
     /// Guest mode's demo: someone who opened a guest link of #general and reads (SPEC 19.26).
     static let readerSecret = secret("reader")
     /// SPEC 19.30 in the demo: a group whose card is in #general and that the relay no longer has,

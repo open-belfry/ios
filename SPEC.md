@@ -3519,7 +3519,7 @@ Kind 0, 30078 `belfry:profile`, `belfry:pins`, `belfry:settings`, `belfry:channe
 - After the write the copy is read once more: a relay may say yes and keep a newer one, and `duplicate:` or `replaced:` is never taken for sent. A newer one without my change: asked as above, or tried again when nothing clashes.
 - Queued by an earlier version, without a FROM: what stands in it counts as changed, what is absent is no deletion.
 - Its date is the change's own, at least one second after the copy it replaces; more than 300 s ahead of now, which the relays refuse, it waits.
-- Several waiting changes go in the order they were made, each on the copy the one before left. A waiting change of pins or settings is replaced by the next one, which keeps the first one's FROM.
+- Several waiting changes go in the order they were made, each on the copy the one before left. A waiting change of pins or settings is replaced by the next one, which keeps the first one's FROM. One whose try is running is let go, and the next one starts from what it wrote. A change made on top of one that was refused is one change with it, from the refused one's FROM.
 - A form that is open fills in, as they arrive, the fields nobody touched.
 - `belfry:read` is merged already (19.27).
-- Code: `Rebase`, `SyncEngine.newestCopy`, `OutboxItem.base`. Screen: `ConflictMark`. Shared cases: vectors/save.json (the web's), vectors/rebase.json (dates). Tests: `RebaseTests`.
+- Code: `Rebase`, `SyncEngine.newestCopy`, `OutboxItem.base`. Screen: `ConflictSheet`. Shared cases: vectors/save.json (the web's), vectors/rebase.json (dates). Tests: `RebaseTests`.

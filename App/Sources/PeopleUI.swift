@@ -681,17 +681,34 @@ struct WaitingChanges: View {
         }
         if !items.isEmpty {
             Section {
-                ForEach(items) { i in
-                    HStack {
-                        Text(Rebase.name(i) ?? "")
-                        Spacer()
-                        Text(i.status == .failed ? "Not sent" : "Waiting").foregroundStyle(.secondary)
-                        if i.status == .failed, i.error == SyncEngine.changed { ConflictMark(item: i) }
-                        else if i.status == .failed { FailedSendLine(id: i.localId, tries: i.tries) { model.discard(i.localId) } }
-                        else { SendLineView(id: i.localId, tries: i.tries, discard: { model.discard(i.localId) }) }
-                    }
-                }
+                ForEach(items) { WaitingRow(i: $0) }
             }
+        }
+    }
+}
+
+private struct WaitingRow: View {
+    @EnvironmentObject var model: AppModel
+    let i: OutboxItem
+    @State private var clash = false
+
+    var body: some View {
+        HStack {
+            Text(Rebase.name(i) ?? "")
+            Spacer()
+            Text(i.status == .failed ? "Not sent" : "Waiting").foregroundStyle(.secondary)
+            if i.status == .failed, i.error == SyncEngine.changed {
+                Button { clash = true } label: { SendMarkGlyph(mark: .failed).frame(minWidth: 22, minHeight: 22).contentShape(Rectangle()) }
+                    .buttonStyle(.plain).accessibilityHint("Shows both, to keep one")
+            } else if i.status == .failed { FailedSendLine(id: i.localId, tries: i.tries) { model.discard(i.localId) } }
+            else { SendLineView(id: i.localId, tries: i.tries, discard: { model.discard(i.localId) }) }
+        }
+        // on the row, which stays while it is saved again
+        .sheet(isPresented: $clash) { ConflictSheet(item: i) }
+        .task {
+            guard model.launch.screen?.hasPrefix("conflict") == true else { return }
+            try? await Task.sleep(nanoseconds: 1_000_000_000)
+            clash = true
         }
     }
 }

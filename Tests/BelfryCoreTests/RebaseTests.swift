@@ -24,6 +24,10 @@ final class RebaseTests: XCTestCase {
         private var _refuses = ""
         var refuses: String { get { lock.withLock { _refuses } } set { lock.withLock { _refuses = newValue } } }
 
+        /// Seconds before a write is answered (it is there at once).
+        private var _slow = 0.0
+        var slow: Double { get { lock.withLock { _slow } } set { lock.withLock { _slow = newValue } } }
+
         /// Another device's, written right before this phone's next write.
         private var _between: NostrEvent?
         /// What the relay says then.
@@ -66,7 +70,7 @@ final class RebaseTests: XCTestCase {
                     out.append("[\"EOSE\",\"\(sub)\"]")
                 default: break
                 }
-                DispatchQueue.global().async { for o in out { r?.receiveForTest(o) } }
+                DispatchQueue.global().asyncAfter(deadline: .now() + (what == "EVENT" ? self.slow : 0)) { for o in out { r?.receiveForTest(o) } }
             }
             DispatchQueue.global().asyncAfter(deadline: .now() + 0.05) { r.receiveForTest(#"["AUTH","c1"]"#) }
             return r
@@ -279,6 +283,46 @@ final class RebaseTests: XCTestCase {
         XCTAssertTrue(asked)
         let said = await e.conflict(try XCTUnwrap(e.outboxItems().first)), c = try XCTUnwrap(said)
         XCTAssertEqual(c.theirs["c"] as? [String], ["garden", "bikes", "library"])
+    }
+
+    /// A second tap while the first one is on its way: both go, and nobody is asked about my own.
+    func testASecondPinWhileTheFirstIsOnItsWay() async throws {
+        let wire = Wire(), e = try fresh(wire), signer = try LocalSigner(secret: secret)
+        defer { e.stop() }
+        wire.held = [try mine(30078, try await signer.nip44Encrypt(peer: me, plaintext: Pins.serialize(["garden"])), [["d", Pins.d]])]
+        wire.slow = 1
+        func pin(_ was: [String], _ now: [String]) { _ = e.enqueueEncryptedToMe(Draft(.main, kind: 30078, content: Pins.serialize(now), tags: [["d", Pins.d]]), over: Pins.serialize(was)) }
+        e.setOnline(true)
+        pin(["garden"], ["garden", "bikes"])
+        for _ in 0..<500 where wire.got.isEmpty { try await Task.sleep(nanoseconds: 10_000_000) }
+        XCTAssertEqual(wire.got.count, 1, "the relay has it, its answer is on the way")
+        pin(["garden", "bikes"], ["garden", "bikes", "library"])
+        XCTAssertEqual(e.outboxItems().count, 2, "the one on its way is let go")
+        let went = try await pushing(e, 15) { e.outboxItems().isEmpty }
+        XCTAssertTrue(went, "\(e.outboxItems().map(\.error))")
+        XCTAssertEqual(wire.got.count, 2)
+        let plain = try await signer.nip44Decrypt(peer: me, payload: try XCTUnwrap(wire.got.last).content)
+        XCTAssertEqual(Pins.parse(plain), ["garden", "bikes", "library"])
+    }
+
+    /// Refused, then changed again in the same field: one change, from what was there before; nobody is asked.
+    func testAChangeOnTopOfARefusedOne() async throws {
+        let wire = Wire(), e = try fresh(wire)
+        defer { e.stop() }
+        wire.held = [try mine(0, #"{"name":"Sam","about":"Bees"}"#)]
+        wire.refuses = "Samwise"
+        e.setOnline(true)
+        func save(_ was: String, _ now: String) { _ = e.enqueue(Draft(.main, kind: 0, content: now, tags: []), over: was) }
+        save(#"{"name":"Sam","about":"Bees"}"#, #"{"name":"Samwise","about":"Honey"}"#)
+        let no = try await pushing(e, 10) { e.outboxItems().first?.status == .failed }
+        XCTAssertTrue(no)
+        save(#"{"name":"Samwise","about":"Honey"}"#, #"{"name":"Samira","about":"Honey"}"#)
+        XCTAssertEqual(e.outboxItems().count, 1)
+        let went = try await pushing(e, 10) { e.outboxItems().isEmpty }
+        XCTAssertTrue(went, "\(e.outboxItems().map(\.error))")
+        let o = Rebase.object(wire.got.last?.content ?? "")
+        XCTAssertEqual(o["name"] as? String, "Samira")
+        XCTAssertEqual(o["about"] as? String, "Honey")
     }
 
     /// Two changes wait: the second does not undo the first, and nobody is asked about my own.
