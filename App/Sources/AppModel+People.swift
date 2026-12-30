@@ -270,7 +270,8 @@ extension AppModel {
             // the new picture is on this phone already: every face shows it at once, no download
             if let url, let img = UIImage(data: picture) { ImageCache.shared.put(url, img) }
         }
-        engine.enqueue(Actions.saveProfile(current: derive.myProfileJSON, name: name, about: about, nip05: derive.profiles()[me]?.nip05, picture: url), attachments: attachments, over: profileShown)
+        let made = Actions.saveProfile(current: derive.myProfileJSON, name: name, about: about, nip05: derive.profiles()[me]?.nip05, picture: url)
+        queue(made, shown: profileShown, held: derive.myProfileJSON.isEmpty ? nil : JSON.encode(derive.myProfileJSON), attachments)
         return nil
     }
 
@@ -278,17 +279,21 @@ extension AppModel {
     func setUsername(_ username: String) async -> String? {
         let u = username.jsTrim().lowercased()
         if u.isEmpty { return "A username is 1 to 30 lowercase letters, digits, dots, dashes or underscores." }
-        if engine?.localOnly == true {
-            engine?.enqueue(Actions.saveProfile(current: derive.myProfileJSON, name: realName(me), about: derive.aboutOf(me), nip05: u + "@" + config.domain), over: profileShown)
-            return nil
-        }
         do {
-            let n = try await api.setUsername(u)
-            engine?.enqueue(Actions.saveProfile(current: derive.myProfileJSON, name: realName(me), about: derive.aboutOf(me), nip05: n), over: profileShown)
+            let was = derive.myProfileJSON
+            let n = engine?.localOnly == true ? u + "@" + config.domain : try await api.setUsername(u)
+            engine?.enqueue(Draft(.main, kind: 0, content: JSON.encode(was.merging(["nip05": n]) { $1 })), over: JSON.encode(was))
             return nil
         } catch let e as ApiError { return e.message } catch { return BelfryAPI.generic }
     }
 
+    /// Only what D changes against what the form SHOWED, on the copy HELD here: a form trims and rounds, which is
+    /// nobody's change.
+    private func queue(_ d: Draft, shown: String, held: String?, _ files: [Attachment] = []) {
+        var d = d
+        d.content = Rebase.content(base: shown, new: d.content, current: held, anyway: true) ?? d.content
+        engine?.enqueue(d, attachments: files, over: held ?? "{}")
+    }
     /// What the form shows of my profile, written the way a save writes it: what differs from it was changed.
     private var profileShown: String {
         derive.myProfileJSON.isEmpty ? "{}" : Actions.saveProfile(current: derive.myProfileJSON, name: realName(me), about: derive.aboutOf(me)).content
@@ -299,7 +304,7 @@ extension AppModel {
     }
 
     func saveExtras(tags: [String], share: Share, place: Place?) {
-        engine?.enqueue(Actions.saveExtras(tags: tags, share: share, place: place, current: derive.myExtrasContent), over: extrasShown)
+        queue(Actions.saveExtras(tags: tags, share: share, place: place, current: derive.myExtrasContent), shown: extrasShown, held: derive.myExtrasContent)
     }
 
     func searchPlaces(_ q: String) async -> [Place] {

@@ -153,6 +153,8 @@ public struct OutboxItem: Codable, Hashable, Sendable, Identifiable {
     public var baseAuthors: [String]?
     /// Fields the app only filled in (`Rebase.content`).
     public var baseFills: [String]?
+    /// Somebody changed the same meanwhile, and the person said: keep mine.
+    public var anyway: Bool?
 
     /// A receipt an earlier version wrapped the old way: nothing says whether it was for a guest's sake,
     /// so it can't be judged before it leaves and is dropped (SPEC 19.116). Never a sealed one (`lb`).

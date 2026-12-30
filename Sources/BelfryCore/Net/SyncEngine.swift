@@ -685,10 +685,12 @@ public final class SyncEngine: @unchecked Sendable {
         changed()
     }
 
-    public func retry(_ localId: String) {
+    /// ANYWAY: over what somebody changed meanwhile.
+    public func retry(_ localId: String, anyway: Bool = false) {
         lock.lock()
         guard var item = outbox[localId] else { lock.unlock(); return }
         lock.unlock()
+        if anyway { item.anyway = true }
         item.status = .queued
         item.error = nil
         put(item, fresh: true)
@@ -943,7 +945,7 @@ public final class SyncEngine: @unchecked Sendable {
         if mode == .hold { throw BelfryError.relay(SyncEngine.encHold) }
         // something of mine that is replaced whole: what is there now, before anything is uploaded
         let whole = !localOnly && (item.base != nil || Rebase.needsBase(item))
-        var newest: (content: String, at: Int)?
+        var newest: Copy?
         if whole {
             step(SendState.relayWait)
             newest = try await newestCopy(item, encrypted: mode == .enc)
@@ -990,89 +992,77 @@ public final class SyncEngine: @unchecked Sendable {
             tags.append(imeta)
             content = content.isEmpty ? url : content + "\n" + url
         }
-        // what the person made of it, before it is put on what is there
         let made = content
-        for round in 1...3 {
-            content = made
-            var at = item.createdAt
-            if whole {
-                content = Rebase.content(base: item.base, new: content, current: newest?.content, fills: item.baseFills ?? [])
-                guard let date = Rebase.date(change: at, current: newest?.at, now: .now) else { throw BelfryError.relay(SyncEngine.datedAhead) }
-                at = date
-            }
-            if item.encryptToMe == true {
-                step(SendState.prepare)
-                content = try await signer.nip44Encrypt(peer: me, plaintext: content)
-            }
-            step(SendState.sign)
-            let template = EventTemplate(kind: item.kind, content: content, tags: tags, createdAt: at)
-            // format 3 in a private group: the key's envelopes first, then the write as an 8572; what this
-            // device keeps and shows is the write itself (the rumor), as the group's members will open it
-            if mode == .enc {
-                guard let wrap = groupWrap, let w = try await wrap(template) else { throw BelfryError.relay(SyncEngine.encHold) }
-                for b in w.before { try await publish(.groups, try await signer.sign(b), step: step) }
-                if !w.before.isEmpty, let K = w.event.tags.first(where: { $0.count > 1 && $0[0] == "d" })?[1] { groupBeforeOut?(K) }
-                try await publish(.groups, try await signer.sign(w.event), step: step)
-                var shown = NostrEvent(pubkey: me, createdAt: template.createdAt, kind: template.kind, tags: template.tags, content: template.content)
-                shown.id = shown.computedId
-                // into the log when the item leaves the outbox (`settle`), never beside it
-                return shown
-            }
-            let ev = try await signer.sign(template)
-            if localOnly {
-                synthesizeRelayEvents(ev)
-                return ev
-            }
-            // decided before the uploads and the signature, which can take minutes: a group that became
-            // private meanwhile never gets it in clear; the next try encrypts it, files included
-            if item.target == .groups, writeMode(template) != .plain { throw BelfryError.relay(SyncEngine.encHold) }
-            do {
-                try await publish(item.target, ev, step: step, group: item.target == .groups ? template : nil)
-            } catch let e as BelfryError where whole && Outbox.classify(e.relayMessage) == .duplicate {
-                // "I have a newer one": another device wrote between the question and this write. Never taken for
-                // sent: read again and put on that one
-                guard round < 3 else { throw BelfryError.relay(SyncEngine.mineUnread) }
-                newest = try await newestCopy(item, encrypted: false)
-                continue
-            }
-            if whole { replaced(by: item) }
+        var at = item.createdAt
+        if whole {
+            content = try onNewest(item, made, newest?.content)
+            guard let date = Rebase.date(change: at, current: newest?.at, now: .now) else { throw BelfryError.relay(SyncEngine.datedAhead) }
+            at = date
+        }
+        if item.encryptToMe == true {
+            step(SendState.prepare)
+            content = try await signer.nip44Encrypt(peer: me, plaintext: content)
+        }
+        step(SendState.sign)
+        let template = EventTemplate(kind: item.kind, content: content, tags: tags, createdAt: at)
+        // format 3 in a private group: the key's envelopes first, then the write as an 8572; what this
+        // device keeps and shows is the write itself (the rumor), as the group's members will open it
+        if mode == .enc {
+            guard let wrap = groupWrap, let w = try await wrap(template) else { throw BelfryError.relay(SyncEngine.encHold) }
+            for b in w.before { try await publish(.groups, try await signer.sign(b), step: step) }
+            if !w.before.isEmpty, let K = w.event.tags.first(where: { $0.count > 1 && $0[0] == "d" })?[1] { groupBeforeOut?(K) }
+            try await publish(.groups, try await signer.sign(w.event), step: step)
+            var shown = NostrEvent(pubkey: me, createdAt: template.createdAt, kind: template.kind, tags: template.tags, content: template.content)
+            shown.id = shown.computedId
+            // into the log when the item leaves the outbox (`settle`), never beside it
+            return shown
+        }
+        let ev = try await signer.sign(template)
+        if localOnly {
+            synthesizeRelayEvents(ev)
             return ev
         }
-        throw BelfryError.relay(SyncEngine.mineUnread)
-    }
-
-    /// ITEM went out: its fields leave every older change of the same event that waits or was refused, so that
-    /// Try again brings back only what nothing newer has replaced. One with nothing left is dropped, silently.
-    private func replaced(by item: OutboxItem) {
-        func name(_ i: OutboxItem) -> String? { i.tags.first { $0.count > 1 && $0[0] == "d" }?[1] }
-        let newerBase = Rebase.object(item.base ?? "{}"), newer = Rebase.object(item.content)
-        for old in outboxItems() where old.localId != item.localId && old.createdAt < item.createdAt && old.target == item.target && old.kind == item.kind
-            && name(old) == name(item) && old.signed == nil && old.wrapTo == nil && old.http == nil {
-            let base = Rebase.object(old.base ?? "{}"), was = Rebase.object(old.content)
-            guard let left = Rebase.left(olderBase: base, older: was, newerBase: newerBase, newer: newer, fills: item.baseFills ?? []) else {
-                drop(old.localId)
-                continue
-            }
-            if Rebase.same(left, was) { continue }
-            var o = old
-            o.content = JSON.encode(left)
-            // the picture is another one by now: not uploaded for nothing
-            if o.kind == 0, !Rebase.same(left["picture"], was["picture"]) { o.attachments = [] }
-            _ = putIfPresent(o)
+        // decided before the uploads and the signature, which can take minutes: a group that became
+        // private meanwhile never gets it in clear; the next try encrypts it, files included
+        if item.target == .groups, writeMode(template) != .plain { throw BelfryError.relay(SyncEngine.encHold) }
+        var taken = true
+        do {
+            try await publish(item.target, ev, step: step, group: item.target == .groups ? template : nil)
+        } catch let e as BelfryError where whole && Outbox.classify(e.relayMessage) == .duplicate { taken = false }
+        // read once more: a relay may say yes and keep a newer one. Mine is not in that one: asked, or tried again
+        if whole {
+            let there = try await newestCopy(item, encrypted: false)
+            if let there, there.at >= ev.createdAt, there.id != ev.id {
+                guard Rebase.same(Rebase.object(try onNewest(item, made, there.content)), Rebase.object(there.content)) else { throw BelfryError.relay(SyncEngine.mineUnread) }
+            } else if !taken, there?.id != ev.id { throw BelfryError.relay(SyncEngine.mineUnread) }
         }
+        return ev
     }
 
+    /// ITEM's change (MADE) put on what is THERE; throws when somebody changed the same meanwhile. My settings: only
+    /// I write them, my last word stands.
+    private func onNewest(_ item: OutboxItem, _ made: String, _ there: String?) throws -> String {
+        let anyway = item.anyway == true || item.tags.contains { $0.starts(with: ["d", MySettings.d]) }
+        guard let c = Rebase.content(base: item.base, new: made, current: there, fills: item.baseFills ?? [], anyway: anyway) else { throw BelfryError.relay(SyncEngine.changed) }
+        return c
+    }
+
+    /// What stands against ITEM, which was not saved: whose copy, its date, the fields changed on both sides, both contents. Nil: nothing any more.
+    public func conflict(_ item: OutboxItem) async -> (by: String, at: Int, keys: [String], theirs: [String: Any], mine: [String: Any])? {
+        guard let there = try? await newest(item, []) else { return nil }
+        let keys = Rebase.clashes(base: item.base, new: item.content, current: there.content, fills: item.baseFills ?? [])
+        return keys.isEmpty ? nil : (there.by, there.at, keys, Rebase.object(there.content), Rebase.object(item.content))
+    }
+    public static let changed = "error: Somebody changed this meanwhile."
     static let datedAhead = "what is there now carries a later date than the relay takes yet"
     static let mineUnread = "timeout: the relay did not say what is there now"
     /// The newest copy of what ITEM replaces whole; nil: there is none. The relay is asked, signed in, up to
     /// its end: "none" is an answer; no answer: the write waits and is tried again.
     /// ENCRYPTED: in a private group the relay can't tell which event it is; the copy in the log counts.
-    private func newestCopy(_ item: OutboxItem, encrypted: Bool) async throws -> (content: String, at: Int)? {
-        let d = item.tags.first { $0.count > 1 && $0[0] == "d" }?[1]
-        let authors = Set(item.baseAuthors ?? []).union([me])
-        func fits(_ e: NostrEvent) -> Bool { e.kind == item.kind && authors.contains(e.pubkey) && (d == nil || e.tag("d") == d) }
+    private func newestCopy(_ item: OutboxItem, encrypted: Bool) async throws -> Copy? {
         var found = [NostrEvent]()
         if !encrypted {
+            let d = item.tags.first { $0.count > 1 && $0[0] == "d" }?[1], authors = Set(item.baseAuthors ?? []).union([me])
             let r = try await relay(item.target), number = r.connectionNumber
             try await r.untilSignedIn()
             var f: [String: Any] = ["kinds": [item.kind], "authors": authors.sorted()]
@@ -1081,13 +1071,19 @@ public final class SyncEngine: @unchecked Sendable {
             // refused, not unanswered: what holds for a refused write holds here (19.119, else "Not sent")
             if !got.eose, got.why.hasPrefix("restricted") || got.why.hasPrefix("blocked") { throw BelfryError.relay(got.why) }
             guard got.eose, r.authed || r.authSigner == nil, r.connectionNumber == number else { throw BelfryError.relay(SyncEngine.mineUnread) }
-            found = got.events.filter { fits($0) && $0.isValid }
+            found = got.events.filter(\.isValid)
             add(found)
         }
-        found += lock.withLock { Array(events.values) }.filter(fits)
-        guard let newest = found.max(by: { $0.createdAt != $1.createdAt ? $0.createdAt < $1.createdAt : $0.id > $1.id }) else { return nil }
-        guard item.encryptToMe == true else { return (newest.content, newest.createdAt) }
-        return (try await signer.nip44Decrypt(peer: me, payload: newest.content), newest.createdAt)
+        return try await newest(item, found)
+    }
+    private typealias Copy = (content: String, at: Int, id: String, by: String)
+    /// The newest copy among FOUND and those held here, opened.
+    private func newest(_ item: OutboxItem, _ found: [NostrEvent]) async throws -> Copy? {
+        let d = item.tags.first { $0.count > 1 && $0[0] == "d" }?[1], authors = Set(item.baseAuthors ?? []).union([me])
+        let all = (found + lock.withLock { Array(events.values) }).filter { $0.kind == item.kind && authors.contains($0.pubkey) && (d == nil || $0.tag("d") == d) }
+        guard let newest = all.max(by: { $0.createdAt != $1.createdAt ? $0.createdAt < $1.createdAt : $0.id > $1.id }) else { return nil }
+        guard item.encryptToMe == true else { return (newest.content, newest.createdAt, newest.id, newest.pubkey) }
+        return (try await signer.nip44Decrypt(peer: me, payload: newest.content), newest.createdAt, newest.id, newest.pubkey)
     }
 
     /// Local-only mode: what the relay would publish for 9007 / 9002 / 9000.

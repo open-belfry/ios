@@ -686,7 +686,8 @@ struct WaitingChanges: View {
                         Text(Rebase.name(i) ?? "")
                         Spacer()
                         Text(i.status == .failed ? "Not sent" : "Waiting").foregroundStyle(.secondary)
-                        if i.status == .failed { FailedSendLine(id: i.localId, tries: i.tries) { model.discard(i.localId) } }
+                        if i.status == .failed, i.error == SyncEngine.changed { ConflictMark(item: i) }
+                        else if i.status == .failed { FailedSendLine(id: i.localId, tries: i.tries) { model.discard(i.localId) } }
                         else { SendLineView(id: i.localId, tries: i.tries, discard: { model.discard(i.localId) }) }
                     }
                 }

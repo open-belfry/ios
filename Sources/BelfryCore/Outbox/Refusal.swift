@@ -38,7 +38,7 @@ public enum Refusal {
     }
 
     /// Errors this app writes in its own words behind "error: ".
-    static let ownSentences = ["error: It waited more than a day", "error: Too many devices"]
+    static let ownSentences = ["error: It waited more than a day", "error: Too many devices", SyncEngine.changed]
 
     /// What a person reads for a relay's error: our own text as it is, a refusal in fixed words.
     public static func shown(_ m: String, kind: Int? = nil) -> String { isOwn(m) ? m : words(m, kind: kind) }

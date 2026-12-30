@@ -26,11 +26,6 @@ public enum SettingsQueue {
             .sorted { $0.createdAt < $1.createdAt }
     }
 
-    /// The settings changes of CHANNEL still on their way (nothing special shows for them).
-    public static func queued(_ items: [OutboxItem], channel: String) -> [OutboxItem] {
-        items.filter { $0.status == .queued && part($0) != nil && group($0) == channel }
-    }
-
     /// One sentence on what failed: fixed text by part and by the kind of refusal (never the
     /// relay's or the server's own words).
     public static func message(_ item: OutboxItem) -> String {

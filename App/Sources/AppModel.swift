@@ -1300,9 +1300,10 @@ final class AppModel: ObservableObject {
 
     /// The admins' categories (SPEC 19.34): the same event, with `categories` and the flattened order.
     func setChannelLayout(_ cats: [ChannelCategory], extra: Set<String> = []) {
-        let d = derive
+        let d = derive, was = d.channelOrderObject()
         // the channel-order writer keeps every key it doesn't set ("pinned", one-shape.md)
-        engine?.enqueue(Actions.keepingOtherKeys(Actions.channelLayout(cats, previous: d.channelLayout(), known: Set(d.townChannels().map(\.id)).union(extra)), previous: d.channelOrderObject()))
+        engine?.enqueue(Actions.keepingOtherKeys(Actions.channelLayout(cats, previous: d.channelLayout(), known: Set(d.townChannels().map(\.id)).union(extra)), previous: was),
+                        over: JSON.encode(was), by: d.communityAdmins.sorted())
     }
 
     /// A post in a threads-only channel: a bold title line and the details, with a `subject` tag

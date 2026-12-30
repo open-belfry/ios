@@ -58,6 +58,7 @@ MAP = [
     (r"App/Sources/(CardUI|AppModel\+Cards)", "card-.*|feed|chsettings", ""),
     (r"App/Sources/LinkPreviewUI", "og.*|feed|thread", "testKeyboardComposer"),
     (r"App/Sources/(SignInView|EventGateUI|AppModel\+SignIn|NoLinkUI|WayInUI|AppModel\+WayIn)", "signin.*", ""),
+    (r"App/Sources/ConflictUI", "", ""),
     (r"App/Sources/(PeopleUI|ProfileParts|MembersDirectory|RequestsView|AppModel\+People)", "profileqr|profileqremail|myagent|agentrename|agentprompt|agentpromptedit|profile|guestprofile|guestagentprofile|editprofile|me|meplace|enconlydevice|mycard|myprofile|members.*|directory|requests|requestlist|rolepicker|eventrole|profiletodos.*", "testProfileQR"),
     (r"App/Sources/(JoinRequests|JoinRequestsUI)", "requests|request.*|vouchwho|closedrequests|members", "testRequestSwipe"),
     (r"App/Sources/(BelfrySettings|RolesSettings|ChannelEnd)", "settings.*|channelend.*|channelarchive|rolepicker|backdroprow", "testDeleteEmptyChannel"),

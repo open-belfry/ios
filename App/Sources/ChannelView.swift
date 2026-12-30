@@ -381,7 +381,9 @@ struct ChannelView: View {
                     if let page = ChannelView.publicAddress(model, g), let u = URL(string: "https://" + page) { UIApplication.shared.open(u) }
                 }
                 // a settings change refused for good (SPEC 19.37): tap for what failed
-                if !failedSettings.isEmpty {
+                if let c = failedSettings.first(where: { $0.error == SyncEngine.changed }) {
+                    ConflictMark(item: c)
+                } else if !failedSettings.isEmpty {
                     Button { settingsIssue = true } label: {
                         Image(systemName: "exclamationmark.circle.fill").foregroundStyle(.red).font(.body)
                     }
