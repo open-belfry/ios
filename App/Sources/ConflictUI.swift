@@ -36,10 +36,10 @@ struct ConflictSheet: View {
         ForEach(f.keys, id: \.self) { k in
             if several {
                 Text(label(k)).font(.footnote.weight(.semibold)).foregroundStyle(.secondary).padding(.horizontal, 4)
-                card { HStack(alignment: .top, spacing: 12) { side(f, whose(f), "", k, f.theirs[k]); Divider(); side(f, "Yours", "", k, f.mine[k]) } }
+                card { HStack(alignment: .top, spacing: 12) { side(f, whose(f), "", k, f.theirs); Divider(); side(f, "Yours", "", k, f.mine) } }
             } else {
-                card { side(f, f.who ?? "From another device", " · " + when, k, f.theirs[k]) }
-                card { side(f, "Yours", " · not saved", k, f.mine[k]) }
+                card { side(f, f.who ?? "From another device", " · " + when, k, f.theirs) }
+                card { side(f, "Yours", " · not saved", k, f.mine) }
             }
         }
         if several {
@@ -53,13 +53,13 @@ struct ConflictSheet: View {
             .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 14))
     }
 
-    private func side(_ f: Found, _ from: String, _ more: String, _ k: String, _ v: Any?) -> some View {
+    private func side(_ f: Found, _ from: String, _ more: String, _ k: String, _ all: [String: Any]) -> some View {
         VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 6) {
                 if from == f.who, f.who != "The belfry" { Avatar(pubkey: f.by, size: 20) }
                 (Text(from).fontWeight(.semibold) + Text(more).foregroundColor(.secondary)).font(.footnote)
             }
-            if k == "picture" { picture(v as? String ?? "") } else { Text(words(k, v)) }
+            if k == "picture" { picture(all[k] as? String ?? "") } else { Text(words(k, all)) }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .accessibilityElement(children: .combine)
@@ -139,8 +139,8 @@ struct ConflictSheet: View {
         }
     }
 
-    private func words(_ k: String, _ v: Any?) -> String {
-        let s = v as? String ?? "", l = v as? [String] ?? []
+    private func words(_ k: String, _ all: [String: Any]) -> String {
+        let v = all[k], s = v as? String ?? "", l = v as? [String] ?? []
         let kinds = ["message": "Messages", "thread": "Threads", "event": "Events", "proposal": "Proposals", "city": "My city", "country": "Only my country", "none": "Nothing"]
         switch k {
         case "on": return v as? Bool == true ? "On" : "Off"
@@ -149,8 +149,10 @@ struct ConflictSheet: View {
         case "place": return (v as? [String: Any]).map { People.placeLabel(People.parsePlace($0)) } ?? "None"
         case "categories": return ((v as? [[String: Any]])?.compactMap { $0["name"] as? String } ?? []).joined(separator: ", ")
         case "c", "pinned", "order": return l.isEmpty ? "None" : l.map { model.derive.label($0) }.joined(separator: ", ")
-        case "accepts": return l.compactMap { kinds[$0] }.joined(separator: ", ")
-        case "posts", "share": return kinds[s] ?? "Anything"
+        case "accepts", "posts": // no list: `posts` says it (WebPage.takes)
+            let takes = (all["accepts"] as? [String] ?? []).compactMap { kinds[$0] }
+            return takes.isEmpty ? kinds[all["posts"] as? String ?? ""] ?? "Anything" : takes.joined(separator: ", ")
+        case "share": return kinds[s] ?? "My city"
         default: return l.isEmpty ? (s.isEmpty ? "Nothing" : s) : l.joined(separator: ", ")
         }
     }
