@@ -818,7 +818,7 @@ final class MenuShots: XCTestCase {
         XCTAssertGreaterThan(compared, 6)
     }
 
-    /// UI-94, UI-113: Today ends with Latest activity; the searches of Messages and Contacts come
+    /// UI-94, UI-113: Today ends with Latest activity; the search of Messages comes
     /// when the list is pulled down.
     func testSearchComesWithAPull() {
         var app = launch("home")
@@ -831,9 +831,7 @@ final class MenuShots: XCTestCase {
         app = launch("messagestab")
         app.tabBars.buttons["Messages"].firstMatch.tap()
         sleep(2)
-        for (tab, id) in [("Messages", "messages-search"), ("Contacts", "members-search")] {
-            if tab == "Contacts" { contactsFromMessages(app) } else { app.tabBars.buttons[tab].firstMatch.tap() }
-            sleep(2)
+        for (tab, id) in [("Messages", "messages-search")] {
             XCTAssertFalse(app.textFields[id].exists, "\(tab) shows its search at once")
             shot("70c-\(id)-hidden")
             let from = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.35))
@@ -841,9 +839,6 @@ final class MenuShots: XCTestCase {
             XCTAssertTrue(app.textFields[id].waitForExistence(timeout: 5), "\(tab): no search after a pull")
             shot("70d-\(id)-pulled")
         }
-        app.textFields["members-search"].tap()
-        app.textFields["members-search"].typeText("Lina")
-        XCTAssertTrue(app.staticTexts["Lina Moreau"].firstMatch.waitForExistence(timeout: 5), "Lina is not found")
     }
 
     /// Where a tap on a short message lands, from its name down to its words, in Town and in a
@@ -950,19 +945,6 @@ final class MenuShots: XCTestCase {
         shot("58d-event-updates")
         parts.buttons["Chat"].tap()
         XCTAssertTrue(app.descendants(matching: .any)["composer-attach"].firstMatch.waitForExistence(timeout: 6), "Chat has no field")
-    }
-
-    /// Contacts, from Messages: the plus, Somebody else, All contacts.
-    private func contactsFromMessages(_ app: XCUIApplication) {
-        for id in ["round-plus", "plus-somebody", "plus-contacts"] {
-            let e = app.descendants(matching: .any)[id].firstMatch
-            XCTAssertTrue(e.waitForExistence(timeout: 6), "no \(id)")
-            for _ in 0..<8 where !(e.isHittable && e.frame.maxX <= app.frame.width) {
-                app.descendants(matching: .any)["plus-person"].firstMatch.swipeLeft()
-            }
-            e.tap()
-            sleep(1)
-        }
     }
 
     /// UI-132: one bar for the five places: the name of the place at the very same spot, in Town
@@ -1095,9 +1077,11 @@ final class MenuShots: XCTestCase {
         XCTAssertTrue(any(app, "all-channels").waitForExistence(timeout: 15), "Town has no All channels")
         reachChip(app, "all-channels")
         any(app, "all-channels").tap()
-        for id in ["channels-search", "channels-contacts", "channels-charter", "channels-add", "channels-row-general"] {
+        for id in ["channels-search", "channels-charter", "channels-add", "channels-row-general"] {
             XCTAssertTrue(any(app, id).waitForExistence(timeout: 6), "All channels has no \(id)")
         }
+        // Xavier, 31 Dec: contacts are for choosing somebody, never a place of their own
+        XCTAssertFalse(any(app, "channels-contacts").exists, "All channels still has Contacts")
         shot("56a-all-channels")
         XCTAssertTrue(reach(app, "channels-archived").exists, "All channels has no Archived")
         app.terminate()

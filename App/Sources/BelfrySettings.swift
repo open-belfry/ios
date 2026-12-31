@@ -280,7 +280,6 @@ struct ChannelsSettings: View {
         List {
             Section {
                 Label(model.group(generalId)?.name ?? PlaceNames.defaults[generalId]!, systemImage: "number")
-                Label(PlaceNames.contacts, systemImage: "person.2")
                 Label("Charter", systemImage: "doc.text")
             } header: { Text("The town") } footer: { Text("The town's places stay first and keep their names.") }
             .foregroundStyle(.secondary)

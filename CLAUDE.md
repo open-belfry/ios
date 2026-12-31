@@ -16,7 +16,8 @@ The app in the web's shape (`docs/panes.md` in open-belfry/chat): five places in
 (Today, Calendar, Messages, Groups, Town), each its own NavigationStack; a row with › pushes,
 a sheet is only for something short. There is no ☰ and no drawer: what older notes
 below say about them is history. All channels (`PanesUI.swift`) is pushed from Town's top left;
-Contacts are pushed from All channels and from the plus in Messages (Somebody else); accounts, Me and
+Contacts are never a place of their own (Xavier, 2026-12-31): people are listed where somebody is
+chosen (a message, a group, an invite) and in a channel's Members; accounts, Me and
 the belfry's settings are behind your picture. A list's search field is its first row
 (`ListSearchField`), never the bar's.
 **One look for the five places (Xavier, 2026-12-31: "Lot of inconsistencies").** Every place has

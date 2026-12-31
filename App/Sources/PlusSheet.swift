@@ -46,7 +46,7 @@ struct PlusStart: Identifiable {
 }
 
 /// What the sheet leaves to be opened once it is gone.
-enum PlusNext { case conversation(String), event(String), newMessage, contacts, eventForm(String, Date), meetingForm(Date) }
+enum PlusNext { case conversation(String), event(String), newMessage, eventForm(String, Date), meetingForm(Date) }
 
 enum PlusDraft {
     static let key = "plus"
@@ -109,7 +109,6 @@ struct RoundPlus: ViewModifier {
         case .conversation(let c): openConversation(c)
         case .event(let d): model.openEvent = d
         case .newMessage: newMessage = true
-        case .contacts: model.pushRoute = .members
         case .eventForm(let t, let at): form = Form(meeting: false, title: t, day: at)
         case .meetingForm(let at): form = Form(meeting: true, title: "", day: at)
         }
@@ -404,7 +403,7 @@ struct PlusPeople: View {
     @Environment(\.dismiss) private var dismiss
     @State var picked: [String]
     let several: Bool
-    /// For a message: an e-mail or somebody outside (New message has them), or everyone's profiles.
+    /// For a message: an e-mail or somebody outside (New message has them).
     let elsewhere: (PlusNext) -> Void
     let done: ([String]) -> Void
     @State private var query = ""
@@ -418,8 +417,6 @@ struct PlusPeople: View {
                 if !several, q.isEmpty {
                     Button { dismiss(); elsewhere(.newMessage) } label: { Label("An e-mail address", systemImage: "envelope") }
                         .accessibilityIdentifier("plus-email")
-                    Button { dismiss(); elsewhere(.contacts) } label: { Label("All contacts", systemImage: "person.2") }
-                        .accessibilityIdentifier("plus-contacts")
                 }
                 ForEach(all.filter { NewConversation.hit($0, q) }) { p in
                     Button { pick(p.pubkey) } label: {

@@ -1165,14 +1165,6 @@ struct NewConversation: View {
                         .accessibilityIdentifier("new-message-to")
                     if let error { Text(error).font(.caption).foregroundStyle(.red) }
                 }
-                // everyone's profiles are one step further (Xavier, 31 Dec: no button for Contacts in the bar)
-                if q.isEmpty {
-                    Button {
-                        dismiss()
-                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { model.pushRoute = .members }
-                    } label: { Label("All contacts", systemImage: "person.2") }
-                        .accessibilityIdentifier("new-message-contacts")
-                }
                 // Xavier, 2026-12-08: my agents first, then the people I wrote with last, then every
                 // member (no guests, no one else's agents); all of them, not the first eight
                 if askable, let f = found, f.q == q {
