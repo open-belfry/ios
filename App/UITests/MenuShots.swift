@@ -800,7 +800,7 @@ final class MenuShots: XCTestCase {
         app.tabBars.buttons["Messages"].firstMatch.tap()
         sleep(2)
         for (tab, id) in [("Messages", "messages-search"), ("Contacts", "members-search")] {
-            if tab == "Contacts" { any(app, "messages-contacts").tap() } else { app.tabBars.buttons[tab].firstMatch.tap() }
+            if tab == "Contacts" { app.descendants(matching: .any)["messages-contacts"].firstMatch.tap() } else { app.tabBars.buttons[tab].firstMatch.tap() }
             sleep(2)
             XCTAssertFalse(app.textFields[id].exists, "\(tab) shows its search at once")
             shot("70c-\(id)-hidden")
