@@ -50,14 +50,14 @@ struct CalendarView: View {
                         }
                         // a day with nothing on it: only what can be made for it (Xavier, 2026-12-31)
                         if p.picked, p.keys.isEmpty, !guest, begins >= days.today {
-                            Button("Add an event or meeting") { hideKeyboard(); plus = PlusStart(kind: .event, day: begins) }
+                            Button { hideKeyboard(); plus = PlusStart(kind: .event, day: begins) } label: { Label("Add an event or meeting", systemImage: "plus") }
                                 .accessibilityIdentifier("day-add-event")
                         }
                     } header: {
                         HStack {
-                            Text(title(p.heading)).font(.subheadline.weight(.semibold)).foregroundStyle(.secondary)
+                            Text(title(p.heading)).font(.subheadline.weight(.semibold)).foregroundStyle(Color.secondary)
                             Spacer()
-                            if p.heading == .today { Text(Date.now.formatted(.dateTime.weekday(.wide).day())).font(.subheadline).foregroundStyle(.secondary) }
+                            if p.heading == .today { Text(Date.now.formatted(.dateTime.weekday(.wide).day())).font(.subheadline).foregroundStyle(Color.secondary) }
                         }
                         .textCase(nil)
                     }
@@ -65,6 +65,8 @@ struct CalendarView: View {
             }
         }
         .listStyle(.plain)
+        // on the list itself, before the bar of days: its room at the end is not for their row
+        .roundPlus(.event, day: madeFor, open: $plus)
         // the kinds and the row of days stay while the list moves
         .chipsBar {
             VStack(spacing: 8) {
@@ -81,7 +83,6 @@ struct CalendarView: View {
         }
         .placeBar("Calendar", id: "calendar-title")
         .safeAreaInset(edge: .bottom) { DecisionUndoBar().animation(.snappy, value: model.heldDecisions.count) }
-        .roundPlus(.event, day: madeFor, open: $plus)
         .refreshable { await model.refresh(); if guest { await model.loadPublicEvents() } else { await model.loadCohostInvites() } }
         .task {
             if guest { await model.loadPublicEvents(); return }

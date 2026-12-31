@@ -174,6 +174,7 @@ struct EventFormSheet: View {
     @Environment(\.dismiss) private var dismiss
     let editing: CalEvent?
     let channel: String?
+    let seed: PlusSeed?
     @State private var title = ""
     @State private var description = ""
     @State private var allDay = false
@@ -201,16 +202,17 @@ struct EventFormSheet: View {
     @FocusState private var titleFocused: Bool
 
     /// DAY: a day of the calendar it is made for (its midnight).
-    /// TITLE, AT: what the round plus had already (More…).
-    init(editing: CalEvent?, channel: String?, day: Date? = nil, title: String = "", at: Date? = nil) {
-        self.editing = editing; self.channel = channel
-        if editing == nil, !title.isEmpty {
-            _title = State(initialValue: title)
-            _slug = State(initialValue: EventLinks.slugOf(title))
-        }
-        if editing == nil, let at {
-            _start = State(initialValue: at)
-            _end = State(initialValue: at.addingTimeInterval(7200))
+    /// SEED: what the round plus held (More…).
+    init(editing: CalEvent?, channel: String?, day: Date? = nil, seed: PlusSeed? = nil) {
+        self.editing = editing; self.channel = channel; self.seed = seed
+        if editing == nil, let s = seed {
+            _title = State(initialValue: s.title)
+            _slug = State(initialValue: EventLinks.slugOf(s.title))
+            _start = State(initialValue: s.start)
+            _end = State(initialValue: s.start.addingTimeInterval(TimeInterval(s.minutes * 60)))
+            _location = State(initialValue: s.place)
+            _online = State(initialValue: s.link)
+            _visibility = State(initialValue: s.sees)
         }
         if editing == nil, let day {
             let at = MeetingFormSheet.start(on: day)
@@ -382,12 +384,14 @@ struct EventFormSheet: View {
         } else {
             let (d, x) = await model.createEvent(f)
             done = true
-            if let channel, let d {
+            if seed != nil, d != nil { PlusDraft.keep("") }
+            // (from the plus the event opens, as one made there does)
+            if seed == nil, let channel, let d {
                 model.composerPrefill[channel] = EventLinks.url(domain: model.config.domain, link: slug.isEmpty ? d : slug)
             }
             if let x { error = x; return }
             dismiss()
-            if channel == nil, let d { DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { model.openEvent = d } }
+            if channel == nil || seed != nil, let d { DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { model.openEvent = d } }
         }
     }
 }

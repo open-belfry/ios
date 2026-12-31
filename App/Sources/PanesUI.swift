@@ -21,7 +21,7 @@ struct AllChannelsScreen: View {
         let guest = model.derive.amGuest || model.guestReading
         let q = query.trimmingCharacters(in: .whitespaces)
         List {
-            ListSearchField(text: $query, prompt: "Search channels", id: "channels-search")
+            ListSearchField(text: $query, prompt: "Search channels and messages", id: "channels-search")
                 .listRowBackground(Color.clear)
                 .listRowInsets(EdgeInsets())
             if !q.isEmpty { found(q, guest: guest) } else if guest { guestList } else { memberList }
@@ -90,8 +90,9 @@ struct AllChannelsScreen: View {
         let all = guest ? model.guestChannels + model.openToEveryone : d.townChannels().filter { !d.isArchived($0.id) }
         let hits = all.filter { title($0).localizedCaseInsensitiveContains(q) || $0.about.localizedCaseInsensitiveContains(q) }
             .sorted { title($0).localizedCaseInsensitiveCompare(title($1)) == .orderedAscending }
-        if hits.isEmpty { ContentUnavailableView.search(text: q).listRowBackground(Color.clear) }
-        ForEach(hits) { row($0) }
+        if !hits.isEmpty { Section(hits.count == 1 ? "1 channel" : "\(hits.count) channels") { ForEach(hits) { row($0) } } }
+        // what was said, in every channel and group
+        SearchResults(query: q) { t in hideKeyboard(); openChannel(t.channel, t.message) }
     }
 
     private func title(_ g: Channel) -> String { g.named ? g.name : BelfryCore.Group.kindTitle(g.id) }
@@ -127,7 +128,7 @@ struct AllChannelsScreen: View {
     }
 }
 
-/// Search in every channel, pushed from Today's magnifier.
+/// Search in every channel, a screen of its own.
 struct SearchScreen: View {
     @EnvironmentObject var model: AppModel
     @Environment(\.openChannel) private var openChannel

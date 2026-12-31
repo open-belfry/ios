@@ -92,6 +92,7 @@ struct MessagesView: View {
             if !model.me.isEmpty, !agentsOnly, q.isEmpty || found.contains(notes) || Notes.title.localizedStandardContains(q) {
                 Button { navigate(notes) } label: { NotesRow(last: all.first { $0.conv == notes }?.last).contentShape(Rectangle()) }
                     .buttonStyle(.plain)
+                    .listRowSeparator(.hidden, edges: .top)
                     .accessibilityIdentifier("notes-row")
             }
             if agentsOnly {
@@ -125,6 +126,8 @@ struct MessagesView: View {
             }
         }
         .listStyle(.plain)
+        // on the list itself, before the chips: its room at the end is not for their row
+        .roundPlus(.message, open: $plus)
         .pullForSearch($searching)
         .scrollDismissesKeyboard(.immediately)
         // large e-mails (kept on the file server) are fetched and opened when the list shows
@@ -132,7 +135,6 @@ struct MessagesView: View {
         .refreshable { await model.refresh() }
         .chipsBar { filterChips }
         .placeBar("Messages", id: "messages-title")
-        .roundPlus(.message, open: $plus)
         .sheet(isPresented: $newOne) { NewConversation() }
         .navigationDestination(isPresented: $how) { UnlockHowScreen() }
         .onDisappear { model.messagesOpen = false; if query.isEmpty { searching = false } }

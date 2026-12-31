@@ -219,10 +219,7 @@ struct TownFeed: View {
                     .accessibilityIdentifier("town-on-show").accessibilityLabel(measured)
             }
         }
-        .placeBar("Town", id: "town-title") {
-            Button { hideKeyboard(); model.pushRoute = .search } label: { Image(systemName: "magnifyingglass") }
-                .accessibilityLabel("Search").accessibilityIdentifier("town-search")
-        }
+        .placeBar("Town", id: "town-title")
         .navigationDestination(item: $thread) { r in
             ThreadView(group: r.group, rootId: r.root, focusReply: r.reply, focusId: r.focus).overRoot()
                 .environment(\.openChannel) { gid, mid in

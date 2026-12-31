@@ -71,6 +71,7 @@ struct Composer: View {
     @State private var sent = 0
     @State private var photoPicker = false
     @State private var create: CreateKind?
+    @State private var onScreen = false
     @State private var makeEvent = false
     @State private var recording = false
     @State private var meeting = false
@@ -290,6 +291,7 @@ struct Composer: View {
             if let v, !compact, !threadMode { text = text.isEmpty ? v + " " : text + " " + v; model.composerPrefill[group] = nil }
         }
         .onAppear {
+            onScreen = true
             if let k = draftKey, let v = model.composerRestore[k] { text = v; model.composerRestore[k] = nil }
             if let k = draftKey, text.isEmpty, let saved = Drafts.get(k) {
                 let picks = Drafts.getPicks(k)
@@ -303,6 +305,7 @@ struct Composer: View {
             if !compact && !threadMode && model.launchEventForm { model.launchEventForm = false; makeEvent = true }
         }
         .onDisappear {
+            onScreen = false
             if !compact, !group.isEmpty { model.engine?.watchTyping(group: nil) }
         }
         .task {
@@ -380,7 +383,8 @@ struct Composer: View {
         }
         // "Add…" in the menu under the bar
         .onChange(of: model.addHere) { _, a in
-            guard let a, a.group == group, !compact, !threadMode, !plain else { return }
+            // the one on screen, and only once: Town underneath may have a composer for the same place
+            guard let a, a.group == group, !compact, !threadMode, !plain, onScreen, model.addHere == a else { return }
             model.addHere = nil
             choose(a.choice)
         }
@@ -678,7 +682,12 @@ struct AddHereItems: View {
         hideKeyboard()
         close()
         // the system's menu goes first: a sheet asked for while it closes is dropped
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { model.addHere = AddAsk(group: id, choice: c) }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
+            let a = AddAsk(group: id, choice: c)
+            model.addHere = a
+            // taken by nobody: forgotten, or the same choice would do nothing the next time
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1) { if model.addHere == a { model.addHere = nil } }
+        }
     }
 }
 

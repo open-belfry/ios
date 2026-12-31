@@ -27,10 +27,19 @@ struct MeetingFormSheet: View {
     @State private var loaded = false
     @FocusState private var topicFocused: Bool
 
-    /// AT: the very hour (More… of the round plus).
-    init(channel: String, post: Bool = false, day: Date? = nil, at: Date? = nil) {
-        self.channel = channel; self.post = post
-        _start = State(initialValue: at ?? day.map { MeetingFormSheet.start(on: $0) } ?? MeetingFormSheet.nextHour())
+    /// What the round plus held (More…).
+    let seed: PlusSeed?
+
+    init(channel: String, post: Bool = false, day: Date? = nil, seed: PlusSeed? = nil) {
+        self.channel = channel; self.post = post; self.seed = seed
+        _start = State(initialValue: seed?.start ?? day.map { MeetingFormSheet.start(on: $0) } ?? MeetingFormSheet.nextHour())
+        guard let s = seed else { return }
+        _topic = State(initialValue: s.title)
+        _people = State(initialValue: s.people)
+        _minutes = State(initialValue: s.minutes)
+        _place = State(initialValue: s.place)
+        _video = State(initialValue: s.video)
+        _online = State(initialValue: !s.link.isEmpty ? s.link : s.video ? Actions.jitsiLink(s.title.isEmpty ? "meeting" : s.title) : "")
     }
 
     /// Today from the next full hour, any other day at ten.
@@ -77,7 +86,7 @@ struct MeetingFormSheet: View {
                 Section("When") {
                     DatePicker("Starts", selection: $start, displayedComponents: [.date, .hourAndMinute])
                     Picker("How long", selection: $minutes) {
-                        ForEach(Meetings.lengths, id: \.self) { Text(Meetings.lengthLabel($0)).tag($0) }
+                        ForEach(Set(Meetings.lengths + [minutes]).sorted(), id: \.self) { Text(Meetings.lengthLabel($0)).tag($0) }
                     }
                 }
                 Section {
@@ -122,7 +131,7 @@ struct MeetingFormSheet: View {
                 }
             }
             .onAppear(perform: load)
-            .onChange(of: [topic, place]) { _, v in Drafts.setForm(formKey, ["topic": v[0], "place": v[1]]) }
+            .onChange(of: [topic, place]) { _, v in if seed == nil { Drafts.setForm(formKey, ["topic": v[0], "place": v[1]]) } }
         }
     }
 
@@ -180,6 +189,8 @@ struct MeetingFormSheet: View {
     private func load() {
         guard !loaded else { return }
         loaded = true
+        // from the plus: its words are here already
+        guard seed == nil else { return }
         focusSoon(model) { topicFocused = true }
         let f = Drafts.getForm(formKey)
         topic = f["topic"] ?? ""
@@ -201,7 +212,7 @@ struct MeetingFormSheet: View {
         m.online = link
         m.tz = TimeZone.current.identifier
         let (d, x) = await model.createMeeting(m, named: named, channel: channel)
-        Drafts.setForm(formKey, [:])
+        if seed == nil { Drafts.setForm(formKey, [:]) } else { PlusDraft.keep("") }
         if post { model.post(EventLinks.url(domain: model.config.domain, link: d), in: channel) }
         if let x { error = x; return }
         dismiss()

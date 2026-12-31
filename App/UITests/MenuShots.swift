@@ -970,12 +970,14 @@ final class MenuShots: XCTestCase {
         for (tab, _) in places {
             app.tabBars.buttons[tab].firstMatch.tap()
             sleep(2)
+            if tab == "Town" { any("town-chip-all").tap(); sleep(2) } // (the demo opens on the town square)
             shot("80-dark-\(tab)")
         }
         XCUIDevice.shared.appearance = .light
         for (tab, id) in places {
             app.tabBars.buttons[tab].firstMatch.tap()
             sleep(2)
+            if tab == "Town" { any("town-chip-all").tap(); sleep(2) }
             shot("80-place-\(tab)")
             same(id)
             XCTAssertEqual(any("round-plus").exists, !["Groups", "Town"].contains(tab), "\(tab): the plus")
@@ -1003,6 +1005,20 @@ final class MenuShots: XCTestCase {
         any("plus-field").typeText("Water the plants")
         sleep(1)
         shot("81b-plus-typed")
+        // More… takes all of it along; cancelled, the words are still in the plus
+        any("plus-kind-event").tap()
+        any("plus-where").tap()
+        any("plus-where").typeText("The garden")
+        any("plus-more").tap()
+        XCTAssertTrue(app.navigationBars["New event"].firstMatch.waitForExistence(timeout: 8), "More… opened no form")
+        sleep(1)
+        shot("81b-plus-more")
+        func holds(_ v: String) -> Bool { app.descendants(matching: .any).matching(NSPredicate(format: "value == %@", v)).firstMatch.exists }
+        XCTAssertTrue(holds("Water the plants"), "the form lost the words")
+        XCTAssertTrue(holds("The garden"), "the form lost the place")
+        app.navigationBars["New event"].buttons["Cancel"].tap()
+        sleep(1)
+        plus()
         for k in ["event", "meeting", "message", "todo"] {
             any("plus-kind-" + k).tap()
             sleep(1)
@@ -1027,7 +1043,7 @@ final class MenuShots: XCTestCase {
         any("plus-field").tap()
         any("plus-field").typeText("Are you coming")
         any("plus-add").tap()
-        XCTAssertTrue(any("composer-attach").waitForExistence(timeout: 10), "the conversation did not open")
+        XCTAssertTrue(any("dm-attach").waitForExistence(timeout: 10), "the conversation did not open")
         shot("81e-plus-message-sent")
     }
 
@@ -1084,6 +1100,11 @@ final class MenuShots: XCTestCase {
         XCTAssertFalse(any(app, "channels-contacts").exists, "All channels still has Contacts")
         shot("56a-all-channels")
         XCTAssertTrue(reach(app, "channels-archived").exists, "All channels has no Archived")
+        for _ in 0..<6 where !any(app, "channels-search").isHittable { app.swipeDown() }
+        any(app, "channels-search").tap()
+        any(app, "channels-search").typeText("ladder")
+        XCTAssertTrue(app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS[c] %@", "long ladder")).firstMatch.waitForExistence(timeout: 6), "All channels finds no message")
+        shot("56a-all-channels-search")
         app.terminate()
         app = launch("home")
         XCTAssertTrue(any(app, "today-account").waitForExistence(timeout: 15), "Today has no picture")

@@ -165,7 +165,8 @@ private struct MemberHome: View {
     }
 
     private func title(_ t: String) -> some View {
-        Text(t).font(.subheadline.weight(.semibold)).foregroundStyle(.secondary).textCase(nil)
+        // (a header is already grey: `.secondary` in it would be grey twice)
+        Text(t).font(.subheadline.weight(.semibold)).foregroundStyle(Color.secondary).textCase(nil)
     }
 }
 

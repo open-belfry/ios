@@ -25,7 +25,7 @@ struct GroupsView: View {
                 if groups.isEmpty {
                     Text("No groups yet. Make the first one with ＋.").font(.subheadline).foregroundStyle(.secondary).padding(.vertical, 8)
                 }
-                ForEach(groups) { g in GroupRow(group: g) }
+                ForEach(groups) { g in GroupRow(group: g).listRowSeparator(g.id == groups.first?.id ? .hidden : .automatic, edges: .top) }
             }
             if !archived.isEmpty {
                 Section {

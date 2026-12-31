@@ -46,7 +46,14 @@ struct PlusStart: Identifiable {
 }
 
 /// What the sheet leaves to be opened once it is gone.
-enum PlusNext { case conversation(String), event(String), newMessage, eventForm(String, Date), meetingForm(Date) }
+enum PlusNext { case conversation(String), event(String), newMessage, eventForm(PlusSeed), meetingForm(PlusSeed) }
+
+/// Everything the plus held when More… was tapped: the form begins with it.
+struct PlusSeed {
+    var title: String, start: Date, minutes: Int
+    var people = [String](), place = "", link = "", video = false
+    var sees: BelfryCore.Visibility = .members
+}
 
 enum PlusDraft {
     static let key = "plus"
@@ -67,7 +74,7 @@ struct RoundPlus: ViewModifier {
     @State private var newMessage = false
     @State private var form: Form?
 
-    private struct Form: Identifiable { let meeting: Bool, title: String, day: Date; let id = UUID() }
+    private struct Form: Identifiable { let meeting: Bool, seed: PlusSeed; let id = UUID() }
 
     func body(content: Content) -> some View {
         let offered = !model.derive.amGuest && !model.guestReading && !model.me.isEmpty
@@ -94,9 +101,10 @@ struct RoundPlus: ViewModifier {
             }
             .sheet(item: $open, onDismiss: after) { s in PlusSheet(start: s) { next = $0 } }
             .sheet(isPresented: $newMessage) { NewConversation() }
-            .sheet(item: $form) { f in
-                if f.meeting { MeetingFormSheet(channel: generalId, day: f.day, at: f.day) }
-                else { EventFormSheet(editing: nil, channel: generalId, title: f.title, at: f.day) }
+            // (the form forgets the words once it has made it, never when it is cancelled)
+            .sheet(item: $form, onDismiss: { waits = !PlusDraft.text.isEmpty }) { f in
+                if f.meeting { MeetingFormSheet(channel: generalId, seed: f.seed) }
+                else { EventFormSheet(editing: nil, channel: generalId, seed: f.seed) }
             }
             .onAppear { waits = !PlusDraft.text.isEmpty }
     }
@@ -109,8 +117,8 @@ struct RoundPlus: ViewModifier {
         case .conversation(let c): openConversation(c)
         case .event(let d): model.openEvent = d
         case .newMessage: newMessage = true
-        case .eventForm(let t, let at): form = Form(meeting: false, title: t, day: at)
-        case .meetingForm(let at): form = Form(meeting: true, title: "", day: at)
+        case .eventForm(let s): form = Form(meeting: false, seed: s)
+        case .meetingForm(let s): form = Form(meeting: true, seed: s)
         }
     }
 }
@@ -124,6 +132,7 @@ extension View {
 struct PlusSheet: View {
     @EnvironmentObject var model: AppModel
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.dynamicTypeSize) private var typeSize
     let then: (PlusNext) -> Void
     @State private var kind: PlusKind
     @State private var text = PlusDraft.text
@@ -188,7 +197,8 @@ struct PlusSheet: View {
             }
             .padding(.horizontal, 16).padding(.vertical, 10)
         }
-        .presentationDetents([.height(kind == .event || kind == .meeting ? high : low), .large])
+        // a card above the keyboard: with .large among them the keyboard made it fill the screen
+        .presentationDetents(typeSize.isAccessibilitySize ? [.large] : [.height(kind == .event || kind == .meeting ? high : low)])
         .presentationDragIndicator(.visible)
         .interactiveDismissDisabled(making)
         .presentationBackground(Color(uiColor: .systemBackground))
@@ -325,10 +335,10 @@ struct PlusSheet: View {
     }
 
     private func more() {
-        if kind == .meeting {
-            Drafts.setForm("meeting:" + generalId, ["topic": words, "place": VideoLink.ok(place) ? "" : place])
-            then(.meetingForm(start))
-        } else { then(.eventForm(words, start)) }
+        let link = VideoLink.ok(place) ? place.jsTrim() : ""
+        let seed = PlusSeed(title: words, start: start, minutes: minutes, people: people, place: link.isEmpty ? place.jsTrim() : "",
+                            link: link, video: !link.isEmpty || video, sees: sees)
+        then(kind == .meeting ? .meetingForm(seed) : .eventForm(seed))
         dismiss()
     }
 
