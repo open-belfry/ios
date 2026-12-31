@@ -939,7 +939,6 @@ final class MenuShots: XCTestCase {
         XCTAssertTrue(app.navigationBars["New channel"].firstMatch.waitForExistence(timeout: 8), "a category's ＋ opened nothing")
     }
 
-    /// Every row of the old ☰ has another way in that is always there (panes version).
     /// EV-121: a tapped day has its heading, and what can be made for it when nothing is on; the row
     /// moves back to earlier days; Today brings it back.
     func testRowOfDays() {
@@ -974,6 +973,7 @@ final class MenuShots: XCTestCase {
         XCTAssertFalse(any("days-today").exists)
     }
 
+    /// Every row of the old ☰ has another way in that is always there (panes version).
     func testEveryPlaceWithoutTheMenu() {
         func any(_ app: XCUIApplication, _ id: String) -> XCUIElement { app.descendants(matching: .any)[id].firstMatch }
         func reach(_ app: XCUIApplication, _ id: String) -> XCUIElement {
