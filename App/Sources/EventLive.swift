@@ -43,6 +43,11 @@ extension AppModel {
         return v?.ticketCode != nil
     }
 
+    /// Who gets the call's link: people going and the hosts (creator and co-hosts, EV-14).
+    func joinsEvent(_ e: CalEvent) -> Bool {
+        e.hosts.contains(me) || e.rsvps[me] == .accepted || derive.eventPeople(e).holders[me] != nil || eventViewers[e.d]?.ticketCode != nil
+    }
+
     func liveState(_ e: CalEvent) -> EventLiveAttributes.ContentState {
         let place = (e.location ?? "").jsTrim()
         let online = !e.links.isEmpty
@@ -152,8 +157,8 @@ extension AppModel {
             c?.queryItems = [URLQueryItem(name: "daddr", value: place)]
             if !place.isEmpty, let u = c?.url { UIApplication.shared.open(u) } else { openEvent = link }
         case "join":
-            // the event's own video link (https only: `CalEvent.links`)
-            if let s = e.links.first, let u = URL(string: s), u.scheme == "https" { UIApplication.shared.open(u) } else { openEvent = link }
+            // the event's own video link (https only: `CalEvent.links`), from an hour before; earlier the event says when
+            if EventShape.joinOpen(start: e.start, end: derive.endsAt(e), now: .now), joinsEvent(e), let s = e.links.first, let u = URL(string: s), u.scheme == "https" { UIApplication.shared.open(u) } else { openEvent = link }
         case "ticket", "record":
             eventAsk = EventAsk(link: e.link, what: what)
             openEvent = link

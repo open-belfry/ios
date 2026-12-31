@@ -17,7 +17,7 @@ struct MeetingFormSheet: View {
     @State private var topic = ""
     @State private var people = [String]()
     @State private var named = [NamedPerson]()
-    @State private var start = MeetingFormSheet.nextHour()
+    @State private var start: Date
     @State private var minutes = 60
     @State private var place = ""
     @State private var online = ""
@@ -26,6 +26,18 @@ struct MeetingFormSheet: View {
     @State private var adding = false
     @State private var loaded = false
     @FocusState private var topicFocused: Bool
+
+    init(channel: String, post: Bool = false, day: Date? = nil) {
+        self.channel = channel; self.post = post
+        _start = State(initialValue: day.map { MeetingFormSheet.start(on: $0) } ?? MeetingFormSheet.nextHour())
+    }
+
+    /// Today from the next full hour, any other day at ten.
+    static func start(on day: Date) -> Date {
+        let c = Calendar.current
+        if c.isDateInToday(day) { return nextHour() }
+        return c.date(bySettingHour: 10, minute: 0, second: 0, of: day) ?? day
+    }
 
     static func nextHour() -> Date {
         let c = Calendar.current

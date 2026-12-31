@@ -86,7 +86,9 @@ extension AppModel {
         e.invited.contains(me) && derive.myRsvp(e) == nil && !isMine(e)
     }
 
-    func calendar(_ list: CalendarList, now: Int = .now) -> [CalEvent] {
+    /// BACK: also what was over in the last BACK days (Calendar's row of days moves back).
+    func calendar(_ list: CalendarList, now: Int = .now, back: Int = 0) -> [CalEvent] {
+        let now = now - back * 86_400
         let all = derive.eventsIn(.upcoming, now: now).filter { $0.status != .cancelled || isMine($0) }
         switch list {
         case .mine, .going: return all.filter { isMine($0) }

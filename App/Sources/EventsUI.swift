@@ -200,8 +200,14 @@ struct EventFormSheet: View {
     @State private var asking: EventSaveQuestion?
     @FocusState private var titleFocused: Bool
 
-    init(editing: CalEvent?, channel: String?) {
+    /// DAY: a day of the calendar it is made for (its midnight).
+    init(editing: CalEvent?, channel: String?, day: Date? = nil) {
         self.editing = editing; self.channel = channel
+        if editing == nil, let day {
+            let at = MeetingFormSheet.start(on: day)
+            _start = State(initialValue: at)
+            _end = State(initialValue: at.addingTimeInterval(7200))
+        }
         // an event's times from the first frame: filled in later, its start read as moved by the
         // host and took the end with it ("the end follows the start" below)
         guard let e = editing else { return }

@@ -334,6 +334,11 @@ show the sign-in's code screen / the older-belfry state with made-up values (not
   `Theme.onAccent` for text on it, `Theme.toggle` for switches: system green when neutral).
 - The version only goes up: TestFlight offers a build only above the one installed, version first,
   then build number (2026-12-31: main's 0.9.0 builds never reached phones that had the trial's 0.10.0).
+- Calendar's row of days (EV-121, 2026-12-31): the rules are `CalendarDays` (core, tested), the row
+  is `DayRow`. The web's row also follows the list while it scrolls; the iPhone's doesn't. A day tapped
+  is what "+", "Add an event" and "Add a meeting" start from.
+- Join online (2026-12-31): one way in, `EventShape.joinOpen` (an hour before until the end) and
+  `AppModel.joinsEvent` (going, or creator / co-host); never the link anywhere else, the live card included.
 - Composer (UI-100, 2026-12-22; MSG-117, 2026-12-31): one tall rounded field (56 pt at rest); a paper
   clip, the microphone and send INSIDE it, at its end; no ＋. A to-do, an event, a meeting, a drop box
   link, an announcement: "Add…" (`AddHereItems`) in the menu under the bar, through `model.addHere`. The

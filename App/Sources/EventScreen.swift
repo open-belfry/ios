@@ -615,35 +615,33 @@ struct EventInfoRows: View {
                     .buttonStyle(.plain)
                     .accessibilityHint("Opens Maps")
             }
-            // online (board one-shape/event-default-online): "Online · Jitsi" links to the call,
-            // Join on the same line, open from 10 minutes before the start until the end
-            ForEach(e.links, id: \.self) { l in
-                if let u = URL(string: l) { onlineRow(u, EventShape.service(l)) }
-            }
-            if e.links.isEmpty && (api?.online ?? false) {
-                row("video", "The online link shows once you have a place")
-            }
+            // one way in: Join, from an hour before the start until the end, for who goes and who
+            // hosts; before that the row says when (web evview-join-now)
+            if !e.links.isEmpty || (api?.online ?? false) { TimelineView(.everyMinute) { _ in onlineRow(d) } }
         }
     }
 
-    private func onlineRow(_ u: URL, _ service: String) -> some View {
-        let open = EventShape.joinOpen(start: e.start, end: e.end, now: .now)
+    private func onlineRow(_ d: Derive) -> some View {
+        let mine = model.joinsEvent(e), end = d.endsAt(e), now = Int.now
         return HStack(alignment: .center, spacing: 12) {
             Image(systemName: "video").foregroundStyle(.secondary).frame(width: 22)
-            Link(destination: u) {
-                Text("Online · " + service).font(.body).foregroundStyle(Color.brand).lineLimit(1)
+            VStack(alignment: .leading, spacing: 1) {
+                Text("Join online").font(.body)
+                Text(EventShape.joinWord(mine: mine, start: e.start, end: end, now: now)).font(.subheadline).foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityIdentifier("event-join-word")
             }
-            .accessibilityHint("Opens the call")
             Spacer(minLength: 8)
-            Link(destination: u) {
-                Text("Join").font(.subheadline.weight(.semibold))
-                    .padding(.horizontal, 16).padding(.vertical, 6)
-                    .background(open ? Color.blue : Color.secondary.opacity(0.2), in: Capsule())
-                    .foregroundStyle(open ? Color.white : Color.secondary)
+            if mine, EventShape.joinOpen(start: e.start, end: end, now: now), let u = e.links.lazy.compactMap({ URL(string: $0) }).first {
+                Link(destination: u) {
+                    Text("Join").font(.subheadline.weight(.semibold))
+                        .padding(.horizontal, 16).padding(.vertical, 6)
+                        .background(Color.blue, in: Capsule())
+                        .foregroundStyle(Color.white)
+                }
+                .accessibilityLabel("Join the call")
+                .accessibilityIdentifier("event-join")
             }
-            .disabled(!open)
-            .accessibilityLabel(open ? "Join the call" : "Join opens 10 minutes before the start")
-            .accessibilityIdentifier("event-join")
         }
     }
 

@@ -47,7 +47,7 @@ MAP = [
     (r"App/Sources/(Nav2UI|AppModel\+Nav)", "bellsheet|addchannel.*|channelpreview|channelpin|member-channelpin|.*drawer|messagestab|feed", "testEveryPlaceWithoutTheMenu"),
     (r"App/Sources/(HomeView|AppModel\+Home)", "home|guest-home|guest-applied|mytodos", "testEveryPlaceWithoutTheMenu"),
     (r"App/Sources/TodayHeader", "home|today.*", "testTodayMenu testTodayMenu2"),
-    (r"App/Sources/CalendarView", "calendar.*|guest-calendar", ""),
+    (r"App/Sources/CalendarView|Sources/BelfryCore/Model/CalendarDays", "calendar.*|guest-calendar", "testRowOfDays"),
     (r"App/Sources/CohostInvitesUI", "cohost.*|calendar", ""),
     (r"App/Sources/(GroupsView|GroupPage|NewGroupUI|ArchiveUI|AppModel\+Archive)", "groups.*|group.*|pod|archivedlist", ""),
     (r"App/Sources/(EventScreen|EventInviteUI|EventsUI|Tickets|AppModel\+Events|AppModel\+Checkin|GroupRoles)", "event.*|events|ticket|checkin.*|calendar|cohost.*|codes|checkoutcode", "testEventHeaderDrag testEventChatTyping"),

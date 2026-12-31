@@ -9,14 +9,25 @@ final class EventShapeTests: XCTestCase {
         XCTAssertEqual(EventShape.service("https://calls.example.org/room/x"), "calls.example.org")
     }
 
-    func testJoinFromTenMinutesBeforeUntilTheEnd() {
+    func testJoinFromAnHourBeforeUntilTheEnd() {
         let start = 10_000
-        XCTAssertFalse(EventShape.joinOpen(start: start, end: start + 3600, now: start - 601))
-        XCTAssertTrue(EventShape.joinOpen(start: start, end: start + 3600, now: start - 600))
-        XCTAssertTrue(EventShape.joinOpen(start: start, end: start + 3600, now: start + 3600))
-        XCTAssertFalse(EventShape.joinOpen(start: start, end: start + 3600, now: start + 3601))
-        XCTAssertTrue(EventShape.joinOpen(start: start, end: nil, now: start + 3 * 3600))
-        XCTAssertFalse(EventShape.joinOpen(start: start, end: nil, now: start + 3 * 3600 + 1))
+        XCTAssertFalse(EventShape.joinOpen(start: start, end: start + 3600, now: start - 3601))
+        XCTAssertTrue(EventShape.joinOpen(start: start, end: start + 3600, now: start - 3600))
+        XCTAssertTrue(EventShape.joinOpen(start: start, end: start + 3600, now: start + 3599))
+        XCTAssertFalse(EventShape.joinOpen(start: start, end: start + 3600, now: start + 3600))
+        XCTAssertTrue(EventShape.joinOpen(start: start, end: nil, now: start + 3599))
+        XCTAssertFalse(EventShape.joinOpen(start: start, end: nil, now: start + 3600))
+    }
+
+    func testTheWordsUnderJoinOnline() {
+        let s = 100_000
+        func w(_ now: Int, mine: Bool = true) -> String { EventShape.joinWord(mine: mine, start: s, end: s + 7200, now: now) }
+        XCTAssertEqual(w(s - 600, mine: false), "For people going: answer Going to get the link")
+        XCTAssertEqual(w(s - 3601), "The link appears here 1 hour before")
+        XCTAssertEqual(w(s - 3600), "Starts in 60 min")
+        XCTAssertEqual(w(s + 300), "Started 5 min ago")
+        XCTAssertEqual(w(s + 3600), "Started 1 h ago")
+        XCTAssertEqual(w(s + 7200), "The event has ended")
     }
 
     func testHostedByAndGoing() {

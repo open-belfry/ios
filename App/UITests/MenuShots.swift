@@ -940,6 +940,40 @@ final class MenuShots: XCTestCase {
     }
 
     /// Every row of the old ☰ has another way in that is always there (panes version).
+    /// EV-121: a tapped day has its heading, and what can be made for it when nothing is on; the row
+    /// moves back to earlier days; Today brings it back.
+    func testRowOfDays() {
+        let app = launch("calendar")
+        func any(_ id: String) -> XCUIElement { app.descendants(matching: .any)[id].firstMatch }
+        XCTAssertTrue(any("day-today").waitForExistence(timeout: 15), "Calendar has no row of days")
+        XCTAssertTrue(any("day-today").isHittable, "the row does not begin at today")
+        XCTAssertFalse(any("days-today").exists, "Today is offered while the row stands at today")
+        shot("57a-days")
+        var empty = false
+        for i in 1...6 where !empty {
+            any("day-\(i)").tap()
+            sleep(1)
+            empty = any("day-add-event").exists
+        }
+        XCTAssertTrue(empty, "no day of this week offers to add an event")
+        XCTAssertTrue(any("day-today").isHittable, "the row moved when a day was tapped")
+        shot("57b-days-picked")
+        any("day-add-event").tap()
+        XCTAssertTrue(app.navigationBars["New event"].waitForExistence(timeout: 6), "Add an event opened no form")
+        shot("57c-days-new-event")
+        app.buttons["Cancel"].firstMatch.tap()
+        XCTAssertTrue(any("day-3").waitForExistence(timeout: 6))
+        any("day-3").swipeRight()
+        sleep(2)
+        XCTAssertFalse(any("day-add-event").exists, "moving the row did not let go of the day")
+        XCTAssertTrue(any("days-today").exists, "no way back to today")
+        shot("57d-days-back")
+        any("days-today").tap()
+        sleep(2)
+        XCTAssertTrue(any("day-today").isHittable, "Today did not bring the row back")
+        XCTAssertFalse(any("days-today").exists)
+    }
+
     func testEveryPlaceWithoutTheMenu() {
         func any(_ app: XCUIApplication, _ id: String) -> XCUIElement { app.descendants(matching: .any)[id].firstMatch }
         func reach(_ app: XCUIApplication, _ id: String) -> XCUIElement {
