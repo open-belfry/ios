@@ -995,7 +995,7 @@ final class MenuShots: XCTestCase {
     /// EV-122: the round plus: a to-do from Today, what was typed stays when the kind changes and
     /// when it is closed; an event from Calendar opens once made; a message goes to one person.
     func testRoundPlus() {
-        let app = launch("home")
+        var app = launch("home")
         func any(_ id: String) -> XCUIElement { app.descendants(matching: .any)[id].firstMatch }
         func plus() { XCTAssertTrue(any("round-plus").waitForExistence(timeout: 15), "no plus"); any("round-plus").tap(); XCTAssertTrue(any("plus-field").waitForExistence(timeout: 6), "the plus opened nothing") }
         plus()
@@ -1045,6 +1045,17 @@ final class MenuShots: XCTestCase {
         any("plus-add").tap()
         XCTAssertTrue(any("dm-attach").waitForExistence(timeout: 10), "the conversation did not open")
         shot("81e-plus-message-sent")
+        // the card with large text, for the eye: the largest ordinary size, and an accessibility one
+        for (name, size) in [("xxxl", "UICTContentSizeCategoryXXXL"), ("ax2", "UICTContentSizeCategoryAccessibilityL")] {
+            app.terminate()
+            app = launch("home", ["-UIPreferredContentSizeCategoryName", size])
+            plus()
+            any("plus-kind-event").tap()
+            any("plus-field").tap()
+            any("plus-field").typeText("Soup")
+            sleep(1)
+            shot("81f-plus-\(name)")
+        }
     }
 
     /// EV-121: a tapped day has its heading, and what can be made for it when nothing is on; the row

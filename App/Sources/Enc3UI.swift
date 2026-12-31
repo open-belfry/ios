@@ -131,7 +131,7 @@ struct Enc3NotesHeader: View {
     let action: () -> Void
     var body: some View {
         Button(action: action) {
-            VStack(spacing: 1) {
+            VStack(alignment: .leading, spacing: 1) {
                 HStack(spacing: 4) {
                     Text("Notes to myself").font(.headline).foregroundStyle(.primary).lineLimit(1)
                     DoubleLockIcon(size: 13).foregroundStyle(.secondary)

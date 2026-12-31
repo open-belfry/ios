@@ -775,7 +775,11 @@ struct ConversationView: View {
 
     @ToolbarContentBuilder private func bar(mail: Bool, notes: Bool, outside: Bool, sealed: SealedConv?) -> some ToolbarContent {
         if let kind = barKind(mail: mail, notes: notes, outside: outside, sealed: sealed) {
-            ToolbarItem(placement: .principal) { barMiddle(kind, mail: mail, notes: notes, sealed: sealed) }
+            // everything from the left, the caret at the right end, as a channel's (Xavier, 2026-12-08)
+            ToolbarItem(placement: .principal) {
+                barMiddle(kind, mail: mail, notes: notes, sealed: sealed)
+                    .frame(width: OneHeader.gap(leading: 1, trailing: 0), alignment: .leading)
+            }
         }
     }
 
@@ -810,12 +814,14 @@ struct ConversationView: View {
                             .accessibilityHint("Opens the menu")
                             .accessibilityIdentifier("dm-header")
                             if showsLock(sealed) { ConvLock(conv: conv) { hideKeyboard(); place = .who }.frame(width: 18, height: 16) }
-                            menuCaret.padding(.leading, 4)
                         }
                         if writing {
                             Text("writing…").font(.caption2.weight(.medium)).foregroundStyle(.blue).accessibilityIdentifier("writing-header")
                         }
                     }
+                    .layoutPriority(1)
+                    Spacer(minLength: 0)
+                    menuCaret.fixedSize()
                 }
             }
         }
@@ -843,14 +849,15 @@ struct ConversationView: View {
                     .contentShape(Rectangle()).onTapGesture { togglePull() }
                     .accessibilityAddTraits(.isButton).accessibilityIdentifier("dm-header")
                 if showsLock(sealed) { ConvLock(conv: conv) { hideKeyboard(); place = .who }.frame(width: 18, height: 16) }
-                menuCaret.padding(.leading, 4).fixedSize()
+                Spacer(minLength: 4)
+                menuCaret.fixedSize()
             }
         }
     }
 
     /// A sealed group, Notes, an e-mail thread: the title with its lock, the address under it.
     @ViewBuilder private func barTitle(mail: Bool, notes: Bool, sealed: SealedConv?) -> some View {
-        VStack(spacing: 0) {
+        VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 0) {
                 Text(mail && !MailThreads.isNewMail(conv) ? (model.dms?.threadName(conv) ?? "") : convName(model, conv))
                     .font(.headline).lineLimit(1)
@@ -862,7 +869,7 @@ struct ConversationView: View {
                 } else if showsLock(sealed) || (notes && model.notesLocked) {
                     ConvLock(conv: conv) { hideKeyboard(); place = .who }.frame(width: 24, height: mail ? 22 : 30)
                 }
-                if hasMenu { menuCaret }
+                if hasMenu { Spacer(minLength: 4); menuCaret }
             }
             if mail, !MailThreads.isNewMail(conv), !MailThreads.address(conv).isEmpty {
                 Text(MailThreads.address(conv)).font(.caption).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
