@@ -86,6 +86,8 @@ EXTRA = {"stewardoutside": 3, "stewardnone": 3, "stewardhold": 3, "stewarddelete
          "mailclientturnoff": 2, "mailclientremove": 2, "mailclientremovelast": 2,
          # caught mid-slide on run 49928360694
          "mailclientcopied": 2,
+         # the change that waits, then the sheet: the three light ones showed a demo still loading (run 52914992713)
+         "conflictone": 6, "conflictseveral": 6, "conflictpicture": 6,
          # UI-87: Belfry settings, then Branding › Backdrop › … pushed at 2 s in one go
          **{k: 2 for k in ["backdroprow", "backdropkind", "backdroppicture", "backdroppicturecustom", "backdropsaving",
                            "backdropvideo", "backdroplive", "backdroppreview"]}}
