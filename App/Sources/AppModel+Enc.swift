@@ -12,7 +12,7 @@ extension AppModel {
         // with format 3 seen and no engine (yet), a group write waits: never clear (the review's P1-2)
         e.encExpected = EncEngine.expected(db: e.db, config: config)
         // no engine for any guest (§25); the guest rule itself is decided per call (updateGuestSession)
-        updateGuestSession(derive)
+        updateGuestSession(derive, data: deriveData)
         if e.isGuestSession { return }
         guard let s = session, let d = dms, isHex64(e.me), let secret = Data(hex: s.clientSecret), secret.count == 32 else { return }
         let enc = EncEngine(engine: e, deviceSecret: secret)
@@ -51,7 +51,6 @@ extension AppModel {
         updateEncWorld(derive, data: deriveData)
         e.refreshFilters()
         encNews()
-        watchRemoved(enc)
         // the sessions (names, how many chat devices: §17.4)
         Task { @MainActor in
             if case .success(let list) = await sessions() {
@@ -62,18 +61,20 @@ extension AppModel {
     }
 
     /// Asks at the start and every 5 minutes while the app runs, without the relay: an ended session
-    /// is not let in there, so nothing from it would ever start the question. Sooner after no answer,
-    /// or one that is not proved yet: 10 s, doubling.
-    func watchRemoved(_ enc: EncEngine) {
+    /// is not let in there, so nothing from it would ever start the question. Sooner after no answer:
+    /// 10 s, doubling.
+    func watchRemoved(_ e: SyncEngine) {
         encRemovedTask?.cancel()
         encRemovedAsking = false
-        encRemovedTask = Task { @MainActor [weak self, weak enc] in
+        encRemovedTask = Task { @MainActor [weak self, weak e] in
+            // the start's own work first
+            try? await Task.sleep(nanoseconds: 2_000_000_000)
             var wait = 10.0
             while !Task.isCancelled {
-                guard let self, let enc, self.encEngine === enc else { return }
+                guard let self, let e, self.engine === e else { return }
                 let next: Double
                 switch await self.checkEncRemoved(gap: 0) {
-                case .unknown, .unproved: next = wait; wait = min(300, wait * 2)
+                case .unknown: next = wait; wait = min(300, wait * 2)
                 default: next = 300; wait = 10
                 }
                 try? await Task.sleep(nanoseconds: UInt64(next * 1_000_000_000))
@@ -82,24 +83,28 @@ extension AppModel {
     }
 
     /// §16.6: removed by another of my devices: signed out here (its messages deleted with the
-    /// account's database), and said once on the sign-in screen (encrypted/removed-device).
+    /// account's database), and said once (encrypted/removed-device). Ended in any other way, or
+    /// without a proof: closed, everything kept (ClosedScreen). Guests too: the belfry ends their
+    /// sessions when their time is over.
     /// GAP: not when it was asked less than so many seconds ago.
     @discardableResult
-    func checkEncRemoved(gap: TimeInterval) async -> EncEngine.Removal {
-        guard let enc = encEngine, !encRemovedAsking, Date().timeIntervalSince(encRemovedCheckedAt) >= gap else { return .unknown }
+    func checkEncRemoved(gap: TimeInterval) async -> RemovedDevice.Verdict {
+        guard !isDemo, let e = engine, let s = session, let device = Data(hex: s.clientSecret), !e.me.isEmpty,
+              !encRemovedAsking, Date().timeIntervalSince(encRemovedCheckedAt) >= gap else { return .unknown }
         encRemovedCheckedAt = Date()
         encRemovedAsking = true
-        let said = await enc.checkRemoved()
+        let said: RemovedDevice.Verdict
+        if let enc = encEngine { said = await enc.checkRemoved() } else { said = await RemovedDevice.check(e, device: device) }
         // another account was opened meanwhile: the answer is not about that one
-        guard encEngine === enc else { return .unknown }
+        guard engine === e else { return .unknown }
         encRemovedAsking = false
-        guard case .removed(let at, let name, let others) = said else { return said }
-        let by = name.map { "\($0) removed it" } ?? "Another of your devices removed it"
-        let when = at > 0 ? " " + (Calendar.current.isDateInToday(Date(timeIntervalSince1970: TimeInterval(at))) ? "today at " + Format.time(at) : "on " + Format.day(at)) : ""
-        removedNotice = "\(by)\(when). Your messages were deleted from this device."
-            + (others ? " They're still on your other devices.\n\nIf that was a mistake, sign in again. Your other devices will be asked to share earlier messages."
-                : "\n\nIf that was a mistake, sign in again.")
-        signOut()
+        switch said {
+        case .no, .unknown: break
+        case .removed(let at, let name, let others):
+            removedNotice = AppModel.removedText(at: at, by: name, others: others)
+            signOut()
+        case .closed(let why, _): closeAccount(Keychain.slot, why)
+        }
         return said
     }
 
@@ -122,16 +127,39 @@ extension AppModel {
     /// on every new snapshot (the review's P1-2: a group turning private is encrypted at once).
     /// Guest or not, as the app knows it now (the register may answer after launch): the outbox and
     /// the DM path ask per call; an engine started before a guest status arrived is stopped.
-    func updateGuestSession(_ d: Derive) {
+    /// DATA: the data version D was built from.
+    func updateGuestSession(_ d: Derive, data: Int) {
         guard let e = engine else { return }
-        let guest = d.amGuest || guestReading || session?.reading == true
-        e.setGuestSession(guest, privateGroups: guest ? Set(d.allGroups().filter { $0.isPod && $0.isPrivate }.map(\.id)) : [])
+        if d.maybeGuest || guestReading { seenAsGuest = true }
+        // the lines make me a guest and the register has not said so: asked once each time that happens. The
+        // question at the start is about those who came by a link, and my own line may not have been in yet
+        if d.maybeGuest, !linesSaidGuest, kinds[e.me] == nil {
+            Task { @MainActor [weak self] in if let self, self.engine === e, self.kinds[e.me] == nil { await self.askWhois([e.me]) } }
+        }
+        linesSaidGuest = d.maybeGuest
+        // left out of the belfry's answer (SPEC 19.114): no encryption is set up for this account
+        // until an answer names it
+        let guest = d.maybeGuest || guestReading || session?.reading == true || (leftOut && kinds[e.me] == nil)
+        e.setGuestSession(guest, from: d, data: data)
         if guest, encEngine != nil {
             encEngine = nil
             dms?.enc = nil
             e.encFilters = nil; e.encRefuse = nil; e.groupWrap = nil; e.groupMode = nil; e.onPublished = nil
             e.refreshFilters()
         }
+    }
+
+    /// SPEC 19.114: who KEYS are, asked of the belfry now, before anything goes out unencrypted because
+    /// one of them is taken for a guest. The answer is in place everywhere when this returns: a new
+    /// member's encryption runs, a person who became a member counts as one. Nil: no answer.
+    func guestRoles(_ keys: [String], _ e: SyncEngine) async -> [String: String]? {
+        guard engine === e, let got = await askWhois(keys), engine === e else { return nil }
+        if keys.contains(e.me) { leftOut = got[e.me] == nil }
+        let d = derive
+        updateGuestSession(d, data: deriveData)
+        ensureEnc()
+        updateEncWorld(d, data: deriveData)
+        return got
     }
 
     /// The screens' snapshot, for the encryption engine; it reads the log again by itself before

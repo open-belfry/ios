@@ -139,13 +139,37 @@ public struct OutboxItem: Codable, Hashable, Sendable, Identifiable {
     /// A version-1 KEY event (roster 8560, the anchor, a device's name, a request 8562, or a wrap
     /// of 8561 / 8563 / 8564): it leaves only while the format is known to be 1 (`SyncEngine.v1Writes`).
     public var v1key: Bool?
+    /// With `wrapTo`: it goes the old way because somebody is taken for a guest (SPEC 19.114), which
+    /// the belfry confirms before it leaves. False: for another reason. Nil: queued before 19.114.
+    public var asGuest: Bool?
+    /// A receipt wrapped the old way for a guest's sake: its rumor (JSON), so that it is judged again
+    /// right before it leaves (SPEC 19.116).
+    public var oldWay: String?
+    /// When the community relay first refused it because this person is not on its list (SPEC 19.119).
+    public var notListedAt: Int?
+    /// Of what is replaced whole: the JSON it was changed from, "{}" when this phone held none (`Rebase`).
+    public var base: String?
+    /// Whose newest copy counts (nil: mine alone).
+    public var baseAuthors: [String]?
+    /// Fields the app only filled in (`Rebase.content`).
+    public var baseFills: [String]?
+    /// Somebody changed the same meanwhile, and the person said: keep mine.
+    public var anyway: Bool?
+
+    /// A receipt an earlier version wrapped the old way: nothing says whether it was for a guest's sake,
+    /// so it can't be judged before it leaves and is dropped (SPEC 19.116). Never a sealed one (`lb`).
+    var uncheckedReceipt: Bool {
+        guard let w = signed, w.kind == 1059, target == .main, dm == nil, asGuest == nil else { return false }
+        return w.tags.contains(Receipts.outerTag) && !w.tags.contains { $0.first == "lb" }
+    }
 
     public var id: String { localId }
 
     public init(localId: String = "local-" + Crypto.random(8).hex, target: Target, kind: Int, content: String, tags: [Tag], createdAt: Int,
                 attachments: [Attachment] = [], status: Status = .queued, tries: Int = 0, error: String? = nil, signed: NostrEvent? = nil, dm: String? = nil,
-                http: HttpCall? = nil, encryptToMe: Bool? = nil, wrapTo: String? = nil, v1key: Bool? = nil) {
+                http: HttpCall? = nil, encryptToMe: Bool? = nil, wrapTo: String? = nil, v1key: Bool? = nil, asGuest: Bool? = nil) {
         self.v1key = v1key
+        self.asGuest = asGuest
         self.localId = localId
         self.target = target
         self.kind = kind
@@ -176,10 +200,27 @@ public enum Outbox {
     static let permanentWords = Rx("not allowed|denied|unauthori[sz]ed", [.caseInsensitive])
 
     public static func classify(_ message: String) -> ErrorClass {
-        if message.hasPrefix("duplicate:") { return .duplicate }
+        if message.hasPrefix(waitPrefix) { return .retry }
+        // "replaced: have newer event": the community relay's words for the same
+        if message.hasPrefix("duplicate:") || message.hasPrefix("replaced:") { return .duplicate }
         if permanentPrefix.test(message) || permanentWords.test(message) || refusedUpload(message) { return .failed }
         return .retry
     }
+
+    // ---- somebody just let in, whom the relay does not know yet (SPEC 19.119) ----
+
+    /// Before the relay's words of a refusal that is tried again.
+    static let waitPrefix = "wait: "
+    static let notListedRx = Rx("^restricted\\b.*whitelist", [.caseInsensitive])
+    public static let notListedWait = 600
+
+    /// What the outbox makes of the relay's refusal WHY of ITEM: "not on the whitelist", said by the community
+    /// relay, is tried again for ten minutes from the first time it said so of ITEM. Any other is what it was.
+    static func refusal(_ why: String, of item: OutboxItem, now: Int) -> String {
+        guard item.target == .main, now - (item.notListedAt ?? now) < notListedWait, notListedRx.test(why) else { return why }
+        return waitPrefix + why
+    }
+    static func waitsToBeListed(_ error: String?) -> Bool { error?.hasPrefix(waitPrefix) == true }
 
     static let refusedUploadRx = Rx("^upload failed \\((4\\d\\d)")
     static let uploadMayPass: Set<String> = ["401", "408", "429"]

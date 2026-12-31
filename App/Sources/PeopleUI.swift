@@ -228,6 +228,7 @@ struct ProfileView: View {
                 .frame(maxWidth: .infinity)
                 .listRowBackground(Color.clear)
             }
+            if me { WaitingChanges(profileOnly: true) }
             // SPEC 19.79 (board home/agent-prompt): my agent's Name and Prompt, right under the header
             if let owner, owner == model.me {
                 AgentOwnerSection(pubkey: pubkey, rename: { hideKeyboard(); renaming = true }, editPrompt: { hideKeyboard(); editingPrompt = true })
@@ -496,8 +497,14 @@ struct EditProfileView: View {
     @State private var picture: Data?
     @State private var previewImage: UIImage?
     @State private var error: String?
-    @State private var loaded = false
+    /// What the form was filled with: what still reads so was not touched, and follows my profile as it arrives.
+    @State private var shown: Filled?
     @State private var placePicker = false
+
+    private struct Filled: Equatable {
+        var name = "", username = "", about = "", tags = [String](), share = Share.city
+        var place: Place?
+    }
 
     var body: some View {
         let d = model.derive
@@ -581,6 +588,7 @@ struct EditProfileView: View {
                 }
             }
             .onAppear(perform: load)
+            .onChange(of: model.version) { _, _ in load() }
         }
     }
 
@@ -590,17 +598,16 @@ struct EditProfileView: View {
     }
 
     func load() {
-        guard !loaded else { return }
-        loaded = true
-        let d = model.derive
-        name = model.realName(model.me)
-        about = d.aboutOf(model.me)
-        username = currentUsername
-        if let x = d.extras[model.me] {
-            tags = x.tags
-            share = x.share
-            place = x.place
-        }
+        let d = model.derive, was = shown ?? Filled()
+        var now = Filled(name: model.realName(model.me), username: currentUsername, about: d.aboutOf(model.me))
+        if let x = d.extras[model.me] { (now.tags, now.share, now.place) = (x.tags, x.share, x.place) }
+        guard now != shown else { return }
+        if name == was.name { name = now.name }
+        if username == was.username { username = now.username }
+        if about == was.about { about = now.about }
+        if tags == was.tags { tags = now.tags }
+        if share == was.share, place == was.place { (share, place) = (now.share, now.place) }
+        shown = now
     }
 
     func addTag() {
@@ -614,7 +621,10 @@ struct EditProfileView: View {
             if let e = await model.setUsername(username) { error = e; return }
         }
         if let e = await model.saveProfile(name: name, about: about, picture: picture) { error = e; return }
-        model.saveExtras(tags: tags, share: share, place: share == .none ? nil : place)
+        let was = shown ?? Filled()
+        if tags != was.tags || share != was.share || place != was.place {
+            model.saveExtras(tags: tags, share: share, place: share == .none ? nil : place)
+        }
         dismiss()
     }
 }
@@ -672,6 +682,52 @@ struct PlacePicker: View {
     }
 }
 
+/// My own changes that are not out yet (profile, pins, settings): the clock, or "Not sent" with Try again and
+/// Discard behind the mark (UI-74).
+struct WaitingChanges: View {
+    @EnvironmentObject var model: AppModel
+    var profileOnly = false
+
+    var body: some View {
+        let _ = model.version
+        let items = (model.engine?.outboxItems() ?? []).filter { i in
+            guard Rebase.name(i) != nil else { return false }
+            return !profileOnly || i.kind == 0 || i.tags.contains(["d", Derive.profileD])
+        }
+        if !items.isEmpty {
+            Section {
+                ForEach(items) { WaitingRow(i: $0) }
+            }
+        }
+    }
+}
+
+private struct WaitingRow: View {
+    @EnvironmentObject var model: AppModel
+    let i: OutboxItem
+    @State private var clash = false
+
+    var body: some View {
+        HStack {
+            Text(Rebase.name(i) ?? "")
+            Spacer()
+            Text(i.status == .failed ? "Not sent" : "Waiting").foregroundStyle(.secondary)
+            if i.status == .failed, i.error == SyncEngine.changed {
+                Button { clash = true } label: { SendMarkGlyph(mark: .failed).frame(minWidth: 22, minHeight: 22).contentShape(Rectangle()) }
+                    .buttonStyle(.plain).accessibilityHint("Shows both, to keep one")
+            } else if i.status == .failed { FailedSendLine(id: i.localId, tries: i.tries) { model.discard(i.localId) } }
+            else { SendLineView(id: i.localId, tries: i.tries, discard: { model.discard(i.localId) }) }
+        }
+        // on the row, which stays while it is saved again
+        .sheet(isPresented: $clash) { ConflictSheet(item: i) }
+        .task {
+            guard model.launch.screen?.hasPrefix("conflict") == true else { return }
+            try? await Task.sleep(nanoseconds: 1_000_000_000)
+            clash = true
+        }
+    }
+}
+
 /// Me: my card (edit), address, key, signed-in devices, the outbox, sign out.
 struct AccountSheet: View {
     @EnvironmentObject var model: AppModel
@@ -721,6 +777,7 @@ struct AccountSheet: View {
                     }
                     .buttonStyle(.plain)
                 }
+                WaitingChanges()
                 if model.unsavedGuest {
                     Section { SaveAccountCard() }
                 }

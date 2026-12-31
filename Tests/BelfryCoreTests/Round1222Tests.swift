@@ -44,6 +44,43 @@ final class Round1222Tests: XCTestCase {
         XCTAssertEqual(Actions.groupMeta(g, tags: []).tags.filter { $0.first == "t" }, [])
     }
 
+    /// SPEC 19.117: which lines are a reason to ask whether I am a member now.
+    func testLinesThatSayMember() {
+        let me = String(repeating: "a", count: 64)
+        func ev(_ k: Int, _ tags: [Tag]) -> NostrEvent { NostrEvent(pubkey: "", createdAt: 1, kind: k, tags: tags, content: "") }
+        XCTAssertTrue(Derive.saysMember(ev(1985, [["h", "garden"], ["L", "belfry/guest"], ["l", "member", "belfry/guest"], ["p", me]]), me))
+        XCTAssertTrue(Derive.saysMember(ev(9000, [["h", "general"], ["p", me, "member"], ["name", "Sam"], ["joined", "belfry"]]), me))
+        // my guest pass, its saving, my request's answer, somebody else
+        XCTAssertFalse(Derive.saysMember(ev(9000, [["h", "general"], ["p", me, "member"], ["guest", "2099-12-31"], ["invited-by", "x"]]), me))
+        XCTAssertFalse(Derive.saysMember(ev(1985, [["h", "general"], ["L", "belfry/guest"], ["l", "saved", "belfry/guest"], ["p", me]]), me))
+        XCTAssertFalse(Derive.saysMember(ev(1985, [["h", "joining"], ["L", "belfry/request"], ["l", "accepted", "belfry/request"], ["p", me]]), me))
+        XCTAssertFalse(Derive.saysMember(ev(9000, [["h", "general"], ["p", "b", "member"], ["joined", "belfry"]]), me))
+    }
+
+    /// ENC-114: whatever is changed, a private group's 9002 says private and closed, never public;
+    /// also from a form opened while the group was open. Public → private stays possible.
+    func testAPrivateGroupStaysPrivate() {
+        var g = Group(id: "pod-a-1234", name: "Crew", about: "", createdAt: 0, lastActivity: 0)
+        g.isPrivate = true
+        for extra in [[["private"]], [], [["public"]]] as [[Tag]] {
+            g.metaExtra = extra
+            for d in [Actions.groupMeta(g, name: "New"), Actions.groupMeta(g, picture: "https://belfry.example.org/p.jpg"), Actions.archive(g, true),
+                      Actions.groupMeta(g, name: "New", closed: false, isPrivate: false), Actions.groupMeta(g, isPrivate: true)] {
+                XCTAssertEqual(d.tags.filter { $0 == ["private"] }.count, 1, "\(extra) \(d.tags)")
+                XCTAssertFalse(d.tags.contains(["public"]) || d.tags.contains(["open"]), "\(extra) \(d.tags)")
+                XCTAssertTrue(d.tags.contains(["closed"]))
+            }
+        }
+        g.isPrivate = false
+        g.metaExtra = [["public"]]
+        let turned = Actions.groupMeta(g, closed: true, isPrivate: true).tags
+        XCTAssertTrue(turned.contains(["private"]) && !turned.contains(["public"]))
+        XCTAssertTrue(Actions.groupMeta(g, name: "New").tags.contains(["public"]))
+        var item = OutboxItem(target: .groups, kind: 9002, content: "", tags: [["h", g.id], ["name", "New"]], createdAt: 1)
+        item.error = "restricted: a private group stays private"
+        XCTAssertEqual(SettingsQueue.message(item), "The new name and description weren't saved: a private group stays private.")
+    }
+
     /// EV-93: any https link.
     func testVideoLink() {
         XCTAssertTrue(VideoLink.ok("https://zoom.us/j/123?pwd=abc"))

@@ -83,7 +83,7 @@ struct RootView: View {
     @State private var homePath = NavigationPath()
     @State private var calendarPath = NavigationPath()
     @State private var messagesPath = NavigationPath()
-    @State private var contactsPath = NavigationPath()
+    @State private var groupsPath = NavigationPath()
 
     private var phone: Bool { hSize != .regular }
     /// The stack of the place on screen (Town's on iPad).
@@ -92,7 +92,7 @@ struct RootView: View {
         switch model.tab {
         case .home: return $homePath
         case .calendar: return $calendarPath
-        case .contacts: return $contactsPath
+        case .groups: return $groupsPath
         case .messages: return $messagesPath
         case .town: return $path
         }
@@ -199,7 +199,7 @@ struct RootView: View {
     private func isTownChannel(_ id: String) -> Bool { Channel.typeOf(id) == .channel && !Derive.hiddenPlace(id) }
 
     /// A channel or group from outside the app (a notification, a link, a group just joined): in
-    /// its own place. A channel is Town's chip, an event is in Calendar, a group in Messages.
+    /// its own place. A channel is Town's chip, an event is in Calendar, a group in Groups.
     private func showPlace(_ id: String, _ message: String? = nil) {
         guard phone, !isTownChannel(id), !model.derive.amGuest, !model.guestReading else {
             if phone { model.tab = .town }
@@ -208,8 +208,8 @@ struct RootView: View {
             return
         }
         let event = Channel.typeOf(id) == .event
-        if event { calendarPath = NavigationPath() } else { messagesPath = NavigationPath() }
-        model.tab = event ? .calendar : .messages
+        if event { calendarPath = NavigationPath() } else { groupsPath = NavigationPath() }
+        model.tab = event ? .calendar : .groups
         pushChat(id, message)
     }
 
@@ -358,9 +358,6 @@ struct RootView: View {
         .onChange(of: model.openProfile) { _, v in if v != nil { hideKeyboard() } }
         .onChange(of: model.openEvent) { _, v in if v != nil { hideKeyboard() } }
         .onChange(of: model.joinAsked) { _, v in if v { hideKeyboard() } }
-        .alert("This device was removed", isPresented: Binding(get: { model.removedNotice != nil }, set: { if !$0 { model.removedNotice = nil } })) {
-            Button("OK", role: .cancel) {}
-        } message: { Text(model.removedNotice ?? "") }
         .alert(model.website ?? "", isPresented: Binding(get: { model.website != nil }, set: { if !$0 { model.website = nil } })) {
             Button("OK") { model.website = nil }
         }
@@ -375,7 +372,7 @@ struct RootView: View {
             if !model.isDemo, let t = UserDefaults.standard.string(forKey: AppModel.perAccount("belfry-last-tab")).flatMap(AppTab.init(stored:)) {
                 model.tab = t
             }
-            if model.guestReading || model.derive.amGuest, model.tab == .contacts || model.tab == .messages { model.tab = .home }
+            if model.guestReading || model.derive.amGuest, model.tab == .groups || model.tab == .messages { model.tab = .home }
             applyLaunchScreen()
             // a guest link's channel, set while the loading screen stood here
             if let id = model.joinedChannel {
@@ -406,16 +403,16 @@ struct RootView: View {
             TabView(selection: Binding(get: { model.tab }, set: { model.tabTapped($0) })) {
                 NavigationStack(path: $homePath) { HomeView().placeDestinations() }.place(.home, model)
                 NavigationStack(path: $calendarPath) { CalendarView().placeDestinations() }.place(.calendar, model)
-                // Today, Calendar, Contacts, Messages, Town (UI-118)
+                // Today, Calendar, Messages, Groups, Town
                 if !guest {
-                    NavigationStack(path: $contactsPath) { MembersDirectory().placeDestinations() }.place(.contacts, model)
                     NavigationStack(path: $messagesPath) { MessagesView().placeDestinations() }.place(.messages, model)
+                    NavigationStack(path: $groupsPath) { GroupsView().placeDestinations() }.place(.groups, model)
                 }
                 detail
                     .environment(\.openChannelList) { openAllChannels() }
                     .place(.town, model)
             }
-            // before Calendar and Contacts are ever opened: their counts, and Today's lines (not for guests)
+            // before Calendar and Groups are ever opened: their counts, and Today's lines (not for guests)
             .task { if !guest { await model.loadCohostInvites(); await model.loadRequests(); await model.loadDirectoryCount() } }
             // which event an application's or a hosts' group belongs to: their rows in Messages and Today
             .task(id: model.myGroups.count) { if !guest { await model.refreshAppGroups() } }
@@ -552,23 +549,21 @@ struct RootView: View {
         // board events/cohost-list-open: Invited, then its first co-host row's event (demo invitations)
         case "cohostopen": model.tab = .calendar   // CalendarView opens the event once the demo has it
         case "groups":
-            model.tab = .messages
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) { messagesPath.append(PlaceRoute.groups) }
+            model.tab = .groups
         // boards groups/new, groups/new-pick (canvas v183)
         case "groupnew":
-            model.tab = .messages
-            DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { messagesPath.append(PlaceRoute.newGroup) }
+            model.tab = .groups
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { groupsPath.append(PlaceRoute.newGroup) }
         case "groupnewpick":
-            model.tab = .messages
-            DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { messagesPath.append(GroupPick(id: "pod-seed-swap-5e1d")) }
+            model.tab = .groups
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { groupsPath.append(GroupPick(id: "pod-seed-swap-5e1d")) }
         case "grouptags", "grouptagstyping":
             // a group's Settings with its tags (boards groups/settings-tags, -tags-typing)
-            model.tab = .messages
-            DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) { messagesPath.append(ChatRoute(id: "pod-garden-crew-8a1c")) }
+            model.tab = .groups
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) { groupsPath.append(ChatRoute(id: "pod-garden-crew-8a1c")) }
         case "groupsall", "groupstag":
             // groupstag: GroupsView picks the #garden chip
-            model.tab = .messages
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) { messagesPath.append(PlaceRoute.groups) }
+            model.tab = .groups
         case "create":
             model.tab = .home
             DispatchQueue.main.asyncAfter(deadline: .now() + 2) { model.createFirst = .message; model.showCreate = true }
@@ -661,7 +656,7 @@ struct RootView: View {
         case "accounts", "about", "diagnostics":
             selection = .channel(generalId)
             DispatchQueue.main.asyncAfter(deadline: .now() + 2) { openAccounts(); if (model.launch.screen == "about" || model.launch.screen == "diagnostics") && phone { push(PlaceRoute.about) } }
-        case "editprofile", "me":
+        case "editprofile", "me", "conflictseveral", "conflictpicture":
             selection = .channel(generalId)
             DispatchQueue.main.asyncAfter(deadline: .now() + 2) { account = true }
         case "members", "todos", "todo", "todoassign", "photos", "log", "chsettings", "pinned", "membersinvitech": selection = .channel(generalId)
@@ -675,7 +670,7 @@ struct RootView: View {
         case "publicline", "publiclines", "publicsheet", "publicchannel", "publiclong": selection = .channel("repair-cafe-91bc")
         case "ogpreview", "ogcomposer", "longfeed", "longfeedseen", "longfeedhome": selection = .channel("tools-2b8e")
         case "closedask", "closedpending", "closedrequests": selection = .channel("board-5d1e")
-        case "settingsfailed", "settingsfailedalert": selection = .channel("garden-3f2a")
+        case "settingsfailed", "settingsfailedalert", "conflictone": selection = .channel("garden-3f2a")
         // Navigation v2 (2026-11-22)
         case "messagestab": model.tab = .messages
         case "addchannel", "addchanneltyping":
@@ -897,7 +892,7 @@ struct RootView: View {
             DispatchQueue.main.asyncAfter(deadline: .now() + 2) { push(PlaceRoute.linked) }
         case "mentions": selection = .mentions
         case "requests", "requestopen", "requestundo", "requestaccepted", "requestfailed", "vouchwho", "requestthread", "requestlist": selection = .requests
-        case "directory", "membersagents", "memberssearch": if phone { model.tab = .contacts } else { selection = .members }
+        case "directory", "membersagents", "memberssearch": if phone { model.tab = .messages; messagesPath.append(PlaceRoute.members) } else { selection = .members }
         case "settings":
             selection = .channel(generalId)
             DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { push(PlaceRoute.settings) }

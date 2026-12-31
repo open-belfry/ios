@@ -9,6 +9,9 @@ struct BelfryApp: App {
 
     init() {
         StartMarks.begin()
+        #if targetEnvironment(simulator)
+        PretendBelfry.begin() // UI tests: before the model reads the phone
+        #endif
         // offline first: what was fetched once stays on the phone (images also in ImageCache)
         URLCache.shared = URLCache(memoryCapacity: 32 * 1024 * 1024, diskCapacity: 512 * 1024 * 1024)
     }
@@ -33,6 +36,10 @@ struct BelfryApp: App {
                         if model.pendingCode == nil, !model.inviteSignInFirst, let invite = model.pendingInvite {
                             if let p = model.inviteProblem { InviteProblemScreen(problem: p) }
                             else { OpeningScreen(opening: Opening()).onAppear { model.openInvite(invite) } }
+                        } else if let p = model.closedNow {
+                            // signed out elsewhere: its messages wait here for the same account
+                            if model.closedLogin || model.pendingCode != nil { SignInView(domainHint: p.entry.domain, onCancel: { model.cancelClosedLogin() }, community: p.entry.community) }
+                            else { ClosedScreen(place: p).id(p.id) }
                         } else {
                             SignInView(domainHint: model.signInDomainHint ?? model.pendingInvite?.domain)
                         }
@@ -59,6 +66,10 @@ struct BelfryApp: App {
                 }
             }
             .animation(.snappy, value: model.toast)
+            // over whatever comes after: the next account, the sign-in, a closed account
+            .alert("This device was removed", isPresented: Binding(get: { model.removedNotice != nil }, set: { if !$0 { model.removedNotice = nil } })) {
+                Button("OK", role: .cancel) {}
+            } message: { Text(model.removedNotice ?? "") }
             .environmentObject(model)
             .tint(Theme.accent)
             .onOpenURL { model.handle(url: $0) }

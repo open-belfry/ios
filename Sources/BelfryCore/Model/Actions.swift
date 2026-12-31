@@ -79,8 +79,11 @@ public enum Actions {
         Draft(kind: 5, tags: [["h", group], ["e", id]])
     }
 
-    public static func setInbox(_ group: String, on: Bool) -> Draft {
-        Draft(kind: 30078, content: on ? "{\"on\":true}" : "{\"on\":false}", tags: [["d", Derive.inboxD(group)], ["h", group]])
+    /// WAS: the switch as it stands (`Derive.inboxContent`): its other fields stay.
+    public static func setInbox(_ group: String, on: Bool, was: String = "{}") -> Draft {
+        var o = Rebase.object(was)
+        o["on"] = on
+        return Draft(kind: 30078, content: JSON.encode(o), tags: [["d", Derive.inboxD(group)], ["h", group]])
     }
 
     /// Whether Save sends the inbox switch: when the person touched it, or it differs from what the

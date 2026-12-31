@@ -317,7 +317,7 @@ extension AppModel {
             }
             // a private group written encrypted (§3): an 8576 inside its 8572, and NEVER a clear
             // 38576 for a private group even if encEngine isn't attached yet
-            if g.isPod && g.isPrivate {
+            if g.isPrivate {
                 guard Receipts.privateSending, encEngine?.encryptedGroup(g.id) == true else { continue }
                 engine.enqueue(Draft(kind: Receipts.privateKind, tags: Receipts.rumorTags(place: [["h", g.id]], due)))
             } else if Receipts.privateSending, encEngine?.encryptedGroup(g.id) == true {
@@ -360,7 +360,7 @@ extension AppModel {
         receiptSettings = s.flatMap(MySettings.parse) ?? MySettings()
     }
 
-    private var settingsShared: Bool { !isDemo && !guestReading && !(engine?.guestMode.reading ?? false) && !derive.amGuest }
+    private var settingsShared: Bool { !isDemo && !guestReading && !(engine?.guestMode.reading ?? false) && !derive.maybeGuest }
 
     /// My newest belfry:settings event, opened once through the signer; a newer one wins.
     func settingsCheck() {
@@ -398,19 +398,18 @@ extension AppModel {
     func setReadReceipts(_ on: Bool) {
         var v = receiptSettings
         guard v.readReceipts != on, let engine else { return }
+        let was = v
         v.readReceipts = on
         receiptSettings = v
         engine.db.set(AppModel.settingsKey, v.serialize())
         receiptsChanged()
-        queueSettings(v)
+        queueSettings(v, was: was)
     }
 
     /// My settings event out through the outbox (a newer one replaces one still waiting there).
-    func queueSettings(_ v: MySettings) {
+    /// WAS: before the change: only what differs goes on the newest copy.
+    func queueSettings(_ v: MySettings, was: MySettings) {
         guard settingsShared, let engine else { return }
-        for item in engine.outboxItems() where item.kind == MySettings.kind && item.tags.contains(["d", MySettings.d]) && item.signed == nil {
-            engine.cancel(item.localId)
-        }
-        engine.enqueueEncryptedToMe(Draft(.main, kind: MySettings.kind, content: v.serialize(), tags: [["d", MySettings.d]]))
+        engine.enqueueEncryptedToMe(Draft(.main, kind: MySettings.kind, content: v.serialize(), tags: [["d", MySettings.d]]), over: was.serialize())
     }
 }

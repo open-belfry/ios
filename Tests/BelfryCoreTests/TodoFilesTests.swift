@@ -30,6 +30,43 @@ final class TodoFilesTests: XCTestCase {
         }
     }
 
+    /// While the to-do goes out and its second step still waits, every look at the log has it on Ben.
+    func testOnItsPersonAllTheWhile() async throws {
+        final class Looks: @unchecked Sendable {
+            private let lock = NSLock()
+            private var _bad = 0, _n = 0, _done = false
+            var bad: Int { lock.withLock { _bad } }
+            var n: Int { lock.withLock { _n } }
+            var done: Bool { get { lock.withLock { _done } } set { lock.withLock { _done = newValue } } }
+            func look(_ ok: Bool) { lock.withLock { _n += 1; if !ok { _bad += 1 } } }
+        }
+        let me = try LocalSigner(secret: Keys.generateSecret()), looks = Looks()
+        let e = SyncEngine(config: .defaults(domain: "example.org"), db: try Database.memory(), signer: me, localOnly: true,
+                           attachmentsDir: URL(fileURLWithPath: NSTemporaryDirectory()))
+        defer { e.stop() }
+        for i in 0..<40 {
+            let g = "g\(i)", key = me.pubkey
+            let local = e.enqueue(Actions.addTask(g, title: "Water the beds"))
+            e.enqueue(Actions.assignTask(g, taskId: local, to: B, me: key))
+            looks.done = false
+            let watcher = Task.detached {
+                while !looks.done {
+                    let own = e.snapshot().filter { $0.tag("h") == g }
+                    looks.look(Derive(events: own, me: key).tasks(g).map(\.assignee) == [B])
+                }
+            }
+            for _ in 0..<100 where !e.outboxItems().isEmpty {
+                await e.flush()
+                try await Task.sleep(nanoseconds: 2_000_000)
+            }
+            looks.done = true
+            await watcher.value
+            XCTAssertTrue(e.outboxItems().isEmpty)
+        }
+        XCTAssertGreaterThan(looks.n, 40)
+        XCTAssertEqual(looks.bad, 0, "of \(looks.n)")
+    }
+
     /// "New to-do for Ben" with no connection: the assign is queued behind the 2100 and names it
     /// by its local id; shown on Ben at once, and sent with the signed id.
     func testAssignQueuedBehindItsTodo() async throws {

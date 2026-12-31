@@ -74,11 +74,31 @@ final class GuestModeTests: XCTestCase {
 
     func testHeldMeetingGuestIsNotHidden() {
         // a name and `unsaved`, never `reading`
-        let held = ev(GK, 9000, now - 300, [["h", "g"], ["p", HELD, "member"], ["invited-by", ANA], ["unsaved", "1"], ["name", "Mo"]])
+        let held = ev(GK, 9000, now - 300, [["h", "g"], ["p", HELD, "member"], ["guest", ""], ["invited-by", ANA], ["unsaved", "1"], ["name", "Mo"]])
         let d = Derive(events: base() + [held], context: WorldContext(me: ME, groupsKey: GK))
         XCTAssertTrue(d.group("g")!.members.contains(HELD))
         XCTAssertEqual(d.guestJoins("g").map(\.chip), ["guest · not saved"])
         XCTAssertEqual(d.readingCount("g"), 0)
+    }
+
+    /// SPEC 19.122: on screen I am a guest only by the belfry's own answer, kept or new.
+    func testAGuestOnlyByTheBelfrysWord() {
+        let line = ev(GK, 9000, now - 300, [["h", "g"], ["p", ME, "member"], ["guest", "2026-12-12"], ["invited-by", ANA], ["name", "Sam"]])
+        func me(_ kind: String?, _ e: NostrEvent) -> Derive {
+            Derive(events: base() + [e], context: WorldContext(me: ME, groupsKey: GK, kinds: kind.map { [ME: $0] } ?? [:]))
+        }
+        for (kind, shown, careful) in [(nil, false, true), ("guest", true, true), ("member", false, false), ("agent", false, false)] as [(String?, Bool, Bool)] {
+            let d = me(kind, line), why = kind ?? "no answer"
+            XCTAssertEqual(d.amGuest, shown, why)
+            XCTAssertEqual(d.isGuest(ME), shown, why)
+            XCTAssertEqual(d.maybeGuest, careful, why)
+        }
+        // an event's host made me a co-host: no guest's line, for me or for anybody else
+        let host = ev(GK, 9000, now - 300, [["h", "g"], ["p", ME, "admin"], ["invited-by", ANA]])
+        XCTAssertFalse(me(nil, host).maybeGuest)
+        let other = ev(GK, 9000, now - 300, [["h", "g"], ["p", HELD, "admin"], ["invited-by", ANA]])
+        XCTAssertFalse(me(nil, other).isGuest(HELD))
+        XCTAssertNil(me(nil, other).guestJoins("g").first?.chip)
     }
 
     func testIAmReading() {
@@ -275,7 +295,8 @@ final class GuestModeTests: XCTestCase {
                 XCTAssertEqual(d.readingCount(id), w.int("reading_count"), name)
             }
             XCTAssertEqual(d.onlyReading, Set(want.strs("reading_only")), name)
-            XCTAssertEqual(d.amGuest, want["am_guest"] as? Bool, name)
+            XCTAssertEqual(d.maybeGuest, want["am_guest"] as? Bool, name)
+            XCTAssertFalse(d.amGuest, name + ": the belfry has not answered")
         }
     }
 

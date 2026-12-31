@@ -70,12 +70,9 @@ final class LateAuthTests: XCTestCase {
         let open = Relay(url: "wss://open.example.org")
         e2.eose(.groups, "live-groups", relay: open)
         XCTAssertEqual(answered, 1)
-        // Not 0 any more: an hour before the newest stored event. Run 45100826060 once read
-        // 1 799 996 401 here (one second later than the stored message; where that second came
-        // from is NOT known: the same commit gave the exact value before and after). What this
-        // line is about is "no longer from the start", so a few seconds are allowed.
-        let since = e2.filters(.groups)[0]["since"] as? Int ?? 0
-        XCTAssertTrue((pub.createdAt - 3600 ... pub.createdAt - 3595).contains(since), "since = \(since)")
+        XCTAssertTrue(e2.outboxItems().isEmpty, "no channel seen: the app opens none (SPEC 19.115)")
+        // not 0 any more: an hour before the newest stored event
+        XCTAssertEqual(e2.filters(.groups)[0]["since"] as? Int, pub.createdAt - 3600)
     }
 
     /// Android auth-since 3ad9280's case: the app starts again (or reconnects) with a recent public

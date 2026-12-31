@@ -30,7 +30,10 @@ extension AppModel {
             accounts = AccountList.migrated(existing: old.map { ($0.domain, $0.pubkey) })
             saveAccounts()
         }
+        finishClosing()
         tidyPlaces()
+        // one signed out elsewhere was on screen: again, nothing else is opened over it
+        if let id = closedShown, closedPlaces.contains(where: { $0.id == id }) { return nil }
         while let open = accounts.open ?? accounts.accounts.first {
             accounts.current = open.slot
             if let s = Keychain.load(slot: open.slot) {
@@ -41,6 +44,7 @@ extension AppModel {
             _ = accounts.remove(open.slot)
             saveAccounts()
         }
+        closedShown = closedPlaces.first?.id
         return nil
     }
 
@@ -61,10 +65,16 @@ extension AppModel {
             // whatever another account left under this slot, or an answer wrote after it had gone
             AppModel.emptyPlace(got.slot)
         }
+        // signed out elsewhere and back: what it kept, in its new place
+        let back = got.isNew ? closedPlaces.first { $0.opens(for: s.pubkey, domain: s.domain, names: names) } : nil
+        if let back { bringBack(back, slot: got.slot, domain: s.domain) }
+        closedShown = nil
+        closedLogin = false
         if !names.isEmpty { accounts.setNames(got.slot, names) }
         Keychain.slot = got.slot
         Keychain.save(s, slot: got.slot)
         saveAccounts()
+        if let back { dropClosed(back) }
         addingAccount = false
         return true
     }
@@ -179,6 +189,7 @@ extension AppModel {
     func switchAccount(_ slot: String) {
         guard slot != Keychain.slot || session == nil, let s = Keychain.load(slot: slot) else { return }
         closeLive()
+        closedShown = nil
         accounts.current = slot
         Keychain.slot = slot
         saveAccounts()

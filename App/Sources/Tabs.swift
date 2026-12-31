@@ -3,7 +3,7 @@ import SwiftUI
 
 // iPhone, Navigation v2 (canvas nav2/channel, approved 2026-11-22; Xavier: "keep the bottom
 // buttons but remove the + from there as it is redundant, replace it with Messages"): a bottom
-// bar Today · Calendar · Contacts · Messages · Town (UI-118). Messages and Groups carry
+// bar Today · Calendar · Messages · Groups · Town (Xavier, 29 Dec: "Messages then groups at the bottom."). Messages and Groups carry
 // red counts; Town has none. Creating is the ＋ by the message box (and the ＋ of GROUPS and
 // CHANNELS in the menu). The bar is the system's `TabView` (Xavier, 2026-12-23: "use as much as
 // possible the native components"; before, a row of our own buttons on glass, which could not have
@@ -13,11 +13,11 @@ import SwiftUI
 
 enum AppTab: String, CaseIterable, Hashable {
     // "home" stays the stored name of Today (belfry-last-tab)
-    case home, calendar, contacts, messages, town
+    case home, calendar, messages, groups, town
 
-    /// The stored tab (belfry-last-tab); Groups went into Messages with the panes version.
+    /// The stored tab (belfry-last-tab); Contacts open from Messages now.
     init?(stored: String) {
-        if stored == "groups" { self = .messages } else { self.init(rawValue: stored) }
+        if stored == "contacts" { self = .messages } else { self.init(rawValue: stored) }
     }
 
     var title: String {
@@ -26,7 +26,7 @@ enum AppTab: String, CaseIterable, Hashable {
         case .calendar: return "Calendar"
         case .messages: return "Messages"
         case .town: return "Town"
-        case .contacts: return PlaceNames.contacts
+        case .groups: return "Groups"
         }
     }
 
@@ -36,7 +36,7 @@ enum AppTab: String, CaseIterable, Hashable {
         case .calendar: return "calendar"
         case .messages: return "bubble.left.and.bubble.right"
         case .town: return "building.columns"
-        case .contacts: return "person.2"
+        case .groups: return "circle.grid.2x2"
         }
     }
 }
@@ -65,9 +65,8 @@ extension AppModel {
     func tabCount(_ t: AppTab) -> Int {
         switch t {
         case .home: return derive.amGuest || guestReading ? 0 : todayCount
-        // groups are among the conversations (panes): their news counts here
-        case .messages: return unreadDMs + groupsUnread
-        case .contacts: return requestCount
+        case .messages: return unreadDMs
+        case .groups: return groupsUnread
         case .town: return channelsUnread
         case .calendar: return derive.amGuest || guestReading ? 0 : newInvitedCount
         default: return 0

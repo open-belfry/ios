@@ -617,7 +617,12 @@ final class MenuShots: XCTestCase {
     func testABurstInTheApp() {
         let app = launch("burst")
         let said = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "Built on main:")).firstMatch
-        XCTAssertTrue(said.waitForExistence(timeout: 40), "the burst did not end")
+        // looked for only once it should be over: each look runs on the app's own main thread, and on a
+        // slow Mac looking all along kept the burst itself from ending (run 52092719193, 2 of 15)
+        sleep(12)
+        let ended = said.waitForExistence(timeout: 90)
+        if !ended { shot("75f-burst-not-ended") }
+        XCTAssertTrue(ended, "the burst did not end")
         XCTAssertEqual(said.label, "Built on main: 0")
         shot("75f-burst")
         print("feed: \(said.value as? String ?? "no trace")")
@@ -795,7 +800,7 @@ final class MenuShots: XCTestCase {
         app.tabBars.buttons["Messages"].firstMatch.tap()
         sleep(2)
         for (tab, id) in [("Messages", "messages-search"), ("Contacts", "members-search")] {
-            app.tabBars.buttons[tab].firstMatch.tap()
+            if tab == "Contacts" { any(app, "messages-contacts").tap() } else { app.tabBars.buttons[tab].firstMatch.tap() }
             sleep(2)
             XCTAssertFalse(app.textFields[id].exists, "\(tab) shows its search at once")
             shot("70c-\(id)-hidden")
@@ -931,12 +936,13 @@ final class MenuShots: XCTestCase {
         app.terminate()
         app = launch("messagestab")
         app.tabBars.buttons["Messages"].firstMatch.tap()
-        XCTAssertTrue(any(app, "messages-group-pod-garden-crew-8a1c").waitForExistence(timeout: 10), "no group among the conversations")
+        XCTAssertTrue(any(app, "notes-row").waitForExistence(timeout: 10), "no Notes to myself in Messages")
+        XCTAssertFalse(any(app, "messages-filter-groups").exists, "Messages still has a chip for groups")
+        XCTAssertFalse(app.staticTexts["Garden crew"].firstMatch.exists, "a group among the conversations")
         shot("56d-messages")
-        any(app, "messages-filter-groups").tap()
-        XCTAssertTrue(any(app, "messages-group-pod-garden-crew-8a1c").waitForExistence(timeout: 6), "the chip Groups has no group")
-        XCTAssertFalse(any(app, "notes-row").exists, "the chip Groups shows Notes to myself")
-        shot("56e-groups-chip")
+        app.tabBars.buttons["Groups"].firstMatch.tap()
+        XCTAssertTrue(app.staticTexts["Garden crew"].firstMatch.waitForExistence(timeout: 6), "Groups has no group")
+        shot("56e-groups")
     }
 
     /// A guest has three places: Today, Calendar, Town.
@@ -949,7 +955,7 @@ final class MenuShots: XCTestCase {
         sleep(3)
         shot("75e-guest-bar")
         for t in ["Today", "Calendar", "Town"] { XCTAssertTrue(bar.buttons[t].firstMatch.exists, "a guest has no \(t)") }
-        for t in ["Messages", "Contacts"] { XCTAssertFalse(bar.buttons[t].firstMatch.exists, "a guest has \(t)") }
+        for t in ["Messages", "Groups"] { XCTAssertFalse(bar.buttons[t].firstMatch.exists, "a guest has \(t)") }
     }
 
     /// The bar is the system's: every place opens by its tab, comes back as it was left, a pushed
@@ -958,13 +964,13 @@ final class MenuShots: XCTestCase {
         let app = launch("home")
         let bar = app.tabBars.firstMatch
         XCTAssertTrue(bar.waitForExistence(timeout: 15), "no system tab bar")
-        for t in ["Calendar", "Messages", "Town", "Contacts", "Today"] {
+        for t in ["Calendar", "Messages", "Groups", "Town", "Today"] {
             bar.buttons[t].firstMatch.tap()
             sleep(1)
             XCTAssertTrue(bar.buttons[t].firstMatch.isSelected, "\(t) is not the selected place")
             shot("75-tab-\(t.lowercased())")
         }
-        XCTAssertFalse(bar.buttons["Groups"].exists, "Groups still has a tab")
+        XCTAssertFalse(bar.buttons["Contacts"].exists, "Contacts still has a tab")
         // nothing slides in from the left edge any more
         app.coordinate(withNormalizedOffset: CGVector(dx: 0.01, dy: 0.5)).press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.8, dy: 0.5)))
         sleep(1)
@@ -1834,5 +1840,87 @@ final class MenuShots: XCTestCase {
         XCTAssertFalse(app.buttons["guest-apply"].exists, "a member saw the application form")
         XCTAssertFalse(app.buttons["member-signup"].exists, "still on the invite screen")
         shot("59-member-in")
+    }
+
+    // ---- the real app against a belfry inside it (App/Sources/PretendBelfry.swift) ----
+
+    private func pretend(_ mode: String) -> XCUIApplication {
+        let app = XCUIApplication()
+        app.launchArguments = ["-pretend", mode]
+        app.launch()
+        return app
+    }
+
+    /// "Your request is pending" goes on by itself once a steward said yes: nothing is touched (SPEC 19.115).
+    func testAPendingRequestGoesOnByItself() {
+        let app = pretend("pending")
+        let title = app.staticTexts["Your request is pending"].firstMatch
+        XCTAssertTrue(title.waitForExistence(timeout: 20), "the waiting request is not shown at the start")
+        XCTAssertFalse(app.tabBars.firstMatch.exists, "in the belfry before anybody approved")
+        shot("174c-pending-waits")
+        XCTAssertTrue(app.tabBars.firstMatch.waitForExistence(timeout: 40), "approved, and the app did not go on")
+        XCTAssertFalse(title.exists, "the pending screen is still there")
+        XCTAssertFalse(app.staticTexts.matching(NSPredicate(format: "label CONTAINS[c] %@", "saved")).firstMatch.exists, "something was not saved")
+        shot("174d-pending-approved")
+    }
+
+    /// The belfry ended the session: the signed-out screen comes by itself, says what waits, offers the
+    /// sign-in, and is there again at the next start (SPEC 19.113).
+    func testSignedOutScreen() {
+        var app = pretend("closed")
+        XCTAssertTrue(app.staticTexts["Pretend: ready"].waitForExistence(timeout: 30), "no account was set up")
+        app.terminate()
+        for start in 1...2 {
+            app = pretend("ended")
+            let title = app.staticTexts["You were signed out on this phone."].firstMatch
+            guard title.waitForExistence(timeout: 30) else {
+                shot("151c-not-signed-out-\(start)")
+                return XCTFail("start \(start): no signed-out screen")
+            }
+            let unsent = app.staticTexts["closed-unsent"].firstMatch
+            if unsent.waitForExistence(timeout: 5) {
+                XCTAssertEqual(unsent.label, "1 message hasn't been sent yet.", "start \(start)")
+            } else {
+                shot("151c-nothing-unsent-\(start)")
+                XCTFail("start \(start): it does not say what waits")
+            }
+            XCTAssertFalse(app.tabBars.firstMatch.exists, "the account still shows")
+            if start == 1 { shot("151c-signed-out-by-belfry"); app.terminate() }
+        }
+        app.buttons["closed-login"].firstMatch.tap()
+        let cancel = app.buttons["Cancel"].firstMatch
+        XCTAssertTrue(cancel.waitForExistence(timeout: 10), "Log in opens no sign-in")
+        cancel.tap()
+        XCTAssertTrue(app.buttons["closed-login"].firstMatch.waitForExistence(timeout: 10), "Cancel does not lead back")
+        app.buttons["closed-clear"].firstMatch.tap()
+        XCTAssertTrue(app.alerts["Clear everything here?"].waitForExistence(timeout: 5), "Clear does not ask first")
+        app.alerts.buttons["Cancel"].firstMatch.tap()
+        XCTAssertTrue(app.staticTexts["You were signed out on this phone."].firstMatch.exists)
+    }
+
+    /// A guest becomes a member while the app is open: what Lina wrote encrypted opens, and what is
+    /// written next leaves encrypted, two copies, none unencrypted (SPEC 19.117). Told by the belfry's 1985 alone.
+    /// Not covered here: the account's key is on the phone instead of the belfry's signer, the message is sent
+    /// by code and not typed, there is no real socket, and the role noticed at the app's return to the front.
+    func testAGuestWhoBecomesAMemberWritesEncrypted() { becomesAMember("role1985") }
+
+    /// The same, told by the 9000 in general alone, and the register still says "guest" for 30 seconds
+    /// after it: asked again. The same limits.
+    func testAGuestMadeAMemberByTheLineInGeneral() { becomesAMember("role9000") }
+
+    /// A member whose lines read like a guest's starts without a connection: never a guest on screen before
+    /// the belfry says so; asked once online; its answer is there at the next start without one (SPEC 19.122).
+    func testAMemberOfflineIsNoGuest() {
+        let said = pretend("roleoffline").staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "Role: ")).firstMatch
+        XCTAssertTrue(said.waitForExistence(timeout: 260), "it did not come to an end")
+        XCTAssertEqual(said.label, "Role: no guest, kept as member")
+    }
+
+    private func becomesAMember(_ mode: String) {
+        let app = pretend(mode)
+        let said = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "Role: ")).firstMatch
+        XCTAssertTrue(said.waitForExistence(timeout: 240), "it did not come to an end")
+        if said.label != "Role: encrypted 2, unencrypted 0" { shot("174e-\(mode)") }
+        XCTAssertEqual(said.label, "Role: encrypted 2, unencrypted 0")
     }
 }

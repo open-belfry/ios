@@ -1,0 +1,29 @@
+{
+ "about": "What is replaced whole, on the web (29 Dec 2026, simple over complete): what changed from base to new goes on current. expected null: a field changed here was changed there too, so nothing is saved and the person is asked. base null: queued by an earlier version. current null: there is none. fills: only filled in by the app. anyway: Save mine anyway. The phones still go by rebase.json; its cases for date and tags count here too.",
+ "save": [
+  {"name": "there is none: it goes as it is", "base": {}, "new": {"about": "A"}, "current": null, "expected": {"about": "A"}},
+  {"name": "one field here, another there: both", "base": {"about": "A", "name": "S"}, "new": {"about": "B", "name": "S"}, "current": {"about": "A", "name": "T", "later": 1}, "expected": {"about": "B", "name": "T", "later": 1}},
+  {"name": "the same field changed there: asked", "base": {"about": "A"}, "new": {"about": "B"}, "current": {"about": "C"}, "expected": null},
+  {"name": "two fields of mine, one changed there: nothing of it is saved", "base": {"about": "A", "website": "x"}, "new": {"about": "B", "website": "y"}, "current": {"about": "C", "website": "x"}, "expected": null},
+  {"name": "changed there to what I want: nothing to do", "base": {"about": "A"}, "new": {"about": "B"}, "current": {"about": "B", "name": "T"}, "expected": {"about": "B", "name": "T"}},
+  {"name": "save mine anyway: only my fields go over it", "base": {"about": "A", "name": "S"}, "new": {"about": "B", "name": "S"}, "current": {"about": "C", "name": "T"}, "anyway": true, "expected": {"about": "B", "name": "T"}},
+  {"name": "a field taken away", "base": {"about": "A", "website": "x"}, "new": {"about": "A"}, "current": {"about": "A", "website": "x", "name": "T"}, "expected": {"about": "A", "name": "T"}},
+  {"name": "taken away here, changed there: asked", "base": {"website": "x"}, "new": {}, "current": {"website": "y"}, "expected": null},
+  {"name": "taken away here, changed there, anyway", "base": {"website": "x"}, "new": {}, "current": {"website": "y", "name": "T"}, "anyway": true, "expected": {"name": "T"}},
+  {"name": "changed here, taken away there: asked", "base": {"website": "x"}, "new": {"website": "y"}, "current": {}, "expected": null},
+  {"name": "nothing was shown and nothing filled in: no change", "base": {}, "new": {"about": "", "name": "S"}, "current": {"about": "A"}, "expected": {"about": "A", "name": "S"}},
+  {"name": "not shown here, but there is one: asked", "base": {}, "new": {"about": "B"}, "current": {"about": "A"}, "expected": null},
+  {"name": "empty and absent are the same", "base": {"about": ""}, "new": {"about": "B"}, "current": {"name": "T"}, "expected": {"name": "T", "about": "B"}},
+  {"name": "the form's first value gives way", "base": {}, "new": {"share": "city", "tags": ["a"]}, "current": {"share": "country"}, "expected": {"share": "country", "tags": ["a"]}},
+  {"name": "a list: added here, untouched there", "base": {"tags": ["a"]}, "new": {"tags": ["a", "b"]}, "current": {"tags": ["a"]}, "expected": {"tags": ["a", "b"]}},
+  {"name": "a list: added on both sides: asked", "base": {"order": ["a"]}, "new": {"order": ["a", "b"]}, "current": {"order": ["a", "c"]}, "expected": null},
+  {"name": "a place is one value: a part of it changed there: asked", "base": {"place": {"name": "P", "lat": 1}}, "new": {"place": {"name": "Q", "lat": 2}}, "current": {"place": {"name": "P", "lat": 3}}, "expected": null},
+  {"name": "filled in only: it gives way", "base": {"visibility": "members"}, "new": {"visibility": "public", "slug": "garden"}, "current": {"visibility": "members", "slug": "our-garden"}, "fills": ["slug"], "expected": {"visibility": "public", "slug": "our-garden"}},
+  {"name": "no base (an earlier version's): what is absent is no deletion", "base": null, "new": {"name": "S"}, "current": {"about": "A"}, "expected": {"about": "A", "name": "S"}},
+  {"name": "no base, another value there: asked", "base": null, "new": {"name": "S"}, "current": {"name": "T"}, "expected": null},
+  {"name": "outside_people: another person decided there: both, no question", "base": {"outside_people": {}}, "new": {"outside_people": {"p": {"s": "accepted", "at": 5}}}, "current": {"outside_people": {"q": {"s": "blocked", "at": 9}}}, "expected": {"outside_people": {"p": {"s": "accepted", "at": 5}, "q": {"s": "blocked", "at": 9}}}},
+  {"name": "outside_people: the same person, theirs is later", "base": {}, "new": {"outside_people": {"p": {"s": "accepted", "at": 5}}}, "current": {"outside_people": {"p": {"s": "blocked", "at": 9}}}, "expected": {"outside_people": {"p": {"s": "blocked", "at": 9}}}},
+  {"name": "outside_people: the same person, mine is later; what is unknown stays", "base": {"outside_people": {"p": {"s": "blocked", "at": 3}}}, "new": {"outside_people": {"p": {"s": "accepted", "at": 9}}}, "current": {"outside_people": {"p": {"s": "blocked", "at": 5, "later": 1}}}, "expected": {"outside_people": {"p": {"s": "accepted", "at": 9, "later": 1}}}},
+  {"name": "made public by both at once: when it was public is theirs, nobody is asked", "base": {"visibility": "members", "periods": []}, "new": {"visibility": "public", "periods": [[20, null]]}, "current": {"visibility": "public", "periods": [[10, null]]}, "expected": {"visibility": "public", "periods": [[10, null]]}}
+ ]
+}

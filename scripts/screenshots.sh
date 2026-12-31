@@ -207,6 +207,12 @@ shot 161b-composer-attach-dark composerattach dark
 shot 162a-waiting-sheet waitingsheet light
 shot 162b-waiting-sheet-dark waitingsheet dark
 shot 151-settings-failed settingsfailed light
+shot 153-conflict-one conflictone light
+shot 153b-conflict-one-dark conflictone dark
+shot 154-conflict-several conflictseveral light
+shot 154b-conflict-several-dark conflictseveral dark
+shot 155-conflict-picture conflictpicture light
+shot 155b-conflict-picture-dark conflictpicture dark
 shot 152-settings-failed-alert settingsfailedalert light
 shot 152b-settings-failed-alert-dark settingsfailedalert dark
 shot 138-pinned pinned light
@@ -536,6 +542,10 @@ shot 38-members-event signin-members light
 shot 38b-members-event-dark signin-members dark
 shot 37-sign-in-code-dark signin-code dark
 shot 150-welcome-belfry signin-welcome light
+shot 151-signed-out signin-closed light
+shot 151b-signed-out-dark signin-closed dark
+shot 152-signed-out-clear signin-closed-clear light
+shot 153-signed-out-clear-other signin-closed-other light
 shot 150b-welcome-belfry-dark signin-welcome dark
 shot 151-apply-form signin-apply light
 shot 151b-apply-form-dark signin-apply dark

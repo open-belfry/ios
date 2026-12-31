@@ -154,7 +154,7 @@ final class EditsPinsTodosTests: XCTestCase {
 final class GuestsTests: XCTestCase {
     func testLabelsAgentsAndCleanedUpJoins() {
         let gk = String(repeating: "9", count: 64)
-        let j1 = ev(gk, 9000, 100, [["h", "g"], ["p", B, "member"], ["invited-by", A], ["unsaved", "1"], ["name", "Bea"]])
+        let j1 = ev(gk, 9000, 100, [["h", "g"], ["p", B, "member"], ["guest", ""], ["invited-by", A], ["unsaved", "1"], ["name", "Bea"]])
         let j2 = ev(gk, 9000, 110, [["h", "g"], ["p", C, "member"], ["invited-by", A], ["agent", "1"]])
         let ghost = String(repeating: "e", count: 64)
         let j3 = ev(gk, 9000, 120, [["h", "g"], ["p", ghost, "member"], ["invited-by", A]])
@@ -193,7 +193,7 @@ final class GuestsTests: XCTestCase {
         let gk = String(repeating: "9", count: 64)
         let open = ev(RELAY, 39000, 10, [["d", "open"], ["name", "Open"], ["open"]])
         let closed = ev(RELAY, 39000, 10, [["d", "pod-x-1"], ["name", "X"], ["closed"]])
-        let j = ev(gk, 9000, 100, [["h", "other"], ["p", B, "member"], ["invited-by", A]])
+        let j = ev(gk, 9000, 100, [["h", "other"], ["p", B, "member"], ["guest", ""], ["invited-by", A]])
         let d = Derive(events: [open, closed, j], context: WorldContext(me: A, groupsKey: gk))
         XCTAssertTrue(d.inChannel(d.group("open"), C))
         XCTAssertFalse(d.inChannel(d.group("open"), B))

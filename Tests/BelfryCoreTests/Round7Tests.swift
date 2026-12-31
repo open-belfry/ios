@@ -309,7 +309,7 @@ final class MemberLinkTests: XCTestCase {
     func testGuestBecameMember() throws {
         var evs = channel("general", "general", members: [A, B]) + channel("garden-3f2a", "Garden", members: [C]) + channel("board-5d1e", "Board", members: [C], closed: true)
         evs.append(ev(RELAY, 9000, 200, [["h", "general"], ["p", B, "member"], ["guest", "2026-12-12"], ["invited-by", A], ["unsaved", "1"], ["reading", "1"]]))
-        let asGuest = Derive(events: evs, me: B)
+        let asGuest = Derive(events: evs, context: WorldContext(me: B, kinds: [B: "guest"]))
         XCTAssertTrue(asGuest.amGuest)
         XCTAssertTrue(asGuest.amReading("general"))
         XCTAssertEqual(asGuest.readableChannels().map(\.id), ["general"], "a guest reads only their own")
@@ -597,7 +597,7 @@ final class DmReactionsTests: XCTestCase {
         let v = try vector("dm-reactions")
         let target = try XCTUnwrap(v.dict("message").str("id"))
         let cases = v.list("read")
-        XCTAssertEqual(cases.count, 8)
+        XCTAssertEqual(cases.count, 11)
         for c in cases {
             var r = DmReactions()
             for o in c.list("rumors") {

@@ -315,13 +315,25 @@ public extension Derive {
                             open: .person(pk), face: pk)
         case .drop(let token):
             let url = RefOpen.url(dropURL(token))
-            guard let e = ofKind(30078).first(where: { $0.tag("d") == "drop:" + token }) else {
+            // each person's newest with this token (Android's rule): one that is still there counts, the
+            // oldest of them, whatever somebody else wrote or took back
+            var each = [String: NostrEvent]()
+            for e in ofKind(30078) where e.tag("d") == "drop:" + token {
+                if let had = each[e.pubkey], Derive.byTime(e, had) { continue }
+                each[e.pubkey] = e
+            }
+            if each.isEmpty {
                 return RefShown(kind: .drop, name: "a drop box", title: "Drop box", line: "Send files without an account", open: url)
             }
-            let until = Int(Double(e.tag("expiration") ?? "") ?? 0)
-            if (until > 0 && until < Int.now) || deleted().contains(e.id) || deleted().contains("30078:\(e.pubkey):drop:\(token)") {
+            func ends(_ e: NostrEvent) -> Int { Int(Double(e.tag("expiration") ?? "") ?? 0) }
+            let gone = deleted(), now = Int.now
+            let there = each.values.filter { e in
+                !gone.contains(e.id) && !gone.contains("30078:\(e.pubkey):drop:\(token)") && !(ends(e) > 0 && ends(e) <= now)
+            }
+            guard let e = there.min(by: Derive.byTime) else {
                 return RefShown(kind: .deleted, name: "an ended drop box", title: "An ended drop box", line: "")
             }
+            let until = ends(e)
             let g = e.tag("h").flatMap { group($0) }
             return RefShown(kind: .drop, name: "the drop box" + (g.flatMap { $0.named ? " of #" + $0.name : nil } ?? ""), title: "Drop box",
                             line: g.map { "Files go to " + $0.label } ?? "Send files without an account", open: url, until: until > 0 ? until : nil)

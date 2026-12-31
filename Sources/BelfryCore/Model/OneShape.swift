@@ -116,9 +116,7 @@ public extension Derive {
     /// The admins' latest channel-order content as an object (empty when none), so a writer can
     /// keep every key it doesn't change.
     func channelOrderObject() -> [String: Any] {
-        guard let c = latestChannelOrderEvent?.content,
-              let obj = (try? JSONSerialization.jsonObject(with: Data(c.utf8))) as? [String: Any] else { return [:] }
-        return obj
+        Rebase.object(latestChannelOrderEvent?.content ?? "")
     }
 }
 
@@ -132,19 +130,11 @@ public extension Actions {
         return Draft(.main, kind: 30078, content: JSON.encode(obj), tags: [["d", Derive.orderD]])
     }
 
-    /// My pins (content already NIP-44 encrypted to myself).
-    static func myPins(encrypted: String) -> Draft {
-        Draft(.main, kind: 30078, content: encrypted, tags: [["d", Pins.d]])
-    }
-}
-
-public extension Actions {
     /// A channel-order DRAFT that keeps the keys of PREVIOUS it doesn't set ("pinned" and any
     /// other: a writer keeps every other key).
     static func keepingOtherKeys(_ draft: Draft, previous: [String: Any]) -> Draft {
-        guard let new = (try? JSONSerialization.jsonObject(with: Data(draft.content.utf8))) as? [String: Any] else { return draft }
         var d = draft
-        d.content = JSON.encode(previous.merging(new) { _, n in n })
+        d.content = JSON.encode(previous.merging(Rebase.object(draft.content)) { _, n in n })
         return d
     }
 }

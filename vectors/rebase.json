@@ -1,0 +1,489 @@
+{
+ "about": "What is replaced whole is written on the newest copy (iOS SPEC 19.121). The rule itself: save.json. merge: what changed from base to new, done on current, where nobody changed the same. current null: there is none. fills: fields the app only filled in. date: created_at of the write; null: it waits. Objects are compared as JSON values.",
+ "merge": [
+  {
+   "event": "0",
+   "name": "there is none: it goes as it is",
+   "base": {},
+   "new": {
+    "name": "Sam",
+    "display_name": "Sam",
+    "about": ""
+   },
+   "current": null,
+   "expected": {
+    "name": "Sam",
+    "display_name": "Sam",
+    "about": ""
+   }
+  },
+  {
+   "event": "0",
+   "name": "the words are taken away",
+   "base": {
+    "name": "Sam",
+    "about": "Bees"
+   },
+   "new": {
+    "name": "Sam",
+    "about": ""
+   },
+   "current": {
+    "name": "Sam",
+    "about": "Bees",
+    "picture": "p"
+   },
+   "expected": {
+    "name": "Sam",
+    "about": "",
+    "picture": "p"
+   }
+  },
+  {
+   "event": "0",
+   "name": "one field here, another there: both",
+   "base": {
+    "name": "Sam",
+    "about": "Old",
+    "picture": "a"
+   },
+   "new": {
+    "name": "Sam",
+    "about": "New",
+    "picture": "a"
+   },
+   "current": {
+    "name": "Sam",
+    "about": "Old",
+    "picture": "b"
+   },
+   "expected": {
+    "name": "Sam",
+    "about": "New",
+    "picture": "b"
+   }
+  },
+  {
+   "event": "0",
+   "name": "a field taken away",
+   "base": {
+    "name": "Sam",
+    "website": "w"
+   },
+   "new": {
+    "name": "Sam"
+   },
+   "current": {
+    "name": "Sam",
+    "website": "w",
+    "x": 1
+   },
+   "expected": {
+    "name": "Sam",
+    "x": 1
+   }
+  },
+  {
+   "event": "belfry:profile",
+   "name": "an untouched place is no change",
+   "base": {
+    "tags": [
+     "bees"
+    ],
+    "share": "city",
+    "place": {
+     "country": "BE",
+     "name": "Brussels"
+    }
+   },
+   "new": {
+    "tags": [
+     "bees",
+     "bread"
+    ],
+    "share": "city",
+    "place": {
+     "country": "BE",
+     "name": "Brussels"
+    }
+   },
+   "current": {
+    "tags": [
+     "bees"
+    ],
+    "share": "city",
+    "place": {
+     "country": "BE",
+     "id": "gn:2800866",
+     "name": "Brussels",
+     "near": "gn:1",
+     "later": 1
+    }
+   },
+   "expected": {
+    "tags": [
+     "bees",
+     "bread"
+    ],
+    "share": "city",
+    "place": {
+     "country": "BE",
+     "id": "gn:2800866",
+     "name": "Brussels",
+     "near": "gn:1",
+     "later": 1
+    }
+   }
+  },
+  {
+   "event": "belfry:profile",
+   "name": "nothing shown any more: the place goes",
+   "base": {
+    "tags": [],
+    "share": "city",
+    "place": {
+     "country": "GB",
+     "id": "gn:2643743",
+     "name": "London"
+    }
+   },
+   "new": {
+    "tags": [],
+    "share": "none"
+   },
+   "current": {
+    "tags": [
+     "x"
+    ],
+    "share": "city",
+    "place": {
+     "country": "GB",
+     "id": "gn:2643743",
+     "name": "London"
+    }
+   },
+   "expected": {
+    "tags": [
+     "x"
+    ],
+    "share": "none"
+   }
+  },
+  {
+   "event": "belfry:profile",
+   "name": "share: the form's first value goes where there is none",
+   "base": {},
+   "new": {
+    "tags": [
+     "x"
+    ],
+    "share": "city"
+   },
+   "current": {
+    "tags": []
+   },
+   "expected": {
+    "tags": [
+     "x"
+    ],
+    "share": "city"
+   }
+  },
+  {
+   "event": "belfry:settings",
+   "name": "receipts off, on a phone that knew no decisions",
+   "base": {
+    "v": 1,
+    "read_receipts": true
+   },
+   "new": {
+    "v": 1,
+    "read_receipts": false
+   },
+   "current": {
+    "v": 1,
+    "read_receipts": true,
+    "outside_people": {
+     "1111111111111111111111111111111111111111111111111111111111111111": {
+      "s": "accepted",
+      "at": 5
+     }
+    },
+    "later": 1
+   },
+   "expected": {
+    "v": 1,
+    "read_receipts": false,
+    "outside_people": {
+     "1111111111111111111111111111111111111111111111111111111111111111": {
+      "s": "accepted",
+      "at": 5
+     }
+    },
+    "later": 1
+   }
+  },
+  {
+   "event": "belfry:settings",
+   "name": "outside_people: a decision about one person leaves the others",
+   "base": {
+    "v": 1,
+    "read_receipts": true
+   },
+   "new": {
+    "v": 1,
+    "read_receipts": true,
+    "outside_people": {
+     "2222222222222222222222222222222222222222222222222222222222222222": {
+      "s": "blocked",
+      "at": 9
+     }
+    }
+   },
+   "current": {
+    "v": 1,
+    "read_receipts": false,
+    "outside_people": {
+     "1111111111111111111111111111111111111111111111111111111111111111": {
+      "s": "accepted",
+      "at": 5
+     }
+    }
+   },
+   "expected": {
+    "v": 1,
+    "read_receipts": false,
+    "outside_people": {
+     "1111111111111111111111111111111111111111111111111111111111111111": {
+      "s": "accepted",
+      "at": 5
+     },
+     "2222222222222222222222222222222222222222222222222222222222222222": {
+      "s": "blocked",
+      "at": 9
+     }
+    }
+   }
+  },
+  {
+   "event": "belfry:settings",
+   "name": "outside_people: the same person, the later decision stands (mine), what the entry holds beside is kept",
+   "base": {
+    "outside_people": {
+     "1111111111111111111111111111111111111111111111111111111111111111": {
+      "s": "accepted",
+      "at": 5
+     }
+    }
+   },
+   "new": {
+    "outside_people": {
+     "1111111111111111111111111111111111111111111111111111111111111111": {
+      "s": "blocked",
+      "at": 9
+     }
+    }
+   },
+   "current": {
+    "outside_people": {
+     "1111111111111111111111111111111111111111111111111111111111111111": {
+      "s": "accepted",
+      "at": 5,
+      "note": "n"
+     }
+    }
+   },
+   "expected": {
+    "outside_people": {
+     "1111111111111111111111111111111111111111111111111111111111111111": {
+      "s": "blocked",
+      "at": 9,
+      "note": "n"
+     }
+    }
+   }
+  },
+  {
+   "event": "belfry:settings",
+   "name": "outside_people: the same person, the later decision stands (theirs)",
+   "base": {
+    "outside_people": {
+     "1111111111111111111111111111111111111111111111111111111111111111": {
+      "s": "accepted",
+      "at": 5
+     }
+    }
+   },
+   "new": {
+    "outside_people": {
+     "1111111111111111111111111111111111111111111111111111111111111111": {
+      "s": "blocked",
+      "at": 9
+     }
+    }
+   },
+   "current": {
+    "outside_people": {
+     "1111111111111111111111111111111111111111111111111111111111111111": {
+      "s": "deleted",
+      "at": 12,
+      "upto": 11
+     }
+    }
+   },
+   "expected": {
+    "outside_people": {
+     "1111111111111111111111111111111111111111111111111111111111111111": {
+      "s": "deleted",
+      "at": 12,
+      "upto": 11
+     }
+    }
+   }
+  },
+  {
+   "event": "belfry:web",
+   "name": "what may be posted: a public channel stays public (filled in only)",
+   "base": {},
+   "new": {
+    "accepts": [
+     "event"
+    ],
+    "posts": "event",
+    "on": false,
+    "visibility": "members",
+    "slug": "garden"
+   },
+   "current": {
+    "on": true,
+    "visibility": "public",
+    "slug": "our-garden",
+    "periods": [
+     {
+      "from": 1
+     }
+    ],
+    "later": 1
+   },
+   "expected": {
+    "on": true,
+    "visibility": "public",
+    "slug": "our-garden",
+    "periods": [
+     {
+      "from": 1
+     }
+    ],
+    "later": 1,
+    "accepts": [
+     "event"
+    ],
+    "posts": "event"
+   },
+   "fills": [
+    "on",
+    "visibility",
+    "slug"
+   ]
+  },
+  {
+   "event": "belfry:web",
+   "name": "what is filled in goes where there is none",
+   "base": {},
+   "new": {
+    "accepts": [
+     "event"
+    ],
+    "on": false,
+    "visibility": "members",
+    "slug": "garden"
+   },
+   "current": {
+    "later": 1
+   },
+   "expected": {
+    "accepts": [
+     "event"
+    ],
+    "on": false,
+    "visibility": "members",
+    "slug": "garden",
+    "later": 1
+   },
+   "fills": [
+    "on",
+    "visibility",
+    "slug"
+   ]
+  },
+  {
+   "event": "belfry:inbox",
+   "name": "the inbox switch: what is unknown stays",
+   "base": {
+    "on": false
+   },
+   "new": {
+    "on": true
+   },
+   "current": {
+    "on": false,
+    "later": 1
+   },
+   "expected": {
+    "on": true,
+    "later": 1
+   }
+  }
+ ],
+ "date": [
+  {
+   "name": "there is none: the change's own",
+   "change": 1000,
+   "current": null,
+   "now": 1000,
+   "expected": 1000
+  },
+  {
+   "name": "an older copy",
+   "change": 1000,
+   "current": 900,
+   "now": 1000,
+   "expected": 1000
+  },
+  {
+   "name": "changed offline, a newer copy came meanwhile",
+   "change": 1000,
+   "current": 1500,
+   "now": 2000,
+   "expected": 1501
+  },
+  {
+   "name": "the same second",
+   "change": 1000,
+   "current": 1000,
+   "now": 1000,
+   "expected": 1001
+  },
+  {
+   "name": "a copy from a clock ahead",
+   "change": 1000,
+   "current": 1200,
+   "now": 1000,
+   "expected": 1201
+  },
+  {
+   "name": "as far ahead as the relay takes",
+   "change": 1000,
+   "current": 1299,
+   "now": 1000,
+   "expected": 1300
+  },
+  {
+   "name": "further than that: it waits",
+   "change": 1000,
+   "current": 1300,
+   "now": 1000,
+   "expected": null
+  }
+ ]
+}

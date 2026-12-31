@@ -203,11 +203,16 @@ public final class DirectMessages: @unchecked Sendable {
         waitingReactions = db.get("dm-waiting-reactions", as: [String: Waiting].self) ?? [:]
         waitingReceipts = db.get("dm-waiting-receipts", as: [String: Waiting].self) ?? [:]
         channelMail = db.get("dm-channel-mail", as: [String: String].self) ?? [:]
+        anew = db.get("dm-anew", as: [String: String].self) ?? [:]
         refileOutside()
         adoptOrphans()
         // from the first moment: every queued wrap is looked at before it leaves
         engine.reseal = { [weak self] item in try await self?.reseal(item) }
         engine.wrapDm = { [weak self] item, rumor, to in try await self?.wrapQueued(item, rumor: rumor, to: to) }
+        engine.mayLeave = { [weak self] item, rumor in
+            guard let self else { throw BelfryError.relay(DirectMessages.guestUnknown) }
+            if item.oldWay == nil { try await self.confirmGuest(item, rumor) } else { try await self.confirmReceipt(item, rumor) }
+        }
     }
 
     var me: String { engine.me }
@@ -430,6 +435,9 @@ public final class DirectMessages: @unchecked Sendable {
                             var n = d
                             n.mine = d.mine || old.mine; n.pending = old.pending; n.failed = old.failed; n.unsealed = old.unsealed ?? d.unsealed
                             items[d.rid] = n
+                        } else if old.rumor != nil, old.sharedBy == nil, d.kind == 14 || d.kind == DmFiles.kind, old.from == d.from, enc != nil, sealed?.isSealed(d.conv) != true {
+                            // here encrypted, and its author sent it unencrypted too (SPEC 19.114)
+                            items[d.rid]?.clear = true
                         }
                     } else {
                         items[d.rid] = d
@@ -547,6 +555,11 @@ public final class DirectMessages: @unchecked Sendable {
         d.sharedBy = sharedBy
         d.device = device
         if d.kind == 14 || d.kind == DmFiles.kind { d.rumor = Sealed.json(rumor) }
+        // it came unencrypted before (SPEC 19.114): one message, and "Not encrypted" stays on it
+        if let old = items[d.rid], sharedBy == nil, d.kind == 14 || d.kind == DmFiles.kind {
+            let cameClear = trusted && old.rumor == nil && old.sharedBy == nil && old.pending != true && old.failed == nil
+            d.clear = old.clear ?? (cameClear ? true : nil)
+        }
         if let old = items[d.rid] { d.mine = d.mine || old.mine; d.pending = old.pending; d.failed = old.failed; d.sentAt = old.sentAt ?? d.sentAt; d.tries = old.tries ?? d.tries; d.device = old.device ?? d.device }
         items[d.rid] = d
         if sharedBy == nil, !d.mine, d.kind == 14 || d.kind == DmFiles.kind { return (d.conv, d.from) }
@@ -807,6 +820,9 @@ public final class DirectMessages: @unchecked Sendable {
     /// SILENTFOR (format 3): the other people whose copy goes silent (a to-do step, §30b).
     func deliver(_ rumor: NostrEvent, to: [String], selfCopy: Bool = true, conv: String? = nil, mail: Bool = false, silentFor: ((String) -> Bool)? = nil) async throws {
         try engine.guestMode.check()
+        // (looked at before and after: what is decided below may rest on either)
+        let guestHere = { [self] in engine.isGuestSession || to.contains { enc?.isGuest($0) == true } }
+        var guestBefore = guestHere()
         // format 3 (docs/encrypted.md §5, §6, §17.2, §17.13; the web's dm.ts deliver): on a belfry that
         // writes it, or once seen here, the format is read fresh first; a people conversation goes as
         // 8572s under its conversation key; one this device has seen encrypted stays encrypted whatever
@@ -837,7 +853,7 @@ public final class DirectMessages: @unchecked Sendable {
                     if f != 1 { throw EncEngine.Held.mail }
                 } else if f == 3 || encConv {
                     guard let enc else { throw EncEngine.Held.format }
-                    if let r = try await enc.encrypt(rumor, people: to, silentFor: silentFor) {
+                    if let r = try await enc.encrypt(rumor, people: to, silentFor: silentFor, onGuest: { guestBefore = true }) {
                         hold(rumor)
                         for e in r.events { engine.enqueueSigned(e, target: .main, dm: rumor.id) }
                         // the rumor kept with my message: never judged "Not encrypted" while its copy comes back
@@ -914,7 +930,9 @@ public final class DirectMessages: @unchecked Sendable {
         if sealed != nil, conv != nil { hold(rumor) }
         // queue the unsigned rumor for each recipient in the persistent outbox: NIP-59 wrapping
         // runs at send time so offline DMs and reactions stay queued and sync automatically
-        for p in targets { engine.enqueueDmWrap(rumor, to: p) }
+        // for a guest's sake: the belfry confirms it when the wrap leaves (`confirmGuest`)
+        let asGuest = guestBefore || guestHere()
+        for p in targets { engine.enqueueDmWrap(rumor, to: p, asGuest: asGuest) }
     }
 
     /// Kept with the device's other messages until its wraps have left (a restart finds it again).
@@ -982,6 +1000,7 @@ public final class DirectMessages: @unchecked Sendable {
     /// A queued old-style DM rumor about to be NIP-59 wrapped: if the conversation became sealed
     /// while offline, seal it instead (or hold until the lock is ready); nil = wrap the old way.
     func wrapQueued(_ item: OutboxItem, rumor: NostrEvent, to account: String) async throws -> NostrEvent? {
+        try await confirmGuest(item, rumor)
         guard let s = sealed else {
             if sealedExpected { throw BelfryError.relay("hold: the lock is not ready yet") }
             return nil
@@ -994,6 +1013,100 @@ public final class DirectMessages: @unchecked Sendable {
             if (error as? BelfryError)?.relayMessage == Sealed.tooLong { throw BelfryError.relay("invalid: " + Sealed.tooLong) }
             throw BelfryError.relay("hold: it can't be locked yet")
         }
+    }
+
+    // ---- a guest's word must be fresh (docs/encrypted.md §25; SPEC 19.114) ---------------------------
+
+    /// The belfry's word on who is a guest. Unset: nobody can say, so nothing goes out for a guest's sake.
+    public var guestWord: GuestWord?
+    static let guestUnknown = "hold: who is a guest here could not be checked"
+    static let notAGuest = "hold: it goes encrypted instead"
+    static let notKnownHere = "hold: the belfry knows no such account"
+
+    /// Whoever is taken for a guest here (I, or one of OTHERS), and whether the belfry said so within
+    /// the last minute. `nobody`: guests are no reason here. `no`: it answered, and nobody of them is
+    /// one. `unknown`: no answer. `leftOut`: I am the one asked about, and its answer leaves me out (no
+    /// active pass): no guest, and nothing it would take from this account either.
+    enum GuestSay { case nobody, yes, no, unknown, leftOut }
+    func guestSay(_ others: [String]) async -> GuestSay {
+        let who = engine.isGuestSession ? [me] : others.filter { enc?.isGuest($0) == true }
+        if who.isEmpty { return .nobody }
+        guard let roles = await guestWord?.roles(who) else { return .unknown }
+        if roles.values.contains("guest") { return .yes }
+        return who == [me] && roles[me] == "" ? .leftOut : .no
+    }
+
+    /// Where every old-style private message, file, reaction and e-mail leaves: with the guest it goes
+    /// that way for confirmed, it goes. No answer: it waits in the outbox, as without a connection.
+    /// The belfry says they are no guest: made again through `deliver`, encrypted, and its old copies
+    /// are taken back; until that works it waits.
+    func confirmGuest(_ item: OutboxItem, _ rumor: NostrEvent) async throws {
+        guard !engine.localOnly, item.asGuest != false, EncEngine.expected(db: engine.db, config: engine.config) else { return }
+        let mail = rumor.kind == 1301
+        let others = mail ? [] : Array(Set(rumor.tagValues("p")).subtracting([me])).sorted()
+        let say = await guestSay(others)
+        switch say {
+        case .yes: return
+        case .no, .unknown, .leftOut:
+            // still taken for a guest here: no answer, one the app has not taken in yet, or one that
+            // leaves me out (then it waits until an answer names me; no encryption is set up for it)
+            if engine.isGuestSession || others.contains(where: { enc?.isGuest($0) == true }) {
+                throw BelfryError.relay(say == .unknown ? DirectMessages.guestUnknown : say == .leftOut ? DirectMessages.notKnownHere : DirectMessages.notAGuest)
+            }
+        case .nobody:
+            // queued by an earlier version: an e-mail, or on a belfry whose format is not 3: not for a guest's sake
+            if item.asGuest == nil, mail || enc?.writes3 == false { return }
+        }
+        // one of its copies is doing it already
+        guard lock.withLock({ remaking.insert(rumor.id).inserted }) else { throw BelfryError.relay(DirectMessages.notAGuest) }
+        defer { lock.withLock { _ = remaking.remove(rumor.id) } }
+        let old = engine.outboxItems().filter { $0.dm == rumor.id && $0.wrapTo != nil }
+        // taken back meanwhile by the copy before it
+        guard old.contains(where: { $0.localId == item.localId }) else { throw BelfryError.relay(DirectMessages.notAGuest) }
+        // whose unencrypted copy left already: it can't be taken back
+        let waiting = Set(old.compactMap(\.wrapTo))
+        // an e-mail the belfry has is never sent a second time: my own copy goes after it as it is
+        if mail, waiting == [me] { return }
+        let gone = mail ? [] : Set(others + [me]).subtracting(waiting)
+        do {
+            if mail {
+                guard let b = bridge else { throw EncEngine.Held.noBelfry }
+                try await deliver(rumor, to: [b], selfCopy: lock.withLock { channelMail[rumor.id] == nil }, mail: true)
+            } else {
+                let conv = lock.withLock { items[rumor.id]?.conv } ?? MailThreads.nostrConv(author: me, pTags: others, me: me)
+                // no second notification for whoever has it
+                try await deliver(rumor, to: others, conv: conv, silentFor: gone.isEmpty ? nil : { gone.contains($0) })
+                // "Not encrypted" stays on it for good, whatever follows
+                if !gone.isEmpty { lock.withLock { items[rumor.id]?.clear = true }; save() }
+            }
+        } catch {
+            engine.trace.note("no guest any more, waits · \((error as? EncEngine.Held)?.code ?? "not made")")
+            throw BelfryError.relay(DirectMessages.notAGuest)
+        }
+        for o in old { engine.cancel(o.localId) }
+        engine.trace.note("no guest any more: made again")
+        throw BelfryError.relay(DirectMessages.notAGuest)
+    }
+
+    /// The same for a receipt, wrapped already: for a guest it goes; no answer, or one not taken in yet:
+    /// it waits (a receipt is forgotten after `receiptTries`); no guest any more: made again encrypted,
+    /// and its old copies go.
+    func confirmReceipt(_ item: OutboxItem, _ rumor: NostrEvent) async throws {
+        let others = Array(Set(rumor.tagValues("p")).subtracting([me])).sorted()
+        let say = await guestSay(others)
+        if say == .yes { return }
+        if say != .nobody, engine.isGuestSession || others.contains(where: { enc?.isGuest($0) == true }) {
+            throw BelfryError.relay(say == .unknown ? DirectMessages.guestUnknown : say == .leftOut ? DirectMessages.notKnownHere : DirectMessages.notAGuest)
+        }
+        let id = rumor.computedId
+        guard lock.withLock({ remaking.insert(id).inserted }) else { throw BelfryError.relay(DirectMessages.notAGuest) }
+        defer { lock.withLock { _ = remaking.remove(id) } }
+        let old = engine.outboxItems().filter { $0.oldWay == item.oldWay }
+        if old.contains(where: { $0.localId == item.localId }), let r = Receipts.receipt(of: rumor.tags),
+           await sendReceipt(r, in: MailThreads.nostrConv(author: me, pTags: others, me: me)) {
+            for o in old { engine.cancel(o.localId) }
+        }
+        throw BelfryError.relay(DirectMessages.notAGuest)
     }
 
     /// The chips under a direct message, for me.
@@ -1151,6 +1264,7 @@ public final class DirectMessages: @unchecked Sendable {
             for e in out.events { engine.enqueueSigned(e, target: .main, dm: nil) }
             return true
         }
+        var guestBefore = engine.isGuestSession || to.contains { enc?.isGuest($0) == true }
         // format 3 first, as `deliver`: unknown format, no engine, or anything held = no receipt
         if !engine.isGuestSession {
             let encConv = enc?.isEncrypted(Array(Set(to + [me]))) == true
@@ -1158,9 +1272,13 @@ public final class DirectMessages: @unchecked Sendable {
                 guard let enc else { return false }
                 let f = await enc.sendFormat()
                 if f == 3 || encConv {
-                    guard let out = try? await enc.encrypt(rumor, people: to, receipt: true) else { return false }
-                    for e in out.events { engine.enqueueSigned(e, target: .main, dm: nil) }
-                    return true
+                    do {
+                        if let out = try await enc.encrypt(rumor, people: to, receipt: true, onGuest: { guestBefore = true }) {
+                            for e in out.events { engine.enqueueSigned(e, target: .main, dm: nil) }
+                            return true
+                        }
+                        // nil: never encrypted (a guest is in it): the old way, as its messages go
+                    } catch { return false }
                 }
                 if f == nil { return false }
             }
@@ -1176,13 +1294,24 @@ public final class DirectMessages: @unchecked Sendable {
                 return true
             }
         }
+        // for a guest's sake only on the belfry's fresh word (SPEC 19.114): else no receipt
+        var forGuest = false
+        if EncEngine.expected(db: engine.db, config: engine.config) {
+            switch await guestSay(to) {
+            case .yes: forGuest = true
+            // a guest a moment ago, nobody now: the next try encrypts it
+            case .nobody: if guestBefore { return false }
+            case .no, .unknown, .leftOut: return false
+            }
+        }
         // the old way: wrapped now through the signer (a receipt does not wait in the outbox for it)
         var ws = [NostrEvent]()
         for p in to + [me] {
             guard let w = try? await withTimeout(8, "timeout: receipt", { try await GiftWrap.wrap(rumor, to: p, signer: self.engine.signer, receipt: true) }) else { return false }
             ws.append(w)
         }
-        for w in ws { engine.enqueueSigned(w, target: .main, dm: nil) }
+        // asked again right before each leaves (`confirmReceipt`): it may wait for a connection
+        for w in ws { engine.enqueueSigned(w, target: .main, dm: nil, asGuest: forGuest, oldWay: forGuest ? rumor : nil) }
         return true
     }
 
@@ -1211,6 +1340,20 @@ public final class DirectMessages: @unchecked Sendable {
                 return
             }
         }
+        // encryption is expected here: a guest on the belfry's fresh word (SPEC 19.114), and never
+        // before this device's engine runs
+        var before: (() async throws -> Void)?
+        if EncEngine.expected(db: engine.db, config: engine.config) {
+            switch await guestSay(others) {
+            case .yes:
+                // and still so when it goes on the socket
+                before = { [weak self] in
+                    guard await self?.guestSay(others) == .yes else { throw BelfryError.relay(DirectMessages.guestUnknown) }
+                }
+            case .no, .unknown, .leftOut: return
+            case .nobody: if enc == nil { return }
+            }
+        }
         // never in a v1 sealed conversation (docs/typing.md)
         if sealed?.isSealed(conv) == true { return }
         let signer = engine.signer
@@ -1222,7 +1365,7 @@ public final class DirectMessages: @unchecked Sendable {
                 let content = try NIP44.encrypt(seal.json, conversationKey: NIP44.conversationKey(secret: one, publicKey: Data(hex: p) ?? Data()))
                 return try NostrEvent(pubkey: "", createdAt: now, kind: Typing.wrapKind, tags: [["p", p]], content: content).signed(with: one)
             }) else { return }
-            await engine.publishTyping(w, to: .main)
+            await engine.publishTyping(w, to: .main, before: before)
         }
     }
 
@@ -1548,7 +1691,7 @@ public final class DirectMessages: @unchecked Sendable {
         // must be within <max_skew> seconds of the relay's clock"; other relays by their words
         if message.hasPrefix("invalid: created_at must be within ") { return true }
         let m = message.lowercased()
-        guard !m.hasPrefix("duplicate") else { return false }
+        guard !m.hasPrefix("duplicate"), !m.hasPrefix("replaced") else { return false }
         return Rx("created[_ ]at|timestamp|too old|too far|too early|too late|in the future|clock|time window|stale").test(m)
     }
 
@@ -1617,10 +1760,11 @@ public final class DirectMessages: @unchecked Sendable {
     /// since its last try; the backoff stays the fallback. Only WHEN changes: `retry` sends it
     /// through `deliver` with every check of the first send.
     public func retryHeld() {
+        sendAnew()
         let stamp = enc?.changeStamp()
         lock.lock()
         let now = Date()
-        let held = items.values.filter { $0.mine && $0.failed != nil && ($0.kind == 14 || $0.kind == 1301) && $0.rumor != nil }.filter { d in
+        let held = items.values.filter { $0.mine && $0.failed != nil && $0.failed != DirectMessages.tooOld && ($0.kind == 14 || $0.kind == 1301) && $0.rumor != nil }.filter { d in
             guard let t = heldTries[d.rid] else { return true }
             if let stamp, heldStamp[d.rid] != stamp, now.timeIntervalSince(t.at) >= 5 { return true }
             return now.timeIntervalSince(t.at) >= min(3600, 120 * pow(2, Double(t.n)))
@@ -1629,6 +1773,140 @@ public final class DirectMessages: @unchecked Sendable {
         for d in held { heldTries[d.rid] = (now, (heldTries[d.rid]?.n ?? -1) + 1) }
         lock.unlock()
         for d in held where heldByEncryption(d) { retry(d) }
+    }
+
+    // ---- signed in again with a new device key (docs/encrypted.md §16.6; SPEC 19.113) ----------------
+
+    public static let sealAgain = "Not sent yet: you signed in again. It goes as soon as this phone is ready."
+    /// Reactions, to-do steps and files waiting to be sealed by the new key, by rumor id (kv `dm-anew`).
+    private var anew = [String: String]()
+    private var anewRunning = false
+
+    public static let tooOld = "Not sent: it was written more than a day before you signed in again. Try again sends it."
+    /// Only what was written less than this before goes by itself (the lead, 2026-12-26).
+    static let anewWithin = 86400
+    /// What a late send can't harm: reactions, deletions and things made (a to-do, a comment, a poll, an
+    /// expense, a group), and an edit of one's own message (`mayGoLate(_:_:me:target:)`). Everything else
+    /// but messages sets something to a state (a to-do step, an event answer, a vote, settings): sent late
+    /// it would beat what others did meanwhile.
+    static let lateKinds: Set<Int> = [5, 7, 1068, 2100, 2103, 2110, 9007]
+    /// What an edit (1010) may name to go late, when it is one's own: only its author edits a message.
+    static let editedAlone: Set<Int> = [9, 14, DmFiles.kind, 1111]
+    /// An edit is judged by what it names: a to-do (CH-106) or an expense is edited by others too, so an
+    /// old edit of one sets a state. What it names is not known here: it doesn't go.
+    static func mayGoLate(_ kind: Int, _ tags: [Tag], me: String, target: (String) -> (kind: Int, author: String)?) -> Bool {
+        guard kind == Derive.editKind else { return lateKinds.contains(kind) }
+        guard let id = tags.first(where: { $0.count > 1 && $0[0] == "e" })?[1], let t = target(id) else { return false }
+        return t.author == me && editedAlone.contains(t.kind)
+    }
+    static let staleState = "older than a day when you signed in again: it could undo what others did meanwhile"
+
+    /// Signed in again (`RemovedDevice.renew`), before the engine starts. What the old device key sealed is
+    /// thrown away, never sent. A message written less than a day ago goes by itself: held as one that
+    /// couldn't be encrypted (`retryHeld` seals it with the new key), a reaction, a to-do step or a file in
+    /// `anew`. An older message is not sent: it stays where it was written with Try again, in a group too;
+    /// an older step, answer or setting is dropped with a record in the log, and not counted.
+    /// LOST: messages that don't go by themselves, or have nothing here to make them again from. LATE:
+    /// messages that go now.
+    public func sealAnew(now: Int = .now) -> (lost: Int, late: Int) {
+        let jobs = engine.outboxItems()
+        let sealed = jobs.filter { RemovedDevice.byDevice($0, account: me) }, rids = Set(sealed.compactMap(\.dm))
+        var wraps = [String: String]()
+        for o in jobs where o.wrapTo != nil { if let rid = o.dm { wraps[rid] = o.content } }
+        var gone = sealed.map(\.localId), lost = 0
+        // what an edit names: in a channel (what still waits too, under the id it has by now) …
+        var named = [String: (kind: Int, author: String)](), asShown = [String: [Tag]]()
+        for e in engine.snapshot() {
+            named[e.id] = (e.kind, e.pubkey)
+            if e.kind == Derive.editKind { asShown[e.id] = e.tags }
+        }
+        lock.lock()
+        // … or in a conversation
+        for (rid, r) in queued { named[rid] = (r.kind, r.pubkey) }
+        for (rid, d) in items { named[rid] = (d.kind, d.mine && d.sharedBy == nil ? me : d.from) }
+        // files not out yet
+        for (id, q) in queue where now - q.createdAt >= DirectMessages.anewWithin { fileQueueCache?[id]?.old = true }
+        let files = queue
+        let oldFiles = Set(files.values.filter { $0.old == true }.map(\.key))
+        for (rid, d) in items where d.mine && d.sharedBy == nil && d.held != true && [14, 1301, DmFiles.kind].contains(d.kind) && (d.pending == true || d.failed != nil) {
+            guard rids.contains(rid) || now - d.at >= DirectMessages.anewWithin else { continue }
+            let json = queued[rid].map(Sealed.json) ?? d.rumor ?? wraps[rid]
+            if json == nil, !oldFiles.contains(rid) {
+                // nothing to make it again from; one that had failed before already says why
+                if rids.contains(rid) { items[rid]?.failed = DirectMessages.noCopy; items[rid]?.pending = false; lost += 1 }
+                continue
+            }
+            if d.rumor == nil { items[rid]?.rumor = json }
+            if now - d.at >= DirectMessages.anewWithin {
+                items[rid]?.failed = DirectMessages.tooOld
+                items[rid]?.pending = false
+                if let e = d.emailId { reports[e] = DeliveryReport.next(reports[e], "failed", DirectMessages.tooOld) }
+                gone += jobs.filter { $0.dm == rid }.map(\.localId)
+                lost += 1
+            } else if d.kind == DmFiles.kind {
+                anew[rid] = json
+            } else {
+                items[rid]?.failed = DirectMessages.sealAgain
+                items[rid]?.pending = false
+            }
+        }
+        // reactions and to-do steps: no messages of their own
+        var stale = Set<String>()
+        for rid in Set(jobs.compactMap(\.dm)) where items[rid] == nil {
+            guard let r = queued[rid] ?? wraps[rid].flatMap(NostrEvent.from(json:)) else { continue }
+            if now - r.createdAt >= DirectMessages.anewWithin, !DirectMessages.mayGoLate(r.kind, r.tags, me: me, target: { named[$0] }) { stale.insert(rid) }
+            else if rids.contains(rid) { anew[rid] = Sealed.json(r) }
+        }
+        let list = anew
+        lock.unlock()
+        for rid in stale {
+            let all = jobs.filter { $0.dm == rid }
+            if let first = all.first { engine.dropWithRecord(first, reason: DirectMessages.staleState) }
+            gone += all.dropFirst().map(\.localId)
+            gone.removeAll { $0 == all.first?.localId }
+        }
+        for id in Set(gone) { engine.cancel(id) }
+        // a group that waits to be made keeps all its settings and people, in order: nobody else can have
+        // changed it, and it must not arrive open although its maker closed it (§16.6)
+        func group(_ o: OutboxItem) -> String? { o.tags.first { $0.count > 1 && $0[0] == "h" }?[1] }
+        let made = Set(jobs.filter { $0.kind == 9007 && $0.target == .groups }.compactMap(group))
+        let withGroup = Set(jobs.filter { [9000, 9001, 9002].contains($0.kind) && group($0).map(made.contains) == true }.map(\.localId))
+        for o in jobs where o.dm == nil && o.http == nil && o.signed == nil && !withGroup.contains(o.localId) && now - o.createdAt >= DirectMessages.anewWithin
+            && ![9, 1111].contains(o.kind) && !DirectMessages.mayGoLate(o.kind, asShown[o.localId] ?? o.tags, me: me, target: { named[$0] }) { engine.dropWithRecord(o, reason: DirectMessages.staleState) }
+        for var o in jobs where o.dm == nil && o.target == .groups && [9, 1111].contains(o.kind) && o.status == .queued && now - o.createdAt >= DirectMessages.anewWithin {
+            o.status = .failed
+            o.error = DirectMessages.tooOld
+            engine.put(o)
+            lost += 1
+        }
+        db.set("dm-file-queue", files)
+        db.set("dm-anew", list)
+        save()
+        let waiting = Set(engine.outboxItems().compactMap(\.dm)).union(list.keys).union(files.values.filter { $0.old != true }.map(\.key))
+        var late = lock.withLock { items.values.filter { $0.mine && ($0.failed == DirectMessages.sealAgain || ($0.pending == true && waiting.contains($0.rid))) }.count }
+        late += engine.outboxItems().filter { $0.dm == nil && $0.target == .groups && [9, 1111].contains($0.kind) && $0.status == .queued }.count
+        return (lost, late)
+    }
+    var waitingAnew: Set<String> { lock.withLock { Set(anew.keys) } }
+
+    /// Each as at its first send, with every check; what can't go yet waits for the next change.
+    private func sendAnew() {
+        lock.lock()
+        guard !anew.isEmpty, !anewRunning else { lock.unlock(); return }
+        anewRunning = true
+        let list = anew.compactMap { NostrEvent.from(json: $0.value) }.sorted { $0.createdAt < $1.createdAt }
+        lock.unlock()
+        Task {
+            for r in list {
+                let others = Array(Set(r.tags.filter { $0.count > 1 && $0[0] == "p" }.map { $0[1] })).filter { $0 != me && isHex64($0) }.sorted()
+                let conv = item(r.id)?.conv ?? MailThreads.nostrConv(author: me, pTags: others.isEmpty ? [me] : others, me: me)
+                let silent: ((String) -> Bool)? = PersonalTodos.kinds.contains(r.kind) ? { p in ConvTodos.silentCopy(r, recipient: p) } : nil
+                do { try await deliver(r, to: others, conv: conv, silentFor: silent) } catch { continue }
+                let left = lock.withLock { () -> [String: String] in anew[r.id] = nil; return anew }
+                db.set("dm-anew", left)
+            }
+            lock.withLock { anewRunning = false }
+        }
     }
 
     /// Delete on a message that was never sent: gone from this device.
@@ -1695,6 +1973,18 @@ public final class DirectMessages: @unchecked Sendable {
                     save()
                 }
             }
+            return
+        }
+        if d.kind == DmFiles.kind, d.failed == DirectMessages.tooOld, let json = d.rumor, !lock.withLock({ queue.values.contains { $0.key == d.rid } }) {
+            // uploaded before this phone was signed out: only its rumor is sealed again
+            lock.lock()
+            items[d.rid]?.failed = nil; items[d.rid]?.pending = true
+            anew[d.rid] = json
+            let list = anew
+            lock.unlock()
+            db.set("dm-anew", list)
+            save()
+            sendAnew()
             return
         }
         if d.kind == DmFiles.kind { retryFile(d) }

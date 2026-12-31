@@ -14,12 +14,16 @@ import UIKit
 // secret. Compared as hashes of the values, never printed; the stored messages are opened again.
 
 enum StoreSeed {
+    /// Closes the first account as when the belfry ended its session (SPEC 19.113). Set by the app
+    /// itself: this file is built into the released version too, which may not have it.
+    @MainActor static var close: ((AppModel) -> Void)?
+
     @MainActor static func schedule(_ model: AppModel) {
         #if targetEnvironment(simulator)
         let args = ProcessInfo.processInfo.arguments
         guard let i = args.firstIndex(of: "-store"), i + 1 < args.count else { return }
         let what = args[i + 1]
-        if ["two", "report", "files", "swap"].contains(what) {
+        if ["two", "report", "files", "swap", "close", "fourth", "back"].contains(what) {
             DispatchQueue.main.asyncAfter(deadline: .now() + 2) { Task { @MainActor in await places(model, what) } }
             return
         }
@@ -48,6 +52,7 @@ enum StoreSeed {
     // settings each, and person 3 with the same, signed out again by this version. `report`: opens
     // each account and says what it finds, and what lies on the phone; `files`: the same without opening
     // another account. `swap`: signs person 1 out, and person 4 signs in in the freed place.
+    // `close`: person 1's session was ended by the belfry; `fourth`: person 4 signs in; `back`: person 1 again.
     @MainActor private static func places(_ model: AppModel, _ what: String) async {
         func pause(_ s: Double) async { try? await Task.sleep(nanoseconds: UInt64(s * 1_000_000_000)) }
         if what == "two" {
@@ -57,6 +62,9 @@ enum StoreSeed {
             model.switchAccount("")
             await pause(1)
         }
+        if what == "close" { close?(model); await pause(1) }
+        if what == "fourth" { enter(model, 4); await pause(1) }
+        if what == "back" { enter(model, 1, device: "new-device-of-1"); await pause(1) }
         if what == "swap" {
             model.signOut()
             await pause(1)
@@ -82,14 +90,14 @@ enum StoreSeed {
         let ud = UserDefaults.standard
         var names = [String: Any]()
         for n in 1...4 { names["\(n)"] = ud.stringArray(forKey: "store-names-\(n)") ?? [] }
-        write(["accounts": found, "names": names, "files": under("attachments/"), "recordings": under("recordings"), "databases": under("belfry-").filter { $0.hasSuffix(".sqlite") },
+        write(["accounts": found, "names": names, "files": under("attachments/"), "recordings": under("recordings"), "closed": under("closed/"), "databases": under("belfry-").filter { $0.hasSuffix(".sqlite") },
                "keys": ud.dictionaryRepresentation().keys.filter { $0.hasPrefix("belfry-") || $0.hasPrefix("invited-") }.sorted()], "report")
     }
 
-    @MainActor private static func enter(_ model: AppModel, _ n: Int) {
+    @MainActor private static func enter(_ model: AppModel, _ n: Int, device: String? = nil) {
         guard let me = try? LocalSigner(secret: n == 1 ? Demo.meSecret : secret("person-\(n)")) else { return }
         let s = StoredSession(domain: "store-check.invalid", bunkerURL: "bunker://\(relay)?relay=wss://relay.store-check.invalid",
-                              clientSecret: secret("device-of-\(n)").hex, pubkey: me.pubkey)
+                              clientSecret: secret(device ?? "device-of-\(n)").hex, pubkey: me.pubkey)
         guard model.store(s) else { return }
         var cfg = BelfryConfig.defaults(domain: s.domain)
         cfg.name = "Store check"

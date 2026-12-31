@@ -146,7 +146,8 @@ public final class EncEngine: @unchecked Sendable {
             var w = World()
             for g in d.allGroups() {
                 if g.named || !g.metaExtra.isEmpty { w.known.insert(g.id) }
-                if g.isPod && g.isPrivate { w.privateIds.insert(g.id); w.members[g.id] = g.members }
+                // `private` decides, whatever the id looks like: only how a group is SHOWN depends on that
+                if g.isPrivate { w.privateIds.insert(g.id); w.members[g.id] = g.members }
             }
             let kinds = d.ctx.kinds
             w.guests = Set(kinds.filter { $0.value == "guest" }.map(\.key))
@@ -212,10 +213,15 @@ public final class EncEngine: @unchecked Sendable {
     /// format unknown on a device that saw it, private or unknown groups wait. §16.9's kinds go plain.
     /// For a send: reads the log as it is now.
     public func groupMode(_ t: EventTemplate) -> SyncEngine.GroupMode { freshen(); return lastMode(t) }
+    /// Groups whose keys have rules of their own (an application's thread, a hosts' group:
+    /// event-applications.md §5, §6) and events' chats: no ordinary group key is ever made or used for
+    /// writing there, whatever their tags say. What would need one waits.
+    static func noOrdinaryKey(_ h: String) -> Bool { AppGroups.isAppGroup(h) || Group.typeOf(h) == .event }
     private func lastMode(_ t: EventTemplate) -> SyncEngine.GroupMode {
         guard let h = t.tags.first(where: { $0.count > 1 && $0[0] == "h" })?[1], !h.isEmpty else { return .plain }
         if t.kind == Enc.key || t.kind == Enc.msg || clearInGroup(kind: t.kind, pubkey: me, tags: t.tags) { return .plain }
         let (here, priv, known) = lock.withLock { (convs["g:" + h] != nil, world.privateIds.contains(h), world.known.contains(h)) }
+        if here || (priv && formatNow == 3), EncEngine.noOrdinaryKey(h) { return .hold }
         if here { return .enc }
         if formatNow == 3 { return priv ? .enc : known ? .plain : .hold }
         if formatNow == nil && seenEncrypted { return priv || !known ? .hold : .plain }
@@ -636,6 +642,9 @@ public final class EncEngine: @unchecked Sendable {
         }
         if let c = chain(m), c.current.devices.contains(devicePub) {
             if firstN == 0 { firstN = c.current.n; engine.db.set("enc-first-n", firstN) }
+            if engine.db.get("enc-listed-by", as: String.self) == nil {
+                RemovedDevice.listedBy(engine.db, lists: heldLists, account: m, device: devicePub)
+            }
             sayReads()
         }
         if takePacks() { changed = true }
@@ -707,8 +716,11 @@ public final class EncEngine: @unchecked Sendable {
 
     /// §17.2 + §18.6: a conversation over 100 devices goes unencrypted only when it was never
     /// encrypted, known from a complete read of every envelope and message for me on this connection.
+    /// Tests: as if everything encrypted for me had been read (there is no relay to read it from).
+    var assumeWholeRead = false
     private func neverEncrypted(_ conv: String) async -> Bool {
         if lock.withLock({ convs[conv] != nil }) { return false }
+        if assumeWholeRead { return true }
         guard let got = await engine.queryPaged(.main, [["kinds": [Enc.key, Enc.msg], "#p": [me]]], timeout: 8, maxPages: 100, total: 15) else { return false }
         _ = engine.add(got)
         takeEnvelopes()
@@ -722,12 +734,13 @@ public final class EncEngine: @unchecked Sendable {
     /// people with no device (§17.5). Never another account's key (§17.8), never backdated (§17.11).
     /// RECEIPT (receipts.md §3): every copy is tagged silent + receipt, and a receipt never starts a
     /// key: without one this device can use it throws Held (a held conversation sends no receipt).
-    public func encrypt(_ rumor: NostrEvent, people: [String], receipt: Bool = false, silentFor: ((String) -> Bool)? = nil) async throws -> (events: [NostrEvent], missing: [String])? {
+    public func encrypt(_ rumor: NostrEvent, people: [String], receipt: Bool = false, silentFor: ((String) -> Bool)? = nil, onGuest: (() -> Void)? = nil) async throws -> (events: [NostrEvent], missing: [String])? {
         let m = me
         let all = Array(Set([m] + people)).sorted()
         freshen()
         if lock.withLock({ all.contains(where: world.unanswered.contains) }) { throw Held.noList(nil) }
-        if all.contains(where: { isGuest($0) }) { if await neverEncrypted(Enc.peopleId(all)) { return nil }; throw Held.guest }
+        // ONGUEST: nil is for a guest's sake. Said here: who is one may change before this returns (19.116)
+        if all.contains(where: { isGuest($0) }) { onGuest?(); if await neverEncrypted(Enc.peopleId(all)) { return nil }; throw Held.guest }
         guard Enc.peopleOf(rumor) == Enc.peopleId(all) else { throw Enc.Failure.notAMessage }
         guard Enc.rumorJSON(Enc.withId(rumor)).utf8.count <= Enc.maxRumor else { throw Enc.Failure.tooLong }
         let toRead = all.filter { a in devices(a) != .service && (!readOnThisConnection(a) || devices(a) == .unknown) }
@@ -751,7 +764,11 @@ public final class EncEngine: @unchecked Sendable {
         if total > Enc.maxPeopleDevices { if await neverEncrypted(conv) { return nil }; throw Held.tooMany }
         let lists = Enc.peopleLists(per.compactMap { p in p.list.map { (account: p.account, id: $0) } })
         var out = [NostrEvent]()
-        var key = lock.withLock { Enc.pickKey(keys.values.map(\.held), conv: conv, lists: lists).flatMap { keys[$0.K] } }
+        func held() -> KeyRec? { lock.withLock { Enc.pickKey(keys.values.map(\.held), conv: conv, lists: lists).flatMap { keys[$0.K] } } }
+        var key = held()
+        // one by another device of mine that came and was not looked at yet (the engine started a moment ago: a guest just made a
+        // member) is used, never a new one made beside it (19.117)
+        if key == nil { takeEnvelopes(); key = held() }
         if key == nil, receipt { throw Held.noList(nil) }
         if key == nil {
             let nk = Enc.newKey()
@@ -815,8 +832,9 @@ public final class EncEngine: @unchecked Sendable {
     /// would use now, matching current members' current device lists; no 39002 read, no new key.
     public func typingForGroup(_ h: String, rumor: NostrEvent) -> EventTemplate? {
         guard rumor.kind == Typing.kind, groupEncrypts(h), listedHere() == .yes else { return nil }
-        if AppGroups.isAppGroup(h) { return nil }
-        guard let members = membersForSend(h), members.contains(me) else { return nil }
+        if EncEngine.noOrdinaryKey(h) { return nil }
+        // two member lists of one second: who is in it is not known before the relay was asked
+        guard engine.membersSettled(h), let members = membersForSend(h), members.contains(me) else { return nil }
         var devs = [String]()
         for a in members.sorted() {
             switch devices(a) {
@@ -1019,13 +1037,28 @@ public final class EncEngine: @unchecked Sendable {
     public func wrapForGroup(_ t: EventTemplate) async throws -> (before: [EventTemplate], event: EventTemplate)? {
         guard let h = t.tags.first(where: { $0.count > 1 && $0[0] == "h" })?[1], groupEncrypts(h),
               !clearInGroup(kind: t.kind, pubkey: me, tags: t.tags), t.kind != Enc.key, t.kind != Enc.msg else { return nil }
-        guard let got = await engine.queryAuthed(.groups, [["kinds": [39002], "#d": [h]]], timeout: 5) else { throw Held.cantCheckGroup }
-        _ = engine.add(got)
+        // the one place a group key is made: before anything else
+        if EncEngine.noOrdinaryKey(h) { throw BelfryError.relay(SyncEngine.encHold) }
+        guard let rk = await groupsRelayKey() else { throw Held.cantCheckGroup }
         // the members from the 39002 just read, signed by the groups relay's own key (its NIP-11
-        // pubkey: 39000–39002 are the relay's, not the groups key's), never an older copy (§8)
-        guard let rk = await groupsRelayKey(), let members = EncEngine.membersFrom(got, group: h, relayKey: rk), members.contains(me)
-        else { throw Held.cantCheckGroup }
-        let people = Array(members.union([me])).sorted()
+        // pubkey: 39000–39002 are the relay's, not the groups key's), never an older copy (§8). One that
+        // comes while the devices are looked up, or two of one second: asked again, nothing is made meanwhile
+        for _ in 0..<3 {
+            let sent = GroupTies.Came.tick
+            guard let got = await engine.queryAuthed(.groups, [["kinds": [39002], "#d": [h]]], timeout: 5) else { throw Held.cantCheckGroup }
+            _ = engine.add(got, came: [:], asked: sent)
+            let said = await engine.memberList(h, in: got, by: rk, sent: sent)
+            if said.askAgain { continue }
+            guard let list = said.list, let members = EncEngine.membersFrom([list], group: h, relayKey: rk), members.contains(me) else { throw Held.cantCheckGroup }
+            let people = Array(members.union([me])).sorted()
+            let devs = try await groupDevices(people)
+            if (await engine.memberList(h, in: got, by: rk, sent: sent)).askAgain { continue }
+            return try wrap(t, group: h, devs.all, devs.lines)
+        }
+        throw Held.cantCheckGroup
+    }
+    /// The devices of a group's PEOPLE, by their lists as they are now, and the lists they stand in.
+    private func groupDevices(_ people: [String]) async throws -> (all: [String], lines: [(account: String, id: String)]) {
         let toRead = people.filter { a in devices(a) != .service && (!readOnThisConnection(a) || devices(a) == .unknown) }
         if !toRead.isEmpty, !(await readLists(toRead, timeout: 5)) { throw Held.cantCheckGroup }
         let none = people.filter { devices($0) == .unknown }
@@ -1043,6 +1076,9 @@ public final class EncEngine: @unchecked Sendable {
                 lines.append((a, c.current.id))
             }
         }
+        return (devs, lines)
+    }
+    private func wrap(_ t: EventTemplate, group h: String, _ devs: [String], _ lines: [(account: String, id: String)]) throws -> (before: [EventTemplate], event: EventTemplate) {
         if devs.count > Enc.maxGroupDevices { throw BelfryError.relay("error: Too many devices in this group to encrypt for everyone.") }
         let set = Enc.deviceSet(devs)
         var key = lock.withLock { Enc.pickKey(keys.values.map(\.held), conv: "g:" + h, lists: set).flatMap { keys[$0.K] } }
@@ -1083,21 +1119,9 @@ public final class EncEngine: @unchecked Sendable {
         return Set(Enc.values(newest.tags, "p").filter(Enc.isKey))
     }
 
-    /// The groups relay's own key, read once per relay address: NIP-11 `self` (zooid signs 39000–39002
-    /// with it; `pubkey` is the relay's operator). No `self`: nil (group writes wait).
-    private var relayKeys = [String: String]()
-    public func setGroupsRelayKey(_ k: String) { lock.withLock { relayKeys[engine.config.groupsRelay] = k } }
-    func groupsRelayKey() async -> String? {
-        let url = engine.config.groupsRelay
-        if let k = lock.withLock({ relayKeys[url] }) { return k }
-        let http = url.replacingOccurrences(of: "wss://", with: "https://").replacingOccurrences(of: "ws://", with: "http://")
-        guard let u = URL(string: http) else { return nil }
-        var req = URLRequest(url: u, timeoutInterval: 5)
-        req.setValue("application/nostr+json", forHTTPHeaderField: "Accept")
-        guard let (data, resp) = try? await URLSession.shared.data(for: req), (resp as? HTTPURLResponse)?.statusCode == 200,
-              let d = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] else { return nil }
-        return EncEngine.relaySelf(d).map { k in lock.withLock { relayKeys[url] = k }; return k }
-    }
+    /// The groups relay's own key (SyncEngine): it signs 39000–39002.
+    public func setGroupsRelayKey(_ k: String) { engine.setGroupsRelayKey(k) }
+    func groupsRelayKey() async -> String? { await engine.groupsRelayKey() }
     /// The key in a NIP-11 document that signs the groups' metadata: `self`, never `pubkey`.
     public static func relaySelf(_ nip11: [String: Any]) -> String? {
         guard let k = nip11["self"] as? String, Enc.isKey(k) else { return nil }
@@ -1249,10 +1273,21 @@ public final class EncEngine: @unchecked Sendable {
         guard let rk = await groupsRelayKey() else { return nil }
         var out = [String: Set<String>]()
         for i in stride(from: 0, to: groups.count, by: 100) {
-            let some = Array(groups[i..<min(i + 100, groups.count)])
-            guard let got = await engine.queryPaged(.groups, [["kinds": [39000, 39002], "#d": some]], timeout: 5, total: 15) else { return nil }
-            _ = engine.add(got)
-            for g in some { if let m = EncEngine.saidOf(got, group: g, relayKey: rk) { out[g] = m } }
+            var some = Array(groups[i..<min(i + 100, groups.count)])
+            // two lists of one second, or one that came meanwhile: those groups are asked about again
+            for _ in 0..<3 where !some.isEmpty {
+                let sent = GroupTies.Came.tick
+                guard let got = await engine.queryPaged(.groups, [["kinds": [39000, 39002], "#d": some]], timeout: 5, total: 15) else { return nil }
+                _ = engine.add(got, came: [:], asked: sent)
+                let others = got.filter { $0.kind != 39002 }
+                var again = [String]()
+                for g in some {
+                    let said = await engine.memberList(g, in: got, by: rk, sent: sent)
+                    if said.askAgain { again.append(g) } else if let m = EncEngine.saidOf(others + [said.list].compactMap { $0 }, group: g, relayKey: rk) { out[g] = m }
+                }
+                some = again
+            }
+            if !some.isEmpty { return nil }
         }
         return out
     }
@@ -1474,48 +1509,16 @@ public final class EncEngine: @unchecked Sendable {
         }
     }
 
-    /// What the belfry and its signed lists say about this device (§16.6).
-    public enum Removal: Equatable, Sendable {
-        case no
-        /// no answer, or one that says nothing: asked again later
-        case unknown
-        /// "removed" by the person, without a list that proves it (the next one may be on its way): asked again soon
-        case unproved
-        /// the session ended, but not by the person's own request (`why` is not "you"): nothing is
-        /// cleared, nobody else may destroy what a person keeps
-        case ended
-        /// OTHERS: the newest list names another device of the account
-        case removed(at: Int, by: String?, others: Bool)
-    }
-
     /// Do the lists held here already say that this device was taken off?
-    public func droppedByLists() -> Bool { removalProof() != nil }
-    private func removalProof(_ more: [NostrEvent] = []) -> Enc.DeviceList? {
-        guard let b = belfry else { return nil }
-        return Enc.removalProof(engine.snapshot().filter { $0.kind == Enc.list } + more, belfry: b, account: me, device: devicePub)
+    public func droppedByLists() -> Bool {
+        guard let b = belfry else { return false }
+        return Enc.removalProof(heldLists, belfry: b, account: me, device: devicePub) != nil
     }
+    private var heldLists: [NostrEvent] { engine.snapshot().filter { $0.kind == Enc.list } }
 
-    /// §16.6: removed by another device? GET /sessions/removed signed by this device's own key (an
-    /// ended session can sign nothing else, and reads nothing on the relay any more). Cleared only on
-    /// the belfry's word that the person did it (`why`: "you") AND lists that prove it: held here, in
-    /// the answer, or still readable.
-    public func checkRemoved(_ http: URLSession = .shared) async -> Removal {
-        let url = engine.config.apiBase + "/sessions/removed"
-        guard let auth = try? Enc.signWith(device, kind: 27235, createdAt: Int(Date().timeIntervalSince1970), tags: [["u", url], ["method", "GET"]], content: ""),
-              let u = URL(string: url) else { return .unknown }
-        var req = URLRequest(url: u, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 15)
-        req.setValue("Nostr " + Data(auth.json.utf8).base64EncodedString(), forHTTPHeaderField: "Authorization")
-        guard let (data, resp) = try? await http.data(for: req), (resp as? HTTPURLResponse)?.statusCode == 200,
-              let d = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any], let said = d["removed"] as? Bool else { return .unknown }
-        guard said else { return .no }
-        guard d["why"] as? String == "you" else { return .ended }
-        let given = (d["list"] as? [String: Any]).flatMap { try? JSONSerialization.data(withJSONObject: $0) }.flatMap { try? JSONDecoder().decode(NostrEvent.self, from: $0) }
-        let more = given.map { [$0] } ?? []
-        var proof = removalProof(more)
-        if proof == nil, await readLists([me], timeout: 5) { proof = removalProof(more) }
-        guard let proof else { return .unproved }
-        let at = (d["at"] as? NSNumber)?.intValue ?? (d["at"] as? String).flatMap { ISO8601DateFormatter().date(from: $0) }.map { Int($0.timeIntervalSince1970) } ?? 0
-        let by = (d["by_name"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-        return .removed(at: at, by: by.isEmpty ? nil : String(by.prefix(80)), others: !proof.devices.isEmpty)
+    /// §16.6: was this device removed? Cleared only on the belfry's word that the person did it AND
+    /// lists that prove it: held here, in the answer, or still readable.
+    public func checkRemoved(_ http: URLSession = .shared) async -> RemovedDevice.Verdict {
+        await RemovedDevice.check(engine, device: device, http, read: { await self.readLists([self.me], timeout: 5) })
     }
 }

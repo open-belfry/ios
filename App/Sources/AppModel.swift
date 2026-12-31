@@ -413,6 +413,10 @@ final class AppModel: ObservableObject {
     @Published var groupsKey: String?
     /// What the register says people are (`POST /whois`), this session.
     @Published var kinds = [String: String]()
+    /// The belfry's last answer about me, asked because I am taken for a guest here, left me out.
+    var leftOut = false
+    /// The belfry said who I am here since this account was opened (its last word is kept in `kinds`).
+    var roleAnswered = false
     /// Guests' tags, as the belfry's register gave them with /whois (a guest edits them on the website).
     @Published var guestTags = [String: [String]]()
     private var whoisAsked = Set<String>()
@@ -466,10 +470,39 @@ final class AppModel: ObservableObject {
     var configReadAt = Date.distantPast
     /// Format 3: when the removed check last ran, and what to say after a removal (encrypted/removed-device)
     var encRemovedCheckedAt = Date.distantPast
+    /// When the accounts that are not open were last asked about (§16.6).
+    var othersAskedAt = Date.distantPast
+    /// The closed account being cleared (`dropClosed` keeps any other whose key is still here).
+    var clearing: String?
+    /// Accounts signed out elsewhere, put away (`ClosedPlace`). Their list is read once, before anything opens.
+    @Published var closedPlaces: [ClosedPlace] = (UserDefaults.standard.data(forKey: "belfry-closed")).flatMap { try? JSONDecoder().decode([ClosedPlace].self, from: $0) } ?? [] {
+        didSet { UserDefaults.standard.set(try? JSONEncoder().encode(closedPlaces), forKey: "belfry-closed") }
+    }
+    /// The one whose screen shows.
+    @Published var closedShown: String? = UserDefaults.standard.string(forKey: "belfry-closed-shown") {
+        didSet { UserDefaults.standard.set(closedShown, forKey: "belfry-closed-shown") }
+    }
+    /// "Log in" was tapped on the screen of an account signed out elsewhere.
+    @Published var closedLogin = false
+    /// After signing in again (encrypted/signed-out-unsent): messages that could not be sealed again,
+    /// and those written before that go now.
+    @Published var lostAnew = 0
+    @Published var lateAnew = 0
     var encRemovedAsking = false
     var encRemovedTask: Task<Void, Never>?
     @Published var removedNotice: String?
     private var bump: DispatchWorkItem?
+    /// Something arrived and the next snapshot has not been started yet, since when.
+    private var dueSince: Date?
+    var myRoleAskedAt = Date.distantPast
+    var myRoleDue = false
+    /// How often it is still asked by itself while the answer stays "guest" or none comes.
+    var myRoleTries = 0
+    /// This session was a guest's at some moment and nobody has said "member" yet: the lines on the relay
+    /// may already read so (then `amGuest` is over), the word is the register's.
+    var seenAsGuest = false
+    /// The last snapshot took me for a guest.
+    var linesSaidGuest = false
     let launch = LaunchOptions()
 
     static let redirectScheme = "sh.belfry.app"
@@ -480,7 +513,11 @@ final class AppModel: ObservableObject {
     init() {
         // ENC-17: a session made here is named by the phone's model
         NativeSignIn.deviceModel = AppModel.deviceModel
+        StoreSeed.close = { $0.closeAccount("", .belfry) }
         StoreSeed.schedule(self)
+        #if targetEnvironment(simulator)
+        PretendBelfry.schedule(self)
+        #endif
         if LoopWatch.on { watchChanges = objectWillChange.sink { _ in LoopWatch.tick("model.objectWillChange") } }
         // screenshots and tests start clean: a card left from another launch never shows
         if launch.card == nil, launch.demo || launch.guest != nil || launch.signin != nil || ProcessInfo.processInfo.arguments.contains("-join") { pendingCard = nil }
@@ -512,7 +549,9 @@ final class AppModel: ObservableObject {
             pendingInvite = nil
         } else if let s = restoreAccounts() {
             open(s)
+            Task { await askOtherAccounts() }
         } else {
+            Task { await askOtherAccounts() }
             pendingCode = nativeFlow.pending
             // a guest link kept from before: the loading screen at once
             if pendingCode == nil, let inv = pendingInvite { openInvite(inv) }
@@ -547,9 +586,12 @@ final class AppModel: ObservableObject {
         let ctx = worldContext()
         // the same log and the same context (a read mark, a setting of this phone…): the same
         // snapshot. Not past ten minutes or midnight: some views are about today and now.
-        // While the next one is being built, a redraw keeps this one: the new events come with it.
-        if let c = cachedDerive, let k = deriveKey, k.engine === engine, k.data == data || (line.building && c.1 == ev), c.2.ctx == ctx,
+        // What arrived since never builds one here, on the main thread: this one is kept and the new
+        // events come with the next (testABurstInTheApp). The log is ahead of the word that it changed
+        // (`onChange` comes over the main queue), so a redraw in between asks for the next one itself.
+        if let c = cachedDerive, let k = deriveKey, k.engine === engine, k.data == data || c.1 == ev, c.2.ctx == ctx,
            Date().timeIntervalSince(k.at) < 600, Calendar.current.isDate(k.at, inSameDayAs: Date()) {
+            if k.data != data, !line.building, dueSince == nil { changed() }
             return install(c.2, ev: ev, data: k.data, at: k.at)
         }
         let d = Derive(events: engine?.snapshot() ?? [], context: ctx)
@@ -566,7 +608,7 @@ final class AppModel: ObservableObject {
         cachedDerive = (version, ev, d)
         deriveKey = (engine, data, at)
         // format 3: the engine's view of the groups follows every snapshot
-        updateGuestSession(d)
+        updateGuestSession(d, data: data)
         if encEngine != nil { updateEncWorld(d, data: data) }
         // nothing is queued for an archived or deleted group (SPEC 19.30)
         engine?.setLocked(d.lockedGroups)
@@ -622,8 +664,11 @@ final class AppModel: ObservableObject {
     var unreadDMs: Int { dms?.unreadTotal ?? 0 }
 
     private func changed() {
+        // what keeps arriving puts the next snapshot off, but not for long
+        if let s = dueSince, Date().timeIntervalSince(s) > 0.2 { return }
+        if dueSince == nil { dueSince = Date() }
         bump?.cancel()
-        let w = DispatchWorkItem { [weak self] in self?.prepareNext() }
+        let w = DispatchWorkItem { [weak self] in self?.dueSince = nil; self?.prepareNext() }
         bump = w
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.05, execute: w)
     }
@@ -680,8 +725,15 @@ final class AppModel: ObservableObject {
         config = cfg ?? db.get("config", as: BelfryConfig.self) ?? .defaults(domain: s.domain)
         db.set("config", config)
         let signer: Signer
+        #if targetEnvironment(simulator)
+        let pretend = PretendBelfry.signer(s)
+        #else
+        let pretend: Signer? = nil
+        #endif
         if s.demo {
             signer = try! LocalSigner(secretHex: s.clientSecret)
+        } else if let pretend {
+            signer = pretend
         } else if let b = s.bunkerURL.flatMap(BunkerURL.init), let secret = Data(hex: s.clientSecret),
                   let bs = try? BunkerSigner(bunker: b, clientSecret: secret, pubkey: s.pubkey ?? db.get("pubkey", as: String.self)) {
             signer = bs
@@ -690,12 +742,24 @@ final class AppModel: ObservableObject {
             return
         }
         let e = SyncEngine(config: config, db: db, signer: signer, localOnly: s.demo, attachmentsDir: AppModel.attachmentsDir)
+        #if targetEnvironment(simulator)
+        PretendBelfry.wire(e)
+        #endif
         // UI tests: the demo with a belfry that does not answer (what was done must show anyway)
         let launchArgs = ProcessInfo.processInfo.arguments
         e.localHold = s.demo && launchArgs.contains("-holdsends")
         // `-holdsends 40`: for 40 seconds from the first thing held, then everything is accepted
         if let i = launchArgs.firstIndex(of: "-holdsends"), i + 1 < launchArgs.count, let n = TimeInterval(launchArgs[i + 1]) { e.localHoldSeconds = n }
         let d = DirectMessages(engine: e)
+        // signed in again on what this account kept here: nothing sealed by the old device key is sent
+        if !s.demo, let key = Data(hex: s.clientSecret), let device = try? Keys.publicKeyHex(secret: key) {
+            if RemovedDevice.renew(db, device: device) {
+                let n = d.sealAnew()
+                db.set("anew-lost", n.lost); db.set("anew-late", n.late)
+            }
+            lostAnew = db.get("anew-lost", as: Int.self) ?? 0
+            lateAnew = db.get("anew-late", as: Int.self) ?? 0
+        }
         e.onChange = { [weak self] in DispatchQueue.main.async { self?.changed() } }
         e.onCallDone = { [weak self] call, _ in DispatchQueue.main.async { self?.callDone(call) } }
         d.onChange = { [weak self] in DispatchQueue.main.async { self?.changed() } }
@@ -706,19 +770,20 @@ final class AppModel: ObservableObject {
         d.readFloor = { [weak rs] conv in rs?.state.readUpTo("d", conv, now: Int.now) ?? 0 }
         readSync = rs
         let tc = typing
-        let sealedDev: String?
         if !s.demo, s.reading != true, let secret = Data(hex: s.clientSecret), let dev = try? Keys.publicKeyHex(secret: secret) {
             // the relay is asked for the sealed kinds from the first connection; the engine itself
             // starts once the account's key is known (`ensureSealed`)
             e.sealedDevice = dev
             // before the engine starts: no queued wrap leaves until the sealed engine can check it
             d.sealedExpected = true
-            sealedDev = dev
-        } else {
-            sealedDev = nil
         }
         // one unified handler so real signed-in members keep typing-clear AND sealed/enc updates
-        e.onNewEvents = { [weak d, weak rs, weak self] list in
+        e.onNewEvents = { [weak d, weak rs, weak self, weak e] list in
+            // my own membership line: a guest may be a member now
+            if let me = e?.me, list.contains(where: { [9000, 9001, 1985].contains($0.kind) && $0.hasTag("p", me) }) {
+                let member = list.contains { Derive.saysMember($0, me) }
+                Task { @MainActor in self?.askMyRole(nudged: member) }
+            }
             if list.contains(where: { $0.kind == 1059 || $0.kind == 4 }) { Task { await d?.process() } }
             // a message landing ends its author's typing there (and in the group's threads)
             let said = list.filter { [9, 1111].contains($0.kind) }.compactMap { ev in ev.tag("h").map { (h: $0, author: ev.pubkey, root: ev.tags.first { $0.count >= 2 && $0[0] == "e" }?[1]) } }
@@ -731,16 +796,19 @@ final class AppModel: ObservableObject {
                 }
             }
             rs?.offer(list)
-            if let dev = sealedDev {
+            // (a reader who became a member while the app is open has one from then on)
+            if let dev = e?.sealedDevice {
                 if list.contains(where: { SealedEngine.concerns($0) || ($0.kind == 1059 && $0.hasTag("p", dev)) }) { Task { @MainActor in self?.sealedNews(list) } }
                 // format 3: lists, keys, messages, packs, asks and answers
                 if list.contains(where: { (Enc.list...Enc.answer).contains($0.kind) }) { Task { @MainActor in self?.encNews() } }
             }
         }
-        e.onEOSE = { [weak rs, weak self] t in
+        e.onEOSE = { [weak rs, weak self, weak e] t in
+            // online: who I am is asked now if the start could not
+            Task { @MainActor in if let self, !self.roleAnswered { self.askMyRole(nudged: true) } }
             if t == .main {
                 rs?.relayAnswered()
-                if sealedDev != nil {
+                if e?.sealedDevice != nil {
                     Task { @MainActor in
                         self?.sealedNews([])
                         self?.encNews()
@@ -752,7 +820,7 @@ final class AppModel: ObservableObject {
                 Task { @MainActor in
                     self?.releaseWayInKey()
                     await self?.checkGroups()
-                    if sealedDev != nil { self?.encNews() }
+                    if e?.sealedDevice != nil { self?.encNews() }
                 }
             }
         }
@@ -775,11 +843,20 @@ final class AppModel: ObservableObject {
             if await self.knowsHere(pk) { return true }
             do { return try await self.api.whois([pk])[pk] != nil } catch { return nil }
         }
+        // SPEC 19.114: who is a guest, asked again before anything goes out unencrypted for their sake
+        d.guestWord = GuestWord(ask: { [weak self, weak e] keys in
+            guard let self, let e else { return nil }
+            return await self.guestRoles(keys, e)
+        })
         // guest mode: nothing is sent until joining; a refused write opens the Join sheet
         e.guestMode.reading = s.reading == true
         e.guestMode.cardTopic = s.cardTopic
         e.guestMode.onRefused = { [weak self] in DispatchQueue.main.async { self?.joinAsked = true } }
         guestReading = s.reading == true
+        seenAsGuest = guestReading
+        linesSaidGuest = false
+        roleAnswered = false
+        myRoleAskedAt = .distantPast; myRoleTries = 0
         if let ch = UserDefaults.standard.string(forKey: AppModel.openAfterSignInKey) {
             // signed in after guest mode said "this address has an account": the channel they read
             UserDefaults.standard.removeObject(forKey: AppModel.openAfterSignInKey)
@@ -859,6 +936,7 @@ final class AppModel: ObservableObject {
         // rest of the history once, from the start (SPEC 19.42); a guest's store waits for becameMember
         if !s.demo, s.reading != true, s.guestChannel == nil, kinds[e.me] != "guest" { e.catchUpOnceAsMember() }
         e.start()
+        if !s.demo { watchRemoved(e) }
         updateAddress()
         Task { await self.checkPush() }
     }
@@ -888,6 +966,8 @@ final class AppModel: ObservableObject {
             }
             if self.engine === engine {
                 configReadAt = Date()
+                engine.configRead = true
+                if EncEngine.expected(db: engine.db, config: config) { engine.encExpected = true }
                 encEngine?.formatRead(config.encryptedFormat, at: configReadAt)
                 dms?.retryHeld() // messages that waited for this read
             }
@@ -896,19 +976,23 @@ final class AppModel: ObservableObject {
 
     /// Ask the register who the people brought in by links or as agents are (once per session per
     /// key; KEYS again when a profile or members list opens).
-    func askWhois(_ keys: [String]? = nil) async {
-        guard let engine, !engine.localOnly else { return }
-        let list = (keys ?? derive.guestJoinKeys).filter { keys != nil || !whoisAsked.contains($0) }
-        guard !list.isEmpty else { return }
+    /// The answer, once taken in; nil: none.
+    @discardableResult
+    func askWhois(_ keys: [String]? = nil) async -> [String: String]? {
+        guard let engine, !engine.localOnly else { return nil }
+        let list = (keys ?? derive.guestJoinKeys + [me]).filter { keys != nil || !whoisAsked.contains($0) }
+        guard !list.isEmpty else { return nil }
         whoisAsked.formUnion(list)
         guard let full = try? await api.whoisFull(list) else {
             if self.engine === engine { whoisAsked.subtract(list) }
-            return
+            return nil
         }
-        guard self.engine === engine else { return }
+        guard self.engine === engine else { return nil }
         do {
             whoisAnswered = whoisAnswered.union(list)
             let got = full.kinds
+            if list.contains(me) { roleAnswered = true }
+            let wasGuest = list.contains(me) && seenAsGuest
             // the answer is the whole truth for the keys asked: tags taken off go here too
             var t = guestTags
             for p in list { t[p] = full.tags[p] }
@@ -924,8 +1008,13 @@ final class AppModel: ObservableObject {
             if let mine = got[me], mine == "member" || mine == "agent",
                session?.reading == true || session?.guestChannel != nil || session?.memberLink != nil || applyState != nil {
                 becameMember()
+            } else if wasGuest, got[me] == "member" {
+                // a guest with an ordinary sign-in, no guest record to drop
+                engine.catchUpFromStart()
+                startAsMember()
             }
         }
+        return full.kinds
     }
 
     /// The belfry's HTTP API, signed as me.
@@ -986,6 +1075,8 @@ final class AppModel: ObservableObject {
             open(s)
             return
         }
+        // one signed out elsewhere waits here: its screen, not an empty sign-in
+        if !wasDemo, let p = closedPlaces.first { showClosed(p); return }
         Keychain.slot = ""
         activeSlot = ""
         phase = .signedOut
@@ -1038,6 +1129,8 @@ final class AppModel: ObservableObject {
         myTodosCache = nil
         guestUntilCache = nil
         whoisAnsweredCache = nil
+        leftOut = false
+        roleAnswered = false
         settingsSeenCache = nil
         roles = RolesInfo()
         rolesAt = nil
@@ -1079,6 +1172,7 @@ final class AppModel: ObservableObject {
         configCheckedAt = .distantPast
         configReadAt = .distantPast
         encRemovedCheckedAt = .distantPast
+        lostAnew = 0; lateAnew = 0
         encRemovedAsking = false
         encRemovedTask?.cancel(); encRemovedTask = nil
         agentNames = [:]
@@ -1202,6 +1296,7 @@ final class AppModel: ObservableObject {
                 }
                 self.updateAddress()
                 if !reader { self.sealed = Demo.sealed(me: e.me, dms: d, screen: self.launch.screen) }
+                Demo.conflict(e, self.launch.screen ?? "")
                 // SPEC 19.37: a settings change the relay refused (the mark by the channel's name)
                 if self.launch.screen?.hasPrefix("settingsfailed") == true {
                     e.demoPut(OutboxItem(target: .groups, kind: 9002, content: "",
@@ -1230,9 +1325,10 @@ final class AppModel: ObservableObject {
 
     /// The admins' categories (SPEC 19.34): the same event, with `categories` and the flattened order.
     func setChannelLayout(_ cats: [ChannelCategory], extra: Set<String> = []) {
-        let d = derive
+        let d = derive, was = d.channelOrderObject()
         // the channel-order writer keeps every key it doesn't set ("pinned", one-shape.md)
-        engine?.enqueue(Actions.keepingOtherKeys(Actions.channelLayout(cats, previous: d.channelLayout(), known: Set(d.townChannels().map(\.id)).union(extra)), previous: d.channelOrderObject()))
+        engine?.enqueue(Actions.keepingOtherKeys(Actions.channelLayout(cats, previous: d.channelLayout(), known: Set(d.townChannels().map(\.id)).union(extra)), previous: was),
+                        over: JSON.encode(was), by: d.communityAdmins.sorted())
     }
 
     /// A post in a threads-only channel: a bold title line and the details, with a `subject` tag
@@ -1484,7 +1580,7 @@ final class AppModel: ObservableObject {
     func rsvp(_ e: CalEvent, _ r: Rsvp) {
         let d = derive
         let ticket = e.isNew ? d.eventPeople(e).holders[me] : nil
-        engine?.enqueue(EventActions.rsvp(e, r, me: me, ticketD: ticket, onGroups: e.remote || d.amGuest, eventPending: d.isPending(e.ev.id)))
+        engine?.enqueue(EventActions.rsvp(e, r, me: me, ticketD: ticket, onGroups: e.remote || d.maybeGuest, eventPending: d.isPending(e.ev.id)))
     }
 
     /// Opens a channel's events list (All events of that channel), from the pull-down.
@@ -1593,28 +1689,31 @@ final class AppModel: ObservableObject {
 
     func editChannel(_ id: String, name: String, about: String, inbox: Bool?) {
         editGroupMeta(id, name: name, about: about)
-        if let inbox, inbox != derive.isInbox(group(id)) { engine?.enqueue(Actions.setInbox(id, on: inbox)) }
+        if let inbox, inbox != derive.isInbox(group(id)) { editChannelInbox(id, inbox) }
     }
 
     func join(_ id: String) { engine?.enqueue(Actions.join(id)) }
-    func editChannelInbox(_ id: String, _ on: Bool) { engine?.enqueue(Actions.setInbox(id, on: on)) }
+    func editChannelInbox(_ id: String, _ on: Bool) {
+        let g = group(id), was = derive.inboxContent(g)
+        engine?.enqueue(Actions.setInbox(id, on: on, was: was), over: was, by: g?.admins.sorted())
+    }
 
     /// Public or members only (SPEC 19.38): the channel's web settings, never retroactive.
     func setVisibility(_ id: String, public pub: Bool) {
         guard let g = group(id), let d = Actions.setVisibility(g, public: pub, derive: derive, now: .now) else { return }
-        engine?.enqueue(d)
+        engine?.enqueue(d, over: JSON.encode(derive.webContent(g)), by: derive.webAuthors(g), fills: ["slug"])
     }
 
     /// What can be posted in the channel: anything (nil), or one kind of post.
     /// The kinds of post a channel takes (its Settings' four switches).
     func setAccepts(_ id: String, _ takes: Set<String>) {
         guard let g = group(id), let d = Actions.setAccepts(g, takes: takes, derive: derive) else { return }
-        engine?.enqueue(d)
+        engine?.enqueue(d, over: JSON.encode(derive.webContent(g)), by: derive.webAuthors(g), fills: ["on", "visibility", "slug"])
     }
 
     func setPosts(_ id: String, _ posts: String?) {
         guard let g = group(id), let d = Actions.setPosts(g, posts: posts, derive: derive) else { return }
-        engine?.enqueue(d)
+        engine?.enqueue(d, over: JSON.encode(derive.webContent(g)), by: derive.webAuthors(g), fills: ["on", "visibility", "slug"])
     }
 
     /// Opening a channel tells it, at most every 6 hours.
@@ -1635,8 +1734,11 @@ final class AppModel: ObservableObject {
 
     func wake() {
         engine?.wake()
+        // an account the belfry left out of its last answer: asked about again now (SPEC 19.114)
+        if let w = dms?.guestWord, let e = engine { Task { if await w.askAgain() { e.flushSoon() } } }
         // removed while the app slept (§16.6): iOS keeps it for days without a new start
-        Task { await checkEncRemoved(gap: 15) }
+        Task { await checkEncRemoved(gap: 15); await askOtherAccounts() }
+        askMyRole()
         if engine?.online == true {
             dms?.retryHeld()
             dms?.resumeFiles()

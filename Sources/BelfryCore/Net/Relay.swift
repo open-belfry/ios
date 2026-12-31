@@ -22,6 +22,9 @@ public final class Relay: NSObject, @unchecked Sendable, URLSessionWebSocketDele
     /// The signer for NIP-42 (nil: no AUTH).
     public var authSigner: Signer?
     public var onEvent: ((String, NostrEvent) -> Void)?
+    /// In place of `onEvent`: a group's 39000 (or 39001-39003) that answers a live subscription asked signed in, and the
+    /// asking of the live subscription it answers (`groupsAsking`), and how it came.
+    var onGroup: ((NostrEvent, Int, GroupTies.Came) -> Void)?
     public var onEOSE: ((String) -> Void)?
     public var onClosed: ((String, String) -> Void)?
     public var onState: ((State) -> Void)?
@@ -68,7 +71,10 @@ public final class Relay: NSObject, @unchecked Sendable, URLSessionWebSocketDele
     public func connect(timeout: TimeInterval = 15) async throws {
         if isUp { return }
         guard let u = URL(string: url) else { throw BelfryError.relay("bad relay url") }
-        if testSink != nil { set(.up); return } // tests: no socket
+        if testSink != nil { // tests: no socket
+            lock.lock(); connection += 1; newAsking(); lock.unlock()
+            set(.up); return
+        }
         set(.connecting)
         let cfg = URLSessionConfiguration.default
         // a web socket task fails with "timed out" when nothing arrives for this long: a quiet
@@ -76,9 +82,9 @@ public final class Relay: NSObject, @unchecked Sendable, URLSessionWebSocketDele
         cfg.timeoutIntervalForRequest = 86400
         let s = URLSession(configuration: cfg, delegate: self, delegateQueue: nil)
         let t = s.webSocketTask(with: u)
-        lock.lock(); session = s; task = t; opened = false; authEventId = nil; challengedFlag = false; waitsForChallenge = false; signIns = 0; lastHeard = Date(); lock.unlock()
+        lock.lock(); session = s; task = t; opened = false; authEventId = nil; challengedFlag = false; waitsForChallenge = false; signIns = 0; asked = [:]; connection += 1; let number = connection; newAsking(); lastHeard = Date(); lock.unlock()
         t.resume()
-        receive(t)
+        receive(t, number)
         let key = UUID().uuidString
         do {
             try await withCheckedThrowingContinuation { (c: CheckedContinuation<Void, Error>) in
@@ -128,6 +134,7 @@ public final class Relay: NSObject, @unchecked Sendable, URLSessionWebSocketDele
         if let t, task !== t { lock.unlock(); return }
         let wasActive = task != nil
         task = nil
+        connection += 1; newAsking()
         session?.invalidateAndCancel()
         session = nil
         let oks = pendingOK
@@ -151,6 +158,7 @@ public final class Relay: NSObject, @unchecked Sendable, URLSessionWebSocketDele
         let s = session
         task = nil
         session = nil
+        connection += 1; newAsking()
         let oks = pendingOK
         pendingOK = [:]
         let w = Array(openWaiters.values) + Array(authWaiters.values)
@@ -187,43 +195,110 @@ public final class Relay: NSObject, @unchecked Sendable, URLSessionWebSocketDele
     /// so an end that belongs to the question asked before the sign-in is never taken for the one
     /// asked again after it (MSG-115). The owner sees only its own ids.
     private var signIns = 0
+    /// Which socket this is: another number once it is opened, lost or closed.
+    private var connection = 0
+    var connectionNumber: Int { lock.lock(); defer { lock.unlock() }; return connection }
+    /// The number in a subscription's id on the wire, where it is not `signIns`.
+    private var asked = [String: Int]()
+    /// The live subscription that says how every group is, now and at each change: its id, how often it was
+    /// asked, and whether its present asking stands (answered to its end, not closed since).
+    private var groupsSub: String?
+    private var asking = 0, stands = false, askedAt: UInt64 = 0
+    var groupsAsking: Int { lock.lock(); defer { lock.unlock() }; return asking }
+    /// Under the lock: what was read counts no more. At every new asking of that subscription, when the relay
+    /// closes it, and with every other connection.
+    private func newAsking() { asking += 1; stands = false; read39000 = []; askedAt = GroupTies.Came.tick }
+    /// Every group's 39000, no group left out.
+    private static func saysEveryGroup(_ filters: [[String: Any]]) -> Bool {
+        filters.contains { f in
+            (f["kinds"] as? [Int])?.contains(39000) == true && f["ids"] == nil && f["authors"] == nil && !f.keys.contains { $0.hasPrefix("#") }
+        }
+    }
+    /// Groups whose 39000 was read, signed in, since the live subscription was last asked: it brings their
+    /// next change.
+    private var read39000 = Set<String>()
+    func hasRead(_ group: String) -> Bool { lock.lock(); defer { lock.unlock() }; return read39000.contains(group) }
+    /// NUMBER: the asking of the live subscription that said it, or (ANSWER) that stood when a question of its
+    /// own was asked. False, and nothing noted: it is another one now, or none stands that would bring a change.
+    @discardableResult
+    func noteRead(_ groups: [String], asking number: Int, answer: Bool) -> Bool {
+        lock.lock(); defer { lock.unlock() }
+        guard asking == number, groupsSub != nil, stands || !answer else { return false }
+        read39000.formUnion(groups)
+        return true
+    }
+
+    /// Returns once this connection is signed in; throws when it is not in time, or refused.
+    func untilSignedIn(timeout: TimeInterval = 15) async throws {
+        guard authSigner != nil, !authed else { return }
+        if !challenged { expectChallenge() }
+        try await waitForAuth(timeout: timeout)
+    }
     private func wire(_ id: String, _ n: Int) -> String { n == 0 ? id : "\(id)~\(n)" }
-    private func wire(_ id: String) -> String { lock.lock(); defer { lock.unlock() }; return wire(id, signIns) }
-    /// The owner's id of WIRE, and whether it belongs to the newest question.
-    private func owner(_ wire: String) -> (id: String, current: Bool) {
+    private func wire(_ id: String) -> String { lock.lock(); defer { lock.unlock() }; return wire(id, asked[id] ?? signIns) }
+    /// The owner's id of WIRE, whether it belongs to the newest question, and the asking it answers when it is
+    /// the live subscription of the groups. ENDED: the relay sent all it had / closed it.
+    private func owner(_ wire: String, ended: Bool = false, closed: Bool = false) -> (id: String, current: Bool, asking: Int?, came: GroupTies.Came) {
         let p = wire.split(separator: "~", maxSplits: 1).map(String.init)
         let n = p.count == 2 ? Int(p[1]) ?? -1 : 0
         lock.lock(); defer { lock.unlock() }
-        return (p.first ?? wire, n == signIns)
+        let id = p.first ?? wire, current = n == (asked[id] ?? signIns), groups = current && id == groupsSub
+        if groups, ended { stands = true }
+        if groups, closed { newAsking() }
+        // what comes before the end is the answer to the asking, what comes after it is news
+        return (id, current, groups ? asking : nil, GroupTies.Came(live: groups && stands, asked: groups && !stands ? askedAt : 0))
     }
 
     public func subscribe(_ id: String, filters: [[String: Any]]) {
-        lock.lock(); subs[id] = filters; lock.unlock()
+        // the groups' one is asked under another id each time: what still comes from the one before is told apart
+        lock.lock()
+        var old: String?
+        let every = Relay.saysEveryGroup(filters)
+        if every || groupsSub == id {
+            newAsking()
+            groupsSub = every ? id : nil
+            if subs[id] != nil {
+                let n = asked[id] ?? signIns
+                old = wire(id, n)
+                asked[id] = n + 1
+            }
+        }
+        subs[id] = filters
+        lock.unlock()
+        if let old { send(["CLOSE", old]) }
         send(["REQ", wire(id)] + filters)
     }
 
     public func unsubscribe(_ id: String) {
-        lock.lock(); subs[id] = nil; lock.unlock()
+        lock.lock(); subs[id] = nil; if groupsSub == id { groupsSub = nil; newAsking() }; lock.unlock()
         send(["CLOSE", wire(id)])
     }
 
     private func resubscribe() {
-        lock.lock(); let all = subs; let before = signIns; signIns += 1; lock.unlock()
+        lock.lock()
+        let all = subs, before = all.keys.reduce(into: [String: Int]()) { $0[$1] = asked[$1] ?? signIns }
+        signIns += 1
+        for (id, n) in before { asked[id] = max(n + 1, signIns) }
+        newAsking()
+        lock.unlock()
         for id in all.keys.sorted() {
             guard let old = all[id] else { continue }
-            send(["CLOSE", wire(id, before)])
+            send(["CLOSE", wire(id, before[id] ?? 0)])
             let f = refilter?(id) ?? old
             if f.isEmpty {
-                lock.lock(); subs[id] = nil; lock.unlock()
+                lock.lock(); subs[id] = nil; if groupsSub == id { groupsSub = nil }; lock.unlock()
                 continue
             }
-            lock.lock(); if subs[id] != nil { subs[id] = f }; lock.unlock()
+            lock.lock()
+            if subs[id] != nil { subs[id] = f }
+            if Relay.saysEveryGroup(f) { groupsSub = id } else if groupsSub == id { groupsSub = nil }
+            lock.unlock()
             send(["REQ", wire(id)] + f)
         }
     }
 
     /// Tests: a frame as if it came from the relay.
-    func receiveForTest(_ text: String) { handle(text) }
+    func receiveForTest(_ text: String) { handle(text, on: connectionNumber) }
 
     // ---- is it alive ---------------------------------------------------------------------------
 
@@ -277,29 +352,44 @@ public final class Relay: NSObject, @unchecked Sendable, URLSessionWebSocketDele
 
     /// Publishes EVENT and waits for OK (15 s). Throws the relay's reason ("restricted: …"). No
     /// OK in time drops the socket (SPEC 19.50): the next try goes on a fresh one.
-    public func publish(_ event: NostrEvent, timeout: TimeInterval = 15) async throws {
+    /// BEFORE: asked right before the event goes on the socket, each time; it throws when it may not. Its yes
+    /// counts for the socket it was asked on only: on another one it is asked again.
+    public func publish(_ event: NostrEvent, timeout: TimeInterval = 15, before: (() async throws -> Void)? = nil) async throws {
         do {
-            try await publishOnce(event, timeout: timeout)
+            try await publishAsked(event, timeout: timeout, before: before)
         } catch let e as BelfryError {
             guard e.relayMessage.hasPrefix("auth-required"), authSigner != nil else { throw e }
             try await waitForAuth(timeout: timeout)
-            try await publishOnce(event, timeout: timeout)
+            try await publishAsked(event, timeout: timeout, before: before)
         }
+    }
+
+    private func publishAsked(_ event: NostrEvent, timeout: TimeInterval, before: (() async throws -> Void)?) async throws {
+        for _ in 0..<3 {
+            let number = connectionNumber
+            try await before?()
+            if try await publishOnce(event, timeout: timeout, on: number) { return }
+        }
+        throw BelfryError.relay("timeout: the connection changed")
     }
 
     private func expire(after seconds: TimeInterval, _ f: @escaping () -> Void) {
         DispatchQueue.global().asyncAfter(deadline: .now() + seconds, execute: f)
     }
 
-    private func publishOnce(_ event: NostrEvent, timeout: TimeInterval) async throws {
-        lock.lock(); let t = task; let sink = testSink; lock.unlock()
+    /// False, and nothing was sent: connection NUMBER is not the one there is now. The event goes on the very
+    /// socket looked at here, never on one that came since.
+    private func publishOnce(_ event: NostrEvent, timeout: TimeInterval, on number: Int) async throws -> Bool {
+        lock.lock(); let t = task; let sink = testSink; let same = connection == number; lock.unlock()
         guard t != nil || sink != nil else { throw BelfryError.relay("timeout: no connection to the relay") }
+        guard same else { return false }
         try await withCheckedThrowingContinuation { (c: CheckedContinuation<Void, Error>) in
             self.lock.lock()
             if let old = self.pendingOK[event.id] { old.resume(throwing: BelfryError.relay("timeout: replaced")) }
             self.pendingOK[event.id] = c
             self.lock.unlock()
-            self.sendRaw("[\"EVENT\",\(event.json)]")
+            let text = "[\"EVENT\",\(event.json)]"
+            if let sink { sink(text) } else { t?.send(.string(text)) { _ in } }
             self.expire(after: timeout) {
                 self.lock.lock(); let w = self.pendingOK.removeValue(forKey: event.id); self.lock.unlock()
                 guard let w else { return }
@@ -308,6 +398,7 @@ public final class Relay: NSObject, @unchecked Sendable, URLSessionWebSocketDele
                 if let t { self.dropSocket(t) }
             }
         }
+        return true
     }
 
     private func waitForAuth(timeout: TimeInterval) async throws {
@@ -326,7 +417,8 @@ public final class Relay: NSObject, @unchecked Sendable, URLSessionWebSocketDele
 
     // ---- receiving ----------------------------------------------------------------------------
 
-    private func receive(_ t: URLSessionWebSocketTask) {
+    /// NUMBER: the connection T is.
+    private func receive(_ t: URLSessionWebSocketTask, _ number: Int) {
         t.receive { [weak self] result in
             guard let self else { return }
             switch result {
@@ -335,29 +427,32 @@ public final class Relay: NSObject, @unchecked Sendable, URLSessionWebSocketDele
             case .success(let msg):
                 self.heard()
                 switch msg {
-                case .string(let s): self.handle(s)
-                case .data(let d): self.handle(String(decoding: d, as: UTF8.self))
+                case .string(let s): self.handle(s, on: number)
+                case .data(let d): self.handle(String(decoding: d, as: UTF8.self), on: number)
                 @unknown default: break
                 }
                 self.lock.lock(); let same = self.task === t; self.lock.unlock()
-                if same { self.receive(t) }
+                if same { self.receive(t, number) }
             }
         }
     }
 
-    private func handle(_ text: String) {
+    private func handle(_ text: String, on number: Int) {
         guard let arr = JSON.parse(text) as? [Any], let type = arr.first as? String else { return }
         switch type {
         case "EVENT":
             guard arr.count >= 3, let sub = arr[1] as? String, let obj = arr[2] as? [String: Any],
                   let ev = NostrEvent.from(object: obj) else { return }
             lock.lock(); let q = queries[sub]; lock.unlock()
-            if let q { q.add(ev) } else { onEvent?(owner(sub).id, ev) }
+            if let q { q.add(ev); return }
+            let o = owner(sub)
+            // the relay's word about a group, by the live subscription as it was last asked, signed in
+            if (39000...39003).contains(ev.kind), let asking = o.asking, authed, let onGroup { onGroup(ev, asking, o.came) } else { onEvent?(o.id, ev) }
         case "EOSE":
             guard arr.count >= 2, let sub = arr[1] as? String else { return }
             lock.lock(); let q = queries[sub]; lock.unlock()
             if let q { q.finish(eose: true); return }
-            let o = owner(sub)
+            let o = owner(sub, ended: true)
             if o.current { onEOSE?(o.id) } // the end of a question asked before the sign-in ends nothing
         case "OK":
             guard arr.count >= 3, let id = arr[1] as? String else { return }
@@ -388,9 +483,10 @@ public final class Relay: NSObject, @unchecked Sendable, URLSessionWebSocketDele
             if arr.count >= 2, let sub = arr[1] as? String {
                 // a one-off question the relay closed: over at once, and NOT a complete answer
                 lock.lock(); let q = queries[sub]; lock.unlock()
-                q?.finish()
                 let reason = arr.count > 2 ? (arr[2] as? String ?? "") : ""
-                let o = q != nil ? (id: sub, current: true) : owner(sub)
+                q?.why = reason
+                q?.finish()
+                let o = q != nil ? (id: sub, current: true) : { let x = owner(sub, closed: true); return (id: x.id, current: x.current) }()
                 guard o.current else { return } // one asked before the sign-in: it was asked again since
                 signInFirst(reason)
                 onClosed?(o.id, reason)
@@ -478,10 +574,11 @@ public final class Relay: NSObject, @unchecked Sendable, URLSessionWebSocketDele
         return r.eose ? r.events : nil
     }
 
-    func queryOutcome(_ filters: [[String: Any]], timeout: TimeInterval) async -> (events: [NostrEvent], eose: Bool) {
+    /// WHY: the reason the relay closed the question with.
+    func queryOutcome(_ filters: [[String: Any]], timeout: TimeInterval) async -> (events: [NostrEvent], eose: Bool, why: String) {
         let id = "q" + Crypto.random(4).hex
         let box = QueryBox()
-        return await withCheckedContinuation { (c: CheckedContinuation<(events: [NostrEvent], eose: Bool), Never>) in
+        return await withCheckedContinuation { (c: CheckedContinuation<(events: [NostrEvent], eose: Bool, why: String), Never>) in
             box.cont = c
             box.onFinish = { [weak self] in
                 guard let self else { return }
@@ -506,7 +603,8 @@ final class OnceFlag: @unchecked Sendable {
 final class QueryBox: @unchecked Sendable {
     private let lock = NSLock()
     private var events = [NostrEvent]()
-    var cont: CheckedContinuation<(events: [NostrEvent], eose: Bool), Never>?
+    var cont: CheckedContinuation<(events: [NostrEvent], eose: Bool, why: String), Never>?
+    var why = ""
     var onFinish: (() -> Void)?
     func add(_ e: NostrEvent) { lock.lock(); events.append(e); lock.unlock() }
     func finish(eose: Bool = false) {
@@ -516,7 +614,7 @@ final class QueryBox: @unchecked Sendable {
         let list = events
         let f = onFinish
         lock.unlock()
-        if let c { f?(); c.resume(returning: (list, eose)) }
+        if let c { f?(); c.resume(returning: (list, eose, why)) }
     }
 }
 

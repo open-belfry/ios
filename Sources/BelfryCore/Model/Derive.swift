@@ -730,6 +730,9 @@ public final class Derive {
         return out
     }()
 
+    /// Every event of the log by its id (worked out when the channel's log is opened).
+    private(set) lazy var heldById: [String: NostrEvent] = Dictionary(events.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
+
     /// Events carrying this `h`, in arrival order.
     func inGroup(_ id: String) -> [NostrEvent] { byH[id] ?? [] }
     func inGroupSorted(_ id: String) -> [NostrEvent] {
@@ -759,6 +762,15 @@ public final class Derive {
 
     /// Deleted event ids and addresses: kind 5 by the same author, kind 9005 by a moderator.
     public func deleted() -> Set<String> { deletedSet }
+
+    /// The same, and the to-dos their author deleted (a 2101 `delete`): what nothing shows any more.
+    private(set) lazy var gone: Set<String> = {
+        var out = deletedSet
+        for e in ofKind(2101) where e.tag("action") == "delete" {
+            if let t = e.tag("e"), authors[t] == e.pubkey { out.insert(t) }
+        }
+        return out
+    }()
 
     // ---- profiles ------------------------------------------------------------------------------
 
@@ -884,6 +896,8 @@ public final class Derive {
 
     private struct GroupMetaAt {
         var archived = 0, name = 0, about = 0, picture = 0, closed = 0, isPrivate = 0, prompt = 0, vouches = 0, extra = 0
+        /// The relay's newest word (39000) is private.
+        var saidPrivate = false
     }
 
     private func computeGroups() -> GroupIndex {
@@ -1040,18 +1054,27 @@ public final class Derive {
     }
 
     private func applyMeta(_ e: NostrEvent, to g: inout Group, at m: inout GroupMetaAt) {
-        if let v = e.tag("name"), m.name <= e.createdAt { g.name = v; g.rawName = v; m.name = e.createdAt }
-        if let v = e.tag("about"), m.about <= e.createdAt { g.about = v; m.about = e.createdAt }
-        if let v = e.tag("picture"), m.picture <= e.createdAt { g.picture = v; m.picture = e.createdAt }
+        // of the same second: the relay's word (39000) over the acts it was made from (9002 over 9007)
+        let at = e.createdAt * 3 + (e.kind == 39000 ? 2 : e.kind == 9002 ? 1 : 0)
+        if let v = e.tag("name"), m.name <= at { g.name = v; g.rawName = v; m.name = at }
+        if let v = e.tag("about"), m.about <= at { g.about = v; m.about = at }
+        if let v = e.tag("picture"), m.picture <= at { g.picture = v; m.picture = at }
         let access: Bool? = e.hasTag("closed") ? true : e.hasTag("open") ? false : nil
-        if let a = access, m.closed <= e.createdAt { g.closed = a; m.closed = e.createdAt }
+        if let a = access, m.closed <= at { g.closed = a; m.closed = at }
         let hidden: Bool? = e.hasTag("private") ? true : e.hasTag("public") ? false : nil
-        if let h = hidden, m.isPrivate <= e.createdAt { g.isPrivate = h; m.isPrivate = e.createdAt }
-        if let p = e.tag("prompt"), m.prompt <= e.createdAt { g.prompt = p; m.prompt = e.createdAt }
-        if (access != nil || e.tag("vouches") != nil) && m.vouches <= e.createdAt {
+        // and private, whoever of them says it: a private group never becomes public
+        // the relay's private is undone by the relay's word only, never by an act (9002) of a later date: it may
+        // still wait here, or have been refused
+        if let h = hidden, h || e.kind == 39000 || !m.saidPrivate {
+            if m.isPrivate / 3 == e.createdAt, m.isPrivate > 0 { g.isPrivate = g.isPrivate || h } else if m.isPrivate <= at { g.isPrivate = h }
+            m.isPrivate = max(m.isPrivate, at)
+            if e.kind == 39000 { m.saidPrivate = g.isPrivate }
+        }
+        if let p = e.tag("prompt"), m.prompt <= at { g.prompt = p; m.prompt = at }
+        if (access != nil || e.tag("vouches") != nil) && m.vouches <= at {
             let n = Int(e.tag("vouches") ?? "0") ?? 0
             g.vouches = access == false ? 0 : max(0, min(n, 5))
-            m.vouches = e.createdAt
+            m.vouches = at
         }
     }
 
@@ -1404,7 +1427,9 @@ public final class Derive {
             switch ctx.kinds[p] ?? "" {
             case "member", "agent": isMember = true
             case "guest": isMember = false
-            default: isMember = member.contains(p)
+            // the belfry marks a guest's line `guest` (an agent's `agent`); without either it is a member somebody
+            // invited, an event's co-host for one (the web's guestJoins)
+            default: isMember = member.contains(p) || (e.tag("agent") != "1" && !e.tags.contains { $0.first == "guest" })
             }
             out.append(GuestJoin(id: e.id, pubkey: p, by: by, at: e.createdAt, agent: e.tag("agent") == "1",
                                  unsaved: e.tag("unsaved") == "1" && !saved.contains(p) && !isMember, member: isMember))
@@ -1494,12 +1519,18 @@ public final class Derive {
 
     public func guestJoinsOf(_ pubkey: String) -> [GuestJoin] { guestJoinsByPubkey[pubkey] ?? [] }
 
-    /// Am I (still) a guest here, and not a member.
-    /// The register's word wins (`/whois`, or the app's own after `/guest/save/verify` answered
-    /// `member: true`, SPEC 19.43): a member is never a guest, whatever the 9000s still say.
-    public var amGuest: Bool {
-        if let k = ctx.kinds[me], k == "member" || k == "agent" { return false }
-        return guestJoinsByPubkey[me] != nil || groupList.contains { $0.reading.contains(me) }
+    /// Am I a guest here, for the screens: only when the belfry itself said so (`/whois`, kept per account).
+    /// No answer yet: neither a guest nor "Apply" (SPEC 19.122).
+    public var amGuest: Bool { ctx.kinds[me] == "guest" }
+
+    /// Might I be a guest: the belfry said so, or it said nothing and the lines read like it. For what the app
+    /// does by itself (sending, keys, what it shares), never for what it shows.
+    public var maybeGuest: Bool {
+        switch ctx.kinds[me] ?? "" {
+        case "guest": return true
+        case "member", "agent": return false
+        default: return guestJoinsByPubkey[me] != nil || groupList.contains { $0.reading.contains(me) }
+        }
     }
 
     /// Why this person can't be made an admin of the belfry (fixed text), or nil when they can.
@@ -1683,6 +1714,12 @@ public final class Derive {
         guard let last = Derive.inboxSwitch(ofKind(30078), group: g.id, admins: g.admins) else { return false }
         let obj = JSON.parse(last.content.isEmpty ? "{}" : last.content) as? [String: Any]
         return jsTruthy(obj?["on"])
+    }
+
+    /// The switch as it stands, as JSON; "{}": none held here.
+    public func inboxContent(_ g: Group?) -> String {
+        guard let g, let last = Derive.inboxSwitch(ofKind(30078), group: g.id, admins: g.admins) else { return "{}" }
+        return JSON.encode(Rebase.object(last.content))
     }
 
     /// The switch that decides GROUP's inbox among EVENTS (any 30078s), or nil.
@@ -1924,6 +1961,7 @@ public final class Derive {
                 t.movedFrom = TodoMove.movedFrom(e.tags)
                 tasks[e.id] = t
             } else if e.kind != 2102 {
+                if e.kind == 2103, deleted().contains(e.id) { continue }
                 guard let tid = e.tag("e"), var t = tasks[tid] else { continue }
                 // CH-109 (vectors/todo-move.json): once moved, nothing dated after the move counts
                 // here (the same second does); the earliest valid moved wins (events come in date order)

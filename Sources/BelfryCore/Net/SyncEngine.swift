@@ -41,7 +41,6 @@ public final class SyncEngine: @unchecked Sendable {
     private var enqueuedDuringFlush = false
     private var started = false
     private var stopped = false
-    private var firstChannelTried = false
     private var watchdog: Timer?
     private let monitor = NWPathMonitor()
     private var pathKey = ""
@@ -70,6 +69,8 @@ public final class SyncEngine: @unchecked Sendable {
     private var logSaveDue = false
     private var _online = true
     public var online: Bool { lock.lock(); defer { lock.unlock() }; return _online }
+    /// Tests: as without a network.
+    func setOnline(_ up: Bool) { lock.lock(); _online = up; lock.unlock() }
     private var _access: AccessState = .unknown
     public var access: AccessState { lock.lock(); defer { lock.unlock() }; return _access }
     public private(set) var relayStates = [String: Relay.State]()
@@ -79,6 +80,9 @@ public final class SyncEngine: @unchecked Sendable {
     /// An unsigned DM rumor queued for old-style wrapping: lets DirectMessages upgrade to sealed
     /// or hold if encryption state changed while waiting offline.
     public var wrapDm: ((OutboxItem, NostrEvent, String) async throws -> NostrEvent?)?
+    /// An old-style copy (its rumor), right before it goes on the socket: throws when it may not leave
+    /// any more. Signing it and waiting for the connection may have taken longer than an answer counts.
+    public var mayLeave: ((OutboxItem, NostrEvent) async throws -> Void)?
 
     /// Something changed (events, outbox, status): views read again. Called on any thread.
     public var onChange: (() -> Void)?
@@ -106,6 +110,8 @@ public final class SyncEngine: @unchecked Sendable {
         self.log = SyncLog(db.get("sync-log", as: [SyncRecord].self) ?? [])
         let me = signer.pubkey
         for e in db.allEvents() {
+            guard let old = takeWord(e, GroupTies.Came(at: 0)) else { continue }
+            for id in old { events[id] = nil }
             events[e.id] = e
             if e.kind == 39000, let d = e.tag("d") { knownGroups.insert(d) }
             if e.pubkey == me && e.createdAt > lastCreatedAt { lastCreatedAt = e.createdAt }
@@ -119,6 +125,7 @@ public final class SyncEngine: @unchecked Sendable {
         let sentBefore = db.get("outbox-sent", as: [String: String].self) ?? [:]
         for o in db.outbox() {
             if let id = sentBefore[o.localId], events[id] != nil { db.dropOutbox(o.localId); continue }
+            if SyncEngine.openedGeneral(o) || o.uncheckedReceipt { db.dropOutbox(o.localId); continue }
             // what an older build queued in an application's thread or a hosts' group: a message
             // stays as not sent, a seen mark or a receipt goes (the lead, 23 Dec)
             if AppGroups.refuses(tags: o.tags) {
@@ -163,6 +170,12 @@ public final class SyncEngine: @unchecked Sendable {
         lock.lock(); defer { lock.unlock() }
         if let c = cache, c.version == version { return c.list }
         var list = Array(events.values)
+        // a group the relay's own key speaks of: nobody else's word of it counts
+        if let key = relayKeys[config.groupsRelay], !key.isEmpty {
+            let words = 39000...39003
+            let own = Set(list.lazy.filter { words.contains($0.kind) && $0.pubkey == key }.compactMap(SyncEngine.wordOf))
+            list.removeAll { words.contains($0.kind) && $0.pubkey != key && own.contains(SyncEngine.wordOf($0) ?? "") }
+        }
         for o in outbox.values where o.signed == nil && o.encryptToMe != true && o.wrapTo == nil { list.append(shownWaiting(o.asEvent(me: me))) }
         cache = (version, list)
         return list
@@ -198,19 +211,34 @@ public final class SyncEngine: @unchecked Sendable {
 
     /// Stores events (signatures checked for relay events), returns the new ones.
     @discardableResult
-    public func add(_ list: [NostrEvent], verify: Bool = true) -> [NostrEvent] {
+    public func add(_ list: [NostrEvent], verify: Bool = true) -> [NostrEvent] { add(list, verify: verify, came: [:]) }
+    /// CAME: how the relay's words of groups (39000-39003) came, by id. ASKED: when the question went out these answer (0: not told).
+    @discardableResult
+    func add(_ list: [NostrEvent], verify: Bool = true, came: [String: GroupTies.Came], asked: UInt64 = 0) -> [NostrEvent] {
+        // from here until the log has them and says so, no decision is taken about these groups
+        let metas = list.compactMap(SyncEngine.wordOf)
+        if !metas.isEmpty { lock.withLock { holdMeta(metas) } }
+        defer { if !metas.isEmpty { releaseMeta(metas) } }
         // known ids first: a replayed subscription (a reconnect) costs no signature checks
+        let now = GroupTies.Came(asked: asked)
         lock.lock()
         let fresh = list.filter { events[$0.id] == nil }
+        // one that is held, said again
+        if !metas.isEmpty { for e in list where SyncEngine.wordOf(e) != nil { if let h = events[e.id] { _ = takeWord(h, came[e.id] ?? now) } } }
         lock.unlock()
         guard !fresh.isEmpty else { return [] }
         var ok = verify ? fresh.filter(\.isValid) : fresh
         // §17.2: a clear event of a private group after its first key never counts
         if let refuse = encRefuse { ok = ok.filter { !refuse($0) } }
         lock.lock()
-        let unseen = ok.filter { events[$0.id] == nil }
+        var unseen = [NostrEvent](), replaced = [String](), before = [NostrEvent]()
         let me = signer.pubkey
-        for e in unseen {
+        for e in ok where events[e.id] == nil {
+            guard let old = takeWord(e, came[e.id] ?? now) else { continue }
+            before += old.compactMap { events[$0] }
+            for id in old { events[id] = nil; unwritten[id] = nil }
+            replaced += old
+            unseen.append(e)
             events[e.id] = e
             unwritten[e.id] = e
             if e.createdAt > (maxAtByKind[e.kind] ?? 0) { maxAtByKind[e.kind] = e.createdAt }
@@ -221,7 +249,7 @@ public final class SyncEngine: @unchecked Sendable {
         // I was put in a group, the first time or again after I was taken out: what was written there
         // meanwhile lies before the marks (MSG-115). Found by the act itself (9000 names me, my own 9021)
         // or by a member list that has me again.
-        let lists = unseen.contains { $0.kind == 39002 && $0.hasTag("p", me) } ? events.values.filter { $0.kind == 39002 } : []
+        let lists = unseen.contains { $0.kind == 39002 && $0.hasTag("p", me) } ? events.values.filter { $0.kind == 39002 } + before.filter { $0.kind == 39002 } : []
         let back = unseen.compactMap { e -> String? in
             switch e.kind {
             case 9000 where e.hasTag("p", me): return e.tag("h")
@@ -241,7 +269,8 @@ public final class SyncEngine: @unchecked Sendable {
         if let newest = unseen.filter({ $0.pubkey == me }).map(\.createdAt).max(), newest > lastCreatedAt { lastCreatedAt = newest }
         lock.unlock()
         guard !unseen.isEmpty else { return [] }
-        writeOwed()
+        // the one it replaces goes once this one is written: a restart finds the same one
+        if writeOwed(), !replaced.isEmpty { db.deleteEvents(replaced) }
         if verify { log.received(unseen) }
         receipts.take(unseen)
         changed()
@@ -250,6 +279,92 @@ public final class SyncEngine: @unchecked Sendable {
         // (the first read from the beginning brings every old 9000: it reads those groups anyway)
         if !back.isEmpty, !localOnly, db.get(SyncEngine.caughtUpKey(.groups), as: Int.self) != nil || unseen.contains(where: { $0.createdAt > madeAt - 300 }) { cameBack(Set(back)) }
         return unseen
+    }
+
+    // ---- the relay's words of a group (39000-39003) on their way into the log ----
+
+    /// How many of a kind and a group came and are not in the log yet (received, buffered, being checked or
+    /// stored); how often one was done; and the newest of each by each key.
+    private var pendingMeta = [String: Int](), doneMeta = [String: Int]()
+    private var newestMeta = [String: GroupTies]()
+    /// "39002:<group>"; nil: another kind.
+    private static func wordOf(_ e: NostrEvent) -> String? { (39000...39003).contains(e.kind) ? e.tag("d").map { "\(e.kind):\($0)" } : nil }
+    /// Under the lock, these two.
+    private func holdMeta(_ groups: [String]) { for h in groups { pendingMeta[h, default: 0] += 1 } }
+    /// E is to be kept: the ids it replaces. Nil: another copy of the same second stands, E is not kept. So
+    /// there is one winner for everything that reads the log, also after a restart.
+    private func takeWord(_ e: NostrEvent, _ c: GroupTies.Came) -> [String]? {
+        guard let w = SyncEngine.wordOf(e) else { return [] }
+        let k = e.pubkey + ":" + w
+        if e.kind == 39002, c.live || c.asked > 0 { membersSaid.insert(k) }
+        guard var n = newestMeta[k], n.second >= e.createdAt else { newestMeta[k] = GroupTies(e, c); return [] }
+        if n.second > e.createdAt { return [] }
+        let was = n.id
+        n.hear(e, c)
+        newestMeta[k] = n
+        return n.id != e.id ? nil : was == e.id ? [] : [was]
+    }
+    /// How the newest 39000 of H by KEY stands (tests).
+    func newest39000(_ h: String, by key: String) -> GroupTies? { lock.withLock { newestMeta[key + ":39000:" + h] } }
+    /// The same of its member list.
+    func newestMembers(_ h: String, by key: String) -> GroupTies? { lock.withLock { newestMeta[key + ":39002:" + h] } }
+    /// The member lists the relays said anything of since the app started, older ones too: by key and group.
+    private var membersSaid = Set<String>()
+    /// For typing, which asks nothing: the relay itself said H's member list since the app started (one from the
+    /// disk may be one of two that stood open), none is on its way, nor are there two of one second the relay
+    /// was not asked about since.
+    func membersSettled(_ h: String) -> Bool {
+        let w = "39002:" + h
+        return lock.withLock { relayKeys[config.groupsRelay].map { membersSaid.contains($0 + ":" + w) } == true && (pendingMeta[w] ?? 0) == 0 && !newestMeta.contains { !$0.value.settled && $0.key.hasSuffix(":" + w) } }
+    }
+    /// The member list of H that counts, given GOT, the relay's (KEY) whole answer to a question sent at SENT
+    /// (all of GOT is in the log by now): the newest by its key, given now or held, so an older one never brings
+    /// back who was removed; nil when the relay gives this account none. ASKAGAIN: another list came since, or this answer brought a second one of the
+    /// same second: what is there now, the next answer says.
+    func memberList(_ h: String, in got: [NostrEvent], by key: String, sent: UInt64) async -> (list: NostrEvent?, askAgain: Bool) {
+        guard (try? await settleMeta(h, 39002)) != nil else { return (nil, true) }
+        let own = got.filter { $0.kind == 39002 && $0.tag("d") == h && $0.pubkey == key && $0.isValid }
+        guard let t = newestMembers(h, by: key) else { return (nil, !own.isEmpty) }
+        let ids = Set(own.map(\.id))
+        if t.seen.contains(where: { !ids.contains($0.key) && $0.value >= sent }) { return (nil, true) }
+        if own.isEmpty { return (nil, false) }
+        guard t.settled, let list = lock.withLock({ events[t.id] }) else { return (nil, true) }
+        return (list, false)
+    }
+    private func releaseMeta(_ groups: [String]) {
+        lock.withLock {
+            for h in groups {
+                doneMeta[h, default: 0] += 1
+                let n = (pendingMeta[h] ?? 1) - 1
+                pendingMeta[h] = n > 0 ? n : nil
+            }
+        }
+    }
+    /// Nil while a 39000 of H is on its way; else a number that is another one once a further one came through.
+    private func metaState(_ h: String, _ kind: Int = 39000) -> Int? {
+        let w = "\(kind):\(h)"
+        return lock.withLock { (pendingMeta[w] ?? 0) > 0 ? nil : (doneMeta[w] ?? 0) }
+    }
+    /// Until every 39000 (KIND) of H that came is in the log.
+    private func settleMeta(_ h: String, _ kind: Int = 39000) async throws -> Int {
+        if let n = metaState(h, kind) { return n }
+        flushIncoming()
+        let end = Date().addingTimeInterval(SyncEngine.groupReadTimeout)
+        while true {
+            if let n = metaState(h, kind) { return n }
+            guard Date() < end else { throw BelfryError.relay(SyncEngine.groupUnread) }
+            try await Task.sleep(nanoseconds: 10_000_000)
+        }
+    }
+    /// Of these 39000s, the groups whose newest held one by the relay's KEY it is, with none on its way.
+    private func newestSaid(_ list: [NostrEvent], by key: String) -> [String] {
+        lock.withLock {
+            list.compactMap { e in
+                guard let held = events[e.id], held.kind == 39000, held.pubkey == key, let h = held.tag("d"),
+                      (pendingMeta["39000:" + h] ?? 0) == 0, newestMeta[key + ":39000:" + h]?.id == e.id else { return nil }
+                return h
+            }
+        }
     }
 
     /// Held in memory and not on the disk yet: a write that failed (the disk was full) is tried again with
@@ -301,15 +416,26 @@ public final class SyncEngine: @unchecked Sendable {
     private var lockedGroups = Set<String>()
 
     @discardableResult
-    public func enqueue(_ d: Draft, attachments: [Attachment] = []) -> String {
+    /// BASE: D replaces something whole (`Rebase`): the JSON it was changed from; AUTHORS: whose copies count.
+    public func enqueue(_ d: Draft, attachments: [Attachment] = [], over base: String? = nil, by authors: [String]? = nil, fills: [String]? = nil) -> String {
         // guest mode: nothing is sent and the Join sheet opens (but a card topic's plain post)
         if d.target != .groups ? guestMode.refuse() : guestMode.refuse(kind: d.kind, tags: d.tags, fileTypes: attachments.map(\.mime)) { return "" }
         lock.lock(); let locked = lockedGroups; lock.unlock()
         if GroupLock.refuses(d, locked: locked) { return "" }
         // quietly: a seen mark or a receipt is nothing the person did (the lead, 23 Dec)
         if AppGroups.refuses(tags: d.tags) { return "" }
-        let item = OutboxItem(target: d.target, kind: d.kind, content: d.content, tags: d.tags + [SyncEngine.clientTag],
+        var item = OutboxItem(target: d.target, kind: d.kind, content: d.content, tags: d.tags + [SyncEngine.clientTag],
                               createdAt: nextCreatedAt(), attachments: attachments)
+        item.base = base
+        item.baseAuthors = authors
+        item.baseFills = fills
+        // made on top of one of mine that was refused (it still shows here): the two are one change, from what was there before
+        if let base, let was = outboxItems().first(where: { $0.status == .failed && $0.base != nil && $0.target == d.target && $0.kind == d.kind
+            && $0.tags == item.tags && Rebase.same(Rebase.object($0.content), Rebase.object(base)) }) {
+            item.base = was.base
+            if item.attachments.isEmpty { item.attachments = was.attachments }
+            cancel(was.localId)
+        }
         put(item, fresh: true)
         flushSoon()
         return item.localId
@@ -356,10 +482,13 @@ public final class SyncEngine: @unchecked Sendable {
     @discardableResult
     public func publishNow(_ d: Draft) async throws -> NostrEvent {
         try guestMode.check()
+        // as in the outbox: nothing is written in an application's thread or a hosts' group
+        if AppGroups.refuses(tags: d.tags) { throw BelfryError.relay(AppGroups.notSent) }
         let template = EventTemplate(kind: d.kind, content: d.content, tags: d.tags + [SyncEngine.clientTag], createdAt: nextCreatedAt())
         // format 3 (§24a): a press in a private group is encrypted into the group like any group
         // event, or refused while encryption can't tell; never clear
         if d.target == .groups {
+            if online, writeMode(template) == .plain { try await readGroup(of: template) }
             switch writeMode(template) {
             case .hold: throw BelfryError.relay("timeout: encryption isn’t ready on this device yet")
             case .enc:
@@ -381,7 +510,7 @@ public final class SyncEngine: @unchecked Sendable {
             guard online else { throw BelfryError.relay("timeout: offline") }
             // signing can take seconds (a remote signer): still clear now?
             if d.target == .groups, writeMode(template) != .plain { throw BelfryError.relay("timeout: encryption isn’t ready on this device yet") }
-            try await publish(d.target, ev)
+            try await publish(d.target, ev, group: d.target == .groups ? template : nil)
         }
         lock.lock(); outboxVersion += 1; lock.unlock() // my own action: shown at once
         add([ev], verify: false)
@@ -398,10 +527,19 @@ public final class SyncEngine: @unchecked Sendable {
     /// A self-encrypted Nostr event (pins, settings, read state): queued synchronously offline with
     /// plaintext `content`, encrypted via NIP-44 to myself at send time so offline changes never drop.
     @discardableResult
-    public func enqueueEncryptedToMe(_ d: Draft) -> String {
+    public func enqueueEncryptedToMe(_ d: Draft, over base: String? = nil) -> String {
         if guestMode.refuse() { return "" }
-        let item = OutboxItem(target: d.target, kind: d.kind, content: d.content, tags: d.tags + [SyncEngine.clientTag],
+        var item = OutboxItem(target: d.target, kind: d.kind, content: d.content, tags: d.tags + [SyncEngine.clientTag],
                               createdAt: nextCreatedAt(), encryptToMe: true)
+        // one of the same still waiting is replaced; what it was changed from stays the base. One on its way is let go:
+        // this one starts from what that one wrote
+        if let base, let name = d.tags.first(where: { $0.first == "d" }) {
+            item.base = base
+            for w in outboxItems().filter({ $0.kind == d.kind && $0.tags.contains(name) && $0.signed == nil && $0.localId != lock.withLock { trying } }).reversed() {
+                if let b = w.base { item.base = b }
+                cancel(w.localId)
+            }
+        }
         put(item, fresh: true)
         flushSoon()
         return item.localId
@@ -410,19 +548,21 @@ public final class SyncEngine: @unchecked Sendable {
     /// An unsigned DM rumor queued to be NIP-59 wrapped to RECIPIENT at send time (after encryption
     /// gates allowed old-style NIP-17): survives offline and retries without dropping the bubble.
     @discardableResult
-    public func enqueueDmWrap(_ rumor: NostrEvent, to recipient: String) -> String {
+    public func enqueueDmWrap(_ rumor: NostrEvent, to recipient: String, asGuest: Bool? = nil) -> String {
         if guestMode.refuse() { return "" }
         let item = OutboxItem(target: .main, kind: 1059, content: rumor.json, tags: [["p", recipient]],
-                              createdAt: nextCreatedAt(), dm: rumor.id, wrapTo: recipient)
+                              createdAt: nextCreatedAt(), dm: rumor.id, wrapTo: recipient, asGuest: asGuest)
         put(item, fresh: true)
         flushSoon()
         return item.localId
     }
 
     @discardableResult
-    public func enqueueSigned(_ ev: NostrEvent, target: Target, dm: String?) -> String {
+    public func enqueueSigned(_ ev: NostrEvent, target: Target, dm: String?, asGuest: Bool? = nil, oldWay: NostrEvent? = nil) -> String {
         if guestMode.refuse() { return "" }
-        let item = OutboxItem(target: target, kind: ev.kind, content: ev.content, tags: ev.tags, createdAt: ev.createdAt, signed: ev, dm: dm)
+        var item = OutboxItem(target: target, kind: ev.kind, content: ev.content, tags: ev.tags, createdAt: ev.createdAt, signed: ev, dm: dm)
+        item.asGuest = asGuest
+        item.oldWay = oldWay?.json
         put(item, fresh: true)
         flushSoon()
         return item.localId
@@ -469,6 +609,9 @@ public final class SyncEngine: @unchecked Sendable {
 
     /// Bumped by every change of the outbox (my own actions): the app's snapshot follows it at once.
     public private(set) var outboxVersion = 0
+
+    /// The one whose try is running.
+    private var trying: String?
 
     func put(_ item: OutboxItem, fresh: Bool = false) {
         lock.lock()
@@ -525,14 +668,17 @@ public final class SyncEngine: @unchecked Sendable {
     /// one version), so no snapshot ever holds both (shown twice) or neither (gone for a moment).
     /// The database follows; a restart between its two writes is undone when the outbox is loaded
     /// (`init`: an item the log already holds as sent is not queued again).
-    private func settle(_ item: OutboxItem, as ev: NostrEvent?) {
+    /// ID: what it was sent as, noted in the same step: what waits behind it names it by that from then on.
+    private func settle(_ item: OutboxItem, as ev: NostrEvent?, id: String?) {
         lock.lock()
+        let sent = id.map { noteSentAs(item.localId, $0) }
         if let ev { events[ev.id] = ev; unwritten[ev.id] = ev }
         let gone = outbox.removeValue(forKey: item.localId)
         outboxVersion += 1
         version += 1
         let others = gone?.dm.map { dm in outbox.values.contains { $0.dm == dm } } ?? false
         lock.unlock()
+        if let sent { db.set("outbox-sent", sent) }
         if ev != nil { writeOwed() }
         if let gone, !others { trace.forget(gone.dm ?? gone.localId) }
         db.dropOutbox(item.localId)
@@ -550,10 +696,12 @@ public final class SyncEngine: @unchecked Sendable {
         changed()
     }
 
-    public func retry(_ localId: String) {
+    /// ANYWAY: over what somebody changed meanwhile.
+    public func retry(_ localId: String, anyway: Bool = false) {
         lock.lock()
         guard var item = outbox[localId] else { lock.unlock(); return }
         lock.unlock()
+        if anyway { item.anyway = true }
         item.status = .queued
         item.error = nil
         put(item, fresh: true)
@@ -562,6 +710,9 @@ public final class SyncEngine: @unchecked Sendable {
 
     /// Removes a queued item that has not gone out (a reaction taken back before it was sent).
     public func cancel(_ localId: String) { log.cancelled(localId); drop(localId) }
+
+    /// Takes ITEM out without sending it, with a record in the log.
+    func dropWithRecord(_ item: OutboxItem, reason: String) { log.dropped(item, reason: reason); drop(item.localId) }
 
     public func flushSoon() { Task { await self.flush() } }
 
@@ -607,6 +758,9 @@ public final class SyncEngine: @unchecked Sendable {
         return true
     }
 
+    /// The clock of the ten minutes in SPEC 19.119 (tests move it).
+    var outboxNow: () -> Int = { Int.now }
+
     public func flush() async {
         lock.lock()
         if stopped { lock.unlock(); return }
@@ -628,11 +782,13 @@ public final class SyncEngine: @unchecked Sendable {
         let items = outboxItems().filter { gate == .allowed || !$0.isV1Key }
         let result = await OutboxPass.run(items, onSent: { item, ev in
             // persist and drop each sent item incrementally so a crash/kill mid-pass never replays it
-            if let ev, item.http == nil { self.rememberSent(item.localId, as: ev.id) }
-            self.settle(item, as: item.signed == nil && item.wrapTo == nil ? ev : nil)
+            self.noteSetUp(item) // before the item is gone from the outbox
+            self.settle(item, as: item.signed == nil && item.wrapTo == nil ? ev : nil, id: item.http == nil ? ev?.id : nil)
             self.onSent?(item, ev)
         }, onUpdate: { updated in
             if self.receiptUpdate(updated) { return }
+            var updated = updated
+            if Outbox.waitsToBeListed(updated.error), updated.notListedAt == nil { updated.notListedAt = self.outboxNow() }
             // only if it is still queued: a cancel that lands meanwhile is never undone
             guard self.putIfPresent(updated) else { return }
             if updated.status == .failed { self.onFailed?(updated) }
@@ -643,8 +799,10 @@ public final class SyncEngine: @unchecked Sendable {
             let label = SendTrace.label(item)
             let outcome: SendOutcome
             let local = self.localOnly
+            self.lock.withLock { self.trying = item.localId }
+            defer { self.lock.withLock { self.trying = nil } }
             do { outcome = .ok(try await self.send(item) { if !local { self.trace.step(id, label: label, $0) } }) }
-            catch let e as BelfryError { outcome = .error(e.relayMessage) }
+            catch let e as BelfryError { outcome = .error(Outbox.refusal(e.relayMessage, of: item, now: self.outboxNow())) }
             catch { outcome = .error(NetWords.reason(error)) }
             if !self.localOnly { self.traceEnd(item, id, outcome) }
             if case .error(let m) = outcome { self.log.attempt(item, error: m) } else { self.log.attempt(item, error: nil) }
@@ -684,16 +842,17 @@ public final class SyncEngine: @unchecked Sendable {
 
     /// What a queued item was sent as (local id → event id), for the items queued behind it that
     /// name it by `e`. Kept (the newest 200) so a step still waiting after a restart finds it.
-    func noteSent(_ local: String, as id: String) { rememberSent(local, as: id) } // tests
-    private func rememberSent(_ local: String, as id: String) {
-        lock.lock()
+    func noteSent(_ local: String, as id: String) { // tests
+        let m = lock.withLock { () -> [String: String] in version += 1; return noteSentAs(local, id) }
+        db.set("outbox-sent", m)
+    }
+    /// Under the lock; the caller stores what it gives back.
+    private func noteSentAs(_ local: String, _ id: String) -> [String: String] {
         var m = sentAs ?? (db.get("outbox-sent", as: [String: String].self) ?? [:])
         m[local] = id
         if m.count > 200 { for k in m.keys.sorted().prefix(m.count - 200) { m[k] = nil } }
         sentAs = m
-        version += 1 // what waits behind it is shown by this id from now on
-        lock.unlock()
-        db.set("outbox-sent", m)
+        return m
     }
     private var sentAs: [String: String]?
 
@@ -747,8 +906,13 @@ public final class SyncEngine: @unchecked Sendable {
                 if let why = localRefuse?(signed) { throw BelfryError.relay(why) }
                 return signed
             }
+            var before: (() async throws -> Void)?
+            if let r = item.oldWay {
+                guard let rumor = NostrEvent.from(json: r) else { throw BelfryError.relay("invalid: malformed dm rumor") }
+                before = { [weak self] in try await self?.mayLeave?(item, rumor) }
+            }
             do {
-                try await publish(item.target, signed, step: step)
+                try await publish(item.target, signed, step: step, before: before)
             } catch let e as BelfryError where Outbox.classify(e.relayMessage) == .duplicate {
                 onPublished?(signed)
                 throw e
@@ -760,18 +924,20 @@ public final class SyncEngine: @unchecked Sendable {
             guard let rumor = NostrEvent.from(json: item.content) else { throw BelfryError.relay("invalid: malformed dm rumor") }
             // if the conversation became sealed while offline, let DirectMessages seal/hold it instead
             let wrapped: NostrEvent
+            var before: (() async throws -> Void)?
             if let sealedWrap = try await wrapDm?(item, rumor, recipient) {
                 wrapped = sealedWrap
             } else {
                 step(SendState.prepare)
                 wrapped = try await GiftWrap.wrap(rumor, to: recipient, signer: signer)
+                before = { [weak self] in try await self?.mayLeave?(item, rumor) }
             }
             if localOnly {
                 if let why = localRefuse?(wrapped) { throw BelfryError.relay(why) }
                 if recipient == me { add([wrapped], verify: false) }
                 return wrapped
             }
-            try await publish(item.target, wrapped, step: step)
+            try await publish(item.target, wrapped, step: step, before: before)
             onPublished?(wrapped)
             return wrapped
         }
@@ -782,8 +948,21 @@ public final class SyncEngine: @unchecked Sendable {
         // format 3: a write in a private group is encrypted, or waits; decided BEFORE any upload
         // an application's thread or a hosts' group: nothing leaves, whatever queued it
         if AppGroups.refuses(tags: tags) { throw BelfryError.relay(AppGroups.notSent) }
-        let mode = item.target == .groups ? writeMode(EventTemplate(kind: item.kind, content: content, tags: tags, createdAt: item.createdAt)) : .plain
+        let written = EventTemplate(kind: item.kind, content: content, tags: tags, createdAt: item.createdAt)
+        var mode = item.target == .groups ? writeMode(written) : .plain
+        if item.target == .groups, mode == .plain, !localOnly {
+            step(SendState.relayWait)
+            try await readGroup(of: written)
+            mode = writeMode(written)
+        }
         if mode == .hold { throw BelfryError.relay(SyncEngine.encHold) }
+        // something of mine that is replaced whole: what is there now, before anything is uploaded
+        let whole = !localOnly && (item.base != nil || Rebase.needsBase(item))
+        var newest: Copy?
+        if whole {
+            step(SendState.relayWait)
+            newest = try await newestCopy(item, encrypted: mode == .enc)
+        }
         for a in item.attachments {
             let file = attachmentsDir.appendingPathComponent(a.file)
             let url: String
@@ -826,12 +1005,19 @@ public final class SyncEngine: @unchecked Sendable {
             tags.append(imeta)
             content = content.isEmpty ? url : content + "\n" + url
         }
+        let made = content
+        var at = item.createdAt
+        if whole {
+            content = try onNewest(item, made, newest?.content)
+            guard let date = Rebase.date(change: at, current: newest?.at, now: .now) else { throw BelfryError.relay(SyncEngine.datedAhead) }
+            at = date
+        }
         if item.encryptToMe == true {
             step(SendState.prepare)
             content = try await signer.nip44Encrypt(peer: me, plaintext: content)
         }
         step(SendState.sign)
-        let template = EventTemplate(kind: item.kind, content: content, tags: tags, createdAt: item.createdAt)
+        let template = EventTemplate(kind: item.kind, content: content, tags: tags, createdAt: at)
         // format 3 in a private group: the key's envelopes first, then the write as an 8572; what this
         // device keeps and shows is the write itself (the rumor), as the group's members will open it
         if mode == .enc {
@@ -852,8 +1038,65 @@ public final class SyncEngine: @unchecked Sendable {
         // decided before the uploads and the signature, which can take minutes: a group that became
         // private meanwhile never gets it in clear; the next try encrypts it, files included
         if item.target == .groups, writeMode(template) != .plain { throw BelfryError.relay(SyncEngine.encHold) }
-        try await publish(item.target, ev, step: step)
+        var taken = true
+        do {
+            try await publish(item.target, ev, step: step, group: item.target == .groups ? template : nil)
+        } catch let e as BelfryError where whole && Outbox.classify(e.relayMessage) == .duplicate { taken = false }
+        // read once more: a relay may say yes and keep a newer one. Mine is not in that one: asked, or tried again
+        if whole {
+            let there = try await newestCopy(item, encrypted: false)
+            if let there, there.at >= ev.createdAt, there.id != ev.id {
+                guard Rebase.same(Rebase.object(try onNewest(item, made, there.content)), Rebase.object(there.content)) else { throw BelfryError.relay(SyncEngine.mineUnread) }
+            } else if !taken, there?.id != ev.id { throw BelfryError.relay(SyncEngine.mineUnread) }
+        }
         return ev
+    }
+
+    /// ITEM's change (MADE) put on what is THERE; throws when somebody changed the same meanwhile. My settings: only
+    /// I write them, my last word stands.
+    private func onNewest(_ item: OutboxItem, _ made: String, _ there: String?) throws -> String {
+        let anyway = item.anyway == true || item.tags.contains { $0.starts(with: ["d", MySettings.d]) }
+        guard let c = Rebase.content(base: item.base, new: made, current: there, fills: item.baseFills ?? [], anyway: anyway) else { throw BelfryError.relay(SyncEngine.changed) }
+        return c
+    }
+
+    /// What stands against ITEM, which was not saved: whose copy, its date, the fields changed on both sides, both contents. Nil: nothing any more.
+    public func conflict(_ item: OutboxItem) async -> (by: String, at: Int, keys: [String], theirs: [String: Any], mine: [String: Any])? {
+        guard let there = try? await newest(item, []) else { return nil }
+        let keys = Rebase.clashes(base: item.base, new: item.content, current: there.content, fills: item.baseFills ?? [])
+        return keys.isEmpty ? nil : (there.by, there.at, keys, Rebase.object(there.content), Rebase.object(item.content))
+    }
+    public static let changed = "error: Somebody changed this meanwhile."
+    static let datedAhead = "what is there now carries a later date than the relay takes yet"
+    static let mineUnread = "timeout: the relay did not say what is there now"
+    /// The newest copy of what ITEM replaces whole; nil: there is none. The relay is asked, signed in, up to
+    /// its end: "none" is an answer; no answer: the write waits and is tried again.
+    /// ENCRYPTED: in a private group the relay can't tell which event it is; the copy in the log counts.
+    private func newestCopy(_ item: OutboxItem, encrypted: Bool) async throws -> Copy? {
+        var found = [NostrEvent]()
+        if !encrypted {
+            let d = item.tags.first { $0.count > 1 && $0[0] == "d" }?[1], authors = Set(item.baseAuthors ?? []).union([me])
+            let r = try await relay(item.target), number = r.connectionNumber
+            try await r.untilSignedIn()
+            var f: [String: Any] = ["kinds": [item.kind], "authors": authors.sorted()]
+            if let d { f["#d"] = [d] }
+            let got = await r.queryOutcome([f], timeout: SyncEngine.groupReadTimeout)
+            // refused, not unanswered: what holds for a refused write holds here (19.119, else "Not sent")
+            if !got.eose, got.why.hasPrefix("restricted") || got.why.hasPrefix("blocked") { throw BelfryError.relay(got.why) }
+            guard got.eose, r.authed || r.authSigner == nil, r.connectionNumber == number else { throw BelfryError.relay(SyncEngine.mineUnread) }
+            found = got.events.filter(\.isValid)
+            add(found)
+        }
+        return try await newest(item, found)
+    }
+    private typealias Copy = (content: String, at: Int, id: String, by: String)
+    /// The newest copy among FOUND and those held here, opened.
+    private func newest(_ item: OutboxItem, _ found: [NostrEvent]) async throws -> Copy? {
+        let d = item.tags.first { $0.count > 1 && $0[0] == "d" }?[1], authors = Set(item.baseAuthors ?? []).union([me])
+        let all = (found + lock.withLock { Array(events.values) }).filter { $0.kind == item.kind && authors.contains($0.pubkey) && (d == nil || $0.tag("d") == d) }
+        guard let newest = all.max(by: { $0.createdAt != $1.createdAt ? $0.createdAt < $1.createdAt : $0.id > $1.id }) else { return nil }
+        guard item.encryptToMe == true else { return (newest.content, newest.createdAt, newest.id, newest.pubkey) }
+        return (try await signer.nip44Decrypt(peer: me, payload: newest.content), newest.createdAt, newest.id, newest.pubkey)
     }
 
     /// Local-only mode: what the relay would publish for 9007 / 9002 / 9000.
@@ -923,6 +1166,19 @@ public final class SyncEngine: @unchecked Sendable {
 
     /// Tests: a relay without a socket.
     var makeRelay: ((Target) -> Relay)?
+    #if targetEnvironment(simulator)
+    /// UI tests in the simulator (App/Sources/PretendBelfry.swift): both relays without a socket. CONNECT gets
+    /// what sends a frame to the app and gives back what takes the app's frames.
+    public func pretendRelays(_ connect: @escaping (@escaping (String) -> Void) -> (String) -> Void) {
+        makeRelay = { t in
+            let r = Relay(url: "wss://\(t.rawValue).pretend.example"), line = DispatchQueue(label: "belfry.pretend")
+            let take = connect { [weak r] text in line.async { r?.receiveForTest(text) } }
+            r.testSink = { text in line.async { take(text) } }
+            line.asyncAfter(deadline: .now() + 0.1) { [weak r] in r?.receiveForTest(#"["AUTH","pretend"]"#) }
+            return r
+        }
+    }
+    #endif
     private func open(_ t: Target) async throws -> Relay {
         let r = makeRelay?(t) ?? Relay(url: url(t))
         wireAnswers(r, t)
@@ -1018,7 +1274,8 @@ public final class SyncEngine: @unchecked Sendable {
 
     /// Publishes EV on T's socket: a socket quiet for more than 10 s is asked first, a dead one is
     /// replaced before the EVENT goes; no OK in time drops it (Relay).
-    func publish(_ t: Target, _ ev: NostrEvent, step: (String) -> Void = { _ in }) async throws {
+    /// GROUP: a write in a group that goes as it is: looked at once more on the connection it leaves on.
+    func publish(_ t: Target, _ ev: NostrEvent, step: (String) -> Void = { _ in }, before: (() async throws -> Void)? = nil, group: EventTemplate? = nil) async throws {
         lock.lock(); let up = relays[t]?.isUp == true; lock.unlock()
         if !up { step(SendState.connecting) }
         var r = try await relay(t)
@@ -1031,11 +1288,120 @@ public final class SyncEngine: @unchecked Sendable {
         }
         step(SendState.relayWait)
         do {
-            try await r.publish(ev)
+            let on = r
+            try await on.publish(ev, before: {
+                try await before?()
+                guard let group else { return }
+                try await self.mayGoReadable(group, on: on)
+            })
         } catch let e as BelfryError where e.relayMessage == "timeout: the relay did not answer" {
             trace.note("\(t.rawValue): no answer in 15s, socket dropped")
             throw e
         }
+    }
+
+    /// The last look at a write T in a group before it goes as it is: the group read, every 39000 of it that
+    /// came in the log, and none come while it was decided.
+    private func mayGoReadable(_ t: EventTemplate, on r: Relay) async throws {
+        for _ in 0..<5 {
+            try await readGroup(of: t, on: r)
+            let h = groupToRead(t)
+            var n: Int?
+            if let h { n = try await settleMeta(h) }
+            if writeMode(t) != .plain { throw BelfryError.relay(SyncEngine.encHold) }
+            guard let h, let n else { return }
+            if metaState(h) == n { return }
+        }
+        throw BelfryError.relay(SyncEngine.groupUnread)
+    }
+    /// The group a write T has to be looked at for (nil: none, it goes as it is).
+    private func groupToRead(_ t: EventTemplate) -> String? {
+        guard !localOnly, expectsEncryption, let h = t.tags.first(where: { $0.count > 1 && $0[0] == "h" })?[1], !h.isEmpty,
+              !Enc.clearInGroup(kind: t.kind, pubkey: me, tags: t.tags, groupsKey: config.groupsKeyHex ?? "") else { return nil }
+        return h
+    }
+
+    /// A write T in a group goes as it is only once the group's 39000 was read, signed in, on the connection
+    /// it leaves on (the lead, 2026-12-28): what this phone holds may be from before it was offline. One
+    /// question for the groups of everything that waits, asked at the first such write; what changes later
+    /// arrives by the live subscription. So the answer counts for as long as that one stands as it was asked;
+    /// while none stands it serves this write only. No answer: it is tried again.
+    static var groupReadTimeout: TimeInterval = 8
+    static let groupUnread = "timeout: the relay did not say how the group is now"
+    static let groupGone = "restricted: the group is not there for this account"
+    func readGroup(of t: EventTemplate, on connection: Relay? = nil) async throws {
+        guard let h = groupToRead(t) else { return }
+        let r: Relay
+        if let connection { r = connection } else { r = try await relay(.groups) }
+        _ = try await settleMeta(h)
+        if r.hasRead(h) { return }
+        let number = r.connectionNumber
+        try await r.untilSignedIn()
+        let asking = r.groupsAsking
+        let waiting = Set(outboxItems().filter { $0.target == .groups && $0.status == .queued }.compactMap { i in i.tags.first { $0.count > 1 && $0[0] == "h" }?[1] })
+        let ids = [h] + waiting.subtracting([h, ""]).sorted().prefix(49)
+        async let relayKey = groupsRelayKey()
+        let sent = GroupTies.Came.tick
+        let answer = await r.queryComplete([["kinds": [39000], "#d": ids]], timeout: SyncEngine.groupReadTimeout)
+        // only the relay's own word counts (its NIP-11 `self`); its key not known: asked again with the next try
+        guard let key = await relayKey, let answer, r.authed || r.authSigner == nil else { throw BelfryError.relay(SyncEngine.groupUnread) }
+        let found = answer.filter { $0.kind == 39000 && $0.pubkey == key && $0.isValid }
+        let said = Set(found.compactMap { $0.tag("d") })
+        if !said.contains(h), answer.contains(where: { $0.kind == 39000 && $0.tag("d") == h }) {
+            // by another key: no word of the relay's, or its key is a new one
+            forgetGroupsRelayKey()
+            throw BelfryError.relay(SyncEngine.groupUnread)
+        }
+        add(found, came: [:], asked: sent)
+        // the answer of a socket that is gone says nothing about the one there is now
+        guard r.connectionNumber == number else { throw BelfryError.relay(SyncEngine.groupUnread) }
+        r.noteRead(newestSaid(found, by: key), asking: asking, answer: true)
+        // the relay has none: one I just made or set up is on its way, asked again; any other is not there
+        // (any more, or for this account), and nothing is written in it
+        if !said.contains(h) { throw BelfryError.relay(settingUp(h) ? SyncEngine.groupNotYet : SyncEngine.groupGone) }
+    }
+    /// The groups relay's own key, read once per relay address: NIP-11 `self` (zooid signs 39000–39002
+    /// with it; `pubkey` is the relay's operator). No `self`: nil (group writes wait).
+    private var relayKeys = [String: String]()
+    func setGroupsRelayKey(_ k: String) { lock.withLock { relayKeys[config.groupsRelay] = k; version += 1 } }
+    private func forgetGroupsRelayKey() { lock.withLock { relayKeys[config.groupsRelay] = nil } }
+    /// How the key is asked for (tests: without the network).
+    var askRelayKey: (String) async -> String? = { url in
+        let http = url.replacingOccurrences(of: "wss://", with: "https://").replacingOccurrences(of: "ws://", with: "http://")
+        guard let u = URL(string: http) else { return nil }
+        var req = URLRequest(url: u, timeoutInterval: 5)
+        req.setValue("application/nostr+json", forHTTPHeaderField: "Accept")
+        guard let (data, resp) = try? await URLSession.shared.data(for: req), (resp as? HTTPURLResponse)?.statusCode == 200,
+              let d = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] else { return nil }
+        return EncEngine.relaySelf(d)
+    }
+    func groupsRelayKey() async -> String? {
+        let url = config.groupsRelay
+        if let k = lock.withLock({ relayKeys[url] }) { return k }
+        guard let k = await askRelayKey(url) else { return nil }
+        lock.withLock { if relayKeys[url] != k { relayKeys[url] = k; version += 1 } }
+        return k
+    }
+    static let groupNotYet = "the relay has not made the group yet"
+    static let settingUpFor = 120
+    /// My creation (9007) or settings (9002) of group H wait in the outbox, or went out in the last two minutes.
+    private func settingUp(_ h: String) -> Bool {
+        if outboxItems().contains(where: { SyncEngine.setsUp($0) == h && $0.status == .queued }) { return true }
+        guard let at = (db.get("groups-set-up", as: [String: Int].self) ?? [:])[h] else { return false }
+        return outboxNow() - at < SyncEngine.settingUpFor
+    }
+    /// The group I makes or sets up; nil: none.
+    private static func setsUp(_ i: OutboxItem) -> String? {
+        guard i.target == .groups, i.kind == 9007 || i.kind == 9002 else { return nil }
+        return i.tags.first { $0.count > 1 && $0[0] == "h" }?[1]
+    }
+    /// Kept in the store: the app may be started again in between.
+    private func noteSetUp(_ i: OutboxItem) {
+        guard let h = SyncEngine.setsUp(i) else { return }
+        let now = outboxNow()
+        var all = (db.get("groups-set-up", as: [String: Int].self) ?? [:]).filter { now - $0.value < SyncEngine.settingUpFor }
+        all[h] = now
+        db.set("groups-set-up", all)
     }
 
     /// One-off query that counts only when answered to EOSE (nil: no answer).
@@ -1235,19 +1601,71 @@ public final class SyncEngine: @unchecked Sendable {
     /// a group write waits (never clear).
     public var encExpected = false
     static let encHold = "hold: encryption isn’t ready on this device yet"
+    /// The same, without waiting for the app to say so.
+    private var expectsEncryption: Bool {
+        if encExpected { return true }
+        guard EncEngine.expected(db: db, config: config) else { return false }
+        encExpected = true
+        return true
+    }
     /// A guest's session (§25: out of encryption): decided per call from what the app knows now.
     private var guestNow = false
-    private var guestPrivate = Set<String>()
-    public func setGuestSession(_ guest: Bool, privateGroups: Set<String>) { lock.lock(); guestNow = guest; guestPrivate = privateGroups; lock.unlock() }
+    private var guestPrivate = Set<String>(), guestKnown = Set<String>()
+    /// The data version the two were read from, and what is needed to read them again.
+    private var guestData = -1
+    private var guestFrom: WorldContext?
+    private let guestReads = NSLock()
+    /// D: the app's snapshot, built from DATA. An older one than was read here since takes nothing back.
+    public func setGuestSession(_ guest: Bool, from d: Derive, data: Int) {
+        let w = guest ? EncEngine.World.of(d, answered: []) : EncEngine.World()
+        lock.lock(); defer { lock.unlock() }
+        guestNow = guest
+        guestFrom = guest ? d.ctx : nil
+        if !guest { guestData = -1; guestPrivate = []; guestKnown = [] }
+        else if data >= guestData { guestData = data; guestPrivate = w.privateIds; guestKnown = w.known }
+    }
+    /// Tests: as given, never read again.
+    func setGuestSession(_ guest: Bool, privateGroups: Set<String>) {
+        lock.lock(); guestNow = guest; guestPrivate = privateGroups; guestKnown = []; guestData = -1; guestFrom = nil; lock.unlock()
+    }
+    /// The groups as the log has them now, as `EncEngine.freshen`.
+    private func freshenGuest() {
+        guestReads.lock(); defer { guestReads.unlock() }
+        let (from, held) = lock.withLock { (guestFrom, guestData) }
+        let data = dataVersion
+        guard let from, held < data else { return }
+        let w = EncEngine.World.of(Derive(events: snapshot(), context: from), answered: [])
+        lock.withLock { if guestFrom != nil, data >= guestData { guestData = data; guestPrivate = w.privateIds; guestKnown = w.known } }
+    }
     public var isGuestSession: Bool { lock.lock(); defer { lock.unlock() }; return guestNow }
 
     /// The mode of a write of TEMPLATE in a group (nil for a write outside groups).
     public func writeMode(_ t: EventTemplate) -> GroupMode {
         guard !localOnly, let h = t.tags.first(where: { $0.count > 1 && $0[0] == "h" })?[1] else { return .plain }
-        // a guest never posts in a private group, and everywhere else writes plain
-        lock.lock(); let guest = guestNow, priv = guestPrivate.contains(h); lock.unlock()
-        if guest { return priv ? .hold : .plain }
-        return groupMode?(t) ?? (encExpected ? .hold : .plain)
+        // a guest never posts in a private group; one not known yet waits; everywhere else plain
+        if isGuestSession {
+            if Enc.clearInGroup(kind: t.kind, pubkey: me, tags: t.tags, groupsKey: config.groupsKeyHex ?? "") { return .plain }
+            freshenGuest()
+            let (priv, known) = lock.withLock { (guestPrivate.contains(h), guestKnown.contains(h)) }
+            return priv || (!known && expectsEncryption) ? .hold : .plain
+        }
+        let mode = groupMode?(t) ?? (expectsEncryption ? .hold : .plain)
+        // belfry.json was never read: nobody knows whether this belfry encrypts. A group that says it is
+        // private waits; any other goes, or a belfry whose document can't be read would send nothing at all
+        if mode == .plain, !configRead, !expectsEncryption,
+           !Enc.clearInGroup(kind: t.kind, pubkey: me, tags: t.tags, groupsKey: config.groupsKeyHex ?? ""), heldPrivate(h) { return .hold }
+        return mode
+    }
+    /// belfry.json was read, on this run or an earlier one whose copy is kept.
+    public var configRead: Bool {
+        get { lock.withLock { _configRead ?? (config.reading != nil) } }
+        set { lock.withLock { _configRead = newValue } }
+    }
+    private var _configRead: Bool?
+    /// Group H as the log has it now.
+    private func heldPrivate(_ h: String) -> Bool {
+        let own = snapshot().filter { [9007, 9002, 39000].contains($0.kind) && ($0.kind == 39000 ? $0.tag("d") : $0.tag("h")) == h }
+        return Derive(events: own, context: WorldContext(me: me)).group(h)?.isPrivate == true
     }
     /// After a group wrap's envelopes went out.
     public var groupBeforeOut: ((String) -> Void)?
@@ -1409,14 +1827,25 @@ public final class SyncEngine: @unchecked Sendable {
 
     /// Publishes a typing event, best effort: only on a socket that is up, never through the
     /// outbox, never retried; a refusal pauses that relay for 30 s.
-    public func publishTyping(_ ev: NostrEvent, to t: Target) async {
+    public func publishTyping(_ ev: NostrEvent, to t: Target, before: (() async throws -> Void)? = nil) async {
         if localOnly { return }
         lock.lock()
         let paused = (typingPausedUntil[t] ?? .distantPast) > Date()
         let r = relays[t]
         lock.unlock()
         guard !paused, let r, r.isUp else { return }
-        do { try await r.publish(ev, timeout: 5) } catch let e as BelfryError {
+        // readable typing in a group: only where the group was read on this connection already. Never asked
+        // for, never kept: it is dropped
+        let clear = t == .groups && ev.kind == Typing.kind
+        let template = EventTemplate(kind: ev.kind, content: ev.content, tags: ev.tags, createdAt: ev.createdAt)
+        do { try await r.publish(ev, timeout: 5, before: {
+            try await before?()
+            guard clear else { return }
+            let h = ev.tag("h") ?? "", n = self.metaState(h)
+            if self.expectsEncryption, n == nil || !r.hasRead(h) { throw BelfryError.relay(SyncEngine.groupUnread) }
+            if self.writeMode(template) != .plain { throw BelfryError.relay(SyncEngine.encHold) }
+            if self.expectsEncryption, self.metaState(h) != n { throw BelfryError.relay(SyncEngine.groupUnread) }
+        }) } catch let e as BelfryError {
             if e.relayMessage.lowercased().hasPrefix("rate-limited") {
                 lock.lock(); typingPausedUntil[t] = Date().addingTimeInterval(Typing.refusedPause); lock.unlock()
             }
@@ -1429,7 +1858,8 @@ public final class SyncEngine: @unchecked Sendable {
         return try? await withTimeout(Typing.signerWait, "timeout: typing") { try await s.sign(t) }
     }
 
-    private func bufferIncoming(_ ev: NostrEvent) {
+    /// SAID: a 39000 the groups relay sent signed in: the asking of the live subscription it answers.
+    private func bufferIncoming(_ ev: NostrEvent, said: (Relay, Int)? = nil, came: GroupTies.Came? = nil) {
         // MSG-105: an event to me made in the last 10 minutes: its arrival timed (not catch-up's old ones)
         let now = Date()
         if SyncEngine.timedKinds.contains(ev.kind), ev.hasTag("p", me), Double(ev.createdAt) > now.timeIntervalSince1970 - 600 {
@@ -1443,6 +1873,9 @@ public final class SyncEngine: @unchecked Sendable {
         }
         lock.lock()
         incoming.append(ev)
+        holdMeta([ev].compactMap(SyncEngine.wordOf))
+        if let came { incomingCame[ev.id] = came }
+        if let said { incomingSaid.append((ev, said.0, said.1)) }
         let full = incoming.count >= 100
         let schedule = !full && !incomingScheduled
         if schedule { incomingScheduled = true }
@@ -1458,11 +1891,26 @@ public final class SyncEngine: @unchecked Sendable {
 
     func flushIncoming() {
         lock.lock()
-        let batch = incoming
-        incoming = []
+        let batch = incoming, said = incomingSaid, came = incomingCame
+        incoming = []; incomingSaid = []; incomingCame = [:]
         incomingScheduled = false
         lock.unlock()
-        if !batch.isEmpty { add(batch) }
+        if !batch.isEmpty { add(batch, came: came); releaseMeta(batch.compactMap(SyncEngine.wordOf)) }
+        if !said.isEmpty { groupsSaid(said) }
+    }
+
+    /// The live subscription brings every group's 39000 each time it is asked: those by the relay's own key
+    /// count as read, like the answer to a question (`readGroup`). They are in the log by now. One that is not
+    /// the newest held, or with another on its way, says nothing.
+    private var incomingSaid = [(NostrEvent, Relay, Int)]()
+    private var incomingCame = [String: GroupTies.Came]()
+    private func groupsSaid(_ list: [(NostrEvent, Relay, Int)]) {
+        guard expectsEncryption else { return }
+        Task { [weak self] in
+            guard let self, let key = await self.groupsRelayKey() else { return }
+            // the copies held here: their signatures were checked when they were taken in
+            for (e, r, asking) in list { r.noteRead(self.newestSaid([e], by: key), asking: asking, answer: false) }
+        }
     }
 
     /// A relay's events, its ends of stored events and its subscriptions after AUTH (every
@@ -1480,6 +1928,12 @@ public final class SyncEngine: @unchecked Sendable {
                 return
             }
             self.bufferIncoming(ev)
+        }
+        if t == .groups {
+            r.onGroup = { [weak self, weak r] ev, asking, came in
+                guard let self, let r else { return }
+                self.bufferIncoming(ev, said: ev.kind == 39000 ? (r, asking) : nil, came: came)
+            }
         }
         r.onEOSE = { [weak self, weak r] sub in
             guard let self, let r else { return }
@@ -1817,7 +2271,6 @@ public final class SyncEngine: @unchecked Sendable {
         if changedAccess { _access = .ok }
         lock.unlock()
         if changedAccess { changed() }
-        firstChannel()
     }
 
     func closed(_ t: Target, _ sub: String, _ reason: String) {
@@ -1880,15 +2333,15 @@ public final class SyncEngine: @unchecked Sendable {
         }
     }
 
-    /// A new belfry has no channel yet: the first member in opens #general.
-    func firstChannel() {
-        lock.lock()
-        let tried = firstChannelTried
-        firstChannelTried = true
-        let hasAny = !knownGroups.isEmpty || events.values.contains { $0.kind == 39000 }
-        lock.unlock()
-        guard !tried, !hasAny, !guestMode.reading else { return }
-        for d in Actions.createChannel(id: generalId, name: "general", about: "Everything about \(config.name). Say hi 👋") { enqueue(d) }
+    /// What earlier versions queued by themselves to open #general on a belfry they took for a new one
+    /// (SPEC 19.115). Told by its own words: the 9007 may be gone while the 9002 stays refused, and a
+    /// person's own change of #general says whether it is open or closed.
+    static func openedGeneral(_ o: OutboxItem) -> Bool {
+        guard o.http == nil, o.tags.contains(["h", generalId]) else { return false }
+        if o.kind == 9007 { return true }
+        guard o.kind == 9002, o.tags.contains(["name", "general"]), !o.tags.contains(["open"]), !o.tags.contains(["closed"]),
+              let about = o.tags.first(where: { $0.count > 1 && $0[0] == "about" })?[1] else { return false }
+        return about.hasPrefix("Everything about ") && about.hasSuffix(". Say hi 👋")
     }
 
     public func connect(_ t: Target) async {

@@ -21,15 +21,6 @@ struct MessagesView: View {
     init() { _filterKey = AppStorage(wrappedValue: "all", AppModel.perAccount("messages-filter")) }
 
     private var agentsOnly: Bool { filterKey == "agents" }
-    private var groupsOnly: Bool { filterKey == "groups" }
-    @Environment(\.openChannel) private var openChannel
-
-    /// A row of the list: a conversation, or a group I'm in.
-    private enum Row: Identifiable {
-        case thread(DmThread), group(Channel)
-        var id: String { switch self { case .thread(let t): return "t:" + t.conv; case .group(let g): return "g:" + g.id } }
-        var at: Int { switch self { case .thread(let t): return t.last.at; case .group(let g): return g.lastActivity } }
-    }
 
     /// A conversation with agents only (the community's too, as the board shows Scout).
     private func withAgents(_ conv: String) -> Bool {
@@ -47,19 +38,14 @@ struct MessagesView: View {
         let found: Set<String> = q.isEmpty ? [] : (model.dms?.conversations(saying: q) ?? [])
         let everything = all.filter { $0.conv != notes && (q.isEmpty || found.contains($0.conv) || convName(model, $0.conv).localizedStandardContains(q)) }
         let threads = noAgentsShot ? [] : agentsOnly ? everything.filter { withAgents($0.conv) }
-            : groupsOnly ? [] : filterKey == "direct" ? everything.filter { !withAgents($0.conv) } : everything
-        let groups = (filterKey == "all" || groupsOnly ? model.myGroups : []).filter { q.isEmpty || $0.label.localizedStandardContains(q) }
-        // the chip Groups: mine, then every other one I may see, with Join on the open ones
-        let mineIds = Set(groups.map(\.id))
-        let otherGroups = groupsOnly ? model.derive.groups().filter { $0.isPod && !mineIds.contains($0.id) && !model.derive.isArchived($0.id) && (q.isEmpty || $0.label.localizedStandardContains(q)) }
-            .sorted { $0.lastActivity > $1.lastActivity } : []
-        let rows = (threads.map(Row.thread) + groups.map(Row.group)).sorted { $0.at > $1.at }
+            : filterKey == "direct" ? everything.filter { !withAgents($0.conv) } : everything
+        let rows = threads.sorted { $0.last.at > $1.last.at }
         // my agents I have not written with yet: a row each, so the filter shows every one of mine
         let quiet = agentsOnly && !noAgentsShot ? model.derive.agentsOf(model.me).filter { a in !everything.contains { $0.conv == "n:" + a } }
             // the demo's agent is a channel's guest, not listed as mine: shown for the board's screenshot
             + (model.isDemo && model.launch.screen == "messagesagents" ? [Demo.signer("helper").pubkey] : []) : []
         let mayAdd = !model.derive.amGuest && !model.derive.isAgent(model.me)
-        let reqs = model.outsideHere && !agentsOnly && !groupsOnly ? (model.dms?.requests() ?? []) : []
+        let reqs = model.outsideHere && !agentsOnly ? (model.dms?.requests() ?? []) : []
         List {
             if searching || !q.isEmpty {
                 ListSearchField(text: $query, prompt: "Search messages", id: "messages-search")
@@ -69,6 +55,10 @@ struct MessagesView: View {
             filterChips
                 .listRowSeparator(.hidden)
                 .listRowInsets(EdgeInsets(top: 6, leading: 16, bottom: 2, trailing: 16))
+            // signed in again: what could not be sealed anew (encrypted/signed-out-unsent)
+            if model.lostAnew + model.lateAnew > 0 {
+                LostAnewLine().listRowSeparator(.hidden).listRowInsets(EdgeInsets(top: 8, leading: 16, bottom: 4, trailing: 16))
+            }
             // a device added without a prompt here: said on top until answered (sealed.md 5.2 step 2a)
             if !model.sealed.added.isEmpty {
                 AddedSessionsBubble()
@@ -101,7 +91,7 @@ struct MessagesView: View {
                 Button { navigate(OutsideRequestsScreen.route) } label: { OutsideRequestsRow(list: reqs).contentShape(Rectangle()) }
                     .buttonStyle(.plain)
             }
-            if !model.me.isEmpty, !agentsOnly, !groupsOnly, q.isEmpty || found.contains(notes) || Notes.title.localizedStandardContains(q) {
+            if !model.me.isEmpty, !agentsOnly, q.isEmpty || found.contains(notes) || Notes.title.localizedStandardContains(q) {
                 Button { navigate(notes) } label: { NotesRow(last: all.first { $0.conv == notes }?.last).contentShape(Rectangle()) }
                     .buttonStyle(.plain)
                     .accessibilityIdentifier("notes-row")
@@ -110,29 +100,15 @@ struct MessagesView: View {
                 if threads.isEmpty && quiet.isEmpty {
                     NoAgentsYet(mayAdd: mayAdd).listRowSeparator(.hidden)
                 }
-            } else if groupsOnly {
-                if groups.isEmpty && otherGroups.isEmpty {
-                    Text("No groups yet.").font(.subheadline).foregroundStyle(.secondary)
-                        .frame(maxWidth: .infinity).padding(.vertical, 24).listRowSeparator(.hidden)
-                }
             } else if rows.isEmpty && !locked && !checking && model.sealed.added.isEmpty {
                 Text(q.isEmpty ? "No other messages yet. Write to anyone in the town with the pen." : "Nothing found.")
                     .font(.subheadline).foregroundStyle(.secondary).multilineTextAlignment(.center)
                     .frame(maxWidth: .infinity).padding(.vertical, 24)
                     .listRowSeparator(.hidden)
             }
-            ForEach(rows) { r in
-                // a row opens its conversation or its group; no chevron (the board has none)
-                switch r {
-                case .thread(let t):
-                    Button { navigate(t.conv) } label: { ThreadRow(thread: t).contentShape(Rectangle()) }.buttonStyle(.plain)
-                case .group(let g):
-                    Button { openChannel(g.id, nil) } label: { PlaceLine(group: g, subtitle: model.derive.appGroupEvent(g.id).map { "in " + $0.title }).contentShape(Rectangle()) }.buttonStyle(.plain)
-                        .accessibilityIdentifier("messages-group-" + g.id)
-                }
-            }
-            if groupsOnly {
-                ForEach(otherGroups) { g in GroupRow(group: g) }
+            // a row opens its conversation; no chevron (the board has none)
+            ForEach(rows, id: \.conv) { t in
+                Button { navigate(t.conv) } label: { ThreadRow(thread: t).contentShape(Rectangle()) }.buttonStyle(.plain)
             }
             if agentsOnly {
                 ForEach(quiet, id: \.self) { a in
@@ -146,7 +122,7 @@ struct MessagesView: View {
                 }
             }
             // format 3: where the earlier messages are, at the bottom with the oldest (encrypted/new-list)
-            if !agentsOnly, !groupsOnly, model.sealed.format3, model.sealed.earlier > 0 {
+            if !agentsOnly, model.sealed.format3, model.sealed.earlier > 0 {
                 Enc3EarlierLine(list: true).listRowSeparator(.hidden)
             }
         }
@@ -176,12 +152,12 @@ struct MessagesView: View {
                     }
                 }
             }
-            ToolbarItem(placement: .topBarTrailing) {
-                if groupsOnly {
-                    Button { hideKeyboard(); model.pushRoute = .newGroup } label: { Image(systemName: "plus") }.accessibilityLabel("New group")
-                } else {
-                    Button { hideKeyboard(); newOne = true } label: { Image(systemName: "square.and.pencil") }.accessibilityLabel("New message")
-                }
+            ToolbarItemGroup(placement: .topBarTrailing) {
+                // Contacts (UI-131): on a phone they have no place in the bar
+                Button { hideKeyboard(); model.pushRoute = .members } label: { Image(systemName: "person.2") }
+                    .accessibilityLabel(PlaceNames.contacts)
+                    .accessibilityIdentifier("messages-contacts")
+                Button { hideKeyboard(); newOne = true } label: { Image(systemName: "square.and.pencil") }.accessibilityLabel("New message")
             }
         }
         .allChannelsItem()
@@ -311,19 +287,19 @@ struct NotesRow: View {
 }
 
 extension MessagesView {
-    /// All · Direct · Groups · Agents (web Messages.tsx, panes version).
+    /// All · Direct · Agents (docs/panes.md, 29 Dec: groups have a place of their own).
     var filterChips: some View {
         HStack(spacing: 8) {
             chip("All", "all")
             chip("Direct", "direct")
-            chip("Groups", "groups")
             chip("Agents", "agents")
             Spacer(minLength: 0)
         }
     }
 
     private func chip(_ title: String, _ key: String) -> some View {
-        FilterChip(title: title, on: filterKey == key, id: "messages-filter-" + key) { filterKey = key }
+        // (a stored "groups" of an earlier version reads All)
+        FilterChip(title: title, on: filterKey == key || key == "all" && !["direct", "agents"].contains(filterKey), id: "messages-filter-" + key) { filterKey = key }
     }
 }
 
@@ -1026,10 +1002,10 @@ struct ConversationView: View {
                 } else if Outside.isOutside(at) {
                     try await dms.sendOutside(t, in: at)
                 } else if !files.isEmpty {
-                    if let big = files.first(where: { $0.data.count > (model.derive.amGuest ? DmFiles.guestMaxBytes : DmFiles.maxBytes) }) {
-                        _ = big; throw BelfryError.invalid(DmFiles.tooLarge(guest: model.derive.amGuest))
+                    if let big = files.first(where: { $0.data.count > (model.derive.maybeGuest ? DmFiles.guestMaxBytes : DmFiles.maxBytes) }) {
+                        _ = big; throw BelfryError.invalid(DmFiles.tooLarge(guest: model.derive.maybeGuest))
                     }
-                    try await dms.sendFiles(files, caption: t.isEmpty ? nil : t, in: at, guest: model.derive.amGuest)
+                    try await dms.sendFiles(files, caption: t.isEmpty ? nil : t, in: at, guest: model.derive.maybeGuest)
                 } else {
                     try await dms.send(t, in: at, preview: preview)
                 }

@@ -36,6 +36,7 @@ struct WayInFlow: View {
     @State private var ticked: Set<String> = []
     @State private var proof: String?
     @State private var waiting = WayInAnswer.Pending()
+    @State private var asking = PendingAsk()
     /// What members said on the request (§4), and my reply being written
     @State private var thread: ApplyThread?
     @State private var reply = ""
@@ -79,12 +80,12 @@ struct WayInFlow: View {
         // "Your request is pending": asked every 5 s while it is on screen, and when the app comes back
         .task(id: step == .pending) {
             guard step == .pending, !shot else { return }
-            while !Task.isCancelled, step == .pending {
-                await askStatus()
-                try? await Task.sleep(nanoseconds: 5_000_000_000)
-            }
+            await asking.run({ await model.wayIn(.applyStatus, community, [:]) }) { a in status(a); return step == .pending }
         }
-        .onChange(of: phase) { _, p in if p == .active, step == .pending, !shot { Task { await askStatus() } } }
+        .onChange(of: phase) { _, p in
+            guard p == .active, step == .pending, !shot else { return }
+            Task { if let a = await asking.once({ await model.wayIn(.applyStatus, community, [:]) }), step == .pending { status(a) } }
+        }
     }
 
     // ---- e-mail -----------------------------------------------------------------------------
@@ -328,14 +329,11 @@ struct WayInFlow: View {
         }
     }
 
-    @MainActor private func askStatus() async {
-        let a = await model.wayIn(.applyStatus, community, [:])
-        switch a.screen {
-        case .pending: if let p = a.pending { waiting = p }; thread = a.thread; error = nil
-        case .stay: break // no connection just now: asked again in 5 s
-        case .older: break
-        default: take(a)
-        }
+    @MainActor private func status(_ a: WayInAnswer) {
+        guard a.screen == .pending else { return take(a) }
+        if let p = a.pending { waiting = p }
+        thread = a.thread
+        error = nil
     }
 
     private var declinedStep: some View {

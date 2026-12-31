@@ -208,12 +208,14 @@ public extension Actions {
     /// replaces the whole metadata on each 9002: one with only a name dropped closed / prompt /
     /// vouches / picture).
     static func groupMeta(_ g: Group, name: String? = nil, about: String? = nil, picture: String? = nil, closed: Bool? = nil, prompt: String? = nil, archived: Bool? = nil, vouches: Int? = nil, isPrivate: Bool? = nil, tags newTags: [String]? = nil) -> Draft {
+        // ENC-114: a private group stays private and closed, whatever a form opened before it became so says
+        let isPrivate = g.isPrivate && (isPrivate == false || !g.metaExtra.contains(["private"])) ? true : isPrivate
         // a name not known here is left out, never written as "" or the id (Xavier 2026-11-18)
         let n = name ?? g.fullName
         var tags: [Tag] = [["h", g.id]] + (n.isEmpty ? [] : [["name", PlaceNames.wire(id: g.id, name: n)]]) + [["about", about ?? g.about]]
         let pic = picture ?? g.picture ?? ""
         if !pic.isEmpty { tags.append(["picture", pic]) }
-        let isClosed = closed ?? g.closed
+        let isClosed = g.isPrivate || (closed ?? g.closed)
         tags.append([isClosed ? "closed" : "open"])
         let p = (prompt ?? g.prompt ?? "").jsTrim()
         if isClosed { tags.append(["prompt", p.isEmpty ? defaultPrompt : p]) }
@@ -224,6 +226,7 @@ public extension Actions {
         // private / public (one-shape.md): kept as the relay has it unless it is being changed
         // (a private group is closed: Private = `closed`, `private`)
         var extra = g.metaExtra
+        if g.isPrivate { extra.removeAll { $0 == ["public"] } }
         if let isPrivate {
             extra.removeAll { $0 == ["private"] || $0 == ["public"] }
             tags.append([isPrivate ? "private" : "public"])

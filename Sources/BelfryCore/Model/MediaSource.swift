@@ -16,8 +16,9 @@ public extension Derive {
     /// it, or the address in its text); nil when nothing here does (a profile's picture, an e-mail's).
     func mediaSource(_ url: String) -> MediaSource? {
         guard !url.isEmpty else { return nil }
+        let gone = self.gone
         for k in [9, 1111, 2103, 2100] {
-            for e in ofKind(k) where !isDeleted(e.id) {
+            for e in ofKind(k) where !gone.contains(e.id) {
                 guard e.content.contains(url) || e.tags.contains(where: { $0.first == "imeta" && $0.contains("url " + url) }),
                       let g = e.tag("h"), !g.isEmpty else { continue }
                 if k == 2100 { return MediaSource(by: e.pubkey, at: e.createdAt, group: g, message: nil, todo: e.id) }

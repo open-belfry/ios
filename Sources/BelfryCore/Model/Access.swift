@@ -8,13 +8,22 @@ extension Derive {
     public func agentOwner(_ pubkey: String) -> String? { ctx.agents[pubkey] }
 
     /// Someone who is here only as a channel's guest (a person or an agent), not a member's own agent.
-    /// The register's answer (`/whois`) overrules the events.
+    /// The register's answer (`/whois`) overrules the events; about me nothing else counts (`amGuest`).
     public func isGuest(_ pubkey: String) -> Bool {
         switch ctx.kinds[pubkey] ?? "" {
         case "guest": return true
         case "member", "agent": return false
-        default: return agentOwner(pubkey) == nil && !guestJoinsOf(pubkey).isEmpty
+        default: return pubkey != me && agentOwner(pubkey) == nil && !guestJoinsOf(pubkey).isEmpty
         }
+    }
+
+    /// A line of the belfry's saying that ME is a member now (server guests.became_member: a 1985 per channel
+    /// of the guest; joined.announce: a 9000 in general). Either may be missing or come first, and it may
+    /// come before the register knows: only a reason to ask `/whois`, never the answer itself.
+    public static func saysMember(_ e: NostrEvent, _ me: String) -> Bool {
+        guard e.hasTag("p", me) else { return false }
+        if e.kind == 1985 { return e.tag("L") == guestNS && e.tags.contains { $0.count >= 2 && $0[0] == "l" && $0[1] == "member" } }
+        return e.kind == 9000 && e.tag("joined") == "belfry"
     }
 
     /// An agent (a channel's guest, or a member's own), not a person.

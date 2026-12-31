@@ -35,6 +35,30 @@ final class EngineTests: XCTestCase {
         XCTAssertNotNil(engine(try Database(path: path), me).snapshot().first { $0.id == sent.id })
     }
 
+    /// SPEC 19.115: #general, queued by earlier versions on their own, waiting or refused.
+    func testTheChannelEarlierVersionsOpenedIsDropped() throws {
+        let (db, path) = try tempDB()
+        let me = try LocalSigner(secret: Keys.generateSecret())
+        func put(_ kind: Int, _ tags: [Tag], failed: Bool = false) {
+            db.putOutbox(OutboxItem(target: .groups, kind: kind, content: "", tags: tags + [SyncEngine.clientTag], createdAt: 1_800_000_000,
+                                    status: failed ? .failed : .queued, error: failed ? "restricted: you are not authorized to manage groups" : nil))
+        }
+        let words = "Everything about Riverside. Say hi 👋"
+        put(9007, [["h", "general"]], failed: true)
+        put(9002, [["h", "general"], ["name", "general"], ["about", words]], failed: true)
+        put(9002, [["h", "general"], ["name", "general"], ["about", words]])
+        // people's own: a change of #general (one that kept those words too), another channel
+        put(9002, [["h", "general"], ["name", "general"], ["about", words], ["open"]], failed: true)
+        put(9002, [["h", "general"], ["name", "Town square"], ["about", "Hello"]], failed: true)
+        put(9007, [["h", "garden-3f2a"]])
+        let e = engine(try Database(path: path), me)
+        XCTAssertEqual(e.outboxItems().map(\.kind).sorted(), [9002, 9002, 9007])
+        XCTAssertFalse(e.outboxItems().contains { SyncEngine.openedGeneral($0) })
+        XCTAssertEqual(SettingsQueue.failed(e.outboxItems(), channel: "general").count, 2)
+        // gone from the store too
+        XCTAssertEqual(try Database(path: path).outbox().count, 3)
+    }
+
     func testCreateChannelAndPostInOrder() async throws {
         let (db, _) = try tempDB()
         let me = try LocalSigner(secret: Keys.generateSecret())

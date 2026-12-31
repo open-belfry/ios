@@ -65,7 +65,7 @@ import SwiftUI
         // a private group: kind 28572 with the group key held here, or nothing (docs/typing.md §7).
         // Private is decided from the log as it is now, off the main thread (`EncEngine.freshen`):
         // the screen's snapshot can be a moment behind, and typing must not slow the keyboard.
-        let shownPrivate = m.derive.group(group).map { $0.isPod && $0.isPrivate } ?? false
+        let shownPrivate = m.derive.group(group).map(\.isPrivate) ?? false
         let enc = m.dms?.enc, me = m.me
         let tags = Typing.tags(group: group, root: root, stop: stop)
         Task.detached(priority: .utility) {
@@ -76,6 +76,7 @@ import SwiftUI
                 t = sealed
             } else {
                 t = EventTemplate(kind: Typing.kind, content: "", tags: tags, createdAt: .now)
+                if e.writeMode(t) != .plain { return }
             }
             guard let ev = await e.signTyping(t) else { return }
             await e.publishTyping(ev, to: .groups)
@@ -91,7 +92,7 @@ import SwiftUI
             if ev.kind == Typing.kind, let h = ev.tag("h") {
                 // people not in the group (or removed) never show
                 // and nothing in a private group (MSG-43: no typing where everything is encrypted)
-                guard let g = m.derive.group(h), !(g.isPod && g.isPrivate), m.derive.inChannel(g, ev.pubkey) else { return }
+                guard let g = m.derive.group(h), !g.isPrivate, m.derive.inChannel(g, ev.pubkey) else { return }
                 self.take(place: Typing.place(group: h, root: ev.tag("e")), author: ev.pubkey, createdAt: ev.createdAt, stop: Typing.isStop(ev.tags))
             } else if ev.kind == Enc.typing, let h = ev.tag("h") {
                 // a private group's 28572: opened with its key held here, else dropped

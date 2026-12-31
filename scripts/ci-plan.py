@@ -59,6 +59,7 @@ MAP = [
     (r"App/Sources/(CardUI|AppModel\+Cards)", "card-.*|feed|chsettings", ""),
     (r"App/Sources/LinkPreviewUI", "og.*|feed|thread", "testKeyboardComposer"),
     (r"App/Sources/(SignInView|EventGateUI|AppModel\+SignIn|NoLinkUI|WayInUI|AppModel\+WayIn)", "signin.*", ""),
+    (r"App/Sources/ConflictUI", "conflict.*", ""),
     (r"App/Sources/(PeopleUI|ProfileParts|MembersDirectory|RequestsView|AppModel\+People)", "profileqr|profileqremail|myagent|agentrename|agentprompt|agentpromptedit|profile|guestprofile|guestagentprofile|editprofile|me|meplace|enconlydevice|mycard|myprofile|members.*|directory|requests|requestlist|rolepicker|eventrole|profiletodos.*", "testProfileQR"),
     (r"App/Sources/(JoinRequests|JoinRequestsUI)", "requests|request.*|vouchwho|closedrequests|members", "testRequestSwipe"),
     (r"App/Sources/(BelfrySettings|RolesSettings|ChannelEnd)", "settings.*|channelend.*|channelarchive|rolepicker|backdroprow", "testDeleteEmptyChannel"),
@@ -147,6 +148,8 @@ def main():
         base = mb if mb and mb != git("rev-parse", "HEAD") else git("rev-parse", "HEAD~1")
     changed = [f for f in git("diff", "--name-only", base, "HEAD").splitlines() if f]
     core, app, parts, why = plan(changed, os.environ.get("INPUT_SHOTS", "").strip(), os.environ.get("INPUT_UITESTS", "").strip())
+    if os.environ.get("INPUT_UPLOAD", "").strip().lower() == "yes":
+        core, app = True, True  # the upload itself still asks for main and a green core (ci.yml)
     lines = [f"core={'true' if core else 'false'}", f"app={'true' if app else 'false'}", "parts=" + json.dumps(parts), f"why={why}"]
     print(f"base {base[:9]}: {len(changed)} files changed")
     print("\n".join(lines))

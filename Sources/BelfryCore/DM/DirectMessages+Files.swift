@@ -30,6 +30,8 @@ struct QueuedFile: Codable, Hashable, Sendable {
     var rid: String?
     /// The thread it was sent in: the root's id, the same e as a kind 14 reply.
     var root: String?
+    /// Written more than a day before signing in again: goes only on Try again (`sealAnew`).
+    var old: Bool?
     var key: String { rid ?? localId }
 }
 
@@ -109,7 +111,7 @@ extension DirectMessages {
     /// Every file still waiting goes again (after a restart, Retry, back online).
     public func resumeFiles() {
         lock.lock()
-        let waiting = queue.values.sorted { $0.createdAt < $1.createdAt }
+        let waiting = queue.values.filter { $0.old != true }.sorted { $0.createdAt < $1.createdAt }
         for q in waiting { items[q.key]?.failed = nil; items[q.key]?.pending = true }
         lock.unlock()
         let ids = waiting.map(\.localId)
@@ -201,6 +203,7 @@ extension DirectMessages {
     /// Retry on a file that is not out: every waiting file goes again.
     public func retryFile(_ d: Dm) {
         lock.lock(); items[d.rid]?.failed = nil; items[d.rid]?.pending = true; lock.unlock()
+        updateQueue { q in for (id, f) in q where f.key == d.rid { q[id]?.old = nil } }
         save()
         resumeFiles()
     }

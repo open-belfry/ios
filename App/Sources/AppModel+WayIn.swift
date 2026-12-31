@@ -27,14 +27,9 @@ extension AppModel {
     /// One call of the way in, as the screen to show next.
     func wayIn(_ call: WayIn.Call, _ c: BelfryConfig, _ body: [String: Any]) async -> WayInAnswer {
         guard let key = wayInKey(c.domain) else { return WayInAnswer(.stay, message: WayIn.words["other"]) }
-        do {
-            let a = try await BelfryAPI(config: c, signer: key).signed(c.apiBase + "/" + call.rawValue, method: "POST", json: body)
-            let answer = WayIn.answer(call, status: a.status, body: a.body, domain: c.domain)
-            if a.error == "key_taken" { resetWayInKey(c.domain) }
-            return answer
-        } catch let e as ApiError where e.code == "network" {
-            return WayInAnswer(.stay, message: WayIn.words["network"])
-        } catch { return WayInAnswer(.stay, message: WayIn.words["other"]) }
+        let a = await WayIn.ask(call, c, key: key, body)
+        if a.keyTaken { resetWayInKey(c.domain) }
+        return a.answer
     }
 
     /// `POST /username/check`, by the applicant key (signed out) or by my own (a new member).

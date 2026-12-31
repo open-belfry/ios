@@ -55,6 +55,16 @@ struct AccountsSheet: View {
                     .buttonStyle(.plain)
                     .accessibilityAddTraits(isOpen ? .isSelected : [])
                 }
+                ForEach(model.closedPlaces) { p in
+                    Button {
+                        if !pushed { dismiss() }
+                        model.showClosed(p)
+                    } label: {
+                        // no person's name or picture for an account signed out elsewhere
+                        row(name: AccountSwitch.title(p.entry), line: "Signed out", picture: "", open: false, initial: p.entry.domain, news: false)
+                    }
+                    .buttonStyle(.plain)
+                }
             } header: { Text("On this phone") } footer: {
                 Text("Each account has its own messages and notifications. One is open at a time; a red dot means news in another one.")
             }

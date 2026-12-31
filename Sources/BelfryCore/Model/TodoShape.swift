@@ -229,7 +229,7 @@ public extension Derive {
 
     /// A comment of the to-do as a message (what a held comment reacts to): its 2103, not deleted.
     func todoComment(_ id: String) -> Message? {
-        ofKind(2103).first { $0.id == id && !isDeleted($0.id) }.map(Derive.parseMedia)
+        ofKind(2103).first { $0.id == id && !deleted().contains($0.id) }.map(Derive.parseMedia)
     }
 
     /// The to-do's conversation, oldest first: the quiet lines and its comments.
@@ -243,6 +243,7 @@ public extension Derive {
         var onIt = [String: Int]()
         for e in inGroupSorted(groupId) where (e.kind == 2101 || e.kind == 2103) && e.tag("e") == taskId && e.tag("t") == listId {
             if e.kind == 2103 {
+                if deleted().contains(e.id) { continue }
                 let c = Derive.parseMedia(e)
                 out.append(TodoEntry(id: e.id, author: e.pubkey, at: e.createdAt, what: .comment(c.text.sliceUnits(2000)), media: c.media))
                 continue
