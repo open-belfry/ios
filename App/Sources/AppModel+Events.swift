@@ -56,7 +56,7 @@ extension AppModel {
         let d = derive
         // never self-served (the belfry answers 409 `payment` anyway)
         if t.price(now: .now).priced { return "This ticket has a price: ask the hosts for it." }
-        if t.implicit && !d.amGuest && !e.remote { rsvp(e, .accepted); return nil }
+        if t.implicit && !d.maybeGuest && !e.remote { rsvp(e, .accepted); return nil }
         if engine?.localOnly != false {
             // demo: the groups key issues it, as POST /events/<d>/join does
             let k = Demo.signer("groups")
@@ -74,7 +74,7 @@ extension AppModel {
         // a belfry with application threads: nothing leaves from here (the button opens the web page)
         if EventApply.way(threads: config.eventApplications == "thread") == .web { return "Open this event on the web to apply." }
         let draft = EventActions.apply(e, t, answer: EventApply.words(answer, threads: config.eventApplications == "thread"), waitlist: waitlist)
-        if !derive.amGuest && !e.remote { engine?.enqueue(draft); return nil }
+        if !derive.maybeGuest && !e.remote { engine?.enqueue(draft); return nil }
         guard let engine else { return "Not signed in." }
         do {
             let ev = try await engine.signer.sign(EventTemplate(kind: draft.kind, content: draft.content, tags: draft.tags + [SyncEngine.clientTag], createdAt: .now))
@@ -89,7 +89,7 @@ extension AppModel {
     /// A host approves or declines: on the relay as a member host, through the belfry as a guest host.
     func decide(_ e: CalEvent, _ pk: String, approve: Bool, ticket: String?, application: NostrEvent?) async -> String? {
         // on the relay only when it lets me moderate this group; a co-host by role or a guest: the belfry
-        if (!derive.amGuest && derive.mayModerate(group(e.groupId))) || engine?.localOnly != false {
+        if (!derive.maybeGuest && derive.mayModerate(group(e.groupId))) || engine?.localOnly != false {
             engine?.enqueue(EventActions.decide(e, pubkey: pk, approve: approve, ticketD: ticket, application: application))
             return nil
         }

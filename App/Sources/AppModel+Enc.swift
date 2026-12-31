@@ -129,16 +129,16 @@ extension AppModel {
     /// DATA: the data version D was built from.
     func updateGuestSession(_ d: Derive, data: Int) {
         guard let e = engine else { return }
-        if d.amGuest || guestReading { seenAsGuest = true }
+        if d.maybeGuest || guestReading { seenAsGuest = true }
         // the lines make me a guest and the register has not said so: asked once each time that happens. The
         // question at the start is about those who came by a link, and my own line may not have been in yet
-        if d.amGuest, !linesSaidGuest, kinds[e.me] == nil {
+        if d.maybeGuest, !linesSaidGuest, kinds[e.me] == nil {
             Task { @MainActor [weak self] in if let self, self.engine === e, self.kinds[e.me] == nil { await self.askWhois([e.me]) } }
         }
-        linesSaidGuest = d.amGuest
+        linesSaidGuest = d.maybeGuest
         // left out of the belfry's answer (SPEC 19.114): no encryption is set up for this account
         // until an answer names it
-        let guest = d.amGuest || guestReading || session?.reading == true || (leftOut && kinds[e.me] == nil)
+        let guest = d.maybeGuest || guestReading || session?.reading == true || (leftOut && kinds[e.me] == nil)
         e.setGuestSession(guest, from: d, data: data)
         if guest, encEngine != nil {
             encEngine = nil

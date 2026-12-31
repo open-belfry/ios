@@ -67,9 +67,9 @@ extension AppModel {
             guard let data = try? Data(contentsOf: AppModel.attachmentsDir.appendingPathComponent(a.file)) else { continue }
             let dim = a.width.flatMap { w in a.height.map { "\(w)x\($0)" } }
             do {
-                out.append(try await dms.sealTodoFile(data, mime: a.mime, name: a.name, dim: dim, guest: derive.amGuest))
+                out.append(try await dms.sealTodoFile(data, mime: a.mime, name: a.name, dim: dim, guest: derive.maybeGuest))
             } catch {
-                let guest = derive.amGuest
+                let guest = derive.maybeGuest
                 let big = data.count > (guest ? DmFiles.guestMaxBytes : DmFiles.maxBytes)
                 personalError = big ? DmFiles.tooLarge(guest: guest) : "The file could not be uploaded. Try again."
                 objectWillChange.send()

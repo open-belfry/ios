@@ -1687,6 +1687,14 @@ final class MenuShots: XCTestCase {
     /// after it: asked again. The same limits.
     func testAGuestMadeAMemberByTheLineInGeneral() { becomesAMember("role9000") }
 
+    /// A member whose lines read like a guest's starts without a connection: never a guest on screen before
+    /// the belfry says so; asked once online; its answer is there at the next start without one (SPEC 19.122).
+    func testAMemberOfflineIsNoGuest() {
+        let said = pretend("roleoffline").staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "Role: ")).firstMatch
+        XCTAssertTrue(said.waitForExistence(timeout: 260), "it did not come to an end")
+        XCTAssertEqual(said.label, "Role: no guest, kept as member")
+    }
+
     private func becomesAMember(_ mode: String) {
         let app = pretend(mode)
         let said = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "Role: ")).firstMatch

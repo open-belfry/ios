@@ -8,12 +8,12 @@ extension Derive {
     public func agentOwner(_ pubkey: String) -> String? { ctx.agents[pubkey] }
 
     /// Someone who is here only as a channel's guest (a person or an agent), not a member's own agent.
-    /// The register's answer (`/whois`) overrules the events.
+    /// The register's answer (`/whois`) overrules the events; about me nothing else counts (`amGuest`).
     public func isGuest(_ pubkey: String) -> Bool {
         switch ctx.kinds[pubkey] ?? "" {
         case "guest": return true
         case "member", "agent": return false
-        default: return agentOwner(pubkey) == nil && !guestJoinsOf(pubkey).isEmpty
+        default: return pubkey != me && agentOwner(pubkey) == nil && !guestJoinsOf(pubkey).isEmpty
         }
     }
 

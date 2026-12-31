@@ -971,10 +971,10 @@ struct ConversationView: View {
                 } else if Outside.isOutside(at) {
                     try await dms.sendOutside(t, in: at)
                 } else if !files.isEmpty {
-                    if let big = files.first(where: { $0.data.count > (model.derive.amGuest ? DmFiles.guestMaxBytes : DmFiles.maxBytes) }) {
-                        _ = big; throw BelfryError.invalid(DmFiles.tooLarge(guest: model.derive.amGuest))
+                    if let big = files.first(where: { $0.data.count > (model.derive.maybeGuest ? DmFiles.guestMaxBytes : DmFiles.maxBytes) }) {
+                        _ = big; throw BelfryError.invalid(DmFiles.tooLarge(guest: model.derive.maybeGuest))
                     }
-                    try await dms.sendFiles(files, caption: t.isEmpty ? nil : t, in: at, guest: model.derive.amGuest)
+                    try await dms.sendFiles(files, caption: t.isEmpty ? nil : t, in: at, guest: model.derive.maybeGuest)
                 } else {
                     try await dms.send(t, in: at, preview: preview)
                 }

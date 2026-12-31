@@ -5,7 +5,8 @@ import Foundation
 // and a relay that live inside it. `-pretend pending`: a request of this phone waits and is approved after some
 // seconds. `closed`: an account with a message still waiting; `ended` (the next start): the belfry says its
 // session was ended. `role1985`, `role9000`: a guest becomes a member while
-// the app is open, told by that line alone, then writes.
+// the app is open, told by that line alone, then writes. `roleoffline`: a member whose lines read like a guest's,
+// started without the belfry.
 // Every start but `ended` empties the simulator's app first.
 
 enum PretendBelfry {
@@ -57,6 +58,7 @@ enum PretendBelfry {
                 let relay = PretendRelay.shared
                 relay.begin(guest: mode != "closed")
                 relay.silent = mode == "closed"
+                if mode == "roleoffline" { relay.registerSaysMember(); PretendHTTP.down = true }
                 let s = StoredSession(domain: domain, bunkerURL: bunker, clientSecret: secret("my-device").hex, pubkey: key("me"))
                 guard model.store(s) else { model.toast = "Pretend: the session could not be stored"; return }
                 model.open(s, config: .from(domain: domain, document: document))
@@ -70,6 +72,28 @@ enum PretendBelfry {
         }
     }
 
+    /// The lines are here, the belfry's word is not; then a start with nothing at all; then all is back; then
+    /// a start with nothing again.
+    @MainActor private static func offline(_ model: AppModel) async -> String {
+        let relay = PretendRelay.shared, me = key("me")
+        guard await until(40, { model.derive.maybeGuest }) else { return "the lines never came" }
+        func shown() -> String { model.derive.amGuest || model.derive.isGuest(me) || model.guestReading ? "a guest" : "no guest" }
+        guard shown() == "no guest", model.kinds[me] == nil else { return "a guest by the lines alone" }
+        guard let s = model.session else { return "no session" }
+        func restart() async -> Bool {
+            relay.dark = true; PretendHTTP.down = true
+            model.open(s, config: .from(domain: domain, document: document))
+            return await until(20) { model.derive.group("general") != nil }
+        }
+        guard await restart() else { return "nothing was kept" }
+        try? await Task.sleep(nanoseconds: 3_000_000_000)
+        guard shown() == "no guest", model.derive.maybeGuest else { return "a guest after a start offline" }
+        relay.dark = false; PretendHTTP.down = false
+        guard await until(120, { model.kinds[me] == "member" }) else { return "not asked again once online" }
+        guard await restart() else { return "nothing was kept the second time" }
+        return "\(shown()), kept as \(model.kinds[me] ?? "nothing")"
+    }
+
     @MainActor private static func until(_ seconds: Double, _ ok: () -> Bool) async -> Bool {
         let end = Date().addingTimeInterval(seconds)
         while Date() < end { if ok() { return true }; try? await Task.sleep(nanoseconds: 100_000_000) }
@@ -80,6 +104,7 @@ enum PretendBelfry {
     @MainActor private static func role(_ model: AppModel) async {
         let relay = PretendRelay.shared, conv = "n:" + key("lina")
         func done(_ s: String) { model.toast = "Role: " + s }
+        if mode == "roleoffline" { return done(await offline(model)) }
         // the relay's lines make me one, and the register is asked then
         guard await until(40, { model.engine?.isGuestSession == true && model.kinds[key("me")] == "guest" && model.online }) else {
             return done("never a guest, the register says \(model.kinds[key("me")] ?? "nothing"), \(model.derive.allGroups().count) groups, \(model.online ? "online" : "offline")")
@@ -123,6 +148,9 @@ final class PretendHTTP: URLProtocol, @unchecked Sendable {
     nonisolated(unsafe) private static var aboutMe = 0
     /// How often the register was asked who I am.
     static var askedAboutMe: Int { lock.withLock { aboutMe } }
+    nonisolated(unsafe) private static var _down = false
+    /// No answer at all, as without a connection.
+    static var down: Bool { get { lock.withLock { _down } } set { lock.withLock { _down = newValue } } }
 
     /// The question's text (a protocol gets it as a stream).
     private var asks: String {
@@ -141,6 +169,7 @@ final class PretendHTTP: URLProtocol, @unchecked Sendable {
     override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
     override func stopLoading() {}
     override func startLoading() {
+        if PretendHTTP.down { client?.urlProtocol(self, didFailWithError: URLError(.notConnectedToInternet)); return }
         let path = request.url?.path ?? ""
         var status = 200, body: [String: Any] = [:]
         if path.hasSuffix("/belfry.json") { body = PretendBelfry.document }
@@ -175,12 +204,16 @@ final class PretendRelay: @unchecked Sendable {
     private var events = [String: NostrEvent]()
     private var got = [Int: Int]()
     private var lines = [Line]()
-    private var _guest = false, _silent = false, _askedAtFirstCopy = 0
+    private var _guest = false, _silent = false, _dark = false, _askedAtFirstCopy = 0
     /// How often the register had been asked about me when the first unencrypted copy came.
     var askedAtFirstCopy: Int { lock.withLock { _askedAtFirstCopy } }
     var guest: Bool { lock.withLock { _guest } }
     /// Takes nothing: what is written stays on the phone.
     var silent: Bool { get { lock.withLock { _silent } } set { lock.withLock { _silent = newValue } } }
+
+    /// Neither hears nor says anything, as without a connection.
+    var dark: Bool { get { lock.withLock { _dark } } set { lock.withLock { _dark = newValue } } }
+    func registerSaysMember() { lock.withLock { _guest = false } }
 
     private final class Line { let push: (String) -> Void; var signedIn = false; var subs = [String: [[String: Any]]](); init(_ p: @escaping (String) -> Void) { push = p } }
 
@@ -246,6 +279,7 @@ final class PretendRelay: @unchecked Sendable {
     }
 
     private func take(_ text: String, _ line: Line) {
+        if dark { return }
         guard let a = (try? JSONSerialization.jsonObject(with: Data(text.utf8))) as? [Any], let what = a.first as? String else { return }
         switch what {
         case "AUTH", "EVENT":

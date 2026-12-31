@@ -1425,7 +1425,9 @@ public final class Derive {
             switch ctx.kinds[p] ?? "" {
             case "member", "agent": isMember = true
             case "guest": isMember = false
-            default: isMember = member.contains(p)
+            // the belfry marks a guest's line `guest` (an agent's `agent`); without either it is a member somebody
+            // invited, an event's co-host for one (the web's guestJoins)
+            default: isMember = member.contains(p) || (e.tag("agent") != "1" && !e.tags.contains { $0.first == "guest" })
             }
             out.append(GuestJoin(id: e.id, pubkey: p, by: by, at: e.createdAt, agent: e.tag("agent") == "1",
                                  unsaved: e.tag("unsaved") == "1" && !saved.contains(p) && !isMember, member: isMember))
@@ -1515,12 +1517,18 @@ public final class Derive {
 
     public func guestJoinsOf(_ pubkey: String) -> [GuestJoin] { guestJoinsByPubkey[pubkey] ?? [] }
 
-    /// Am I (still) a guest here, and not a member.
-    /// The register's word wins (`/whois`, or the app's own after `/guest/save/verify` answered
-    /// `member: true`, SPEC 19.43): a member is never a guest, whatever the 9000s still say.
-    public var amGuest: Bool {
-        if let k = ctx.kinds[me], k == "member" || k == "agent" { return false }
-        return guestJoinsByPubkey[me] != nil || groupList.contains { $0.reading.contains(me) }
+    /// Am I a guest here, for the screens: only when the belfry itself said so (`/whois`, kept per account).
+    /// No answer yet: neither a guest nor "Apply" (SPEC 19.122).
+    public var amGuest: Bool { ctx.kinds[me] == "guest" }
+
+    /// Might I be a guest: the belfry said so, or it said nothing and the lines read like it. For what the app
+    /// does by itself (sending, keys, what it shares), never for what it shows.
+    public var maybeGuest: Bool {
+        switch ctx.kinds[me] ?? "" {
+        case "guest": return true
+        case "member", "agent": return false
+        default: return guestJoinsByPubkey[me] != nil || groupList.contains { $0.reading.contains(me) }
+        }
     }
 
     /// Why this person can't be made an admin of the belfry (fixed text), or nil when they can.

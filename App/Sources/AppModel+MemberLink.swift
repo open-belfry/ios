@@ -99,11 +99,12 @@ extension AppModel {
         encNews()
     }
 
-    /// A guest's role, asked again: the app came back, or a line about me arrived. At most every 20 s;
+    /// My role, asked again while I am a guest or the belfry has not answered yet: online again, the app came
+    /// back, or a line about me arrived. At most every 20 s;
     /// what comes sooner is asked when they are over, never forgotten. NUDGED: a line says I am a member.
     /// It may come before the register knows, so while that says "guest" or nothing it is asked five times.
     func askMyRole(nudged: Bool = false) {
-        guard !isDemo, !me.isEmpty, seenAsGuest else { myRoleTries = 0; return }
+        guard !isDemo, !me.isEmpty, seenAsGuest || !roleAnswered else { myRoleTries = 0; return }
         if nudged { myRoleTries = 5 }
         guard !myRoleDue else { return } // one is coming; the tries just set follow it
         myRoleDue = true
@@ -111,7 +112,7 @@ extension AppModel {
         Task { @MainActor [weak self] in
             if left > 0 { try? await Task.sleep(nanoseconds: UInt64(min(20, left) * 1_000_000_000)) }
             guard let self else { return }
-            if self.me == who, self.seenAsGuest {
+            if self.me == who, self.seenAsGuest || !self.roleAnswered {
                 self.myRoleAskedAt = Date()
                 self.myRoleTries = max(0, self.myRoleTries - 1)
                 await self.askWhois([who])

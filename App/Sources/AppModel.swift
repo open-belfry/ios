@@ -402,6 +402,8 @@ final class AppModel: ObservableObject {
     @Published var kinds = [String: String]()
     /// The belfry's last answer about me, asked because I am taken for a guest here, left me out.
     var leftOut = false
+    /// The belfry said who I am here since this account was opened (its last word is kept in `kinds`).
+    var roleAnswered = false
     /// Guests' tags, as the belfry's register gave them with /whois (a guest edits them on the website).
     @Published var guestTags = [String: [String]]()
     private var whoisAsked = Set<String>()
@@ -789,6 +791,8 @@ final class AppModel: ObservableObject {
             }
         }
         e.onEOSE = { [weak rs, weak self, weak e] t in
+            // online: who I am is asked now if the start could not
+            Task { @MainActor in if let self, !self.roleAnswered { self.askMyRole(nudged: true) } }
             if t == .main {
                 rs?.relayAnswered()
                 if e?.sealedDevice != nil {
@@ -838,6 +842,7 @@ final class AppModel: ObservableObject {
         guestReading = s.reading == true
         seenAsGuest = guestReading
         linesSaidGuest = false
+        roleAnswered = false
         myRoleAskedAt = .distantPast; myRoleTries = 0
         if let ch = UserDefaults.standard.string(forKey: AppModel.openAfterSignInKey) {
             // signed in after guest mode said "this address has an account": the channel they read
@@ -961,7 +966,7 @@ final class AppModel: ObservableObject {
     @discardableResult
     func askWhois(_ keys: [String]? = nil) async -> [String: String]? {
         guard let engine, !engine.localOnly else { return nil }
-        let list = (keys ?? derive.guestJoinKeys).filter { keys != nil || !whoisAsked.contains($0) }
+        let list = (keys ?? derive.guestJoinKeys + [me]).filter { keys != nil || !whoisAsked.contains($0) }
         guard !list.isEmpty else { return nil }
         whoisAsked.formUnion(list)
         guard let full = try? await api.whoisFull(list) else {
@@ -972,6 +977,7 @@ final class AppModel: ObservableObject {
         do {
             whoisAnswered = whoisAnswered.union(list)
             let got = full.kinds
+            if list.contains(me) { roleAnswered = true }
             let wasGuest = list.contains(me) && seenAsGuest
             // the answer is the whole truth for the keys asked: tags taken off go here too
             var t = guestTags
@@ -1110,6 +1116,7 @@ final class AppModel: ObservableObject {
         guestUntilCache = nil
         whoisAnsweredCache = nil
         leftOut = false
+        roleAnswered = false
         settingsSeenCache = nil
         roles = RolesInfo()
         rolesAt = nil
@@ -1549,7 +1556,7 @@ final class AppModel: ObservableObject {
     func rsvp(_ e: CalEvent, _ r: Rsvp) {
         let d = derive
         let ticket = e.isNew ? d.eventPeople(e).holders[me] : nil
-        engine?.enqueue(EventActions.rsvp(e, r, me: me, ticketD: ticket, onGroups: e.remote || d.amGuest, eventPending: d.isPending(e.ev.id)))
+        engine?.enqueue(EventActions.rsvp(e, r, me: me, ticketD: ticket, onGroups: e.remote || d.maybeGuest, eventPending: d.isPending(e.ev.id)))
     }
 
     /// Opens a channel's events list (All events of that channel), from the pull-down.

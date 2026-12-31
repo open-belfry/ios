@@ -283,7 +283,7 @@ extension AppModel {
         // a kept wrap is tried again at each new roster (its author's chain may be whole now)
         // and a queued wrap is sealed again for a head that moved: the outbox tries now
         if list.contains(where: { $0.kind == SealedKind.roster }) { engine?.flushSoon() }
-        se.mayStart = !derive.amGuest && !guestReading
+        se.mayStart = !derive.maybeGuest && !guestReading
         guard mine else { Task { await dms?.process(); refreshSealed() }; return }
         Task {
             await se.maintain()
@@ -553,7 +553,7 @@ extension AppModel {
     /// device in my roster and it holds the letterbox (not for guests, not in a demo without one).
     var onlySealedDevice: Bool {
         if launch.screen == "enconlydevice" { return true }
-        guard !derive.amGuest, !guestReading, let se = sealedEngine else { return false }
+        guard !derive.maybeGuest, !guestReading, let se = sealedEngine else { return false }
         return se.onlyDevice
     }
 }

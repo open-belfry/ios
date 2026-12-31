@@ -3523,3 +3523,11 @@ Kind 0, 30078 `belfry:profile`, `belfry:pins`, `belfry:settings`, `belfry:channe
 - A form that is open fills in, as they arrive, the fields nobody touched.
 - `belfry:read` is merged already (19.27).
 - Code: `Rebase`, `SyncEngine.newestCopy`, `OutboxItem.base`. Screen: `ConflictSheet`. Shared cases: vectors/save.json (the web's), vectors/rebase.json (dates). Tests: `RebaseTests`.
+
+### 19.122 A guest only by the belfry's own answer
+
+- The screens call me a guest, and offer Apply, only when the belfry said so (`POST /whois`, or its answer when it let me in as a guest). Its last answer is kept per account and used at the next start. No answer yet: neither.
+- Asked at the start, and again once online (a relay answered) or back in front while this run has no answer: at most every 20 s, five times, then at the next of these moments.
+- A 9000 with `invited-by` makes a guest's line only when it also has `guest`, or `agent` `1` (the web's `guestJoins`): a co-host's invitation has neither.
+- What the app does by itself (sending, keys, what it shares) goes on treating somebody whose lines read like a guest's as one until the belfry answers. 19.114 is unchanged: the kept answer is never enough to send unencrypted.
+- Code: `Derive.amGuest` (screens), `Derive.maybeGuest` (the rest). Tests: `testAGuestOnlyByTheBelfrysWord`, UI test `testAMemberOfflineIsNoGuest`.

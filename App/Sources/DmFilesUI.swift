@@ -389,7 +389,7 @@ struct DmAddMenu: View {
 
     private func send(_ files: [OutgoingFile]) {
         guard !files.isEmpty, let dms = model.dms else { return }
-        let guest = model.derive.amGuest
+        let guest = model.derive.maybeGuest
         let limit = guest ? DmFiles.guestMaxBytes : DmFiles.maxBytes
         if files.contains(where: { $0.data.count > limit }) { error = DmFiles.tooLarge(guest: guest); return }
         error = nil

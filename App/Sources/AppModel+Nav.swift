@@ -17,7 +17,7 @@ extension AppModel {
     static let kPins = "pins-mine"
 
     /// Pins can leave the device (a member, signed in for real).
-    var pinsShared: Bool { !isDemo && !guestReading && !derive.amGuest && session?.reading != true }
+    var pinsShared: Bool { !isDemo && !guestReading && !derive.maybeGuest && session?.reading != true }
 
     /// After each change of the log: my newest belfry:pins from another device, decrypted.
     func pinsCheck() {

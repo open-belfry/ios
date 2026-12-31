@@ -360,7 +360,7 @@ extension AppModel {
         receiptSettings = s.flatMap(MySettings.parse) ?? MySettings()
     }
 
-    private var settingsShared: Bool { !isDemo && !guestReading && !(engine?.guestMode.reading ?? false) && !derive.amGuest }
+    private var settingsShared: Bool { !isDemo && !guestReading && !(engine?.guestMode.reading ?? false) && !derive.maybeGuest }
 
     /// My newest belfry:settings event, opened once through the signer; a newer one wins.
     func settingsCheck() {

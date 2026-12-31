@@ -94,6 +94,7 @@ extension AppModel {
             if link == nil { joinedChannel = j.channel }
             if opening?.name == nil { opening = Opening(channel: j.channel, name: nil, member: link != nil) }
             open(s, config: cfg)
+            if link == nil { saidGuest() }
             // a member link needs no second use: saving the e-mail makes them a member (web auth.ts)
             if j.emailNeeded && link == nil { coHostToken = invite.token }
             if link != nil { signUpForMember = false; joinAsked = true }
@@ -201,6 +202,7 @@ extension AppModel {
             } catch { return GuestJoinFailure(.failed) }
         }
         if sessionMemberLink != nil { updateSession { $0.memberLink = nil } }
+        saidGuest()
         finishJoining()
         // a co-host link waiting for a proven e-mail: now it makes them a host
         if let t = coHostToken {
@@ -239,6 +241,13 @@ extension AppModel {
             if i < GuestJoinSaved.looks - 1 { await pause(1000) }
         }
         return false
+    }
+
+    /// The belfry let me in as a guest: its word, kept like an answer of `/whois`.
+    private func saidGuest() {
+        guard !me.isEmpty else { return }
+        kinds[me] = "guest"
+        if !isDemo { engine?.db.set("kinds", kinds) }
     }
 
     /// Joined (or saved): writes go out again, and the session no longer says "reading".
