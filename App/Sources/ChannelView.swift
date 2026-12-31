@@ -27,6 +27,8 @@ struct ChannelView: View {
     /// Inside the event screen (its Chat tab): the feed and the composer only; the event screen
     /// has the header, the bar and the pull-down.
     var embedded = false
+    /// One topic only, with no way out of it here (an event's Updates).
+    var only: String? = nil
     /// Pushed on the main stack (an archived group opened from its card or the Archived list):
     /// the back button instead of ☰.
     var pushed = false
@@ -45,7 +47,13 @@ struct ChannelView: View {
     private var failedSettings: [OutboxItem] { model.failedSettings(id) }
     @State private var didLaunch = false
     @State private var pendingThreadLaunch = false
-    @State private var topic: String?
+    @State private var pickedTopic: String?
+    /// What is typed in an event's Updates is not a draft of its chat.
+    private var draftKey: String { "c:" + id + (only.map { ":" + $0 } ?? "") }
+    private var topic: String? {
+        get { only ?? pickedTopic }
+        nonmutating set { pickedTopic = newValue }
+    }
     @State private var actionsFor: Message?
     @State private var editing: Message?
     @State private var flash: String?
@@ -94,7 +102,7 @@ struct ChannelView: View {
                             // an event's chat with nothing said yet: the short menu
                             EventQuickMenu(e: ev)
                         } else {
-                            EmptyChannel(name: g?.named == true ? g!.name : BelfryCore.Group.neutral(id, capital: true), filtered: topic != nil, onBackdrop: backdrop) { invite = true }
+                            EmptyChannel(name: g?.named == true ? g!.name : BelfryCore.Group.neutral(id, capital: true), filtered: topic != nil, updates: only == Derive.announcement, onBackdrop: backdrop) { invite = true }
                         }
                     }
                     // CH-85: four or more similar activity lines in a row fold into one
@@ -263,6 +271,9 @@ struct ChannelView: View {
                     PodJoinBar(group: g, asked: g.applications.contains { $0.pubkey == model.me }) { podAsk = true }
                 } else if let g, d.readOnlyClosed(g) {
                     EmptyView()
+                } else if only == Derive.announcement, !(g?.admins.contains(model.me) ?? false) {
+                    // an event's Updates: its hosts write them (what is sent there carries the tag)
+                    EmptyView()
                 } else {
                     // which kinds of post the channel takes (its Settings' four switches; the rule
                     // shared with Android): Messages on = the composer; Messages off and Threads
@@ -271,12 +282,12 @@ struct ChannelView: View {
                     // Navigation v2 (nav2/channel-preview): a channel not in my menu
                     if model.previewing.contains(id) { PreviewBar(label: model.derive.label(id)) }
                     if takes.contains("message") {
-                        Composer(group: id, placeholder: composerPlaceholder(g), canAnnounce: d.runsGroup(g), topic: topic, draftKey: "c:" + id) { text, attachments, announce in
+                        Composer(group: id, placeholder: composerPlaceholder(g), canAnnounce: d.runsGroup(g), topic: topic, draftKey: draftKey) { text, attachments, announce in
                             model.post(text, in: id, attachments: attachments, announce: announce, topic: topic)
                             feedPos.toEnd(animated: true, mine: true)
                         }
                     } else if takes.contains("thread") {
-                        Composer(group: id, placeholder: "Start a thread", topic: topic, draftKey: "c:" + id) { text, attachments, _ in
+                        Composer(group: id, placeholder: "Start a thread", topic: topic, draftKey: draftKey) { text, attachments, _ in
                             // the first line is the thread's title, the rest its text
                             let lines = text.split(separator: "\n", maxSplits: 1, omittingEmptySubsequences: false).map(String.init)
                             model.postThread(title: lines.first ?? text, text: lines.count > 1 ? lines[1] : "", in: id, attachments: attachments)
@@ -331,7 +342,7 @@ struct ChannelView: View {
         // the pull-down: one surface with the navigation bar, over the line and the feed
         .overlay(alignment: .top) {
             if !embedded {
-            PullDownPanel(id: id, level: $pull, topic: $topic,
+            PullDownPanel(id: id, level: $pull, topic: $pickedTopic,
                           // UI-99 (Xavier, 21 Dec): the menu stays open under the screen it pushed; back shows it again
                           openPlace: { p in hideKeyboard(); place = p },
                           showMessage: { mid in closePull(); scrollTarget = mid },
@@ -855,6 +866,8 @@ struct AppGroupContext: View {
 struct EmptyChannel: View {
     let name: String
     var filtered = false
+    /// An event's Updates.
+    var updates = false
     /// Over the community's backdrop (UI-87): on a glass card so it reads on any picture.
     var onBackdrop = false
     let invite: () -> Void
@@ -869,7 +882,10 @@ struct EmptyChannel: View {
 
     private var words: some View {
         VStack(spacing: 10) {
-            if filtered {
+            if updates {
+                Text("No updates yet").font(.title3.bold())
+                Text("The hosts post them.").foregroundStyle(.secondary)
+            } else if filtered {
                 Text("Nothing with this topic yet").font(.title3.bold())
             } else {
                 Text("\(name) is new").font(.title3.bold())

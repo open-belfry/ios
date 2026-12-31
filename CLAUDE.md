@@ -337,6 +337,8 @@ show the sign-in's code screen / the older-belfry state with made-up values (not
 - Calendar's row of days (EV-121, 2026-12-31): the rules are `CalendarDays` (core, tested), the row
   is `DayRow`. The web's row also follows the list while it scrolls; the iPhone's doesn't. A day tapped
   is what "+", "Add an event" and "Add a meeting" start from.
+- An event's four parts (2026-12-31, the web's): `EventPart` under the header, one at a time in a fixed
+  height (`partsH`); Updates is `ChannelView(only: announcement)`, written by the group's admins only.
 - Join online (2026-12-31): one way in, `EventShape.joinOpen` (an hour before until the end) and
   `AppModel.joinsEvent` (going, or creator / co-host); never the link anywhere else, the live card included.
 - Composer (UI-100, 2026-12-22; MSG-117, 2026-12-31): one tall rounded field (56 pt at rest); a paper

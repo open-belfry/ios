@@ -28,6 +28,19 @@ enum EventLevel: Hashable { case up, half, full }
 /// header, people / photos / to-dos / files are screens of their own).
 enum EventSub: String, Hashable, Identifiable { case people, photos, todos, files; var id: String { rawValue } }
 
+/// What stands under the header (the web's event since 2026-12-25): four parts, Chat first.
+enum EventPart: String, CaseIterable, Hashable {
+    case updates, people, chat, photos
+    func title(meeting: Bool) -> String {
+        switch self {
+        case .updates: return "Updates"
+        case .people: return meeting ? "People" : "Attendees"
+        case .chat: return "Chat"
+        case .photos: return "Photos"
+        }
+    }
+}
+
 struct EventRoute: Hashable { let key: String; var ticket: String? = nil; /** A message of its chat to open at (a message link). */ var focus: String? = nil }
 
 /// Finds the event (the local log first, then the belfry's API for guests) and shows it.
@@ -76,6 +89,7 @@ struct EventScreenBody: View {
     var focus: String? = nil
     @State private var level: EventLevel = .half
     @State private var sub: EventSub?
+    @State private var part: EventPart = .chat
     @State private var drag: CGFloat = 0
     @State private var halfContentH: CGFloat = 0
     /// The page's height below the bar and the bar's height (see body).
@@ -100,6 +114,7 @@ struct EventScreenBody: View {
     @State private var launched = false
 
     static let handleH: CGFloat = 22
+    static let partsH: CGFloat = 44
 
     struct Heights { let up, half, full: CGFloat }
     struct PageBox: Equatable, Sendable { let top: CGFloat; let width: CGFloat; let height: CGFloat }
@@ -199,6 +214,7 @@ struct EventScreenBody: View {
             if a.what == "ticket", model.viewer(e)?.ticketCode != nil, !e.meeting { showTicket = true }
             else if a.what == "record", !model.locked(e.groupId), !model.guestReading {
                 sub = nil
+                part = .chat
                 model.recordIn = e.groupId
             }
         }
@@ -434,8 +450,21 @@ struct EventScreenBody: View {
     /// The conversation about the event, under the header (a plain stack: see CLAUDE.md, the
     /// event-chat freeze). Scrolling it up folds the header to the tiny one.
     private func content(hidden: Bool, height: CGFloat) -> some View {
-        ChannelView(id: e.groupId, focus: focus, embedded: true)
-            .frame(width: page.width, height: height)
+        VStack(spacing: 0) {
+            Picker("The event", selection: $part) {
+                ForEach(EventPart.allCases, id: \.self) { Text($0.title(meeting: e.meeting)).tag($0) }
+            }
+            .pickerStyle(.segmented)
+            .padding(.horizontal, 16)
+            .frame(width: page.width, height: EventScreenBody.partsH)
+            .background(PDSurface.color)
+            .accessibilityIdentifier("event-parts")
+            .onChange(of: part) { _, _ in hideKeyboard() }
+            // a fixed height again (see body)
+            partView.frame(width: page.width, height: max(0, height - EventScreenBody.partsH))
+        }
+            .frame(width: page.width, height: height, alignment: .top)
+            .clipped()
             .simultaneousGesture(DragGesture(minimumDistance: 24).onEnded { v in
                 if level == .half && v.translation.height < -60 && abs(v.translation.width) < 40 {
                     withAnimation(.snappy(duration: 0.28)) { level = .up }
@@ -444,6 +473,15 @@ struct EventScreenBody: View {
             .opacity(hidden ? 0 : 1)
             .allowsHitTesting(!hidden)
             .accessibilityHidden(hidden)
+    }
+
+    @ViewBuilder private var partView: some View {
+        switch part {
+        case .chat: ChannelView(id: e.groupId, focus: focus, embedded: true).id(EventPart.chat)
+        case .updates: ChannelView(id: e.groupId, embedded: true, only: Derive.announcement).id(EventPart.updates)
+        case .people: EventPeopleTab(e: e, open: openProfile, checkIn: { checkingIn = true })
+        case .photos: EventPhotosTab(e: e)
+        }
     }
 
     /// People, photos, to-dos and files: screens of their own, pushed.
@@ -477,7 +515,7 @@ struct EventScreenBody: View {
             Menu {
                 // MSG-117: what can be added in its chat; the chat comes to the front first
                 if hasAccess(d), AddHereItems.offered(model, e.groupId) {
-                    Menu { AddHereItems(id: e.groupId, close: { sub = nil }) } label: { Label("Add…", systemImage: "plus") }
+                    Menu { AddHereItems(id: e.groupId, close: { sub = nil; part = .chat }) } label: { Label("Add…", systemImage: "plus") }
                 }
                 if let u = URL(string: d.eventURL(e)), e.isNew {
                     ShareLink(item: u, subject: Text(e.title)) { Label("Share the event", systemImage: "square.and.arrow.up") }

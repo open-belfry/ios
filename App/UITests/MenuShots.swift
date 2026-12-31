@@ -939,6 +939,26 @@ final class MenuShots: XCTestCase {
         XCTAssertTrue(app.navigationBars["New channel"].firstMatch.waitForExistence(timeout: 8), "a category's ＋ opened nothing")
     }
 
+    /// An event's four parts under its header: each opens, and Chat has its field again.
+    func testEventParts() {
+        let app = launch("event")
+        let parts = app.segmentedControls["event-parts"].firstMatch
+        XCTAssertTrue(parts.waitForExistence(timeout: 15), "the event has no parts")
+        shot("58a-event-chat")
+        parts.buttons["Attendees"].tap()
+        XCTAssertTrue(app.staticTexts["Hosts"].firstMatch.waitForExistence(timeout: 6), "Attendees shows no hosts")
+        shot("58b-event-attendees")
+        parts.buttons["Photos"].tap()
+        XCTAssertTrue(app.staticTexts["5 photos"].firstMatch.waitForExistence(timeout: 6), "Photos shows none")
+        shot("58c-event-photos")
+        parts.buttons["Updates"].tap()
+        XCTAssertTrue(app.staticTexts["No updates yet"].firstMatch.waitForExistence(timeout: 6), "Updates says nothing")
+        XCTAssertFalse(app.buttons["composer-attach"].firstMatch.exists, "who doesn't host can write in Updates")
+        shot("58d-event-updates")
+        parts.buttons["Chat"].tap()
+        XCTAssertTrue(app.descendants(matching: .any)["composer-attach"].firstMatch.waitForExistence(timeout: 6), "Chat has no field")
+    }
+
     /// EV-121: a tapped day has its heading, and what can be made for it when nothing is on; the row
     /// moves back to earlier days; Today brings it back.
     func testRowOfDays() {
