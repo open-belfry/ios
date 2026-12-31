@@ -282,7 +282,7 @@ extension AppModel {
         do {
             let was = derive.myProfileJSON
             let n = engine?.localOnly == true ? u + "@" + config.domain : try await api.setUsername(u)
-            engine?.enqueue(Draft(.main, kind: 0, content: JSON.encode(was.merging(["nip05": n]) { $1 })), over: JSON.encode(was))
+            engine?.enqueue(Draft(.main, kind: 0, content: JSON.encode(was.merging(["nip05": n]) { $1 }), tags: []), over: JSON.encode(was))
             return nil
         } catch let e as ApiError { return e.message } catch { return BelfryAPI.generic }
     }
