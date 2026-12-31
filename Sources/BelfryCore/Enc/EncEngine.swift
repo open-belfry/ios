@@ -1042,15 +1042,20 @@ public final class EncEngine: @unchecked Sendable {
         guard let rk = await groupsRelayKey() else { throw Held.cantCheckGroup }
         // the members from the 39002 just read, signed by the groups relay's own key (its NIP-11
         // pubkey: 39000–39002 are the relay's, not the groups key's), never an older copy (§8). One that
-        // comes while the devices are looked up, or two of one second: nothing is made, it waits and is tried again
-        let sent = GroupTies.Came.tick
-        guard let got = await engine.queryAuthed(.groups, [["kinds": [39002], "#d": [h]]], timeout: 5) else { throw Held.cantCheckGroup }
-        _ = engine.add(got, came: [:], asked: sent)
-        let said = await engine.memberList(h, in: got, by: rk, sent: sent)
-        guard !said.askAgain, let list = said.list, let members = EncEngine.membersFrom([list], group: h, relayKey: rk), members.contains(me) else { throw Held.cantCheckGroup }
-        let devs = try await groupDevices(members.sorted())
-        if (await engine.memberList(h, in: got, by: rk, sent: sent)).askAgain { throw Held.cantCheckGroup }
-        return try wrap(t, group: h, devs.all, devs.lines)
+        // comes while the devices are looked up, or two of one second: asked again, nothing is made meanwhile
+        for _ in 0..<3 {
+            let sent = GroupTies.Came.tick
+            guard let got = await engine.queryAuthed(.groups, [["kinds": [39002], "#d": [h]]], timeout: 5) else { throw Held.cantCheckGroup }
+            _ = engine.add(got, came: [:], asked: sent)
+            let said = await engine.memberList(h, in: got, by: rk, sent: sent)
+            if said.askAgain { continue }
+            guard let list = said.list, let members = EncEngine.membersFrom([list], group: h, relayKey: rk), members.contains(me) else { throw Held.cantCheckGroup }
+            let people = Array(members.union([me])).sorted()
+            let devs = try await groupDevices(people)
+            if (await engine.memberList(h, in: got, by: rk, sent: sent)).askAgain { continue }
+            return try wrap(t, group: h, devs.all, devs.lines)
+        }
+        throw Held.cantCheckGroup
     }
     /// The devices of a group's PEOPLE, by their lists as they are now, and the lists they stand in.
     private func groupDevices(_ people: [String]) async throws -> (all: [String], lines: [(account: String, id: String)]) {
@@ -1268,16 +1273,21 @@ public final class EncEngine: @unchecked Sendable {
         guard let rk = await groupsRelayKey() else { return nil }
         var out = [String: Set<String>]()
         for i in stride(from: 0, to: groups.count, by: 100) {
-            let some = Array(groups[i..<min(i + 100, groups.count)]), sent = GroupTies.Came.tick
-            guard let got = await engine.queryPaged(.groups, [["kinds": [39000, 39002], "#d": some]], timeout: 5, total: 15) else { return nil }
-            _ = engine.add(got, came: [:], asked: sent)
-            let others = got.filter { $0.kind != 39002 }
-            for g in some {
-                let said = await engine.memberList(g, in: got, by: rk, sent: sent)
-                // two lists of one second, or one that came meanwhile: not known now
-                if said.askAgain { return nil }
-                if let m = EncEngine.saidOf(others + [said.list].compactMap { $0 }, group: g, relayKey: rk) { out[g] = m }
+            var some = Array(groups[i..<min(i + 100, groups.count)])
+            // two lists of one second, or one that came meanwhile: those groups are asked about again
+            for _ in 0..<3 where !some.isEmpty {
+                let sent = GroupTies.Came.tick
+                guard let got = await engine.queryPaged(.groups, [["kinds": [39000, 39002], "#d": some]], timeout: 5, total: 15) else { return nil }
+                _ = engine.add(got, came: [:], asked: sent)
+                let others = got.filter { $0.kind != 39002 }
+                var again = [String]()
+                for g in some {
+                    let said = await engine.memberList(g, in: got, by: rk, sent: sent)
+                    if said.askAgain { again.append(g) } else if let m = EncEngine.saidOf(others + [said.list].compactMap { $0 }, group: g, relayKey: rk) { out[g] = m }
+                }
+                some = again
             }
+            if !some.isEmpty { return nil }
         }
         return out
     }
