@@ -25,7 +25,8 @@ extension SidebarItem {
         case .channel(let id): return "c:" + id
         case .messages: return "messages"
         case .mentions: return "mentions"
-        case .requests, .members: return "members"
+        case .requests: return "requests"
+        case .members: return "members"
         case .events: return "events"
         case .settings: return "settings"
         case .archived: return "archived"
@@ -38,7 +39,7 @@ extension SidebarItem {
         switch key {
         case "messages": self = .messages
         case "mentions": self = .mentions
-        case "members": self = .members
+        case "requests": self = .requests
         case "events": self = .events
         case "settings": self = .settings
         case "archived": self = .archived
@@ -467,7 +468,7 @@ struct RootView: View {
                 }
             case .messages: MessagesView()
             case .mentions: MentionsView()
-            case .requests: MembersDirectory()
+            case .requests: PendingRequestsScreen().allChannelsItem()
             case .members: MembersDirectory()
             case .events: EventsScreen()
             case .settings: BelfrySettings(screen: true)
@@ -891,7 +892,7 @@ struct RootView: View {
             selection = .channel(generalId)
             DispatchQueue.main.asyncAfter(deadline: .now() + 2) { push(PlaceRoute.linked) }
         case "mentions": selection = .mentions
-        case "requests", "requestopen", "requestundo", "requestaccepted", "requestfailed", "vouchwho", "requestthread", "requestlist": selection = .requests
+        case "requests", "requestopen", "requestundo", "requestaccepted", "requestfailed", "vouchwho", "requestthread", "requestlist": selection = .members
         case "directory", "membersagents", "memberssearch": if phone { model.tab = .messages; messagesPath.append(PlaceRoute.members) } else { selection = .members }
         case "settings":
             selection = .channel(generalId)
@@ -988,12 +989,12 @@ struct ChannelSidebar: View {
                         }
                     }
                     Section {
-                        if !d.amGuest {
-                            // Members first; what waits for me sits at the top of it (web 98c33fc)
-                            let n = model.requestCount
-                            DrawerRow(icon: "person.3", title: "Members",
-                                      detail: n > 0 ? "\(n) \(n == 1 ? "request" : "requests") waiting for you" : "Everyone in \(model.config.name)",
-                                      badge: n, on: current == .members || current == .requests) { select(.members) }
+                        // people are no place of their own (Xavier, 31 Dec); who asks to join has a row
+                        // while somebody waits (the iPad has no Today)
+                        let n = model.requestCount
+                        if !d.amGuest, n > 0 || current == .requests {
+                            DrawerRow(icon: "person.badge.plus", title: "Requests", detail: "\(n) waiting for you",
+                                      badge: n, on: current == .requests) { select(.requests) }
                         }
                         DrawerRow(icon: "calendar", title: "Upcoming events",
                                   detail: nextLine,
