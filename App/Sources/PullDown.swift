@@ -347,6 +347,13 @@ struct PullDownList: View {
                     PDRow(symbol: "person.crop.circle.badge.questionmark", title: "Asking to join", value: "\(g.applications.count)") { dismiss(); model.openGroup = id }
                     PDDivider()
                 }
+                // MSG-117: what can be added here besides a message, first in the menu
+                if AddHereItems.offered(model, id) {
+                    Menu { AddHereItems(id: id, close: dismiss) } label: { PDRowLabel(symbol: "plus", title: "Add…") }
+                        .menuOrder(.fixed).tint(.primary)
+                        .accessibilityIdentifier("pd-add")
+                    PDDivider()
+                }
                 ForEach(places(c, g), id: \.place) { item in
                     row(item, g)
                     PDDivider()

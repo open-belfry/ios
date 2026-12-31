@@ -114,7 +114,7 @@ struct DmThreadView: View {
     /// draft, and files (kind 15 with the root's e, the caption a kind 14 with the same e).
     private var composer: some View {
         Composer(group: "", placeholder: "Reply in the thread", draftKey: "dt:\(conv):\(root)", typing: false,
-                 mentionable: MailThreads.peers(conv), plusMenu: AnyView(DmAddMenu(conv: conv, error: $error, root: root)),
+                 mentionable: MailThreads.peers(conv), attach: AnyView(DmAttach(conv: conv, error: $error, root: root)),
                  preview: .off, fieldId: "dm-thread-field",
                  above: AnyView(Group {
                      if let error { Text(error).font(.caption).foregroundStyle([DirectMessages.cantCheck, Sealed.tooLong].contains(error) ? Color.secondary : Color.red).multilineTextAlignment(.center) }

@@ -76,13 +76,52 @@ final class MenuShots: XCTestCase {
         XCTAssertTrue(app.buttons["profile-qr-copy"].exists, "no Copy in the QR sheet")
     }
 
-    func testAddMenu() {
-        let app = launch("composer")
-        let add = app.buttons["composer-add"]
-        XCTAssertTrue(add.waitForExistence(timeout: 10))
-        add.tap()
+    /// MSG-117: the field ends with a paper clip, the microphone and Send, no ＋; "Add…" in the
+    /// menu under the bar opens a form, without a proposal (CH-140).
+    func testAttachAndAdd() {
+        var app = launch("composer")
+        func any(_ id: String) -> XCUIElement { app.descendants(matching: .any)[id].firstMatch }
+        XCTAssertTrue(any("composer-attach").waitForExistence(timeout: 20), "no paper clip")
+        XCTAssertFalse(any("composer-add").exists, "the field still has a ＋")
+        let mic = app.buttons["composer-mic"].firstMatch, send = app.buttons["Send"].firstMatch
+        XCTAssertLessThan(any("composer-attach").frame.midX, mic.frame.midX, "the clip is not before the microphone")
+        XCTAssertLessThan(mic.frame.midX, send.frame.midX, "the microphone is not before Send")
+        XCTAssertLessThanOrEqual(any("composer-field").frame.maxX, any("composer-attach").frame.minX + 6, "the text runs under the clip")
+        shot("50-field")
+        any("composer-attach").tap()
+        XCTAssertTrue(app.buttons["Photos"].firstMatch.waitForExistence(timeout: 5), "the clip has no Photos")
+        XCTAssertTrue(app.buttons["File"].firstMatch.exists, "the clip has no File")
+        sleep(1)
+        shot("50b-attach-menu")
+        app.terminate()
+
+        app = launch("details")
+        XCTAssertTrue(any("pd-add").waitForExistence(timeout: 20), "the menu has no Add…")
+        any("pd-add").tap()
+        XCTAssertTrue(app.buttons["Meeting"].firstMatch.waitForExistence(timeout: 5), "Add… has no Meeting")
+        XCTAssertTrue(app.buttons["Announcement"].firstMatch.exists, "a steward has no Announcement")
+        XCTAssertFalse(app.buttons["Proposal"].firstMatch.exists, "a proposal is still offered")
+        sleep(1)
+        shot("50c-add")
+        app.buttons["Meeting"].firstMatch.tap()
         sleep(2)
-        shot("50-add-menu")
+        shot("50d-add-meeting")
+        XCTAssertFalse(any("pd-search").isHittable, "the menu stayed open")
+        XCTAssertTrue(app.buttons["Cancel"].firstMatch.waitForExistence(timeout: 6), "the meeting's form did not open")
+        app.terminate()
+
+        app = launch("dmtodos")
+        XCTAssertTrue(any("dm-attach").waitForExistence(timeout: 25), "a conversation has no paper clip")
+        XCTAssertTrue(any("dm-mic").exists, "a conversation has no microphone")
+        shot("50e-conversation-field")
+        any("dm-header").tap()
+        XCTAssertTrue(any("cm-add").waitForExistence(timeout: 6), "a conversation's menu has no Add…")
+        any("cm-add").tap()
+        let todo = app.buttons["cm-add-todo"].firstMatch
+        XCTAssertTrue(todo.waitForExistence(timeout: 5), "Add… has no To-do")
+        todo.tap()
+        XCTAssertTrue(app.buttons["Cancel"].firstMatch.waitForExistence(timeout: 6), "the to-do's form did not open")
+        shot("50f-conversation-add-todo")
     }
 
     func testMessageMenu() {
@@ -378,7 +417,7 @@ final class MenuShots: XCTestCase {
         // its close button is the first of its bar, top left ("Done" before iOS 26, ✕ since): tapped by
         // its place (Safari's view is another process; a query for its buttons found another "Close"
         // and what it says of the bar is not reliable after the first read, run 51353246816)
-        let back = app.descendants(matching: .any).matching(NSPredicate(format: "identifier == %@ OR label == %@", "composer-add", "Town square")).firstMatch
+        let back = app.descendants(matching: .any).matching(NSPredicate(format: "identifier == %@ OR label == %@", "composer-attach", "Town square")).firstMatch
         app.coordinate(withNormalizedOffset: CGVector(dx: 0.093, dy: 0.098)).tap()
         if !back.waitForExistence(timeout: 6) {
             let done = app.buttons.matching(NSPredicate(format: "label IN %@", ["Done", "Close"])).firstMatch

@@ -1592,6 +1592,8 @@ final class AppModel: ObservableObject {
     @Published var eventAsk: EventAsk?
     /// The channel whose composer opens the recorder now (the card's microphone).
     @Published var recordIn: String?
+    /// Picked under "Add…" in the menu under a bar: that place's composer opens it (MSG-117).
+    @Published var addHere: AddAsk?
     var liveSyncWork: DispatchWorkItem?
     /// With `openEvent`: a ticket's code from a scanned / opened ticket link (never shown).
     var openEventTicket: String?

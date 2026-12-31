@@ -230,6 +230,14 @@ struct TownFeed: View {
                 .accessibilityElement(children: .combine)
                 .accessibilityIdentifier("town-title")
             }
+            // MSG-117: this screen has no menu under its bar, so what can be added is up here
+            if let g = d.townWriteIn(channels.map(\.id)), AddHereItems.offered(model, g.id) {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Menu { AddHereItems(id: g.id) } label: { Image(systemName: "plus") }
+                        .menuOrder(.fixed)
+                        .accessibilityLabel("Add…").accessibilityIdentifier("town-add")
+                }
+            }
             ToolbarItem(placement: .topBarTrailing) {
                 Button { hideKeyboard(); model.pushRoute = .search } label: { Image(systemName: "magnifyingglass") }.accessibilityLabel("Search")
             }
@@ -273,8 +281,7 @@ struct TownFeed: View {
         if model.guestReading {
             GuestBar(group: channels.first?.id ?? generalId)
         } else if let g = d.townWriteIn(channels.map(\.id)), !model.locked(g.id) {
-            let kinds = d.webPage(g)?.takes ?? Set(WebPage.kinds)
-            Composer(group: g.id, placeholder: "Message " + model.townName(g), canAnnounce: d.runsGroup(g), draftKey: "c:" + g.id, kinds: kinds) { text, attachments, announce in
+            Composer(group: g.id, placeholder: "Message " + model.townName(g), canAnnounce: d.runsGroup(g), draftKey: "c:" + g.id) { text, attachments, announce in
                 model.post(text, in: g.id, attachments: attachments, announce: announce, topic: nil)
                 feedPos.toEnd(animated: true, mine: true)
             }

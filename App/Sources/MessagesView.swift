@@ -675,7 +675,7 @@ struct ConversationView: View {
             if hasMenu {
                 PullPanel(level: $pull) { _, close in
                     // the menu stays open under the screen it pushed; back shows it again (UI-99)
-                    ConvMenuList(conv: conv, close: close) { p in hideKeyboard(); place = p }
+                    ConvMenuList(conv: conv, close: close, addTodo: !locked && model.convTodosOffered(conv) ? { addingFor = ""; addingTodo = true } : nil) { p in hideKeyboard(); place = p }
                 }
             }
         }
@@ -937,8 +937,7 @@ struct ConversationView: View {
             Composer(group: "", placeholder: mail ? (MailThreads.isNewMail(conv) ? "Write an e-mail" : "Reply by e-mail") : notes ? "Note to myself" : "Message",
                      draftKey: "d:" + conv, typing: rich, files: rich, mentions: rich, channels: rich,
                      mentionable: MailThreads.peers(conv),
-                     plusMenu: rich ? AnyView(DmAddMenu(conv: conv, error: $error,
-                                                        onTodo: model.convTodosOffered(conv) ? { addingFor = ""; addingTodo = true } : nil)) : nil,
+                     attach: rich ? AnyView(DmAttach(conv: conv, error: $error)) : nil,
                      preview: rich ? .encrypted(conv: conv) : .off,
                      typingPlace: rich ? Typing.place(conv: conv) : nil,
                      fieldId: "dm-field",

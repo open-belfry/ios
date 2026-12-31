@@ -271,12 +271,12 @@ struct ChannelView: View {
                     // Navigation v2 (nav2/channel-preview): a channel not in my menu
                     if model.previewing.contains(id) { PreviewBar(label: model.derive.label(id)) }
                     if takes.contains("message") {
-                        Composer(group: id, placeholder: composerPlaceholder(g), canAnnounce: d.runsGroup(g), topic: topic, draftKey: "c:" + id, kinds: takes) { text, attachments, announce in
+                        Composer(group: id, placeholder: composerPlaceholder(g), canAnnounce: d.runsGroup(g), topic: topic, draftKey: "c:" + id) { text, attachments, announce in
                             model.post(text, in: id, attachments: attachments, announce: announce, topic: topic)
                             feedPos.toEnd(animated: true, mine: true)
                         }
                     } else if takes.contains("thread") {
-                        Composer(group: id, placeholder: "Start a thread", topic: topic, draftKey: "c:" + id, kinds: takes) { text, attachments, _ in
+                        Composer(group: id, placeholder: "Start a thread", topic: topic, draftKey: "c:" + id) { text, attachments, _ in
                             // the first line is the thread's title, the rest its text
                             let lines = text.split(separator: "\n", maxSplits: 1, omittingEmptySubsequences: false).map(String.init)
                             model.postThread(title: lines.first ?? text, text: lines.count > 1 ? lines[1] : "", in: id, attachments: attachments)

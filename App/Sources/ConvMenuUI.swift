@@ -50,6 +50,8 @@ struct ConvMenuList: View {
     @EnvironmentObject var model: AppModel
     let conv: String
     let close: () -> Void
+    /// CH-103: a to-do between us; nil where the conversation has none.
+    var addTodo: (() -> Void)? = nil
     let open: (ConvPlace) -> Void
 
     var body: some View {
@@ -60,6 +62,16 @@ struct ConvMenuList: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
                 Color.clear.frame(height: 8)
+                // MSG-117: what can be added here besides a message
+                if let addTodo {
+                    Menu {
+                        Button { hideKeyboard(); close(); DispatchQueue.main.asyncAfter(deadline: .now() + 0.35, execute: addTodo) } label: { Label("To-do", systemImage: "checklist") }
+                            .accessibilityIdentifier("cm-add-todo")
+                    } label: { PDRowLabel(symbol: "plus", title: "Add…") }
+                        .tint(.primary)
+                        .accessibilityIdentifier("cm-add")
+                    PDDivider()
+                }
                 if let who = model.readLine(conv: conv) {
                     PDRow(icon: { lock }, title: who) { open(.who) }.accessibilityIdentifier("cm-who")
                     PDDivider()

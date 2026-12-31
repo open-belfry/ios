@@ -332,10 +332,14 @@ show the sign-in's code screen / the older-belfry state with made-up values (not
 - Look: neutral like the web's Belfry theme (ink on white / near-white on black) unless
   belfry.json `branding.primary` is set; then that colour is the tint (`Theme`, `Color.brand`,
   `Theme.onAccent` for text on it, `Theme.toggle` for switches: system green when neutral).
-- Composer (UI-100, 2026-12-22): one tall rounded field (56 pt at rest), ＋ and send INSIDE it. The
-  text view, the ＋ and send each keep one place in the tree (a `ZStack`: only paddings change
+- The version only goes up: TestFlight offers a build only above the one installed, version first,
+  then build number (2026-12-31: main's 0.9.0 builds never reached phones that had the trial's 0.10.0).
+- Composer (UI-100, 2026-12-22; MSG-117, 2026-12-31): one tall rounded field (56 pt at rest); a paper
+  clip, the microphone and send INSIDE it, at its end; no ＋. A to-do, an event, a meeting, a drop box
+  link, an announcement: "Add…" (`AddHereItems`) in the menu under the bar, through `model.addHere`. The
+  text view and the marks each keep one place in the tree (a `ZStack`: only paddings change
   between "at rest" and "tall"): never move them into an `if` branch per mode, a moved text view
-  loses the keyboard and a moved ＋ menu loses its picker state. `PublicLine` (PRIV-54) sits right
+  loses the keyboard and a moved clip loses its picker state. `PublicLine` (PRIV-54) sits right
   above the field while it is focused. Lists whose rows change section use ONE `ForEach` of
   headings and rows (the to-dos column, 2026-12-22: stale rows otherwise). Drafts per channel (`c:<id>`) and thread (`t:<group>:<root>`) and per form
   (`Drafts`, UserDefaults; cleared on sign-out).

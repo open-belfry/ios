@@ -475,6 +475,10 @@ struct EventScreenBody: View {
         }
         ToolbarItem(placement: .topBarTrailing) {
             Menu {
+                // MSG-117: what can be added in its chat; the chat comes to the front first
+                if hasAccess(d), AddHereItems.offered(model, e.groupId) {
+                    Menu { AddHereItems(id: e.groupId, close: { sub = nil }) } label: { Label("Add…", systemImage: "plus") }
+                }
                 if let u = URL(string: d.eventURL(e)), e.isNew {
                     ShareLink(item: u, subject: Text(e.title)) { Label("Share the event", systemImage: "square.and.arrow.up") }
                 }

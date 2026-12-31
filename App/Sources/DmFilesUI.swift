@@ -314,42 +314,27 @@ struct DmAudioRow: View {
     func stop() { player?.stop(); playing = false }
 }
 
-/// The ＋ of a conversation: Photos, File, Audio recording (board messages/attach-plus).
-struct DmAddMenu: View {
+/// The paper clip and the microphone of a conversation (MSG-117): photos, a file, a recording.
+struct DmAttach: View {
     @EnvironmentObject var model: AppModel
     let conv: String
     @Binding var error: String?
     /// A thread's root: the files go in that thread (the e of a kind 14 reply, Android 0.18.0's form).
     var root: String? = nil
-    /// CH-103: "To-do" last (Xavier, 16 Dec), where the conversation offers it (format 3).
-    var onTodo: (() -> Void)? = nil
+    @ScaledMetric(relativeTo: .body) private var b: CGFloat = 36
     @State private var photoPicker = false
     @State private var photos = [PhotosPickerItem]()
     @State private var filePicker = false
     @State private var recording = false
 
     var body: some View {
-        Menu {
-            Button { hideKeyboard(); photoPicker = true } label: { Label("Photos", systemImage: "photo.on.rectangle") }
-            Button { hideKeyboard(); filePicker = true } label: { Label("File", systemImage: "doc") }
-            Button { hideKeyboard(); recording = true } label: { Label("Audio recording", systemImage: "mic") }
-            if let onTodo {
-                Section {
-                    Button { hideKeyboard(); onTodo() } label: {
-                        Label { Text("To-do"); Text("Something one of you will do") } icon: { Image(systemName: "checklist") }
-                    }
-                    .accessibilityIdentifier("dm-add-todo")
-                }
-            }
-        } label: {
-            Image(systemName: "plus").font(.system(size: 17, weight: .semibold))
-                .frame(width: 38, height: 38)
-                .background(Color.secondary.opacity(0.15), in: Circle())
+        HStack(spacing: 0) {
+            clip
+            Button { hideKeyboard(); recording = true } label: { ComposerMark(symbol: "mic", size: b) }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Record audio")
+                .accessibilityIdentifier("dm-mic")
         }
-        // top to bottom as written (Photos … To-do), not flipped toward the button
-        .menuOrder(.fixed)
-        .accessibilityLabel("Add a picture, a file or a recording")
-        .accessibilityIdentifier("dm-add")
         .photosPicker(isPresented: $photoPicker, selection: $photos, maxSelectionCount: 10, matching: .images)
         .onChange(of: photos) { _, items in loadPhotos(items) }
         .fileImporter(isPresented: $filePicker, allowedContentTypes: [.item]) { r in
@@ -360,6 +345,18 @@ struct DmAddMenu: View {
                 send([OutgoingFile(data: data, mime: mime, name: name, duration: seconds)])
             }
         }
+    }
+
+    private var clip: some View {
+        Menu {
+            Button { hideKeyboard(); photoPicker = true } label: { Label("Photos", systemImage: "photo.on.rectangle") }
+            Button { hideKeyboard(); filePicker = true } label: { Label("File", systemImage: "doc") }
+        } label: {
+            ComposerMark(symbol: "paperclip", size: b)
+        }
+        .menuOrder(.fixed)
+        .accessibilityLabel("Attach photos or a file")
+        .accessibilityIdentifier("dm-attach")
     }
 
     private func loadPhotos(_ items: [PhotosPickerItem]) {

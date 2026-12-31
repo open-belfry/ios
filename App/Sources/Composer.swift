@@ -4,8 +4,9 @@ import SwiftUI
 import UniformTypeIdentifiers
 
 // The composer: @ picker (marks people who can't read the channel, with Invite / Add as a guest
-// above the field), # picker for channel references (SPEC 19.14), photos, the ＋ menu (a
-// Discord-style list: Photo, To-do, Pod, Proposal, Announcement), Send that can't fire twice.
+// above the field), # picker for channel references (SPEC 19.14), then a paper clip, the
+// microphone and Send that can't fire twice (MSG-117). What else can be added (a to-do, an event…)
+// is behind "Add…" in the menu under the bar (`AddHere`), which asks this composer.
 
 struct Composer: View {
     @EnvironmentObject var model: AppModel
@@ -20,8 +21,6 @@ struct Composer: View {
     var focusTrigger = 0
     /// Where unsent text is kept on this phone (per channel, per thread; web f845d47).
     var draftKey: String?
-    /// The kinds of post this channel takes (nil: all): Event and Proposal leave the ＋ menu when off.
-    var kinds: Set<String>? = nil
     /// The thread this composer answers in (typing indicators, SPEC 19.66); nil: the conversation.
     var typingRoot: String? = nil
     /// A mode's colour (an e-mail thread: blue for an e-mail, yellow for the team): the field's
@@ -29,23 +28,23 @@ struct Composer: View {
     var tint: Color? = nil
     var onTint: Color = .white
     /// A reading guest in a topic reached by a printed card (docs/cards.md §3): text and photos
-    /// only: no pickers, no ＋ menu, nothing said about typing.
+    /// only: no pickers, no files, nothing said about typing.
     var plain = false
     /// Says "writing…" to the place (SPEC 19.66); off where no reader shows it (a to-do).
     var typing = true
     // The one composer (UI-84, 2026-12-14): every place a person writes uses this view; a place
     // switches an ability off only where its wire can't carry it.
-    /// Files, photos, audio (the ＋ menu and pasted pictures). Off: outside Nostr, e-mail.
+    /// Files, photos, audio (the paper clip, the microphone and pasted pictures). Off: outside Nostr, e-mail.
     var files = true
-    /// "Audio recording" in the ＋ (off on a to-do comment until all three apps add it: the lead, 2026-12-14).
+    /// The microphone (off on a to-do comment until all three apps add it: the lead, 2026-12-14).
     var audio = true
     /// @ people and # channels as they are typed. Off: outside Nostr, e-mail.
     var mentions = true
     var channels = true
     /// Who @ offers (a conversation's people); nil: everyone known here.
     var mentionable: [String]? = nil
-    /// A ＋ menu of the place's own (a conversation's encrypted files): in place of the channel's.
-    var plusMenu: AnyView? = nil
+    /// The place's own paper clip and microphone (a conversation's encrypted files): in place of the channel's.
+    var attach: AnyView? = nil
     /// The link preview of what is typed: the channel's, encrypted for a conversation, or none.
     var preview: ComposerPreview = .channel
     /// Where "writing…" goes when this is not a channel (a conversation: Typing.place(conv:)).
@@ -75,26 +74,28 @@ struct Composer: View {
     @State private var makeEvent = false
     @State private var recording = false
     @State private var meeting = false
-    /// A drop box link for this channel (its Files screen lists the links; the ＋ menu makes one).
+    /// A drop box link for this channel (its Files screen lists the links; "Add…" makes one).
     @State private var dropLink = false
     @State private var filePicker = false
     @State private var notes = [String: String]()
     /// The field has the keyboard (the field is a UITextView: `MessageField`).
     @State private var focused = false
-    /// The field at rest (UI-100: 56 pt), and the ＋ and send circles inside it: grow with Dynamic Type.
+    /// The field at rest (UI-100: 56 pt), and the marks inside it (clip, microphone, send): grow with Dynamic Type.
     @ScaledMetric(relativeTo: .body) private var fieldHeight: CGFloat = 56
     @ScaledMetric(relativeTo: .body) private var b: CGFloat = 36
     /// PRIV-54: the ⓘ of the "Public on …" line was tapped.
     @State private var publicInfo = false
-    /// The text's inset beside a circle while they share the row.
-    private var side: CGFloat { b + 18 }
-    /// The text has the full width, the ＋ and send a row under it: with the keyboard, words or attachments.
+    /// The text's inset beside the marks while they share the row.
+    private var side: CGFloat { b * CGFloat(marks) + 18 }
+    /// The text has the full width, the marks a row under it: with the keyboard, words or attachments.
     private var tall: Bool { focused || !text.isEmpty || !attachments.isEmpty }
-    /// A ＋ (or the guest's photos button) is drawn.
-    private var showsPlus: Bool {
-        if plusMenu != nil { return true }
-        if !files { return false }
-        return plain || threadMode || !compact
+    /// Photos only: somebody reading as a guest, or a guest in a thread.
+    private var photosOnly: Bool { plain || model.derive.amGuest }
+    /// How many marks stand at the end of the field: send, and what can be attached here.
+    private var marks: Int {
+        if attach != nil { return 3 }
+        if !files || (compact && !threadMode) { return 1 }
+        return photosOnly || !audio ? 2 : 3
     }
     /// PRIV-54: where this place is public on the website (a message's composer in a published
     /// channel, its threads and replies, and a to-do's comment there: "thread, reply, comment",
@@ -218,11 +219,11 @@ struct Composer: View {
             if focused, let address = publicAddress {
                 PublicLine(address: address) { hideKeyboard(); publicInfo = true }
             }
-            // UI-100 (boards channels/composer-*): one tall rounded field; + and send inside it,
-            // beside the text while it is empty and at rest, on a row under it once it has the
-            // keyboard, words or attachments. The field, the + and send each keep ONE place in the
-            // tree (only the paddings change): a text view moved to another branch would lose the
-            // keyboard, a ＋ menu its picker.
+            // UI-100 + MSG-117: one tall rounded field; the clip, the microphone and send inside it
+            // at its end, beside the text while it is empty and at rest, on a row under it once it
+            // has the keyboard, words or attachments. The field and the marks each keep ONE place
+            // in the tree (only the paddings change): a text view moved to another branch would
+            // lose the keyboard, the clip its picker.
             ZStack(alignment: .bottom) {
                 VStack(alignment: .leading, spacing: 8) {
                     if !attachments.isEmpty { attached }
@@ -239,16 +240,18 @@ struct Composer: View {
                             }
                         }
                 }
-                .padding(.leading, tall || !showsPlus ? 16 : side)
+                .padding(.leading, 16)
                 .padding(.trailing, tall ? 16 : side)
                 .padding(.top, tall ? 14 : 0)
                 .padding(.bottom, tall ? b + 18 : 0)
                 .frame(maxWidth: .infinity, minHeight: fieldHeight, alignment: .leading)
                 HStack(spacing: 0) {
-                    if let plusMenu { plusMenu }
-                    else if !files {}
-                    else if plain || (threadMode && model.derive.amGuest) { photoButton } else if !compact || threadMode { addMenu }
                     Spacer(minLength: 0)
+                    if let attach { attach }
+                    else if marks > 1 {
+                        if photosOnly { photoButton } else { clip }
+                        if marks > 2 { mic }
+                    }
                     sendButton
                 }
                 .padding(.horizontal, 10)
@@ -375,6 +378,12 @@ struct Composer: View {
         .onChange(of: model.launchMeetingForm) { _, on in
             if on, !compact, !threadMode { model.launchMeetingForm = false; meeting = true }
         }
+        // "Add…" in the menu under the bar
+        .onChange(of: model.addHere) { _, a in
+            guard let a, a.group == group, !compact, !threadMode, !plain else { return }
+            model.addHere = nil
+            choose(a.choice)
+        }
         // an event's Lock Screen card, its microphone: the recorder, here (EventLive.swift)
         .onChange(of: model.recordIn) { _, id in
             if let id, id == group, !compact, !threadMode, files, audio, !model.derive.amGuest {
@@ -430,64 +439,30 @@ struct Composer: View {
     /// A reading guest's one attachment: photos.
     private var photoButton: some View {
         Button { choose(.photo) } label: {
-            Image(systemName: "photo.on.rectangle")
-                .font(.system(size: 16, weight: .medium))
-                .foregroundStyle(.primary)
-                .frame(width: b, height: b)
-                .background(Color.secondary.opacity(0.15), in: Circle())
-                .padding(4).contentShape(Circle()).padding(-4)
+            ComposerMark(symbol: "photo.on.rectangle", size: b)
         }
         .buttonStyle(.plain)
         .accessibilityLabel("Add photos")
         .accessibilityIdentifier("composer-photos")
     }
 
-    /// ＋: a native menu with icons, the same height as the field and on its centre line.
-    private var addMenu: some View {
-        let guest = model.derive.amGuest
-        // Navigation v2 (board nav2/plus, 2026-11-22): attach first, then "Create in #channel"
-        // (what the bottom bar's Create used to offer)
-        return Menu {
-            Section {
-                Button { choose(.photo) } label: { Label("Photos", systemImage: "photo.on.rectangle") }
-                if !guest {
-                    Button { choose(.file) } label: { Label("File", systemImage: "doc") }
-                    if audio { Button { choose(.audio) } label: { Label("Audio recording", systemImage: "mic") } }
-                }
-            }
-            if !threadMode {
-                Section(createTitle) {
-                    if !guest, kinds?.contains("event") != false {
-                        Button { choose(.event) } label: { Label("Event", systemImage: "calendar") }
-                        Button { choose(.meeting) } label: { Label("Meeting", systemImage: "person.2") }
-                    }
-                    Button { choose(.create(.todo)) } label: { Label("To-do", systemImage: "checklist") }
-                    if !guest, kinds?.contains("proposal") != false {
-                        Button { choose(.create(.proposal)) } label: { Label("Proposal", systemImage: "doc.text") }
-                    }
-                }
-            }
-            if !guest, !threadMode, !group.isEmpty {
-                Section {
-                    Button { choose(.dropLink) } label: { Label("Drop box link", systemImage: "tray.and.arrow.down") }
-                }
-            }
-            if canAnnounce && !threadMode {
-                Section {
-                    Button { choose(.announcement) } label: { Label("Announcement", systemImage: "megaphone") }
-                }
-            }
-        } label: {
-            Image(systemName: "plus")
-                .font(.system(size: 18, weight: .medium))
-                .foregroundStyle(.primary)
-                .frame(width: b, height: b)
-                .background(Color.secondary.opacity(0.15), in: Circle())
-                .padding(4).contentShape(Circle()).padding(-4) // 44 pt target
-        }
+    /// MSG-117: the paper clip. iOS keeps photos and files apart, so it asks which of the two.
+    private var clip: some View {
+        Menu {
+            Button { choose(.photo) } label: { Label("Photos", systemImage: "photo.on.rectangle") }
+            Button { choose(.file) } label: { Label("File", systemImage: "doc") }
+        } label: { ComposerMark(symbol: "paperclip", size: b) }
         .menuOrder(.fixed)
-        .accessibilityLabel(threadMode ? "Attach a photo, file or recording" : "Attach, or create here")
-        .accessibilityIdentifier("composer-add")
+        .accessibilityLabel("Attach photos or a file")
+        .accessibilityIdentifier("composer-attach")
+    }
+
+    /// MSG-117: the microphone, before Send.
+    private var mic: some View {
+        Button { choose(.audio) } label: { ComposerMark(symbol: "mic", size: b) }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Record audio")
+            .accessibilityIdentifier("composer-mic")
     }
 
     private func takeFocus(_ id: String?) {
@@ -569,12 +544,6 @@ struct Composer: View {
         announce = false
         notes = [:]
         sent += 1
-    }
-
-    /// "Create in #hello" (the ＋ menu's second part).
-    private var createTitle: String {
-        let label = model.derive.label(group)
-        return label.isEmpty ? "Create here" : "Create in " + label
     }
 
     /// A file from Files: copied into the attachments folder, sent like a photo.
@@ -660,7 +629,58 @@ enum ComposerPreview: Equatable {
     var isEncrypted: Bool { if case .encrypted = self { return true } else { return false } }
 }
 
-enum AddChoice { case photo, file, announcement, event, audio, meeting, dropLink, create(CreateKind) }
+enum AddChoice: Equatable { case photo, file, announcement, event, audio, meeting, dropLink, create(CreateKind) }
+
+/// Asked from the menu under GROUP's bar: its composer opens the form (what was typed stays in the field).
+struct AddAsk: Equatable { let group: String; let choice: AddChoice }
+
+/// A mark at the end of the field: the symbol alone, a 44 pt target around it.
+struct ComposerMark: View {
+    let symbol: String
+    let size: CGFloat
+    var body: some View {
+        Image(systemName: symbol)
+            .font(.system(size: 18, weight: .regular))
+            .foregroundStyle(.primary)
+            .frame(width: size, height: size)
+            .padding(.vertical, 4).contentShape(Rectangle()).padding(.vertical, -4)
+    }
+}
+
+/// What can be added in a channel, a group or an event besides a message (MSG-117): the items of
+/// "Add…" in the menu under its bar. No proposal for now (CH-140); an announcement is the stewards'.
+struct AddHereItems: View {
+    @EnvironmentObject var model: AppModel
+    let id: String
+    /// Closes the menu this one stands in, before the form opens.
+    var close: () -> Void = {}
+
+    /// The channel's composer is on screen for me: it is what opens the forms.
+    static func offered(_ model: AppModel, _ id: String) -> Bool {
+        guard let g = model.group(id), !model.guestReading, !model.locked(id), !model.appGroupReadOnly(id) else { return false }
+        let d = model.derive, takes = d.webPage(g)?.takes ?? Set(WebPage.kinds)
+        return !d.needsJoinBar(g) && !d.readOnlyClosed(g) && (takes.contains("message") || takes.contains("thread"))
+    }
+
+    var body: some View {
+        let d = model.derive, g = model.group(id)
+        let member = !d.amGuest
+        Button { ask(.create(.todo)) } label: { Label("To-do", systemImage: "checklist") }
+        if member, d.webPage(g)?.takes.contains("event") != false {
+            Button { ask(.event) } label: { Label("Event", systemImage: "calendar") }
+            Button { ask(.meeting) } label: { Label("Meeting", systemImage: "person.2") }
+        }
+        if member { Button { ask(.dropLink) } label: { Label("Drop box link", systemImage: "tray.and.arrow.down") } }
+        if d.runsGroup(g) { Button { ask(.announcement) } label: { Label("Announcement", systemImage: "megaphone") } }
+    }
+
+    private func ask(_ c: AddChoice) {
+        hideKeyboard()
+        close()
+        // the system's menu goes first: a sheet asked for while it closes is dropped
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { model.addHere = AddAsk(group: id, choice: c) }
+    }
+}
 
 /// Unsent text on this phone, per channel and per thread (and per form).
 enum Drafts {
