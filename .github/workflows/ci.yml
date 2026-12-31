@@ -21,6 +21,9 @@ on:
       stores:
         description: Say "yes" to check that main and this branch read what the other one stored, several accounts, and the start times; or "places" for all but the start times
         default: ''
+      base:
+        description: The commit the store check compares with, e.g. the public build's (empty = main)
+        default: ''
       upload:
         description: Say "yes" on main to run the core tests and upload to TestFlight although the last commit touched no app code (an earlier run of main stopped before its upload)
         default: ''
@@ -221,9 +224,12 @@ jobs:
           echo "UDID=$UDID" >> "$GITHUB_ENV"
           brew install xcodegen
       - name: Build both versions
+        env:
+          BASE: ${{ inputs.base || 'origin/main' }}
         run: |
           set -euo pipefail
-          git worktree add ../main-app origin/main
+          git worktree add ../main-app "$BASE"
+          git -C ../main-app log -1 --format='compared with %H'
           # the released version with the same small seed (it has none of its own)
           cp App/Sources/StoreSeed.swift ../main-app/App/Sources/
           python3 - <<'P'
