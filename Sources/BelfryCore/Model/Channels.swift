@@ -26,6 +26,13 @@ public struct WebPage: Hashable, Sendable {
         return Set(WebPage.kinds)
     }
 
+    /// `takes` in words: "Threads, Events"; all four, whether written or not, is "Anything".
+    public static func takesWords(accepts: [String]?, posts: String?) -> String {
+        let t = WebPage(on: false, slug: "", visibility: "members", posts: posts, accepts: accepts).takes
+        let names = ["message": "Messages", "thread": "Threads", "event": "Events", "proposal": "Proposals"]
+        return t.count == kinds.count ? "Anything" : kinds.filter(t.contains).compactMap { names[$0] }.joined(separator: ", ")
+    }
+
     /// Plain messages are off: the composer gives way to the first kind that is on.
     public var only: String? {
         let t = takes

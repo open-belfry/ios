@@ -159,6 +159,14 @@ final class AcceptsTests: XCTestCase {
         XCTAssertNil(page(accepts: ["message", "event"]).only)
         XCTAssertEqual(page(accepts: ["event", "proposal"]).only, "event", "no plain messages: the first kind that is on")
         XCTAssertEqual(page(posts: "proposal").only, "proposal")
+        // in words (the sheet of a change that waits): never "Nothing" for a list that is missing or empty
+        XCTAssertEqual(WebPage.takesWords(accepts: nil, posts: nil), "Anything")
+        XCTAssertEqual(WebPage.takesWords(accepts: [], posts: nil), "Anything")
+        XCTAssertEqual(WebPage.takesWords(accepts: [], posts: "anything"), "Anything")
+        XCTAssertEqual(WebPage.takesWords(accepts: ["nope"], posts: "request"), "Anything")
+        XCTAssertEqual(WebPage.takesWords(accepts: WebPage.kinds, posts: "anything"), "Anything")
+        XCTAssertEqual(WebPage.takesWords(accepts: nil, posts: "thread"), "Threads", "no list: the older value says it")
+        XCTAssertEqual(WebPage.takesWords(accepts: ["event", "message"], posts: "anything"), "Messages, Events")
         // what an older app reads
         XCTAssertEqual(WebPage.legacyPosts(all), "anything")
         XCTAssertEqual(WebPage.legacyPosts(["thread"]), "thread")
