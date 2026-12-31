@@ -9,8 +9,15 @@ import SwiftUI
 // (switch-3). No red dot yet: this phone keeps no unread state of the accounts that are not open,
 // and nothing polls them (Xavier hasn't decided on it).
 
-struct TodayBelfryHeader: View {
+struct PlaceHeader: View {
     @EnvironmentObject var model: AppModel
+    /// The place: Today, Calendar, Messages, Groups, Town.
+    let title: String
+    let id: String
+    /// How many buttons stand at the right of the bar.
+    var buttons = 1
+    /// Who writes in this channel stands in the community's line meanwhile (Town's chips).
+    var writing: String? = nil
     @State private var switching: String?
     @State private var open = false
 
@@ -49,12 +56,12 @@ struct TodayBelfryHeader: View {
                     }
             }
         }
-        .accessibilityLabel("\(model.config.name): switch account or belfry")
-        .accessibilityIdentifier("today-belfry")
+        .accessibilityLabel("\(title), \(model.config.name). Switch account or belfry")
+        .accessibilityIdentifier(id)
         .onChange(of: model.version) { _, _ in if switching == currentSlot { switching = nil } }
         .task {
             // screenshots: the switcher open (a sheet or a popover opens without a touch)
-            if ["todaysheet", "todaypopover"].contains(model.launch.screen ?? "") { try? await Task.sleep(nanoseconds: 1_200_000_000); open = true }
+            if title == "Today", ["todaysheet", "todaypopover"].contains(model.launch.screen ?? "") { try? await Task.sleep(nanoseconds: 1_200_000_000); open = true }
         }
     }
 
@@ -71,21 +78,25 @@ struct TodayBelfryHeader: View {
     }
 
     private var label: some View {
-        let address = model.isDemo ? "sam@demo.belfry.sh" : (model.myAddress ?? "")
-        return VStack(spacing: 1) {
-            HStack(spacing: 6) {
-                BelfryCrest(logo: model.config.branding?.logo ?? "").frame(width: 20, height: 22)
-                Text(model.config.name).font(.headline).lineLimit(1).foregroundStyle(.primary)
-                if switching != nil { ProgressView().controlSize(.mini) } else {
-                    Image(systemName: "chevron.down").font(.caption2.weight(.semibold)).foregroundStyle(.secondary)
-                }
-            }
-            if !address.isEmpty {
-                Text(address).font(.caption2).foregroundStyle(.secondary).lineLimit(1)
+        VStack(alignment: .leading, spacing: 0) {
+            Text(title).font(.title3.bold()).foregroundStyle(.primary)
+            if let writing { WritingSwitch(center: model.typing, place: writing) { community } } else { community }
+        }
+        .lineLimit(1)
+        // the bar is 44 pt high whatever the text size
+        .dynamicTypeSize(...DynamicTypeSize.xLarge)
+        .frame(width: OneHeader.gap(leading: 0, trailing: buttons), alignment: .leading)
+        .contentShape(Rectangle())
+    }
+
+    private var community: some View {
+        HStack(spacing: 4) {
+            Text(model.config.name)
+            if switching != nil { ProgressView().controlSize(.mini) } else {
+                Image(systemName: "chevron.down").font(.caption2.weight(.semibold))
             }
         }
-        .frame(maxWidth: 240)
-        .contentShape(Rectangle())
+        .font(.caption).foregroundStyle(.secondary)
     }
 
     /// As shipped in 29927820.

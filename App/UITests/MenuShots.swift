@@ -818,28 +818,21 @@ final class MenuShots: XCTestCase {
         XCTAssertGreaterThan(compared, 6)
     }
 
-    /// UI-111, UI-113: Today's empty to-do is written in place; the searches of Messages and Contacts
-    /// come when the list is pulled down.
-    func testTodayWritesATodoAndSearchComesWithAPull() {
+    /// UI-94, UI-113: Today ends with Latest activity; the searches of Messages and Contacts come
+    /// when the list is pulled down.
+    func testSearchComesWithAPull() {
         var app = launch("home")
-        let field = app.textFields["home-todo-new"].firstMatch
-        XCTAssertTrue(field.waitForExistence(timeout: 20), "no empty to-do on Today")
-        shot("70a-today")
+        XCTAssertTrue(app.descendants(matching: .any)["today-belfry"].firstMatch.waitForExistence(timeout: 20))
         let latest = app.staticTexts["Latest activity"].firstMatch
         for _ in 0..<4 where !latest.exists { app.swipeUp() }
         XCTAssertTrue(latest.exists, "no Latest activity")
         shot("70a-today-latest")
-        for _ in 0..<4 where !(field.exists && field.isHittable) { app.swipeDown() }
-        field.tap()
-        field.typeText("Water the hall's plants\n")
-        XCTAssertTrue(app.staticTexts["Water the hall's plants"].firstMatch.waitForExistence(timeout: 8), "the to-do is not in the list")
-        shot("70b-today-todo-added")
         app.terminate()
         app = launch("messagestab")
         app.tabBars.buttons["Messages"].firstMatch.tap()
         sleep(2)
         for (tab, id) in [("Messages", "messages-search"), ("Contacts", "members-search")] {
-            if tab == "Contacts" { app.descendants(matching: .any)["messages-contacts"].firstMatch.tap() } else { app.tabBars.buttons[tab].firstMatch.tap() }
+            if tab == "Contacts" { contactsFromMessages(app) } else { app.tabBars.buttons[tab].firstMatch.tap() }
             sleep(2)
             XCTAssertFalse(app.textFields[id].exists, "\(tab) shows its search at once")
             shot("70c-\(id)-hidden")
@@ -959,6 +952,93 @@ final class MenuShots: XCTestCase {
         XCTAssertTrue(app.descendants(matching: .any)["composer-attach"].firstMatch.waitForExistence(timeout: 6), "Chat has no field")
     }
 
+    /// Contacts, from Messages: the plus, Somebody else, All contacts.
+    private func contactsFromMessages(_ app: XCUIApplication) {
+        for id in ["round-plus", "plus-somebody", "plus-contacts"] {
+            let e = app.descendants(matching: .any)[id].firstMatch
+            XCTAssertTrue(e.waitForExistence(timeout: 6), "no \(id)")
+            for _ in 0..<8 where !(e.isHittable && e.frame.maxX <= app.frame.width) {
+                app.descendants(matching: .any)["plus-person"].firstMatch.swipeLeft()
+            }
+            e.tap()
+            sleep(1)
+        }
+    }
+
+    /// UI-132: one bar for the five places: the name of the place at the very same spot, in Town
+    /// also with a chip picked; the plus where something is made.
+    func testOneBarForThePlaces() {
+        let app = launch("home")
+        func any(_ id: String) -> XCUIElement { app.descendants(matching: .any)[id].firstMatch }
+        var spot: CGPoint?
+        func same(_ id: String) {
+            XCTAssertTrue(any(id).waitForExistence(timeout: 15), "no \(id)")
+            sleep(1)
+            let f = any(id).frame
+            if let s = spot {
+                XCTAssertEqual(f.minX, s.x, accuracy: 1, "\(id) begins elsewhere")
+                XCTAssertEqual(f.minY, s.y, accuracy: 1, "\(id) stands at another height")
+            } else { spot = f.origin }
+            XCTAssertTrue(any("today-account").exists, "\(id): no picture at the right")
+        }
+        for (tab, id) in [("Today", "today-belfry"), ("Calendar", "calendar-title"), ("Messages", "messages-title"), ("Groups", "groups-title"), ("Town", "town-title")] {
+            app.tabBars.buttons[tab].firstMatch.tap()
+            sleep(2)
+            shot("80-place-\(tab)")
+            same(id)
+            XCTAssertEqual(any("round-plus").exists, !["Groups", "Town"].contains(tab), "\(tab): the plus")
+        }
+        reachChip(app, "town-chip-garden-3f2a")
+        any("town-chip-garden-3f2a").tap()
+        sleep(1)
+        shot("80-place-Town-garden")
+        same("town-channel-title")
+        any("channel-header").tap()
+        sleep(1)
+        shot("80-place-Town-garden-menu")
+    }
+
+    /// EV-122: the round plus: a to-do from Today, what was typed stays when the kind changes and
+    /// when it is closed; an event from Calendar opens once made; a message goes to one person.
+    func testRoundPlus() {
+        let app = launch("home")
+        func any(_ id: String) -> XCUIElement { app.descendants(matching: .any)[id].firstMatch }
+        func plus() { XCTAssertTrue(any("round-plus").waitForExistence(timeout: 15), "no plus"); any("round-plus").tap(); XCTAssertTrue(any("plus-field").waitForExistence(timeout: 6), "the plus opened nothing") }
+        plus()
+        sleep(1)
+        shot("81a-plus-todo")
+        any("plus-field").tap()
+        any("plus-field").typeText("Water the plants")
+        sleep(1)
+        shot("81b-plus-typed")
+        for k in ["event", "meeting", "message", "todo"] {
+            any("plus-kind-" + k).tap()
+            sleep(1)
+            shot("81c-plus-" + k)
+        }
+        XCTAssertTrue(((any("plus-field").value as? String) ?? "").contains("Water the plants"), "the words went with the kind")
+        any("plus-add").tap()
+        XCTAssertTrue(app.staticTexts["Water the plants"].firstMatch.waitForExistence(timeout: 8), "the to-do is not on Today")
+        app.tabBars.buttons["Calendar"].firstMatch.tap()
+        plus()
+        any("plus-field").tap()
+        any("plus-field").typeText("Soup on the square")
+        any("plus-add").tap()
+        XCTAssertTrue(app.descendants(matching: .any)["event-parts"].firstMatch.waitForExistence(timeout: 12), "the new event did not open")
+        sleep(1)
+        shot("81d-plus-event-made")
+        app.navigationBars.buttons.firstMatch.tap()
+        app.tabBars.buttons["Messages"].firstMatch.tap()
+        plus()
+        XCTAssertFalse(any("plus-add").isEnabled, "a message to nobody can be sent")
+        any("plus-person").tap()
+        any("plus-field").tap()
+        any("plus-field").typeText("Are you coming")
+        any("plus-add").tap()
+        XCTAssertTrue(any("composer-attach").waitForExistence(timeout: 10), "the conversation did not open")
+        shot("81e-plus-message-sent")
+    }
+
     /// EV-121: a tapped day has its heading, and what can be made for it when nothing is on; the row
     /// moves back to earlier days; Today brings it back.
     func testRowOfDays() {
@@ -978,9 +1058,9 @@ final class MenuShots: XCTestCase {
         XCTAssertTrue(any("day-today").isHittable, "the row moved when a day was tapped")
         shot("57b-days-picked")
         any("day-add-event").tap()
-        XCTAssertTrue(app.navigationBars["New event"].waitForExistence(timeout: 6), "Add an event opened no form")
+        XCTAssertTrue(any("plus-field").waitForExistence(timeout: 6), "Add an event opened nothing")
         shot("57c-days-new-event")
-        app.buttons["Cancel"].firstMatch.tap()
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.12)).tap()
         XCTAssertTrue(any("day-3").waitForExistence(timeout: 6))
         any("day-3").swipeRight()
         sleep(2)
@@ -1012,7 +1092,8 @@ final class MenuShots: XCTestCase {
         XCTAssertTrue(reach(app, "channels-archived").exists, "All channels has no Archived")
         app.terminate()
         app = launch("home")
-        XCTAssertTrue(any(app, "today-search").waitForExistence(timeout: 15), "Today has no Search")
+        XCTAssertTrue(any(app, "today-account").waitForExistence(timeout: 15), "Today has no picture")
+        XCTAssertFalse(any(app, "today-search").exists, "Today still has a Search")
         shot("56b-today")
         XCTAssertTrue(reach(app, "home-mentions").exists, "Today has no All mentions")
         any(app, "today-account").tap()
@@ -1971,7 +2052,7 @@ final class MenuShots: XCTestCase {
         sleep(1)
         code.tap()
         code.typeText("123456")
-        let home = app.descendants(matching: .any)["home-date"].firstMatch
+        let home = app.descendants(matching: .any)["today-belfry"].firstMatch
         XCTAssertTrue(home.waitForExistence(timeout: 15), "not in the belfry after the code")
         sleep(2)
         XCTAssertFalse(app.buttons["guest-apply"].exists, "a member saw the application form")

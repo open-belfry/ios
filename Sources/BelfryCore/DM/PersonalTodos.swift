@@ -28,8 +28,8 @@ public enum PersonalTodos {
 
     // ---- writing ---------------------------------------------------------------------------------
 
-    public static func create(title: String, me: String, at: Int) -> NostrEvent {
-        GiftWrap.rumor(kind: 2100, pubkey: me, tags: [["p", me]], content: title, createdAt: at)
+    public static func create(title: String, me: String, at: Int, due: Int? = nil) -> NostrEvent {
+        GiftWrap.rumor(kind: 2100, pubkey: me, tags: [["p", me]] + (due.map { [["due", String($0)]] } ?? []), content: title, createdAt: at)
     }
 
     /// ACTION: claim | unclaim | done | undone | delete

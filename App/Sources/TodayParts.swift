@@ -2,62 +2,7 @@ import BelfryCore
 import SwiftUI
 
 // What Xavier changed on 24 and 25 December 2026 after trying the web version (UI-111 to UI-114):
-// the empty to-do of Today, Latest activity, the search that comes with a pull, what was sent.
-
-/// The first row of Your to-dos: always an empty one, written in place, looking like the others
-/// (UI-111). Return adds it and the next one can be typed at once.
-struct NewTodoRow: View {
-    @EnvironmentObject var model: AppModel
-    @Binding var text: String
-    @State private var place = PersonalTodos.place
-    @FocusState private var focused: Bool
-
-    private var places: [Channel] {
-        let d = model.derive
-        return d.groups().filter { !Derive.hiddenPlace($0.id) && !$0.isEvent && d.inChannel($0, model.me) && !model.locked($0.id) && model.mayEditTodo(in: $0.id) }
-    }
-    private var placeName: String { PersonalTodos.isPlace(place) ? PersonalTodos.label : model.derive.label(place) }
-
-    var body: some View {
-        HStack(spacing: 6) {
-            Image(systemName: "circle").font(.title2).foregroundStyle(.tertiary).frame(width: 44, height: 44).accessibilityHidden(true)
-            VStack(alignment: .leading, spacing: 2) {
-                TextField("New to-do", text: $text).font(.body)
-                    .focused($focused).submitLabel(.done)
-                    .onSubmit(add)
-                    .accessibilityIdentifier("home-todo-new")
-                if let over = Actions.taskLimitLine(text) {
-                    Text(over).font(.footnote).foregroundStyle(Actions.taskOver(text) > 0 ? Color.red : Color.secondary)
-                } else if focused || !text.isEmpty {
-                    // where it goes: a tap changes it
-                    Menu {
-                        Picker("Where", selection: $place) {
-                            Text(PersonalTodos.label).tag(PersonalTodos.place)
-                            ForEach(places) { g in Text(model.derive.label(g.id)).tag(g.id) }
-                        }
-                    } label: {
-                        HStack(spacing: 3) { Text(placeName); Image(systemName: "chevron.up.chevron.down").imageScale(.small) }
-                            .font(.footnote).foregroundStyle(.secondary)
-                    }
-                    .accessibilityLabel("Where it goes: \(placeName)").accessibilityIdentifier("home-todo-where")
-                } else {
-                    Text(placeName).font(.footnote).foregroundStyle(.secondary)
-                }
-            }
-        }
-        .contentShape(Rectangle())
-        .onTapGesture { focused = true }
-    }
-
-    private func add() {
-        let t = text.jsTrim()
-        guard !t.isEmpty else { return }
-        guard Actions.taskOver(t) == 0 else { focused = true; return }
-        model.addTodo(t, in: place, for: PersonalTodos.isPlace(place) ? nil : model.me)
-        text = ""
-        focused = true
-    }
-}
+// Latest activity, the search that comes with a pull, what was sent.
 
 /// "Lina added 3 to-dos" · the kind's icon, "To-do in #garden · 5 min ago". Never what was written.
 struct LatestActivityRow: View {
@@ -82,6 +27,7 @@ struct LatestActivityRow: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .rowLine(48)
         .accessibilityElement(children: .combine)
         .accessibilityIdentifier("latest-activity")
     }

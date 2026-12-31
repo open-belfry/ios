@@ -292,8 +292,8 @@ public extension Actions {
     }
 
     /// A to-do; FROM = the message it was made from (a `q` tag).
-    static func addTask(_ group: String, title: String, from: String? = nil) -> Draft {
-        Draft(kind: 2100, content: title.sliceUnits(taskLimit), tags: taskTags(group) + (from.map { [["q", $0]] } ?? []))
+    static func addTask(_ group: String, title: String, from: String? = nil, due: Int? = nil) -> Draft {
+        Draft(kind: 2100, content: title.sliceUnits(taskLimit), tags: taskTags(group) + (from.map { [["q", $0]] } ?? []) + (due.map { [["due", String($0)]] } ?? []))
     }
 
     /// ACTION: claim | unclaim | done | undone | delete

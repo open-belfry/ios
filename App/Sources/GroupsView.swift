@@ -21,14 +21,6 @@ struct GroupsView: View {
         let groups = picked.isEmpty ? all.map(\.group) : all.filter { $0.tags.contains(picked) }.map(\.group)
         let archived = d.myArchived()
         List {
-            if !chips.isEmpty {
-                Section {
-                    FilterChipRow(chips: [(key: "", title: "All", id: "groups-chip-all")] + chips.map { (key: $0, title: GroupTags.title($0), id: "groups-chip-" + $0) },
-                                  picked: Binding(get: { picked }, set: { tag = $0 }))
-                        .listRowBackground(Color.clear)
-                        .listRowInsets(EdgeInsets(top: 4, leading: 0, bottom: 4, trailing: 0))
-                }
-            }
             Section {
                 if groups.isEmpty {
                     Text("No groups yet. Make the first one with ＋.").font(.subheadline).foregroundStyle(.secondary).padding(.vertical, 8)
@@ -48,13 +40,16 @@ struct GroupsView: View {
                 }
             }
         }
-        .listStyle(.insetGrouped)
-        .placeChrome("Groups")
-        .toolbar {
-            ToolbarItem(placement: .topBarTrailing) {
-                Button { hideKeyboard(); model.pushRoute = .newGroup } label: { Image(systemName: "plus") }
-                    .accessibilityLabel("New group")
+        .listStyle(.plain)
+        .chipsBar {
+            if !chips.isEmpty {
+                FilterChipRow(chips: [(key: "", title: "All", id: "groups-chip-all")] + chips.map { (key: $0, title: GroupTags.title($0), id: "groups-chip-" + $0) },
+                              picked: Binding(get: { picked }, set: { tag = $0 }))
             }
+        }
+        .placeBar("Groups", id: "groups-title") {
+            Button { hideKeyboard(); model.pushRoute = .newGroup } label: { Image(systemName: "plus") }
+                .accessibilityLabel("New group")
         }
         .refreshable { await model.refresh() }
         .onAppear { if model.launch.screen == "groupstag" { tag = "garden" } }
@@ -80,10 +75,10 @@ struct GroupRow: View {
         let joined = group.members.contains(me) || group.admins.contains(me)
         let applied = group.applications.contains { $0.pubkey == me }
         if joined {
-            NavigationLink(value: ChatRoute(id: group.id)) { PlaceLine(group: group, subtitle: line(joined: true)) }
+            PlaceLine(group: group, subtitle: line(joined: true)).opens(ChatRoute(id: group.id))
         } else {
             HStack {
-                NavigationLink(value: GroupRoute(id: group.id)) { PlaceLine(group: group, subtitle: line(joined: false)) }
+                PlaceLine(group: group, subtitle: line(joined: false)).opens(GroupRoute(id: group.id))
                 if !group.closed && !model.locked(group.id) {
                     BusyButton { model.join(group.id) } label: { Text("Join") }
                         .buttonStyle(.bordered)

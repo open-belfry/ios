@@ -201,8 +201,17 @@ struct EventFormSheet: View {
     @FocusState private var titleFocused: Bool
 
     /// DAY: a day of the calendar it is made for (its midnight).
-    init(editing: CalEvent?, channel: String?, day: Date? = nil) {
+    /// TITLE, AT: what the round plus had already (More…).
+    init(editing: CalEvent?, channel: String?, day: Date? = nil, title: String = "", at: Date? = nil) {
         self.editing = editing; self.channel = channel
+        if editing == nil, !title.isEmpty {
+            _title = State(initialValue: title)
+            _slug = State(initialValue: EventLinks.slugOf(title))
+        }
+        if editing == nil, let at {
+            _start = State(initialValue: at)
+            _end = State(initialValue: at.addingTimeInterval(7200))
+        }
         if editing == nil, let day {
             let at = MeetingFormSheet.start(on: day)
             _start = State(initialValue: at)

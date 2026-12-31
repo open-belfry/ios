@@ -354,7 +354,22 @@ struct ChannelView: View {
         .background { if backdrop { BackdropLayer().ignoresSafeArea() } }
         .toolbarBackground(backdrop ? .visible : .automatic, for: .navigationBar)
         .toolbar {
-            if !embedded {
+            // Town with a chip picked: Town's own bar stays as it is; what this channel has is behind …
+            if townPick != nil {
+                ToolbarItem(placement: .principal) {
+                    PlaceHeader(title: "Town", id: "town-channel-title", buttons: 2, writing: Typing.place(group: id, root: nil))
+                }
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button { togglePull() } label: {
+                        Image(systemName: pull == .closed ? "ellipsis" : "chevron.up")
+                            .overlay(alignment: .topTrailing) { if !failedSettings.isEmpty { RefusedMark().font(.caption2).offset(x: 6, y: -6) } }
+                    }
+                    .accessibilityLabel(headerLabel)
+                    .accessibilityHint("Shows more about this channel")
+                    .accessibilityIdentifier("channel-header")
+                }
+                ToolbarItem(placement: .topBarTrailing) { AccountButton() }
+            } else if !embedded {
             ToolbarItem(placement: .principal) {
                 HStack(spacing: 6) {
                 // one shape: the title, then the icon row (people, pinned, to-dos, files, events)
@@ -371,7 +386,7 @@ struct ChannelView: View {
                         if g != nil {
                             // who writes here, in place of the icon row (board messages/writing-channel)
                             WritingSwitch(center: model.typing, place: Typing.place(group: id, root: nil)) {
-                                ChannelHeaderLine(id: id, group: g, line: OneHeader.gap(leading: townPick == nil ? 1 : 0, trailing: 0) - 24 - (failedSettings.isEmpty ? 0 : 30))
+                                ChannelHeaderLine(id: id, group: g, line: OneHeader.gap(leading: 1, trailing: 0) - 24 - (failedSettings.isEmpty ? 0 : 30))
                             }
                         }
                     }
@@ -385,7 +400,7 @@ struct ChannelView: View {
                     .contentShape(Rectangle())
                     .onTapGesture { togglePull() }
                 }
-                .frame(width: OneHeader.gap(leading: townPick == nil ? 1 : 0, trailing: 0) - (failedSettings.isEmpty ? 0 : 30), alignment: .leading)
+                .frame(width: OneHeader.gap(leading: 1, trailing: 0) - (failedSettings.isEmpty ? 0 : 30), alignment: .leading)
                 .accessibilityElement(children: .combine)
                 .accessibilityAddTraits(.isButton)
                 .accessibilityIdentifier("channel-header")
@@ -408,7 +423,7 @@ struct ChannelView: View {
                 }
                 }
             }
-            if !pushed, townPick == nil { ToolbarItem(placement: .topBarLeading) { AllChannelsButton() } }
+            if !pushed { ToolbarItem(placement: .topBarLeading) { AllChannelsButton() } }
             // nothing top right (UI-116): Search and Notifications are rows of the menu
             }
         }

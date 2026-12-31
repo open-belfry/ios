@@ -219,28 +219,9 @@ struct TownFeed: View {
                     .accessibilityIdentifier("town-on-show").accessibilityLabel(measured)
             }
         }
-        .navigationTitle(AppModel.townSquare)
-        .navigationBarTitleDisplayMode(.inline)
-        .toolbar {
-            ToolbarItem(placement: .principal) {
-                VStack(spacing: 0) {
-                    Text(AppModel.townSquare).font(.headline)
-                    Text(model.config.name).font(.caption2).foregroundStyle(.secondary).lineLimit(1)
-                }
-                .accessibilityElement(children: .combine)
-                .accessibilityIdentifier("town-title")
-            }
-            // MSG-117: this screen has no menu under its bar, so what can be added is up here
-            if let g = d.townWriteIn(channels.map(\.id)), AddHereItems.offered(model, g.id) {
-                ToolbarItem(placement: .topBarTrailing) {
-                    Menu { AddHereItems(id: g.id) } label: { Image(systemName: "plus") }
-                        .menuOrder(.fixed)
-                        .accessibilityLabel("Add…").accessibilityIdentifier("town-add")
-                }
-            }
-            ToolbarItem(placement: .topBarTrailing) {
-                Button { hideKeyboard(); model.pushRoute = .search } label: { Image(systemName: "magnifyingglass") }.accessibilityLabel("Search")
-            }
+        .placeBar("Town", id: "town-title") {
+            Button { hideKeyboard(); model.pushRoute = .search } label: { Image(systemName: "magnifyingglass") }
+                .accessibilityLabel("Search").accessibilityIdentifier("town-search")
         }
         .navigationDestination(item: $thread) { r in
             ThreadView(group: r.group, rootId: r.root, focusReply: r.reply, focusId: r.focus).overRoot()

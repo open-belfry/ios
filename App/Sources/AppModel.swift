@@ -1365,14 +1365,14 @@ final class AppModel: ObservableObject {
     }
 
     /// FOR: the person it goes on at once (the column's face picked, board todo-column/add-person).
-    func addTodo(_ title: String, in group: String, from: String? = nil, for who: String? = nil, files: [Attachment] = []) {
+    func addTodo(_ title: String, in group: String, from: String? = nil, for who: String? = nil, files: [Attachment] = [], due: Int? = nil) {
         let t = title.jsTrim()
         guard !t.isEmpty, Actions.taskOver(t) == 0 else { return }
         if PersonalTodos.isPlace(group) {
-            Task { await sendPersonal(PersonalTodos.create(title: t, me: me, at: dms?.personalAt(after: nil) ?? .now)) }
+            Task { await sendPersonal(PersonalTodos.create(title: t, me: me, at: dms?.personalAt(after: nil) ?? .now, due: due)) }
             return
         }
-        guard let id = engine?.enqueue(Actions.addTask(group, title: t, from: from), attachments: files), !id.isEmpty else { return }
+        guard let id = engine?.enqueue(Actions.addTask(group, title: t, from: from, due: due), attachments: files), !id.isEmpty else { return }
         // queued behind it, naming it by its local id: the outbox puts the signed id in when its turn comes
         if let who, !who.isEmpty {
             engine?.enqueue(Actions.assignTask(group, taskId: id, to: who, me: me))

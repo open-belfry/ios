@@ -32,11 +32,11 @@ enum AppTab: String, CaseIterable, Hashable {
 
     var icon: String {
         switch self {
-        case .home: return "sun.max"
+        case .home: return "house"
         case .calendar: return "calendar"
-        case .messages: return "bubble.left.and.bubble.right"
+        case .messages: return "bubble.left"
         case .town: return "building.columns"
-        case .groups: return "circle.grid.2x2"
+        case .groups: return "hexagon"
         }
     }
 }
@@ -101,37 +101,50 @@ struct BelfryLogo: View {
     }
 }
 
-/// A place's large title screen (Calendar, Groups).
-struct PlaceChrome: ViewModifier {
+/// The one bar of the five places (web multi, UI-132): the place's name at the left, under it the
+/// community with ⌄ (another one, another account), your picture at the right; at most one button
+/// between. The same words at the same spot whichever place, or chip of Town, is open.
+struct PlaceBar<E: View>: ViewModifier {
+    @Environment(\.horizontalSizeClass) private var width
+    @Environment(\.isPresented) private var pushed
     let title: String
+    let id: String
+    let hasExtra: Bool
+    let extra: () -> E
     func body(content: Content) -> some View {
+        let root = width != .regular && !pushed
         content
             .navigationTitle(title)
-            .navigationBarTitleDisplayMode(.large)
-            .allChannelsItem()
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                if root { ToolbarItem(placement: .principal) { PlaceHeader(title: title, id: id, buttons: hasExtra ? 2 : 1) } }
+                if hasExtra { ToolbarItem(placement: .topBarTrailing) { extra() } }
+                if root { ToolbarItem(placement: .topBarTrailing) { AccountButton() } }
+                // iPad: the channel list
+                if !root, !pushed { ToolbarItem(placement: .topBarLeading) { AllChannelsButton() } }
+            }
     }
 }
 
 extension View {
-    func placeChrome(_ title: String) -> some View { modifier(PlaceChrome(title: title)) }
-    /// Today: which belfry in the middle, Search and your account top right (panes version).
-    func homeChrome() -> some View { modifier(HomeChrome()) }
-}
-
-private struct HomeChrome: ViewModifier {
-    @EnvironmentObject var model: AppModel
-    func body(content: Content) -> some View {
-        content.navigationTitle("Today")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                // which belfry, and who you are there (canvas Home, home/today-belfry): tap for the accounts menu
-                ToolbarItem(placement: .principal) { TodayBelfryHeader() }
-                ToolbarItem(placement: .topBarTrailing) {
-                    Button { hideKeyboard(); model.pushRoute = .search } label: { Image(systemName: "magnifyingglass") }
-                        .accessibilityLabel("Search").accessibilityIdentifier("today-search")
-                }
-                ToolbarItem(placement: .topBarTrailing) { AccountButton() }
-            }
+    func placeBar(_ title: String, id: String) -> some View {
+        modifier(PlaceBar(title: title, id: id, hasExtra: false) { EmptyView() })
+    }
+    func placeBar<E: View>(_ title: String, id: String, @ViewBuilder extra: @escaping () -> E) -> some View {
+        modifier(PlaceBar(title: title, id: id, hasExtra: true, extra: extra))
+    }
+    /// The chips under a place's bar: they stay while the list moves.
+    func chipsBar<V: View>(@ViewBuilder _ chips: @escaping () -> V) -> some View {
+        topBar { chips().padding(.vertical, 6).frame(maxWidth: .infinity, alignment: .leading).background(.bar) }
+    }
+    /// The line under a row starts where its words do (LEADING points in), not under the picture.
+    func rowLine(_ leading: CGFloat) -> some View { alignmentGuide(.listRowSeparatorLeading) { _ in leading } }
+    /// A row that opens VALUE without the ›: conversations, groups and events, as in the system's lists.
+    func opens<V: Hashable>(_ value: V) -> some View {
+        ZStack(alignment: .leading) {
+            NavigationLink(value: value) { EmptyView() }.opacity(0).accessibilityHidden(true)
+            self.accessibilityElement(children: .combine).accessibilityAddTraits(.isButton)
+        }
     }
 }
 

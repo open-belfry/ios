@@ -15,7 +15,7 @@ struct HomeView: View {
         SwiftUI.Group {
             if model.derive.amGuest || model.guestReading { GuestHome() } else { MemberHome() }
         }
-        .homeChrome()
+        .placeBar("Today", id: "today-belfry")
         .refreshable { await model.refresh(); await model.loadRequests(force: true) }
         .task { await model.loadRequests() }
     }
@@ -24,7 +24,7 @@ struct HomeView: View {
 private struct MemberHome: View {
     @EnvironmentObject var model: AppModel
     @Environment(\.openConversation) private var openConversation
-    @State private var newTodo = ""
+    @State private var plus: PlusStart?
     @State private var giving: TodoRef?
     @State private var deleting: TodoRef?
 
@@ -40,7 +40,6 @@ private struct MemberHome: View {
         let next = onToday.isEmpty ? Array((coming.first ?? model.calendar(.mine).first).map { [$0] } ?? []) : onToday
         let news = model.newForMe()
         List {
-            HomeDateTitle()
             if model.access == .denied || model.launch.screen == "homedenied" {
                 Section {
                     Label("You’re logged in, but not a member of \(model.config.name) yet.", systemImage: "lock").font(.callout)
@@ -52,14 +51,14 @@ private struct MemberHome: View {
                     if requests > 0 {
                         NavigationLink(value: PlaceRoute.requests) {
                             HomeRow(icon: "person.2", title: requests == 1 ? "1 asking to join" : "\(requests) asking to join",
-                                    detail: requestNames(), badge: requests)
+                                    detail: requestNames())
                         }
                         .accessibilityIdentifier("home-requests")
                     }
                     if !toAgree.isEmpty {
                         NavigationLink(value: PlaceRoute.charter) {
                             HomeRow(icon: "checkmark.seal", title: toAgree.count == 1 ? "1 new agreement to read" : "\(toAgree.count) new agreements to read",
-                                    detail: Self.agreementLine(toAgree[0]), badge: toAgree.count, detailLines: 2)
+                                    detail: Self.agreementLine(toAgree[0]))
                         }
                         .accessibilityIdentifier("home-charter")
                     }
@@ -70,13 +69,16 @@ private struct MemberHome: View {
                     }
                 } header: { title("Waiting for you") }
             }
-            Section {
-                // always an empty one first, written in place; no + and no form (UI-111)
-                NewTodoRow(text: $newTodo)
+            // nothing at all: said once (a part with nothing in it isn't there)
+            if requests == 0, toAgree.isEmpty, cohost.isEmpty, mine.isEmpty, todos.open.isEmpty, next.isEmpty, news.isEmpty {
+                Text("Nothing is waiting for you.").foregroundStyle(.secondary)
+                    .frame(maxWidth: .infinity).padding(.vertical, 32).listRowSeparator(.hidden)
+            }
+            if !mine.isEmpty || !todos.doneToday.isEmpty { Section {
                 // the three latest (UI-130); the whole list, and what is open, one tap further
                 ForEach(mine.prefix(3)) { r in todo(r) }
                 if mine.count > 3 || (!mine.isEmpty && !todos.open.isEmpty) || !todos.doneToday.isEmpty { showMore(.todos, "home-todos") }
-            } header: { title("Your to-dos") }
+            } header: { title("Your to-dos") } }
             // nothing on me: what I could take
             if mine.isEmpty, !todos.open.isEmpty {
                 Section {
@@ -89,7 +91,7 @@ private struct MemberHome: View {
             if !next.isEmpty {
                 Section {
                     ForEach(next) { e in
-                        NavigationLink(value: EventRoute(key: e.coord, ticket: nil)) { HomeEventLine(e: e) }
+                        HomeEventLine(e: e).opens(EventRoute(key: e.coord, ticket: nil))
                     }
                 } header: { title(onToday.isEmpty ? "Next" : "On today") }
             }
@@ -99,7 +101,7 @@ private struct MemberHome: View {
                     case .mention(let e): MentionRow(e: e, fresh: true)
                     case .thread(let t):
                         Button { openConversation(t.conv) } label: { ThreadRow(thread: t).contentShape(Rectangle()) }.buttonStyle(.plain)
-                    case .group(let g): NavigationLink(value: ChatRoute(id: g.id)) { PlaceLine(group: g, subtitle: model.derive.appGroupEvent(g.id).map { "in " + $0.title }) }
+                    case .group(let g): PlaceLine(group: g, subtitle: model.derive.appGroupEvent(g.id).map { "in " + $0.title }).opens(ChatRoute(id: g.id))
                     }
                 }
             } header: { title("New for you") } }
@@ -113,10 +115,8 @@ private struct MemberHome: View {
                     .accessibilityIdentifier("home-mentions")
             }
         }
-        .listStyle(.insetGrouped)
-        .listSectionSpacing(14)
-        .contentMargins(.top, 4, for: .scrollContent)
-        .scrollDismissesKeyboard(.interactively)
+        .listStyle(.plain)
+        .roundPlus(.todo, open: $plus)
         .sheet(item: $giving) { r in TodoAssignSheet(group: r.group, t: r.task) }
         .confirmationDialog("Delete this to-do?", isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } }),
                             titleVisibility: .visible, presenting: deleting) { r in
@@ -165,7 +165,7 @@ private struct MemberHome: View {
     }
 
     private func title(_ t: String) -> some View {
-        Text(t).font(.title3.bold()).foregroundStyle(.primary).textCase(nil)
+        Text(t).font(.subheadline.weight(.semibold)).foregroundStyle(.secondary).textCase(nil)
     }
 }
 
@@ -194,13 +194,11 @@ extension AppModel {
     }
 }
 
-/// A row of Home: an icon in a rounded square, a title, a line, a count.
+/// A row of Home: an icon in a rounded square, a title, a line.
 struct HomeRow: View {
     let icon: String
     let title: String
     let detail: String
-    var badge = 0
-    var detailLines = 1
     var body: some View {
         HStack(spacing: 12) {
             Image(systemName: icon).font(.body.weight(.medium)).foregroundStyle(Color.brand)
@@ -208,11 +206,11 @@ struct HomeRow: View {
                 .background(Color.brand.opacity(0.12), in: RoundedRectangle(cornerRadius: 9, style: .continuous))
             VStack(alignment: .leading, spacing: 1) {
                 Text(title).font(.body.weight(.semibold)).foregroundStyle(.primary)
-                Text(detail).font(.subheadline).foregroundStyle(.secondary).lineLimit(detailLines)
+                Text(detail).font(.subheadline).foregroundStyle(.secondary).lineLimit(1)
             }
             Spacer(minLength: 4)
-            if badge > 0 { CountBadge(n: badge) }
         }
+        .rowLine(48)
     }
 }
 
@@ -269,6 +267,7 @@ struct PlaceLine: View {
             .padding(.top, 2)
             .fixedSize()
         }
+        .rowLine(52)
         .accessibilityElement(children: .combine)
     }
 
@@ -297,21 +296,6 @@ struct PlaceGlyph: View {
     }
 }
 
-/// The date as Home's big title, at the left like the other places' (it may shrink to fit; the navigation bar shows no title).
-struct HomeDateTitle: View {
-    var body: some View {
-        Text(Date.now.formatted(.dateTime.weekday(.wide).day().month(.wide)))
-            .font(.title.bold())
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .lineLimit(1).minimumScaleFactor(0.6)
-            .accessibilityAddTraits(.isHeader)
-            .listRowBackground(Color.clear)
-            .listRowInsets(EdgeInsets(top: 0, leading: 0, bottom: 4, trailing: 0))
-            .listRowSeparator(.hidden)
-            .accessibilityIdentifier("home-date")
-    }
-}
-
 // ---- a guest's Home --------------------------------------------------------------------------
 
 private struct GuestHome: View {
@@ -322,7 +306,6 @@ private struct GuestHome: View {
         let d = model.derive
         let first = model.realName(model.me).components(separatedBy: " ").first ?? ""
         List {
-            HomeDateTitle()
             Section {
                 VStack(alignment: .leading, spacing: 2) {
                     if !first.isEmpty { Text("Hello, " + first).font(.headline) }
@@ -351,7 +334,7 @@ private struct GuestHome: View {
                 }
             }
         }
-        .listStyle(.insetGrouped)
+        .listStyle(.plain)
         .sheet(isPresented: $applying) { BecomeMemberSheet() }
         .task {
             await model.loadApplyStatus()

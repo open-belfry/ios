@@ -27,9 +27,10 @@ struct MeetingFormSheet: View {
     @State private var loaded = false
     @FocusState private var topicFocused: Bool
 
-    init(channel: String, post: Bool = false, day: Date? = nil) {
+    /// AT: the very hour (More… of the round plus).
+    init(channel: String, post: Bool = false, day: Date? = nil, at: Date? = nil) {
         self.channel = channel; self.post = post
-        _start = State(initialValue: day.map { MeetingFormSheet.start(on: $0) } ?? MeetingFormSheet.nextHour())
+        _start = State(initialValue: at ?? day.map { MeetingFormSheet.start(on: $0) } ?? MeetingFormSheet.nextHour())
     }
 
     /// Today from the next full hour, any other day at ten.

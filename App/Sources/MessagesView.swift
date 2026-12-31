@@ -8,6 +8,7 @@ struct ConvRoute: Hashable { let conv: String }
 struct MessagesView: View {
     @EnvironmentObject var model: AppModel
     @State private var newOne = false
+    @State private var plus: PlusStart?
     @State private var didLaunch = false
     @State private var how = false
     /// All · Agents (boards messages/filter-*, Messages v32; Xavier, 2026-12-07). A hashtag chip
@@ -52,9 +53,6 @@ struct MessagesView: View {
                     .listRowSeparator(.hidden)
                     .listRowInsets(EdgeInsets(top: 4, leading: 16, bottom: 4, trailing: 16))
             }
-            filterChips
-                .listRowSeparator(.hidden)
-                .listRowInsets(EdgeInsets(top: 6, leading: 16, bottom: 2, trailing: 16))
             // signed in again: what could not be sealed anew (encrypted/signed-out-unsent)
             if model.lostAnew + model.lateAnew > 0 {
                 LostAnewLine().listRowSeparator(.hidden).listRowInsets(EdgeInsets(top: 8, leading: 16, bottom: 4, trailing: 16))
@@ -101,7 +99,7 @@ struct MessagesView: View {
                     NoAgentsYet(mayAdd: mayAdd).listRowSeparator(.hidden)
                 }
             } else if rows.isEmpty && !locked && !checking && model.sealed.added.isEmpty {
-                Text(q.isEmpty ? "No other messages yet. Write to anyone in the town with the pen." : "Nothing found.")
+                Text(q.isEmpty ? "No other messages yet. Write to anyone in the town with the plus." : "Nothing found.")
                     .font(.subheadline).foregroundStyle(.secondary).multilineTextAlignment(.center)
                     .frame(maxWidth: .infinity).padding(.vertical, 24)
                     .listRowSeparator(.hidden)
@@ -131,36 +129,10 @@ struct MessagesView: View {
         .scrollDismissesKeyboard(.immediately)
         // large e-mails (kept on the file server) are fetched and opened when the list shows
         .task(id: threads.count) { await model.dms?.openLargeMails() }
-        .navigationTitle("Messages")
-        .navigationBarTitleDisplayMode(.inline)
         .refreshable { await model.refresh() }
-        .toolbar {
-            // my address small under the title, a tap copies it (Xavier, 2026-11-23: "instead of
-            // the message Your address: xxx just put the address in the header"; Home canvas v4)
-            ToolbarItem(placement: .principal) {
-                VStack(spacing: 0) {
-                    Text("Messages").font(.headline)
-                    if let a = model.dms?.myAddress, !a.isEmpty {
-                        Button {
-                            UIPasteboard.general.string = a
-                            UINotificationFeedbackGenerator().notificationOccurred(.success)
-                            model.showToast("Address copied")
-                        } label: { Text(a).font(.caption2).foregroundStyle(.secondary).lineLimit(1) }
-                            .buttonStyle(.plain)
-                            .accessibilityLabel("Your address: \(a). Copy.")
-                            .accessibilityIdentifier("messages-address")
-                    }
-                }
-            }
-            ToolbarItemGroup(placement: .topBarTrailing) {
-                // Contacts (UI-131): on a phone they have no place in the bar
-                Button { hideKeyboard(); model.pushRoute = .members } label: { Image(systemName: "person.2") }
-                    .accessibilityLabel(PlaceNames.contacts)
-                    .accessibilityIdentifier("messages-contacts")
-                Button { hideKeyboard(); newOne = true } label: { Image(systemName: "square.and.pencil") }.accessibilityLabel("New message")
-            }
-        }
-        .allChannelsItem()
+        .chipsBar { filterChips }
+        .placeBar("Messages", id: "messages-title")
+        .roundPlus(.message, open: $plus)
         .sheet(isPresented: $newOne) { NewConversation() }
         .navigationDestination(isPresented: $how) { UnlockHowScreen() }
         .onDisappear { model.messagesOpen = false; if query.isEmpty { searching = false } }
@@ -282,6 +254,7 @@ struct NotesRow: View {
                     .font(.subheadline).foregroundStyle(.secondary).lineLimit(1)
             }
         }
+        .rowLine(52)
         .accessibilityElement(children: .combine)
     }
 }
@@ -289,17 +262,9 @@ struct NotesRow: View {
 extension MessagesView {
     /// All · Direct · Agents (docs/panes.md, 29 Dec: groups have a place of their own).
     var filterChips: some View {
-        HStack(spacing: 8) {
-            chip("All", "all")
-            chip("Direct", "direct")
-            chip("Agents", "agents")
-            Spacer(minLength: 0)
-        }
-    }
-
-    private func chip(_ title: String, _ key: String) -> some View {
-        // (a stored "groups" of an earlier version reads All)
-        FilterChip(title: title, on: filterKey == key || key == "all" && !["direct", "agents"].contains(filterKey), id: "messages-filter-" + key) { filterKey = key }
+        FilterChipRow(chips: [("all", "All"), ("direct", "Direct"), ("agents", "Agents")].map { (key: $0.0, title: $0.1, id: "messages-filter-" + $0.0) },
+                      // (a stored "groups" of an earlier version reads All)
+                      picked: Binding(get: { ["direct", "agents"].contains(filterKey) ? filterKey : "all" }, set: { filterKey = $0 }))
     }
 }
 
@@ -400,6 +365,7 @@ struct ThreadRow: View {
             .padding(.top, 2)
             .fixedSize()
         }
+        .rowLine(52)
         .accessibilityElement(children: .combine)
     }
 
@@ -1198,6 +1164,14 @@ struct NewConversation: View {
                         .disabled(checking)
                         .accessibilityIdentifier("new-message-to")
                     if let error { Text(error).font(.caption).foregroundStyle(.red) }
+                }
+                // everyone's profiles are one step further (Xavier, 31 Dec: no button for Contacts in the bar)
+                if q.isEmpty {
+                    Button {
+                        dismiss()
+                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { model.pushRoute = .members }
+                    } label: { Label("All contacts", systemImage: "person.2") }
+                        .accessibilityIdentifier("new-message-contacts")
                 }
                 // Xavier, 2026-12-08: my agents first, then the people I wrote with last, then every
                 // member (no guests, no one else's agents); all of them, not the first eight

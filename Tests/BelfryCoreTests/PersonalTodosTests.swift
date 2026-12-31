@@ -51,6 +51,12 @@ final class PersonalTodosTests: XCTestCase {
         let c = PersonalTodos.comment(made.id, text: "The photo booth at the station takes cards", me: me, at: 1797400120)
         XCTAssertEqual(c.id, try event(steps[2]["rumor"]).id)
         for r in [made, done, c] { XCTAssertTrue(PersonalTodos.keep(r, me: me)) }
+        // a due date from the start (the round plus), read back; a channel's has the same tag
+        let due = PersonalTodos.create(title: "Pay the rent", me: me, at: 1797400000, due: 1797500000)
+        XCTAssertTrue(PersonalTodos.keep(due, me: me))
+        XCTAssertEqual(PersonalTodos.fold([due], me: me).first?.due, 1797500000)
+        XCTAssertTrue(Actions.addTask("garden", title: "Water", due: 1797500000).tags.contains(["due", "1797500000"]))
+        XCTAssertFalse(Actions.addTask("garden", title: "Water").tags.contains { $0.first == "due" })
         // deleting takes it away
         let del = PersonalTodos.action(made.id, "delete", me: me, at: 1797400300)
         XCTAssertTrue(PersonalTodos.fold([made, del], me: me).isEmpty)

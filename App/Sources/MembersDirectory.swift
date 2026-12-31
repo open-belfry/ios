@@ -49,7 +49,7 @@ struct MembersDirectory: View {
         .sectionIndex()
         .navigationDestination(isPresented: $pendingList) { PendingRequestsScreen() }
         .navigationTitle(PlaceNames.contacts)
-        .navigationBarTitleDisplayMode(.large)
+        .navigationBarTitleDisplayMode(.inline)
         .scrollDismissesKeyboard(.immediately)
         .allChannelsItem()
         // "add one" is an icon top right, never a first row (Xavier, 2026-11-22: "adding a new
