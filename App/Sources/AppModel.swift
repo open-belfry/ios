@@ -1365,18 +1365,21 @@ final class AppModel: ObservableObject {
     }
 
     /// FOR: the person it goes on at once (the column's face picked, board todo-column/add-person).
-    func addTodo(_ title: String, in group: String, from: String? = nil, for who: String? = nil, files: [Attachment] = [], due: Int? = nil) {
+    /// false: refused, nothing was made (a personal one says so by itself).
+    @discardableResult
+    func addTodo(_ title: String, in group: String, from: String? = nil, for who: String? = nil, files: [Attachment] = [], due: Int? = nil) -> Bool {
         let t = title.jsTrim()
-        guard !t.isEmpty, Actions.taskOver(t) == 0 else { return }
+        guard !t.isEmpty, Actions.taskOver(t) == 0 else { return false }
         if PersonalTodos.isPlace(group) {
             Task { await sendPersonal(PersonalTodos.create(title: t, me: me, at: dms?.personalAt(after: nil) ?? .now, due: due)) }
-            return
+            return true
         }
-        guard let id = engine?.enqueue(Actions.addTask(group, title: t, from: from, due: due), attachments: files), !id.isEmpty else { return }
+        guard let id = engine?.enqueue(Actions.addTask(group, title: t, from: from, due: due), attachments: files), !id.isEmpty else { return false }
         // queued behind it, naming it by its local id: the outbox puts the signed id in when its turn comes
         if let who, !who.isEmpty {
             engine?.enqueue(Actions.assignTask(group, taskId: id, to: who, me: me))
         }
+        return true
     }
 
     /// ACTION: claim | unclaim | done | undone | delete
@@ -1397,12 +1400,17 @@ final class AppModel: ObservableObject {
     var personalTodos: [TodoTask] { dms?.personalTodos() ?? [] }
 
     /// A personal to-do's step, into Notes to myself; refused: said in the toast line, nothing kept.
-    func sendPersonal(_ r: NostrEvent) async {
-        guard let dms else { return }
+    /// true: kept, it goes out by itself.
+    @discardableResult
+    func sendPersonal(_ r: NostrEvent) async -> Bool {
+        guard let dms else { return false }
+        var kept = true
         do { try await dms.sendPersonal(r) } catch {
+            kept = false
             personalError = (error as? EncEngine.Held)?.errorDescription ?? "Your to-do could not be saved. Try again."
         }
         objectWillChange.send()
+        return kept
     }
 
     /// Who a to-do is on (SPEC 19.41): TO = me claims it; nil lets it go / unassigns it.

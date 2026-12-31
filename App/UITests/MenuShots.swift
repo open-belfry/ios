@@ -981,7 +981,17 @@ final class MenuShots: XCTestCase {
             } else { spot = f.origin }
             XCTAssertTrue(any("today-account").exists, "\(id): no picture at the right")
         }
-        for (tab, id) in [("Today", "today-belfry"), ("Calendar", "calendar-title"), ("Messages", "messages-title"), ("Groups", "groups-title"), ("Town", "town-title")] {
+        let places = [("Today", "today-belfry"), ("Calendar", "calendar-title"), ("Messages", "messages-title"), ("Groups", "groups-title"), ("Town", "town-title")]
+        // the same five in the dark first, for the eye only
+        XCTAssertTrue(any("today-belfry").waitForExistence(timeout: 15))
+        XCUIDevice.shared.appearance = .dark
+        for (tab, _) in places {
+            app.tabBars.buttons[tab].firstMatch.tap()
+            sleep(2)
+            shot("80-dark-\(tab)")
+        }
+        XCUIDevice.shared.appearance = .light
+        for (tab, id) in places {
             app.tabBars.buttons[tab].firstMatch.tap()
             sleep(2)
             shot("80-place-\(tab)")

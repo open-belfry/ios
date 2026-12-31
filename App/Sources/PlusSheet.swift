@@ -140,6 +140,8 @@ struct PlusSheet: View {
     @State private var sees: BelfryCore.Visibility = .members
     @State private var known = [String]()
     @State private var picking = false
+    /// On its way to being made: nothing in the sheet changes meanwhile, so what is made is what stands there.
+    @State private var making = false
     @State private var error: String?
     @FocusState private var typing: Bool
     @ScaledMetric(relativeTo: .body) private var low: CGFloat = 290
@@ -157,6 +159,7 @@ struct PlusSheet: View {
             FilterChipRow(chips: PlusKind.allCases.map { (key: $0, title: $0.title, id: "plus-kind-" + $0.rawValue) }, picked: $kind)
                 .padding(.top, 22).padding(.bottom, 10)
                 .background(kind.tint.opacity(0.14))
+                .disabled(making)
             ScrollView {
                 VStack(alignment: .leading, spacing: 14) {
                     TextField(kind.words, text: $text, axis: .vertical).font(.title3).lineLimit(1...5)
@@ -168,14 +171,15 @@ struct PlusSheet: View {
                 }
                 .padding(.horizontal, 16).padding(.top, 16)
             }
+            .disabled(making)
             .scrollBounceBehavior(.basedOnSize)
             HStack(alignment: .center, spacing: 12) {
                 Text(note).font(.footnote).foregroundStyle(.secondary).lineLimit(2)
                 Spacer(minLength: 0)
                 if kind == .event || kind == .meeting {
-                    Button("More…") { more() }.font(.subheadline).buttonStyle(.borderless).accessibilityIdentifier("plus-more")
+                    Button("More…") { more() }.font(.subheadline).buttonStyle(.borderless).disabled(making).accessibilityIdentifier("plus-more")
                 }
-                BusyButton { await make() } label: {
+                BusyButton { making = true; await make(); making = false } label: {
                     Image(systemName: "arrow.up").font(.body.weight(.bold)).foregroundStyle(ready ? Theme.onAccent : Color.secondary)
                         .frame(width: 44, height: 44)
                         .background(ready ? Theme.accent : Color(uiColor: .tertiarySystemFill), in: Circle())
@@ -187,6 +191,7 @@ struct PlusSheet: View {
         }
         .presentationDetents([.height(kind == .event || kind == .meeting ? high : low), .large])
         .presentationDragIndicator(.visible)
+        .interactiveDismissDisabled(making)
         .presentationBackground(Color(uiColor: .systemBackground))
         .onAppear {
             known = PlusSheet.people(model)
@@ -344,11 +349,20 @@ struct PlusSheet: View {
         case .todo:
             // due at noon of its day, as the web has it
             let noon = due.flatMap { Calendar.current.date(bySettingHour: 12, minute: 0, second: 0, of: $0) }.map { Int($0.timeIntervalSince1970) }
-            if anybody { model.addTodo(words, in: generalId, due: noon) }
-            else if people.isEmpty { model.addTodo(words, in: PersonalTodos.place, due: noon) }
-            // several people: each gets a to-do of their own
-            else { for p in people { model.addTodo(words, in: generalId, for: p, due: noon) } }
-            made(people.count > 1 ? "\(people.count) to-dos added" : "To-do added")
+            if anybody {
+                guard model.addTodo(words, in: generalId, due: noon) else { error = "Not added. Try again."; return }
+            } else if people.isEmpty {
+                let r = PersonalTodos.create(title: words, me: model.me, at: model.dms?.personalAt(after: nil) ?? .now, due: noon)
+                guard await model.sendPersonal(r) else { error = "Not added. Try again."; return }
+            } else {
+                // each gets a to-do of their own; who has one is taken off, so a second try makes only the missing ones
+                let count = people.count
+                for p in people where model.addTodo(words, in: generalId, for: p, due: noon) { people.removeAll { $0 == p } }
+                guard people.isEmpty else { error = "Not added for " + people.map { model.firstName($0) }.joined(separator: ", ") + ". Try again."; return }
+                made(count > 1 ? "\(count) to-dos added" : "To-do added")
+                return
+            }
+            made("To-do added")
         case .event:
             var f = EventForm(title: words)
             f.start = at
