@@ -9,17 +9,20 @@ struct ConflictSheet: View {
     let item: OutboxItem
     @State private var found: Found?
     @State private var saving = false
+    /// What there is to compare, and the buttons: the sheet is as high as both.
+    @State private var tall: CGFloat = 220
+    @State private var foot: CGFloat = 84
 
     /// WHO: nil for another device of mine, which is never named.
     private struct Found { var who: String?; var by: String; var at: Int; var keys: [String]; var theirs: [String: Any]; var mine: [String: Any] }
 
     var body: some View {
         ScrollView {
-            if let f = found { VStack(alignment: .leading, spacing: 12) { content(f) }.padding(16).padding(.top, 8) }
+            if let f = found { VStack(alignment: .leading, spacing: 12) { content(f) }.padding(16).padding(.top, 8).onGeometryChange(for: CGFloat.self) { $0.size.height.rounded(.up) } action: { tall = $0 } }
         }
-        .safeAreaInset(edge: .bottom) { if let f = found { buttons(f) } }
+        .safeAreaInset(edge: .bottom) { if let f = found { buttons(f).onGeometryChange(for: CGFloat.self) { $0.size.height.rounded(.up) } action: { foot = $0 } } }
         .background(Color(uiColor: .systemGroupedBackground))
-        .presentationDetents([.medium, .large])
+        .presentationDetents([.height(tall + foot)])
         .presentationDragIndicator(.visible)
         .task { await load() }
     }
@@ -35,7 +38,7 @@ struct ConflictSheet: View {
         }
         ForEach(f.keys, id: \.self) { k in
             if several {
-                Text(label(k)).font(.footnote.weight(.semibold)).foregroundStyle(.secondary).padding(.horizontal, 4)
+                Text(label(k).trimmingCharacters(in: ["“", "”"])).font(.footnote.weight(.semibold)).foregroundStyle(.secondary).padding(.horizontal, 4)
                 card { HStack(alignment: .top, spacing: 12) { side(f, whose(f), "", k, f.theirs); Divider(); side(f, "Yours", "", k, f.mine) } }
             } else {
                 card { side(f, f.who ?? "From another device", " · " + when, k, f.theirs) }
@@ -141,7 +144,7 @@ struct ConflictSheet: View {
 
     private func words(_ k: String, _ all: [String: Any]) -> String {
         let v = all[k], s = v as? String ?? "", l = v as? [String] ?? []
-        let kinds = ["message": "Messages", "thread": "Threads", "event": "Events", "proposal": "Proposals", "city": "My city", "country": "Only my country", "none": "Nothing"]
+        let kinds = ["city": "My city", "country": "Only my country", "none": "Nothing"]
         switch k {
         case "on": return v as? Bool == true ? "On" : "Off"
         case "visibility": return s == "public" ? "Public" : "Members only"
@@ -149,9 +152,7 @@ struct ConflictSheet: View {
         case "place": return (v as? [String: Any]).map { People.placeLabel(People.parsePlace($0)) } ?? "None"
         case "categories": return ((v as? [[String: Any]])?.compactMap { $0["name"] as? String } ?? []).joined(separator: ", ")
         case "c", "pinned", "order": return l.isEmpty ? "None" : l.map { model.derive.label($0) }.joined(separator: ", ")
-        case "accepts", "posts": // no list: `posts` says it (WebPage.takes)
-            let takes = (all["accepts"] as? [String] ?? []).compactMap { kinds[$0] }
-            return takes.isEmpty ? kinds[all["posts"] as? String ?? ""] ?? "Anything" : takes.joined(separator: ", ")
+        case "accepts", "posts": return WebPage.takesWords(accepts: all["accepts"] as? [String], posts: all["posts"] as? String)
         case "share": return kinds[s] ?? "My city"
         default: return l.isEmpty ? (s.isEmpty ? "Nothing" : s) : l.joined(separator: ", ")
         }
