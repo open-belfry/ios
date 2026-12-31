@@ -19,15 +19,10 @@ struct MessageText: View {
     }
 }
 
-/// A long message is shortened from the first time it is seen (MSG-92; Xavier, 2026-12-25: "There
-/// should be a show more"); opened, it stays open until the app is closed.
-enum LongText {
-    /// Longer than a screen's worth: about 600 characters or 12 lines.
-    static func isLong(_ text: String) -> Bool {
-        if text.count > 600 { return true }
-        var lines = 0
-        for c in text where c.isNewline { lines += 1; if lines > 12 { return true } }
-        return false
+extension LongText {
+    /// An iPad's line holds about twice a phone's.
+    @MainActor static func here(_ text: String) -> (head: String, cut: Bool)? {
+        shorten(text, width: UIDevice.current.userInterfaceIdiom == .pad ? 2 * phone : phone)
     }
 }
 
@@ -58,8 +53,8 @@ struct AuthorFoldButton: View {
     }
 }
 
-/// A message's text, shortened to about eight lines with "Show more" when it is long;
-/// "Show less" puts it back. A line holding only `---` is where its author folds it
+/// A message's text; a long one (MSG-92, `LongText`) up to an empty line, else eight lines that fade, with one
+/// "Show more" that opens all of it until the app is closed; "Show less" puts it back. A line holding only `---` is where its author folds it
 /// (MSG-111): what is before it shows, always (also the first time); open, the line is a thin rule.
 struct LongMessage<Content: View>: View {
     let id: String
@@ -71,8 +66,8 @@ struct LongMessage<Content: View>: View {
     @ObservedObject private var folds = AuthorFolds.shared
 
     /// Where the author folds it: only when that comes before the place it would fold anyway.
-    static func authorFold(_ text: String) -> (before: String, after: String)? {
-        guard let f = Markdown.fold(text), !LongText.isLong(f.before) else { return nil }
+    @MainActor static func authorFold(_ text: String) -> (before: String, after: String)? {
+        guard let f = Markdown.fold(text), LongText.here(f.before) == nil else { return nil }
         return f
     }
 
@@ -95,11 +90,13 @@ struct LongMessage<Content: View>: View {
                 Divider().padding(.vertical, 4)
                 if !f.after.isEmpty { part(f.after) }
             }
-        } else if !LongText.isLong(text) { whole } else {
+        } else if let short = LongText.here(Markdown.fold(text)?.before ?? text) {
             let isOpen = folds.open.contains(id)
             VStack(alignment: .leading, spacing: 4) {
                 if isOpen {
                     whole
+                } else if let part, !short.cut {
+                    part(short.head)
                 } else {
                     VStack(alignment: .leading, spacing: 4) { whole }
                         .fixedSize(horizontal: false, vertical: true)
@@ -113,7 +110,7 @@ struct LongMessage<Content: View>: View {
                     .buttonStyle(.borderless)
                     .accessibilityIdentifier(isOpen ? "show-less" : "show-more")
             }
-        }
+        } else { whole }
     }
 }
 
