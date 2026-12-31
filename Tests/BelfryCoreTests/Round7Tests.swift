@@ -667,6 +667,24 @@ final class TicketPriceTests: XCTestCase {
 }
 
 final class ReferenceTagsTests: XCTestCase {
+    /// CH-135: "Copy link" writes the addresses of references.json, by the inner id alone; the older
+    /// form names the conversation's people: read, never written.
+    func testPrivateLinksAreWrittenAsTheWebDoes() throws {
+        let v = try vector("references")
+        let d = Derive(events: [], context: WorldContext(me: A, domain: v.str("domain") ?? ""))
+        func written(_ name: String) throws -> String {
+            let c = try XCTUnwrap(v.list("cases").first { $0.str("name") == name }, name)
+            return String(try XCTUnwrap(c.str("text")?.split(separator: " ").last))
+        }
+        let message = String(repeating: "cd", count: 32), task = String(repeating: "ef", count: 32), comment = String(repeating: "ab", count: 32)
+        XCTAssertEqual(d.privateMessageURL(message), try written("a message of a private conversation"))
+        XCTAssertEqual(d.privateTodoURL(task), try written("a to-do of a private conversation"))
+        XCTAssertEqual(d.privateTodoURL(task, comment: comment), try written("a comment on a private conversation's to-do"))
+        let older = try written("a private to-do's link as it was written before (it names the conversation)")
+        XCTAssertEqual(References.target(older, domain: d.ctx.domain), .dmTodo(task: task, comment: nil), "a link already sent still opens")
+        XCTAssertNotEqual(d.privateTodoURL(task), older)
+    }
+
     /// On send: an `a` tag for an event or a proposal named by its address in the text.
     func testATagsForNamedCoords() throws {
         let v = try vector("references")

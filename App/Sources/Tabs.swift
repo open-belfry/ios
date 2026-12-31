@@ -159,7 +159,8 @@ struct PlaceDestinations: ViewModifier {
                 }
                 .coversTabBar()
             }
-            .navigationDestination(for: TodoKey.self) { k in TodoScreen(key: k).coversTabBar() }
+            // a private to-do's link leads here too (RefBox): its own screen, not a channel's
+            .navigationDestination(for: TodoKey.self) { k in AnyTodoScreen(key: k).coversTabBar() }
             .navigationDestination(for: ApplicationRoute.self) { r in ApplicationScreen(thread: r.thread).coversTabBar() }
             .navigationDestination(for: GroupPick.self) { p in NewGroupPickScreen(group: p.id).coversTabBar() }
             .navigationDestination(for: CodesRoute.self) { r in CodesRouteView(route: r).coversTabBar() }
