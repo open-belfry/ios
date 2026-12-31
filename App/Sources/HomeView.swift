@@ -24,15 +24,13 @@ struct HomeView: View {
 private struct MemberHome: View {
     @EnvironmentObject var model: AppModel
     @Environment(\.openConversation) private var openConversation
-    @State private var allTodos = false
     @State private var newTodo = ""
     @State private var giving: TodoRef?
     @State private var deleting: TodoRef?
 
     var body: some View {
         let d = model.derive
-        let mine = model.myTodos.onMe
-        let shown = allTodos ? mine : Array(mine.prefix(5))
+        let todos = model.myTodos, mine = todos.onMe
         let requests = model.requestCount
         let toAgree = d.charterToAgree()
         let cohost = model.pendingCohostInvites
@@ -75,14 +73,19 @@ private struct MemberHome: View {
             Section {
                 // always an empty one first, written in place; no + and no form (UI-111)
                 NewTodoRow(text: $newTodo)
-                ForEach(shown) { r in todo(r) }
-                if mine.count > shown.count {
-                    Button("\(mine.count - shown.count) more") { withAnimation { allTodos = true } }
-                        .accessibilityIdentifier("home-todos-more")
-                }
-                NavigationLink(value: PlaceRoute.todos) { Text("All open to-dos").foregroundStyle(.secondary) }
-                    .accessibilityIdentifier("home-todos")
+                // the three latest (UI-130); the whole list, and what is open, one tap further
+                ForEach(mine.prefix(3)) { r in todo(r) }
+                if mine.count > 3 || (!mine.isEmpty && !todos.open.isEmpty) || !todos.doneToday.isEmpty { showMore(.todos, "home-todos") }
             } header: { title("Your to-dos") }
+            // nothing on me: what I could take
+            if mine.isEmpty, !todos.open.isEmpty {
+                Section {
+                    ForEach(todos.open.prefix(3)) { r in
+                        ClaimRow(ref: r) { model.openTodo = TodoKey(group: r.group, task: r.task.id) }
+                    }
+                    if todos.open.count > 3 { showMore(.openTodos, "home-todos-open") }
+                } header: { title("Open to-dos") }
+            }
             if !next.isEmpty {
                 Section {
                     ForEach(next) { e in
@@ -112,6 +115,7 @@ private struct MemberHome: View {
         }
         .listStyle(.insetGrouped)
         .listSectionSpacing(14)
+        .contentMargins(.top, 4, for: .scrollContent)
         .scrollDismissesKeyboard(.interactively)
         .sheet(item: $giving) { r in TodoAssignSheet(group: r.group, t: r.task) }
         .confirmationDialog("Delete this to-do?", isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } }),
@@ -143,6 +147,10 @@ private struct MemberHome: View {
                     }
                 }
         }
+    }
+
+    private func showMore(_ to: PlaceRoute, _ id: String) -> some View {
+        NavigationLink(value: to) { Text("Show more").foregroundStyle(.secondary) }.accessibilityIdentifier(id)
     }
 
     /// The Home reminder's line (board home/home): the first new agreement, its title and explanation.
@@ -289,17 +297,16 @@ struct PlaceGlyph: View {
     }
 }
 
-/// The date as Home's big title (it may shrink to fit; the navigation bar shows no title).
+/// The date as Home's big title, at the left like the other places' (it may shrink to fit; the navigation bar shows no title).
 struct HomeDateTitle: View {
     var body: some View {
         Text(Date.now.formatted(.dateTime.weekday(.wide).day().month(.wide)))
             .font(.title.bold())
-            .frame(maxWidth: .infinity)
-            .multilineTextAlignment(.center)
+            .frame(maxWidth: .infinity, alignment: .leading)
             .lineLimit(1).minimumScaleFactor(0.6)
             .accessibilityAddTraits(.isHeader)
             .listRowBackground(Color.clear)
-            .listRowInsets(EdgeInsets(top: 32, leading: 20, bottom: 20, trailing: 20))
+            .listRowInsets(EdgeInsets(top: 0, leading: 0, bottom: 4, trailing: 0))
             .listRowSeparator(.hidden)
             .accessibilityIdentifier("home-date")
     }

@@ -145,14 +145,16 @@ struct ConvTodosPulled: View {
     /// The screenshot of board todo-column/group-person: the first other face picked.
     var autoFilter = false
     @State private var assigning: PersonTodo? = nil
-    /// The face picked: a pubkey, "" for Nobody, nil for everyone. Nobody is picked when the list
-    /// opens (CH-110, Xavier 20 Dec); the picked face tapped again shows everything.
-    @State private var chosen: String? = ""
+    /// The face picked: a pubkey, "" for Nobody, nil for everyone; the picked face tapped again shows
+    /// everything. Not picked yet (the outer nil): the list opens on Nobody (CH-110), but only when a
+    /// to-do has nobody on it (UI-133), as the to-dos were when they came: taking the last one
+    /// doesn't turn the list over.
+    @State private var chosen: String??
     /// A column without faces (one person, an agent's conversation) shows everything.
     private var filter: String? {
         if person != nil { return nil }
         if let conv, model.convAgent(conv) != nil { return nil }
-        return chosen
+        return chosen ?? items.map(\.task).opensOn
     }
     /// Told the face picked: the composer at the foot says "New to-do for Ben" (board todo-column/add-person).
     var onFilter: (String?) -> Void = { _ in }
@@ -315,7 +317,8 @@ struct ConvTodosPulled: View {
         }
         .padding(.bottom, 8)
         .accessibilityIdentifier(person != nil ? "person-todos-column" : channel != nil ? "channel-todos-column" : "dm-todos-pulled")
-        .onChange(of: chosen) { _, f in onFilter(f) }
+        .onChange(of: items.isEmpty, initial: true) { _, none in if !none, chosen == nil { chosen = .some(items.map(\.task).opensOn) } }
+        .onChange(of: chosen) { _, f in onFilter(f ?? nil) }
         .sheet(item: $assigning) { r in
             if let c = AppModel.convOf(place: r.group) { ConvAssignSheet(conv: c, t: r.task) }
             else {
@@ -326,7 +329,7 @@ struct ConvTodosPulled: View {
             guard let conv else { return }
             if autoFilter {
                 try? await Task.sleep(nanoseconds: 500_000_000)
-                chosen = model.convPeople(conv).first { $0 != model.me }
+                chosen = .some(model.convPeople(conv).first { $0 != model.me })
             }
             guard autoAssign else { return }
             try? await Task.sleep(nanoseconds: 700_000_000)
@@ -418,7 +421,7 @@ struct ConvTodosPulled: View {
     private func face<V: View>(key: String, name: String, count: String, label: String, @ViewBuilder pic: () -> V) -> some View {
         let sel = filter == key
         return Button {
-            chosen = sel ? nil : key
+            chosen = .some(sel ? nil : key)
         } label: {
             VStack(spacing: 3) {
                 pic().frame(width: 50, height: 50)

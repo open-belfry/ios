@@ -462,6 +462,8 @@ public struct TodoTask: Hashable, Sendable, Identifiable {
     public var doneAt: Int?
     /// The assignee took it themselves (`claim`), as opposed to being given it (`assign`).
     public var claimed = false
+    /// When it came to its assignee (their `claim`, or the `assign`).
+    public var takenAt = 0
     /// The assignee put it down (`idle`) since they last claimed or worked on it.
     public var idle = false
     public let pending: Bool
@@ -2008,13 +2010,13 @@ public final class Derive {
                 }
                 switch action {
                 case "claim":
-                    t.assignee = e.pubkey; t.assignedBy = nil; t.claimed = true; t.idle = false
+                    t.assignee = e.pubkey; t.assignedBy = nil; t.claimed = true; t.idle = false; t.takenAt = e.createdAt
                     if !t.hadByName.contains(e.pubkey) { t.hadByName.append(e.pubkey) }
                 case "unclaim": if t.assignee == e.pubkey { t.assignee = nil; t.assignedBy = nil; t.claimed = false; t.idle = false }
                 case "assign":
                     // SPEC 19.41 (= Android 19.40): someone gives it to `p`; a `p` that is not a key is ignored
                     if let p = e.tag("p"), isHex64(p) {
-                        t.assignee = p; t.assignedBy = p == e.pubkey ? nil : e.pubkey; t.claimed = p == e.pubkey; t.idle = false
+                        t.assignee = p; t.assignedBy = p == e.pubkey ? nil : e.pubkey; t.claimed = p == e.pubkey; t.idle = false; t.takenAt = e.createdAt
                         if !t.hadByName.contains(p) { t.hadByName.append(p) }
                     }
                 case "unassign":

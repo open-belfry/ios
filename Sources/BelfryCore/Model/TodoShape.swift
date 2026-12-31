@@ -454,6 +454,9 @@ public extension Derive {
 public extension Array where Element == TodoTask {
     func namedFirst() -> [TodoTask] { filter { !$0.everybody } + filter { $0.everybody } }
 
+    /// UI-133: the face a list opens on: "" (Nobody) only when an open one has nobody on it, else nil (all of them).
+    var opensOn: String? { contains { !$0.done && $0.assignee == nil && !$0.everybody } ? "" : nil }
+
     /// Everybody's to-dos as PK's own list has them (CH-118): each as PK reads it (their mark, not the
     /// reader's), open or marked by them since DAYSTART; one they marked before has left their day.
     func everybodys(for pk: String, dayStart: Int) -> [TodoTask] {
@@ -462,6 +465,11 @@ public extension Array where Element == TodoTask {
             return t.seen(by: pk)
         }
     }
+}
+
+public extension TodoTask {
+    /// Since when it is PK's: given to them or taken, else since it is there (UI-130: the latest first).
+    func since(for pk: String) -> Int { Swift.max(madeAt, assignee == pk ? takenAt : 0) }
 }
 
 public extension Array where Element == PersonTodo {

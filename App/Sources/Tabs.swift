@@ -169,7 +169,7 @@ struct PlaceDestinations: ViewModifier {
 
 /// Screens a place pushes by name (the Home tiles, the drawer's town rows, the person row).
 enum PlaceRoute: Hashable {
-    case messages, mentions, todos, members, charter, me, settings, archived, events, channels, accounts, about, almostIn, devices, allChannels, search, requests, groups, linked, addChannel, newGroup, mailClient
+    case messages, mentions, todos, openTodos, members, charter, me, settings, archived, events, channels, accounts, about, almostIn, devices, allChannels, search, requests, groups, linked, addChannel, newGroup, mailClient
 
     @MainActor @ViewBuilder var view: some View {
         switch self {
@@ -181,6 +181,7 @@ enum PlaceRoute: Hashable {
             if let a = MemberAddress.parse("sam@demo.belfry.sh") { LinkDeviceScreen(address: a, linked: "iPad") }
         case .mentions: MentionsView()
         case .todos: MyTodosView()
+        case .openTodos: MyTodosView(half: .open)
         case .members: MembersDirectory()
         case .charter: CharterView()
         case .me: AccountSheet(pushed: true)

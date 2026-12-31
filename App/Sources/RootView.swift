@@ -573,9 +573,9 @@ struct RootView: View {
         case "towndrawer":
             selection = .channel(generalId)
             DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { openAllChannels() }
-        case "mytodos", "mytodosadd":
+        case "mytodos", "mytodosadd", "mytodosopen":
             model.tab = .home
-            DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { homePath.append(PlaceRoute.todos) }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { homePath.append(model.launch.screen == "mytodosopen" ? PlaceRoute.openTodos : .todos) }
         case "charter": selection = .charter
         case "charterhome":
             model.tab = .home

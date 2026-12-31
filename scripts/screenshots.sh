@@ -269,6 +269,7 @@ shot 106-my-todos mytodos light
 # CH-102 (boards todos/my-todos-justme): a personal to-do, "Just me"; the ＋ with the place picker
 shot 106b-my-todos-dark mytodos dark
 shot 106c-my-todos-add mytodosadd light
+shot 106d-open-todos mytodosopen light
 shot 107-charter charter light
 shot 107b-charter-dark charter dark
 shot 108-charter-who whoagreed light

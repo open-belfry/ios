@@ -1331,7 +1331,7 @@ final class MenuShots: XCTestCase {
     /// people it was given to lately); Other… opens the assign sheet; the list still scrolls.
     func testMyTodosSwipe() {
         let app = XCUIApplication()
-        app.launchArguments = ["-demo", "-screen", "mytodos"]
+        app.launchArguments = ["-demo", "-screen", "mytodosopen"]
         app.launch()
         let row = app.buttons.matching(NSPredicate(format: "identifier == 'todo-open' AND label CONTAINS %@", "Sweep the hall")).firstMatch
         XCTAssertTrue(row.waitForExistence(timeout: 40), "no open to-do on My to-dos")
@@ -1347,6 +1347,50 @@ final class MenuShots: XCTestCase {
         XCTAssertTrue(app.navigationBars.firstMatch.waitForExistence(timeout: 5))
         sleep(1)
         shot("63c-mytodos-assign-sheet")
+    }
+
+    /// UI-130: Today has three to-dos and Show more; the list has Yours and Open; Claim puts an open
+    /// one on me, and it is the first of Yours. The end of every list can be scrolled above the bar.
+    func testTodosYoursAndOpen() {
+        let app = XCUIApplication()
+        app.launchArguments = ["-demo", "-screen", "home"]
+        app.launch()
+        let more = app.buttons["home-todos"].firstMatch
+        for _ in 0..<4 where !(more.waitForExistence(timeout: 8) && more.isHittable) { app.swipeUp() }
+        XCTAssertTrue(more.isHittable, "no Show more under the to-dos")
+        XCTAssertLessThanOrEqual(app.buttons.matching(identifier: "todo-open").count, 3, "more than three to-dos on Today")
+        shot("72a-today-three")
+        more.tap()
+        let view = app.buttons["mytodos-view-open"].firstMatch
+        for _ in 0..<6 where !(view.waitForExistence(timeout: 3) && view.isHittable) { app.swipeUp() }
+        shot("72b-todos-yours")
+        view.tap()
+        let row = app.buttons.matching(NSPredicate(format: "identifier == 'todo-open' AND label CONTAINS %@", "Sweep the hall")).firstMatch
+        XCTAssertTrue(row.waitForExistence(timeout: 8), "the open to-do is not under Open")
+        shot("72c-todos-open")
+        let claim = app.buttons.matching(NSPredicate(format: "identifier == 'todo-claim' AND label CONTAINS %@", "Sweep the hall")).firstMatch
+        XCTAssertTrue(claim.isHittable, "no Claim on the open to-do")
+        claim.tap()
+        let gone = expectation(for: NSPredicate(format: "exists == false"), evaluatedWith: row)
+        wait(for: [gone], timeout: 8)
+        app.segmentedControls.buttons["Yours"].firstMatch.tap()
+        XCTAssertTrue(row.waitForExistence(timeout: 8), "claimed, and not under Yours")
+        let first = app.buttons.matching(identifier: "todo-open").firstMatch
+        XCTAssertTrue(first.label.contains("Sweep the hall"), "what came last is not first: \(first.label)")
+        shot("72d-todos-claimed")
+        app.navigationBars.buttons.firstMatch.tap()
+        // the last row of the long lists, above the bar
+        for (tab, last) in [("Today", "home-mentions"), ("Groups", ""), ("Messages", "")] {
+            app.tabBars.buttons[tab].firstMatch.tap()
+            for _ in 0..<8 { app.swipeUp() }
+            sleep(1)
+            let bar = app.tabBars.firstMatch.frame.minY
+            let cells = app.cells.allElementsBoundByIndex.filter { $0.frame.height > 0 }
+            let end = last.isEmpty ? cells.map(\.frame.maxY).max() ?? 0 : app.buttons[last].firstMatch.frame.maxY
+            XCTAssertGreaterThan(end, 0, "\(tab): nothing measured")
+            XCTAssertLessThanOrEqual(end, bar + 1, "\(tab): the last row stays under the bar")
+            shot("72e-end-\(tab)")
+        }
     }
 
     func testTodoEverybodyAtOnce() {

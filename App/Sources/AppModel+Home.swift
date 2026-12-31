@@ -27,7 +27,7 @@ enum CalendarList: String, CaseIterable, Hashable {
 
 extension AppModel {
     /// To-dos in the channels and groups I'm in: on me first, then open ones nobody took. My
-    /// personal to-dos (CH-102, "Just me") are on me, first. Then, CH-104, the ones done today
+    /// personal to-dos (CH-102, "Just me") are on me. Then, CH-104, the ones done today
     /// that were mine (on me, or I ticked them), latest first: they leave the list at midnight.
     var myTodos: (onMe: [TodoRef], open: [TodoRef], doneToday: [TodoRef]) {
         let ev = engine?.outboxVersion ?? -1
@@ -46,7 +46,9 @@ extension AppModel {
             }
         }
         done.sort { ($0.task.doneAt ?? 0) > ($1.task.doneAt ?? 0) }
-        // CH-126: given to me by name first, then everybody's
+        // UI-130: what came to me last is first; CH-126: given to me by name first, then everybody's
+        onMe.sort { $0.task.since(for: me) > $1.task.since(for: me) }
+        open.sort { $0.task.madeAt > $1.task.madeAt }
         onMe = onMe.filter { !$0.task.everybody } + onMe.filter { $0.task.everybody }
         done = done.filter { !$0.task.everybody } + done.filter { $0.task.everybody }
         let value = (onMe: onMe, open: open, doneToday: done)

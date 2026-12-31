@@ -286,6 +286,9 @@ private struct WhoAgreed: View {
 struct MyTodosView: View {
     @EnvironmentObject var model: AppModel
     @Environment(\.openConversation) private var openConversation
+    enum Half: Hashable { case mine, open }
+    /// Yours, or the ones nobody took (UI-130).
+    @State var half: Half = .mine
     @State private var open: TodoKey?
     @State private var adding = false
     /// "Other…" at the end of a row's swipe: the assign sheet for that to-do.
@@ -296,18 +299,30 @@ struct MyTodosView: View {
         // the faces a swipe rests on: once per place for the screen, never by each row
         let recent = Dictionary(Set((t.onMe + t.open).map(\.group)).map { ($0, model.todoRecentPeople($0)) }, uniquingKeysWith: { a, _ in a })
         List {
-            if t.onMe.isEmpty && t.open.isEmpty && t.doneToday.isEmpty {
-                ContentUnavailableView("No to-dos", systemImage: "checkmark.circle",
-                                       description: Text("To-dos made in your channels and groups show here."))
-                    .listRowBackground(Color.clear)
+            Picker("Show", selection: $half) {
+                Text("Yours").tag(Half.mine)
+                Text("Open").tag(Half.open)
             }
-            if !t.onMe.isEmpty { Section("On you") { ForEach(t.onMe) { r in line(r, recent) } } }
-            if !t.open.isEmpty { Section("Open · nobody on it yet") { ForEach(t.open) { r in line(r, recent) } } }
-            // CH-104: done today stays until midnight
-            if !t.doneToday.isEmpty { Section("Done today") { ForEach(t.doneToday) { r in TodoLine(ref: r) { go(r) } } } }
+            .pickerStyle(.segmented)
+            .listRowBackground(Color.clear).listRowInsets(EdgeInsets())
+            .accessibilityIdentifier("mytodos-half")
+            if half == .open {
+                if t.open.isEmpty { nothing("No open to-dos just now.") } else { Section { ForEach(t.open) { r in line(r, recent, claim: true) } } }
+            } else {
+                if t.onMe.isEmpty { nothing("Nothing is on you just now.") } else { Section { ForEach(t.onMe) { r in line(r, recent) } } }
+                // CH-104: done today stays until midnight
+                if !t.doneToday.isEmpty { Section("Done today") { ForEach(t.doneToday) { r in TodoLine(ref: r) { go(r) } } } }
+                Section {
+                    VStack(spacing: 2) {
+                        Text("Looking for more to-dos?").foregroundStyle(.secondary)
+                        Button("View open to-dos") { withAnimation { half = .open } }.buttonStyle(.borderless).accessibilityIdentifier("mytodos-view-open")
+                    }
+                    .font(.subheadline).frame(maxWidth: .infinity).listRowBackground(Color.clear)
+                }
+            }
         }
         .listStyle(.insetGrouped)
-        .navigationTitle("My to-dos")
+        .navigationTitle("To-dos")
         .navigationBarTitleDisplayMode(.inline)
         .navigationDestination(item: $open) { k in TodoScreen(key: k).overRoot() }
         .toolbar {
@@ -333,7 +348,11 @@ struct MyTodosView: View {
     /// An open to-do's row with the column's assign swipe (the lead, 2026-12-22: to the right for Me,
     /// further for the people it was given to lately, Everybody among them, and Other…). A "Just me"
     /// one has nobody to go to: a plain row.
-    @ViewBuilder private func line(_ r: TodoRef, _ recent: [String: [String]]) -> some View {
+    private func nothing(_ words: String) -> some View {
+        Text(words).font(.subheadline).foregroundStyle(.secondary).frame(maxWidth: .infinity).listRowBackground(Color.clear)
+    }
+
+    @ViewBuilder private func line(_ r: TodoRef, _ recent: [String: [String]], claim: Bool = false) -> some View {
         if PersonalTodos.isPlace(r.group) {
             // the same insets as the rows that swipe
             TodoLine(ref: r) { go(r) }
@@ -345,7 +364,9 @@ struct MyTodosView: View {
                             fill: Color(uiColor: .secondarySystemGroupedBackground),
                             other: { hideKeyboard(); assigning = r }) { clock in
                 // the finger lifting at the end of a swipe is no tap on the row
-                TodoLine(ref: r) { if !clock.recent { go(r) } }
+                SwiftUI.Group {
+                    if claim { ClaimRow(ref: r) { if !clock.recent { go(r) } } } else { TodoLine(ref: r) { if !clock.recent { go(r) } } }
+                }
                     .padding(.horizontal, 16).padding(.vertical, 8)
                     .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
             }
@@ -356,6 +377,26 @@ struct MyTodosView: View {
     /// A personal to-do opens Notes to myself (its thread is there); a channel's, its own screen.
     private func go(_ r: TodoRef) {
         if PersonalTodos.isPlace(r.group) { openConversation(Notes.conv(model.me)) } else { open = TodoKey(group: r.group, task: r.task.id) }
+    }
+}
+
+/// An open to-do with Claim: from then on it is mine (UI-130).
+struct ClaimRow: View {
+    @EnvironmentObject var model: AppModel
+    let ref: TodoRef
+    let open: () -> Void
+    var body: some View {
+        HStack(spacing: 10) {
+            TodoLine(ref: ref, open: open)
+            if model.mayEditTodo(in: ref.group) {
+                Button("Claim") {
+                    model.todo(ref.task, in: ref.group, "claim")
+                    UINotificationFeedbackGenerator().notificationOccurred(.success)
+                }
+                .buttonStyle(.bordered).buttonBorderShape(.capsule).controlSize(.small).tint(.primary)
+                .accessibilityLabel("Claim \(ref.task.title)").accessibilityIdentifier("todo-claim")
+            }
+        }
     }
 }
 

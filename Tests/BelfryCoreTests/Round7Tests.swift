@@ -182,6 +182,26 @@ final class TodoEverybodyTests: XCTestCase {
         XCTAssertEqual([PersonTodo(group: "g", task: tasks.first { $0.everybody }!), PersonTodo(group: "g", task: tasks.first { !$0.everybody }!)].namedFirst().map(\.id), [mine.id, all.id])
     }
 
+    /// UI-130: the latest is what came to me last, given or taken, not what was made last. UI-133: a
+    /// list opens on Nobody only when an open to-do has nobody on it.
+    func testSinceWhenItIsMineAndWhereAListOpens() throws {
+        let old = ev(A, 2100, 100, Actions.taskTags("g"), "Old, given lately"), new = ev(A, 2100, 200, Actions.taskTags("g"), "Newer, taken before")
+        let evs = [old, new,
+                   ev(B, 2101, 210, [["e", new.id], ["action", "claim"]] + Actions.taskTags("g")),
+                   ev(A, 2101, 300, [["e", old.id], ["action", "assign"], ["p", B]] + Actions.taskTags("g"))]
+        let tasks = Derive(events: evs, me: B).tasks("g")
+        XCTAssertEqual(tasks.sorted { $0.since(for: B) > $1.since(for: B) }.map(\.id), [old.id, new.id])
+        XCTAssertEqual(try XCTUnwrap(tasks.first { $0.id == old.id }).since(for: A), 100, "for somebody else: since it is there")
+        XCTAssertNil(tasks.opensOn, "every to-do is on someone")
+        let free = ev(A, 2100, 310, Actions.taskTags("g"), "Free")
+        XCTAssertEqual(Derive(events: evs + [free], me: B).tasks("g").opensOn, "")
+        let done = ev(A, 2101, 320, [["e", free.id], ["action", "done"]] + Actions.taskTags("g"))
+        XCTAssertNil(Derive(events: evs + [free, done], me: B).tasks("g").opensOn, "a done one needs nobody")
+        let all = ev(A, 2101, 320, Actions.assignEverybody("g", taskId: free.id).tags)
+        XCTAssertNil(Derive(events: evs + [free, all], me: B).tasks("g").opensOn, "everybody's is on everybody")
+        XCTAssertNil([TodoTask]().opensOn)
+    }
+
     /// CH-115: a change of who shows at once and is marked until its 2101 has reached the belfry.
     func testWhoPending() throws {
         let task = ev(A, 2100, 100, Actions.taskTags("g"), "Bring a mug")
