@@ -436,7 +436,10 @@ struct RootView: View {
         if phone && (model.tab != .town || !isTownChannel(id)) { pushChat(id, nil) } else { selection = .channel(id) }
     }
 
-    private func alone(_ id: String) { if phone { push(ChatRoute(id: id)) } else { selection = .channel(id) } }
+    private func alone(_ id: String) {
+        guard phone else { selection = .channel(id); return }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { push(ChatRoute(id: id)) } // once the stack is there
+    }
 
     private func checkWelcome() {
         // the name step of a member invitation comes first; the charter after it

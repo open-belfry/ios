@@ -275,7 +275,7 @@ final class MenuShots: XCTestCase {
     /// The event is one page: scrolled, its title goes into the bar and the four parts stay under it;
     /// pulled down at a part's top, and with a tap on the bar's title, the whole of it is back.
     func testEventPage() {
-        let app = launch("event")
+        var app = launch("event")
         func any(_ id: String) -> XCUIElement { app.descendants(matching: .any)[id].firstMatch }
         XCTAssertTrue(any("event-title").waitForExistence(timeout: 15), "the event did not open")
         XCTAssertFalse(any("event-handle").exists, "the event still has a handle")
@@ -300,6 +300,16 @@ final class MenuShots: XCTestCase {
         XCTAssertTrue(app.navigationBars["Details"].firstMatch.waitForExistence(timeout: 6), "no Details")
         sleep(1)
         shot("81c-event-details")
+        // with large text, for the eye: the top, and the parts under the bar
+        for (name, size) in [("xxxl", "UICTContentSizeCategoryXXXL"), ("ax2", "UICTContentSizeCategoryAccessibilityL")] {
+            app.terminate()
+            app = launch("event", ["-UIPreferredContentSizeCategoryName", size])
+            XCTAssertTrue(any("event-title").waitForExistence(timeout: 15), "the event did not open with \(name) text")
+            shot("81d-event-\(name)")
+            down()
+            XCTAssertTrue(any("event-tiny").isHittable, "the bar does not say the event with \(name) text")
+            shot("81e-event-compact-\(name)")
+        }
     }
 
     /// The event's chat with the keyboard up (the header steps out of the way).
@@ -807,7 +817,7 @@ final class MenuShots: XCTestCase {
         reachChip(app, "town-chip-garden-3f2a")
         any("town-chip-garden-3f2a").tap()
         XCTAssertTrue(any("channel-header").waitForExistence(timeout: 8))
-        open("garden")
+        open("#Garden")
         app.typeText("The beans are up")
         sleep(1)
         shot("59d-town-garden-plus")
@@ -1172,6 +1182,22 @@ final class MenuShots: XCTestCase {
         sleep(2)
         XCTAssertTrue(any("day-today").isHittable, "Today did not bring the row back")
         XCTAssertFalse(any("days-today").exists)
+        // a month ahead, for the eye
+        for _ in 0..<5 { any("calendar-title").coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: 330, dy: 155)).press(forDuration: 0.05, thenDragTo: any("calendar-title").coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: 10, dy: 155))) }
+        sleep(2)
+        shot("57f-days-ahead")
+    }
+
+    /// A conversation with the keyboard up: the field stands over it.
+    func testConversationTyping() {
+        let app = launch("conversation")
+        let field = app.descendants(matching: .any)["dm-field"].firstMatch
+        XCTAssertTrue(field.waitForExistence(timeout: 15), "the conversation has no field")
+        field.tap()
+        XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 8), "no keyboard")
+        sleep(1)
+        XCTAssertLessThanOrEqual(field.frame.maxY, app.keyboards.firstMatch.frame.minY + 1, "the keyboard covers the field")
+        shot("08c-conversation-keyboard")
     }
 
     /// UI-117: the places open on all communities; a row says whose it is and since when it is known; one
