@@ -1053,6 +1053,31 @@ final class MenuShots: XCTestCase {
         XCTAssertTrue(app.descendants(matching: .any)["event-plus"].firstMatch.isHittable, "Chat has no plus")
     }
 
+    /// A link to one message of an event (SPEC 19.61): its page opens with the chat under the bar, at that
+    /// message, and stays there. Then the finger still moves the chat.
+    func testLinkToAMessageOfAnEvent() {
+        let app = launch("eventmessage")
+        let parts = app.segmentedControls["event-parts"].firstMatch
+        XCTAssertTrue(parts.waitForExistence(timeout: 15), "the event did not open")
+        let row = app.descendants(matching: .any).matching(NSPredicate(format: "identifier == 'message-row' AND label CONTAINS %@", "Who has the soldering iron")).firstMatch
+        XCTAssertTrue(row.waitForExistence(timeout: 10), "the message is not in the chat")
+        let end = app.windows.firstMatch.frame.maxY
+        func onShow() -> Bool { row.isHittable && row.frame.minY >= parts.frame.maxY - 1 && row.frame.maxY <= end }
+        let until = Date().addingTimeInterval(8)
+        while !onShow() && Date() < until { usleep(300_000) }
+        shot("58e-event-message-link")
+        XCTAssertTrue(onShow(), "the page is not at the message: \(row.frame), the parts \(parts.frame)")
+        XCTAssertLessThan(parts.frame.minY, 170, "the parts do not stand under the bar")
+        sleep(1)
+        let at = row.frame.minY
+        sleep(4)
+        XCTAssertEqual(row.frame.minY, at, accuracy: 2, "the chat moved away from the message")
+        shot("58f-event-message-link-later")
+        row.swipeDown()
+        sleep(1)
+        XCTAssertTrue(!row.exists || row.frame.minY > at + 40, "the chat does not follow the finger")
+    }
+
     /// UI-132: one bar for the five places: the name of the place at the very same spot, in Town
     /// also with a chip picked; the plus where something is made.
     func testOneBarForThePlaces() {

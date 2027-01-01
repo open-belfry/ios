@@ -92,6 +92,8 @@ enum Demo {
     static let appThread = "pod-apply-demo-7c2e", appHosts = "pod-hosts-demo-4b7a", appMine = "pod-apply-demo-3a5f"
     /// A closed group nobody runs any more (made by the belfry's key, its maker gone): "No steward left".
     static let orphanGroup = "pod-bike-workshop-7f3a"
+    /// The message of the Repair café's chat a link leads to (`-screen eventmessage`).
+    static let eventMessageWords = "Who has the soldering iron? It was on this table yesterday."
     static let people: [(String, String)] = [
         ("ana", "Ana Silva"), ("ben", "Ben Okafor"), ("chloe", "Chloé Martin"), ("dev", "Dev Patel"), ("emma", "Emma Lind"),
     ]
@@ -369,6 +371,14 @@ enum Demo {
         evs.append(ev(groupsKey, 1985, now - day, [["L", Derive.groupRoleNS], ["l", "steward", Derive.groupRoleNS], ["p", me], ["h", rgroup], ["by", ps["dev"]!.pubkey]]))
         for (i, k) in ["ana", "ben"].enumerated() {
             evs.append(ev(groupsKey, 1985, now - 1500 + i * 300, [["L", Derive.ticketNS], ["l", "checked-in", Derive.ticketNS], ["p", ps[k]!.pubkey], ["h", rgroup], ["by", me]]))
+        }
+        // a long chat, for the link to one message in the middle of it (testLinkToAMessageOfAnEvent)
+        if ProcessInfo.processInfo.arguments.contains("eventmessage") {
+            let who = [ps["dev"]!, ps["ana"]!, ps["ben"]!]
+            for i in 1...30 {
+                let more = i % 2 == 0 ? "with its lamp" : "we still need a lamp there, and somebody who knows where the long extension leads are"
+                msg(who[i % 3], rgroup, now - 2 * day + i * 600, i == 12 ? eventMessageWords : "Table \(i) is set up, \(more)")
+            }
         }
         msg(ps["dev"]!, rgroup, now - 3000, "Doors open in an hour. Coffee is ready ☕")
         msg(ps["ana"]!, rgroup, now - 1400, "I'm here with my toaster 🍞")
