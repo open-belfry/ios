@@ -762,10 +762,13 @@ struct EventStatusControl: View {
 /// Going / Maybe / Can't go as three equal buttons; mine filled.
 struct RsvpControl: View {
     @EnvironmentObject var model: AppModel
+    @Environment(\.dynamicTypeSize) private var size
     let e: CalEvent
     var body: some View {
         let mine = model.derive.myRsvp(e)
-        HStack(spacing: 8) {
+        // (under each other with an accessibility text size: side by side the words broke)
+        let line = size.isAccessibilitySize ? AnyLayout(VStackLayout(spacing: 8)) : AnyLayout(HStackLayout(spacing: 8))
+        line {
             ForEach(Rsvp.allCases, id: \.self) { r in
                 if mine == r {
                     BusyButton { model.rsvp(e, r) } label: { Text(r.label).frame(maxWidth: .infinity) }
