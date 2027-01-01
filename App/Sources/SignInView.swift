@@ -22,6 +22,10 @@ struct SignInView: View {
         onCancel == nil && domainHint == nil && model.launch.signin != "older"
     }
 
+    /// Another community is added in the same two steps as the very first one (UI-126): which one, then
+    /// who you are there.
+    private var adds: Bool { onCancel != nil && domainHint == nil && community == nil }
+
     var body: some View {
         NavigationStack(path: $path) {
             page {
@@ -32,6 +36,8 @@ struct SignInView: View {
                     MembersEventScreen(pending: ev, path: $path)
                 } else if finds {
                     FindScreen(path: $path)
+                } else if adds {
+                    FindScreen(path: $path, adding: true)
                 } else {
                     AddressScreen(domainHint: domainHint, adding: onCancel != nil, again: community)
                 }

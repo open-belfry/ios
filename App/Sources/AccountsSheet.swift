@@ -73,7 +73,7 @@ struct AccountsSheet: View {
                 Button {
                     if !pushed { dismiss() }
                     DispatchQueue.main.asyncAfter(deadline: .now() + (pushed ? 0 : 0.4)) { model.startAddingAccount() }
-                } label: { twoLines("person.crop.circle.badge.plus", "Add an account", "Another belfry, or another you here") }
+                } label: { twoLines("person.crop.circle.badge.plus", "Add a community", "Another belfry, or another you here") }
                     .buttonStyle(.plain)
                 Button { hideKeyboard(); scanning = true } label: { twoLines("qrcode.viewfinder", "Scan a QR code", nil) }
                     .buttonStyle(.plain)

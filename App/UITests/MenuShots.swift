@@ -656,10 +656,29 @@ final class MenuShots: XCTestCase {
         let header = app.buttons["today-belfry"].firstMatch
         XCTAssertTrue(header.waitForExistence(timeout: 10), "Today has no belfry header")
         header.tap()
-        XCTAssertTrue(app.buttons["Add an account"].firstMatch.waitForExistence(timeout: 5), "the menu has no Add an account")
+        XCTAssertTrue(app.buttons["Add a community"].firstMatch.waitForExistence(timeout: 5), "the menu has no Add a community")
         XCTAssertTrue(app.buttons["Accounts"].firstMatch.exists, "the card has no Accounts")
         sleep(1)
         shot("56-today-menu")
+    }
+
+    /// UI-126: another community is added as the very first one is: which one, then who you are there.
+    func testAddACommunity() {
+        let app = launch("home")
+        func any(_ id: String) -> XCUIElement { app.descendants(matching: .any)[id].firstMatch }
+        XCTAssertTrue(any("today-account").waitForExistence(timeout: 15), "no picture at the right")
+        any("today-belfry").tap()
+        let add = app.buttons["Add a community"].firstMatch
+        XCTAssertTrue(add.waitForExistence(timeout: 5), "the menu has no Add a community")
+        add.tap()
+        XCTAssertTrue(app.staticTexts["Add a community"].firstMatch.waitForExistence(timeout: 8), "it does not ask which community")
+        XCTAssertTrue(any("find-address").exists, "no field for its address")
+        XCTAssertFalse(any("find-continue").isEnabled, "the address is not empty at first")
+        XCTAssertFalse(app.buttons["Try the demo"].exists, "the demo is offered")
+        sleep(1)
+        shot("56c-add-a-community")
+        app.buttons["Cancel"].firstMatch.tap()
+        XCTAssertTrue(any("today-belfry").waitForExistence(timeout: 6), "Cancel does not lead back")
     }
 
     /// The system menu, tidied (tiles, one short line, a Picker's checkmark): Xavier's third option.
@@ -668,7 +687,7 @@ final class MenuShots: XCTestCase {
         let header = app.buttons["today-belfry"].firstMatch
         XCTAssertTrue(header.waitForExistence(timeout: 10), "Today has no belfry header")
         header.tap()
-        XCTAssertTrue(app.buttons["Add an account"].firstMatch.waitForExistence(timeout: 5), "the menu has no Add an account")
+        XCTAssertTrue(app.buttons["Add a community"].firstMatch.waitForExistence(timeout: 5), "the menu has no Add a community")
         sleep(1)
         shot("56e-today-menu2")
     }

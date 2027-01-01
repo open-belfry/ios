@@ -337,3 +337,5 @@ To-dos column", boards todo-column/*). Where iOS differs from the boards, for th
   the address first, shows what the belfry read there (Edit details, Add), or Create a new event; the form of a new
   event fills its empty fields from the Event website. The phone never asks the page itself. The page's date is
   offered in the form ("Use this date"), never taken over a chosen one. Never on a device, never against a real belfry.
+- 2027-01-01 (UI-126): a community is added in the two steps of the very first start: its address (or its QR code), then
+  the log-in there. The code itself is the one the first start has. Never on a device.

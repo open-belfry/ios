@@ -115,7 +115,7 @@ struct PlaceHeader: View {
                 }
             }
             Section {
-                Button { pick(.add) } label: { Label("Add an account", systemImage: "plus") }
+                Button { pick(.add) } label: { Label("Add a community", systemImage: "plus") }
                 Button { pick(.manage) } label: { Label("Accounts", systemImage: "person.2") }
             }
         } label: { label }
@@ -136,7 +136,7 @@ struct PlaceHeader: View {
             }
             .pickerStyle(.inline)
             Section {
-                Button { pick(.add) } label: { Label("Add an account", systemImage: "person.crop.circle.badge.plus") }
+                Button { pick(.add) } label: { Label("Add a community", systemImage: "person.crop.circle.badge.plus") }
                 Button { pick(.manage) } label: { Label("Accounts", systemImage: "gearshape") }
             }
         } label: { label }
@@ -242,7 +242,7 @@ struct AccountSwitchSheet: View {
                     }
                 }
                 Section {
-                    Button { pick(.add) } label: { Label("Add an account", systemImage: "person.crop.circle.badge.plus") }
+                    Button { pick(.add) } label: { Label("Add a community", systemImage: "person.crop.circle.badge.plus") }
                     Button { pick(.manage) } label: {
                         HStack { Label("Accounts", systemImage: "gearshape"); Spacer(); Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(.tertiary) }
                     }
@@ -286,7 +286,7 @@ struct AccountSwitchCard: View {
                 Divider().padding(.leading, 60)
             }
             Button { pick(.add) } label: {
-                Label("Add an account", systemImage: "person.crop.circle.badge.plus").frame(maxWidth: .infinity, alignment: .leading)
+                Label("Add a community", systemImage: "person.crop.circle.badge.plus").frame(maxWidth: .infinity, alignment: .leading)
                     .padding(.horizontal, 16).padding(.vertical, 12).contentShape(Rectangle())
             }.buttonStyle(.plain)
             Divider().padding(.leading, 16)

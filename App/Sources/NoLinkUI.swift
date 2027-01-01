@@ -30,10 +30,13 @@ extension BelfryConfig {
 struct FindScreen: View {
     @EnvironmentObject var model: AppModel
     @Binding var path: [NoLinkStep]
+    /// Over the app, for another community: no demo, nothing typed yet.
+    var adding = false
     @AppStorage("last-belfry") private var address = ""
     @AppStorage("last-address") private var memberAddress = ""
     @State private var error: String?
     @State private var scanning = false
+    @State private var begun = false
     @FocusState private var focused: Bool
 
     private var typed: String { address.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() }
@@ -42,7 +45,7 @@ struct FindScreen: View {
         VStack(alignment: .leading, spacing: 24) {
             BelfryMark().frame(width: 64, height: 64).accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 8) {
-                Text("Connect to your community").font(.largeTitle.bold())
+                Text(adding ? "Add a community" : "Connect to your community").font(.largeTitle.bold())
                 Text("Enter your community e-mail or your community’s address to get started.")
                     .foregroundStyle(.secondary)
             }
@@ -85,15 +88,21 @@ struct FindScreen: View {
                 }
                 .buttonStyle(.plain)
                 .disabled(model.busy)
-                Button { model.startDemo() } label: {
-                    ActionRow(icon: "person.2", title: "Try the demo", detail: "A made-up community, kept on this device")
+                if !adding {
+                    Button { model.startDemo() } label: {
+                        ActionRow(icon: "person.2", title: "Try the demo", detail: "A made-up community, kept on this device")
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(model.busy)
                 }
-                .buttonStyle(.plain)
-                .disabled(model.busy)
             }
             Text("Got an invitation link? Open it on this phone.").font(.footnote).foregroundStyle(.secondary)
         }
-        .onAppear { focusSoon(model, when: address.isEmpty) { focused = true } }
+        .onAppear {
+            // (the address kept is the community that is here already)
+            if adding, path.isEmpty, !begun { begun = true; address = "" }
+            focusSoon(model, when: address.isEmpty) { focused = true }
+        }
         .sheet(isPresented: $scanning) {
             InviteScanner { url in
                 scanning = false
