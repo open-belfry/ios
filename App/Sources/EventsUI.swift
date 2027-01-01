@@ -209,6 +209,11 @@ struct EventFormSheet: View {
     /// The page's zone, while the times are the page's.
     @State private var zone: String?
     @State private var pageTimes: EventDetails?
+    /// The page says the event is online (its link is never taken from there).
+    @State private var pageOnline = false
+    /// The page could not be asked: another try.
+    @State private var again = false
+    @State private var tries = 0
 
     /// DAY: a day of the calendar it is made for (its midnight).
     /// SEED: what the round plus held (More…).
@@ -227,6 +232,7 @@ struct EventFormSheet: View {
             if let d = s.details {
                 _description = State(initialValue: d.description)
                 _picture = State(initialValue: d.picture)
+                _pageOnline = State(initialValue: d.online)
                 if d.dated { fill(d) }
             }
         }
@@ -262,6 +268,8 @@ struct EventFormSheet: View {
     private func readTyped() async {
         pageSaid = nil
         pageTimes = nil
+        again = false
+        if website != readPage { pageOnline = false }
         guard editing == nil, let a = EventDetails.address(website), website != readPage else { return }
         try? await Task.sleep(nanoseconds: 800_000_000)
         guard !Task.isCancelled else { return }
@@ -269,10 +277,13 @@ struct EventFormSheet: View {
         let answer = await model.readEventPage(a)
         reading = false
         guard !Task.isCancelled else { return }
-        readPage = website
         switch answer {
-        case .failure(let e): pageSaid = e.message
+        case .failure(let e):
+            pageSaid = e.message
+            if EventDetails.settled(e.code) { readPage = website } else { again = true }
         case .success(let d):
+            readPage = website
+            pageOnline = d.online
             if title.jsTrim().isEmpty { title = d.title }
             if description.jsTrim().isEmpty { description = d.description }
             if location.jsTrim().isEmpty { location = d.place }
@@ -324,12 +335,14 @@ struct EventFormSheet: View {
                         .accessibilityIdentifier("event-website-field")
                     if reading { HStack(spacing: 8) { ProgressView(); Text("Fetching event details…").foregroundStyle(.secondary) } }
                     if let pageSaid { Text(pageSaid).font(.subheadline).foregroundStyle(.secondary) }
+                    if again { Button("Try again") { tries += 1 } }
                     if let d = pageTimes { Button("Use this date") { take(d) } }
                 } header: { Text("Event website") } footer: { Text(editing == nil ? "Optional: the event's own page elsewhere. What is empty here is filled in from it." : "Optional: the event's own page elsewhere.") }
                 Section("Where") {
                     TextField("A place", text: $location).font(.body)
                     ForEach(Array(places), id: \.self) { p in Button(p) { location = p } }
                     TextField("Online link (https://…)", text: $online).font(.body).keyboardType(.URL).textInputAutocapitalization(.never)
+                    if pageOnline, online.jsTrim().isEmpty { Text("This event is online. Add its link here.").font(.footnote).foregroundStyle(.secondary) }
                     if online.isEmpty { Button("Make a Jitsi link") { online = Actions.jitsiLink(title.isEmpty ? "meeting" : title) } }
                 }
                 Section("About") { TextField("What happens (Markdown)", text: $description, axis: .vertical).lineLimit(3...10).font(.body) }
@@ -373,7 +386,7 @@ struct EventFormSheet: View {
                 try? await Task.sleep(nanoseconds: 400_000_000)
                 slugState = await model.slugCheck(slug, event: editing?.d ?? "")
             }
-            .task(id: website) { await readTyped() }
+            .task(id: "\(tries) \(website)") { await readTyped() }
             .task(id: picture) {
                 guard let p = picture, cover == nil else { return }
                 coverBusy = true

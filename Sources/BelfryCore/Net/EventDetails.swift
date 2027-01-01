@@ -24,7 +24,8 @@ public struct EventDetails: Hashable, Sendable {
 
     public var dated: Bool { allDay ? !startDate.isEmpty : start != nil }
     /// "repaircafe.org": all that is ever shown of the address.
-    public var site: String {
+    public var site: String { EventDetails.site(url) }
+    public static func site(_ url: String) -> String {
         let h = URL(string: url)?.host?.lowercased() ?? ""
         return h.hasPrefix("www.") ? String(h.dropFirst(4)) : h
     }
@@ -110,6 +111,9 @@ public struct EventDetails: Hashable, Sendable {
         "too_many": "Too many pages at once. Try again in a minute.",
         "busy": "Too busy to read it now. Try again in a moment.",
     ]
+    /// The belfry has answered about this page: asking again says the same. Anything else (no connection, too
+    /// busy) may go another way the next time.
+    public static func settled(_ code: String) -> Bool { ["none", "invalid", "not_member"].contains(code) }
     public static let unread = "The page could not be read."
 }
 

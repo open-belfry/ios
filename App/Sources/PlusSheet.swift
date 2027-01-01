@@ -63,7 +63,9 @@ struct PlusSeed {
 enum PlusDraft {
     static let key = "plus"
     static var text: String { Drafts.getForm(key)["text"] ?? "" }
-    static func keep(_ t: String) { Drafts.setForm(key, ["text": t]) }
+    /// The web page an event's name came from: it stays with the name.
+    static var page: String { Drafts.getForm(key)["page"] ?? "" }
+    static func keep(_ t: String, page: String = "") { Drafts.setForm(key, page.isEmpty || t.isEmpty ? ["text": t] : ["text": t, "page": page]) }
 }
 
 /// The plus over a place's list, and its sheet.
@@ -276,7 +278,7 @@ struct PlusSheet: View {
     @State private var address = ""
     @State private var details: EventDetails?
     /// The page read last, kept with an event filled in by hand.
-    @State private var website = ""
+    @State private var website = PlusDraft.page
     /// The page being read; another one, or none: its answer is not waited for any more.
     @State private var reading: UUID?
     /// What the page did not give, over what is filled in by hand.
@@ -321,7 +323,7 @@ struct PlusSheet: View {
             forAnybody()
             if channel == nil || kind != .message { focusSoon(model) { typing = true } }
         }
-        .onChange(of: text) { _, t in PlusDraft.keep(t); error = nil }
+        .onChange(of: text) { _, t in PlusDraft.keep(t, page: website); error = nil }
         .onChange(of: kind) { _, k in
             error = nil
             reading = nil
@@ -385,6 +387,7 @@ struct PlusSheet: View {
                             .focused($typing)
                             .accessibilityIdentifier("plus-field")
                         if kind == .event, let said { Text(said).font(.footnote).foregroundStyle(.secondary).accessibilityIdentifier("plus-said") }
+                        if kind == .event, !website.isEmpty { from(EventDetails.site(website)) }
                         if kind != .event { who }
                         when
                     }
@@ -461,13 +464,22 @@ struct PlusSheet: View {
             Text(d.whenLine).font(.subheadline)
             if !d.place.isEmpty { Text(d.place).font(.subheadline) }
             if !d.description.isEmpty { Text(d.description).font(.subheadline).foregroundStyle(.secondary).lineLimit(3) }
-            HStack {
-                Text("From " + d.site).font(.footnote).foregroundStyle(.secondary)
-                Spacer(minLength: 8)
-                Button("Another page") { details = nil; website = ""; step = .address; focusSoon(model) { typing = true } }
-                    .font(.footnote).buttonStyle(.borderless).accessibilityIdentifier("plus-another")
-            }
+            if d.online { Text("This event is online. Add its link with Edit details.").font(.footnote).accessibilityIdentifier("plus-online") }
+            from(d.site)
             seenBy
+        }
+    }
+
+    private func from(_ site: String) -> some View {
+        HStack {
+            Text("From " + site).font(.footnote).foregroundStyle(.secondary).accessibilityIdentifier("plus-from")
+            Spacer(minLength: 8)
+            Button("Another page") {
+                details = nil; website = ""; said = nil; step = .address
+                PlusDraft.keep(text)
+                focusSoon(model) { typing = true }
+            }
+            .font(.footnote).buttonStyle(.borderless).accessibilityIdentifier("plus-another")
         }
     }
 

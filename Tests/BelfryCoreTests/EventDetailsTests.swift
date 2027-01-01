@@ -47,7 +47,15 @@ final class EventDetailsTests: XCTestCase {
         XCTAssertNil(read(["title": "T", "starts_at": "2027-01-25T10:00:00Z", "ends_at": "2027-01-25T09:00:00Z"])?.end, "an end before the start")
     }
 
+    func testWhatIsAskedAgain() {
+        for c in ["none", "invalid", "not_member"] { XCTAssertTrue(EventDetails.settled(c), c) }
+        for c in ["network", "timeout", "busy", "too_many", "http", "signer"] { XCTAssertFalse(EventDetails.settled(c), c) }
+        XCTAssertEqual(EventDetails.site("https://www.Example.org/a?b=c"), "example.org")
+    }
+
     func testWhatIsNotTaken() {
+        XCTAssertEqual(read(["title": "T", "online": true])?.online, true)
+        XCTAssertEqual(read(["title": "T", "online": true])?.form(sees: .members, here: "UTC").online, "")
         XCTAssertNil(read(["title": "  "]))
         XCTAssertNil(read(["title": "T", "image": "https://example.org/cover.jpg"])?.picture, "a picture only from the belfry")
         XCTAssertEqual(read(["title": "T", "url": "http://example.org/other"])?.url, "https://example.org/e")

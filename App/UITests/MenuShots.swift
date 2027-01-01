@@ -1271,6 +1271,7 @@ final class MenuShots: XCTestCase {
         ask("fair.example/spring")
         any("plus-add").tap()
         XCTAssertTrue(any("plus-found").waitForExistence(timeout: 8), "the event of the page is not shown")
+        XCTAssertTrue(any("plus-online").exists, "nothing says that the online event's link is missing")
         sleep(1)
         shot("81i-plus-found")
         any("plus-more").tap()
@@ -1290,6 +1291,20 @@ final class MenuShots: XCTestCase {
         sleep(1)
         shot("81k-plus-found-added")
         XCTAssertTrue(app.staticTexts["Spring fair"].firstMatch.exists, "another event opened")
+        // a page without a date: its name waits in the plus together with the page
+        app.navigationBars.buttons.firstMatch.tap()
+        sleep(1)
+        ask("fair.example/soon")
+        any("plus-add").tap()
+        XCTAssertTrue(any("plus-from").waitForExistence(timeout: 8), "the page is not named")
+        sleep(1)
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.08)).tap()
+        sleep(2)
+        any("round-plus").tap()
+        XCTAssertTrue(any("plus-from").waitForExistence(timeout: 6), "the name came back without its page")
+        XCTAssertTrue(holds("Seed swap"), "the name did not come back")
+        sleep(1)
+        shot("81l-plus-name-and-page")
     }
 
     /// EV-121: a tapped day has its heading, and what can be made for it when nothing is on; the row
