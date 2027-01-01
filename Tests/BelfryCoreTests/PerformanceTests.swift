@@ -214,19 +214,29 @@ final class CarryTests: XCTestCase {
         for c in 0..<12 { _ = now.feedRows("channel-\(c)", actions: true); _ = now.unreadIn("channel-\(c)", .empty, now: Int.now) }
         wait(for: [done], timeout: 60)
         guard let next else { return XCTFail("nothing prepared") }
-        let t = Date()
-        let rows = next.feedRows("channel-3", actions: true)
-        _ = next.channelSections(); _ = next.mentionsOfMe(); _ = next.groups()
-        // and what the bar, ☰ and the menu ask on every redraw
-        for g in next.groups() { _ = next.unreadIn(g.id, .empty, now: Int.now) }
-        _ = next.menuChannels(now: Int.now, pinsMine: [])
-        let ms = Date().timeIntervalSince(t) * 1000
-        print("perf: main thread: a prepared snapshot read \(String(format: "%.1f", ms)) ms")
+        func read(_ next: Derive) -> Double {
+            let t = Date()
+            _ = next.feedRows("channel-3", actions: true)
+            _ = next.channelSections(); _ = next.mentionsOfMe(); _ = next.groups()
+            // and what the bar, ☰ and the menu ask on every redraw
+            for g in next.groups() { _ = next.unreadIn(g.id, .empty, now: Int.now) }
+            _ = next.menuChannels(now: Int.now, pinsMine: [])
+            return Date().timeIntervalSince(t) * 1000
+        }
         #if DEBUG
-        XCTAssertLessThan(ms, 30, "something is worked out again at every read")
+        let most = 30.0
         #else
-        XCTAssertLessThan(ms, 4, "something is worked out again at every read")
+        let most = 4.0
         #endif
+        // a machine that stalls once is not slow (run 53205379264: 58 ms, where the same code had passed): each try
+        // reads a snapshot prepared anew, so what is worked out at a first read is caught every time
+        var ms = read(next)
+        for _ in 0..<2 where ms >= most {
+            ms = min(ms, read(Derive.prepared(events: log + [new], context: ctx, after: Derive(frozen: now), channels: ["channel-3"])))
+        }
+        let rows = next.feedRows("channel-3", actions: true)
+        print("perf: main thread: a prepared snapshot read \(String(format: "%.1f", ms)) ms")
+        XCTAssertLessThan(ms, most, "something is worked out again at every read")
         let scratch = Derive(events: log + [new], context: ctx)
         XCTAssertEqual(rows.map(\.id), scratch.feedRows("channel-3", actions: true).map(\.id))
         XCTAssertEqual(next.feedRows("channel-7", actions: true).map(\.id), scratch.feedRows("channel-7", actions: true).map(\.id))
