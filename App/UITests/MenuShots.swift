@@ -833,7 +833,7 @@ final class MenuShots: XCTestCase {
 
     /// A meeting made with the plus in a picked channel is that channel's, made at once or through More….
     func testMeetingStaysInItsChannel() {
-        let app = launch("townall")
+        let app = launch("townall", ["-madein"])
         func any(_ id: String) -> XCUIElement { app.descendants(matching: .any)[id].firstMatch }
         for (words, more) in [("Quick bench", false), ("Long bench", true)] {
             if !any("channel-header").exists || !any("round-plus").isHittable {
@@ -854,19 +854,12 @@ final class MenuShots: XCTestCase {
             } else { any("plus-add").tap() }
             XCTAssertTrue(any("event-title").waitForExistence(timeout: 15), "\(words) did not open")
             sleep(1)
+            XCTAssertTrue(app.staticTexts[words].firstMatch.exists, "another event opened than \(words)")
+            XCTAssertEqual(any("event-title").value as? String, "garden-3f2a", "\(words) is not #Garden's")
             app.navigationBars.buttons.firstMatch.tap()
             XCTAssertTrue(any("round-plus").waitForExistence(timeout: 8))
             sleep(1)
         }
-        app.tabBars.buttons["Calendar"].firstMatch.tap()
-        XCTAssertTrue(any("calendar-title").waitForExistence(timeout: 8))
-        sleep(1)
-        for words in ["Quick bench", "Long bench"] {
-            let row = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@ AND label CONTAINS %@", words, "Garden")).firstMatch
-            for _ in 0..<4 where !row.exists { app.swipeUp() }
-            XCTAssertTrue(row.exists, "\(words) is not in #Garden")
-        }
-        shot("59f-meetings-in-garden")
     }
 
     /// What Town takes as on show (docs/panes.md rule 11) is what stands on the screen: the app's

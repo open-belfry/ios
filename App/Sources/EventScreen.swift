@@ -291,6 +291,7 @@ struct EventScreenBody: View {
                     Text(e.title).font(.title.bold()).fixedSize(horizontal: false, vertical: true)
                         .accessibilityAddTraits(.isHeader)
                         .accessibilityIdentifier("event-title")
+                        .accessibilityValue(EventStatusControl.sayingChannel ? e.originChannel ?? "" : "")
                         .onGeometryChange(for: Bool.self) { $0.frame(in: .global).maxY <= top } action: { g in
                             if g != titleGone { withAnimation(.easeInOut(duration: 0.2)) { titleGone = g } }
                         }
@@ -642,6 +643,8 @@ struct EventInfoRows: View {
 /// My status as the main control: Show my ticket, Get tickets, Going / Maybe / Can't go, my
 /// application; "Check people in" on the event's days for hosts, co-hosts and stewards.
 struct EventStatusControl: View {
+    /// UI tests (`-madein`): the event's title says the channel a meeting was made in, which no screen shows.
+    static let sayingChannel = ProcessInfo.processInfo.arguments.contains("-madein")
     @EnvironmentObject var model: AppModel
     let e: CalEvent
     let api: ApiEvent?
