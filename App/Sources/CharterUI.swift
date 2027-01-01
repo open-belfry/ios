@@ -304,7 +304,7 @@ struct MyTodosView: View {
                 Text("Open").tag(Half.open)
             }
             .pickerStyle(.segmented)
-            .listRowBackground(Color.clear).listRowInsets(EdgeInsets())
+            .listRowSeparator(.hidden)
             .accessibilityIdentifier("mytodos-half")
             if half == .open {
                 if t.open.isEmpty { nothing("No open to-dos just now.") } else { Section { ForEach(t.open) { r in line(r, recent, claim: true) } } }
@@ -317,11 +317,11 @@ struct MyTodosView: View {
                         Text("Looking for more to-dos?").foregroundStyle(.secondary)
                         Button("View open to-dos") { withAnimation { half = .open } }.buttonStyle(.borderless).accessibilityIdentifier("mytodos-view-open")
                     }
-                    .font(.subheadline).frame(maxWidth: .infinity).listRowBackground(Color.clear)
+                    .font(.subheadline).frame(maxWidth: .infinity).padding(.top, 12).listRowSeparator(.hidden)
                 }
             }
         }
-        .listStyle(.insetGrouped)
+        .listStyle(.plain)
         .navigationTitle("To-dos")
         .navigationBarTitleDisplayMode(.inline)
         .navigationDestination(item: $open) { k in TodoScreen(key: k).overRoot() }
@@ -349,7 +349,7 @@ struct MyTodosView: View {
     /// further for the people it was given to lately, Everybody among them, and Other…). A "Just me"
     /// one has nobody to go to: a plain row.
     private func nothing(_ words: String) -> some View {
-        Text(words).font(.subheadline).foregroundStyle(.secondary).frame(maxWidth: .infinity).listRowBackground(Color.clear)
+        Text(words).font(.subheadline).foregroundStyle(.secondary).frame(maxWidth: .infinity).padding(.vertical, 24).listRowSeparator(.hidden)
     }
 
     @ViewBuilder private func line(_ r: TodoRef, _ recent: [String: [String]], claim: Bool = false) -> some View {
@@ -361,7 +361,7 @@ struct MyTodosView: View {
                 .listRowInsets(EdgeInsets())
         } else {
             TodoAssignSwipe(r: PersonTodo(group: r.group, task: r.task), recent: recent[r.group] ?? [],
-                            fill: Color(uiColor: .secondarySystemGroupedBackground),
+                            fill: Color(uiColor: .systemBackground),
                             other: { hideKeyboard(); assigning = r }) { clock in
                 // the finger lifting at the end of a swipe is no tap on the row
                 SwiftUI.Group {

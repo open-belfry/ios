@@ -1,8 +1,8 @@
 import Foundation
 
 // The row of days over the calendar (EV-121; web lib/days.ts, ui/DayLine.tsx, ui/Places.tsx): the
-// first day on show says from when the list below begins, and the list has no end. A tapped day has
-// its heading also with nothing on it. Rules only; the row itself is the app's (DayRow).
+// chosen day (tapped, or the first one on show once the row was moved) says from when the list below
+// begins, and the list has no end. That day has its heading also with nothing on it. Rules only; the row itself is the app's (DayRow).
 
 public struct CalendarDays {
     public static let back = 90, ahead = 365
@@ -13,13 +13,10 @@ public struct CalendarDays {
         public init(key: String, start: Int, end: Int) { self.key = key; self.start = start; self.end = end }
     }
 
-    public enum Heading: Hashable, Sendable { case day(Int), today, thisWeek, nextWeek, later }
-
     public struct Part: Equatable, Sendable {
-        public let heading: Heading
-        public let keys: [String]
-        /// The day that was tapped: shown also when it has no events.
-        public var picked = false
+        /// Its midnight.
+        public let day: Int
+        public internal(set) var keys: [String]
     }
 
     let cal: Calendar
@@ -57,32 +54,17 @@ public struct CalendarDays {
     /// FROM: the midnight the list begins at; today: from now on, where what is over goes.
     public func listed(_ x: Item, from: Int) -> Bool { x.end > (from == today ? now : from) }
 
-    /// The list from FROM on. What began before it stands under that day. PICKED: it was tapped;
-    /// INVITED: my invitations without an answer, which stand with that day's events only.
-    public func parts(_ items: [Item], invited: [Item] = [], from: Int, picked: Bool) -> [Part] {
-        let shown = items.filter { listed($0, from: from) }.sorted { ($0.start, $0.key) < ($1.start, $1.key) }
-        func at(_ x: Item) -> Int { max(x.start, from) }
-        func between(_ a: Int, _ b: Int) -> [String] { shown.filter { at($0) >= a && at($0) < b }.map(\.key) }
-        var out = [Part](), start = from
-        if picked {
-            start = midnight(from, 1)
-            let known = Set(shown.map(\.key))
-            let day = shown.filter { at($0) < start } + invited.filter { !known.contains($0.key) && listed($0, from: from) && $0.start < start }
-            out.append(Part(heading: from == today ? .today : .day(from), keys: day.sorted { ($0.start, $0.key) < ($1.start, $1.key) }.map(\.key), picked: true))
-        }
-        // each earlier day on its own, when the row was moved back
-        for x in shown where at(x) >= start && at(x) < today {
-            let day = midnight(at(x))
-            if out.last?.heading == .day(day), out.last?.picked == false {
-                out[out.count - 1] = Part(heading: .day(day), keys: out[out.count - 1].keys + [x.key])
-            } else { out.append(Part(heading: .day(day), keys: [x.key])) }
-        }
-        let week = cal.dateInterval(of: .weekOfYear, for: Date(timeIntervalSince1970: TimeInterval(today))).map { Int($0.start.timeIntervalSince1970) } ?? today
-        let tomorrow = midnight(today, 1), next = midnight(week, 7), after = midnight(week, 14)
-        let rest: [(Heading, Int, Int)] = [(.today, today, tomorrow), (.thisWeek, tomorrow, next), (.nextWeek, next, after), (.later, after, Int.max)]
-        for (h, a, b) in rest {
-            let keys = between(max(start, a), b)
-            if !keys.isEmpty { out.append(Part(heading: h, keys: keys)) }
+    /// The list from FROM on, every day under its own date (Xavier, 2027-01-01: "I expect to see that date
+    /// instead of later"). FROM's own day is always there, also with nothing on it; what began before it
+    /// and still runs stands there. INVITED: my invitations without an answer, with that day only.
+    public func parts(_ items: [Item], invited: [Item] = [], from: Int) -> [Part] {
+        let known = Set(items.map(\.key)), next = midnight(from, 1)
+        let all = (items + invited.filter { !known.contains($0.key) && $0.start < next }).filter { listed($0, from: from) }
+            .sorted { ($0.start, $0.key) < ($1.start, $1.key) }
+        var out = [Part(day: from, keys: [])]
+        for x in all {
+            let day = midnight(max(x.start, from))
+            if out.last?.day == day { out[out.count - 1].keys.append(x.key) } else { out.append(Part(day: day, keys: [x.key])) }
         }
         return out
     }

@@ -1075,6 +1075,14 @@ final class MenuShots: XCTestCase {
         }
         XCTAssertTrue(empty, "no day of this week offers to add an event")
         XCTAssertTrue(any("day-today").isHittable, "the row moved when a day was tapped")
+        XCTAssertTrue(any("day-heading").exists, "the chosen day has no heading")
+        XCTAssertFalse(app.staticTexts["Later"].firstMatch.exists, "a heading still says Later")
+        // up and down the row stays where it is
+        let high = any("day-3").frame.minY
+        any("day-3").swipeUp()
+        any("day-3").swipeDown()
+        sleep(1)
+        XCTAssertEqual(any("day-3").frame.minY, high, accuracy: 0.5, "the row of days moves up or down")
         shot("57b-days-picked")
         any("day-add-event").tap()
         XCTAssertTrue(any("plus-field").waitForExistence(timeout: 6), "Add an event opened nothing")
@@ -1083,7 +1091,7 @@ final class MenuShots: XCTestCase {
         XCTAssertTrue(any("day-3").waitForExistence(timeout: 6))
         any("day-3").swipeRight()
         sleep(2)
-        XCTAssertFalse(any("day-add-event").exists, "moving the row did not let go of the day")
+        XCTAssertFalse(any("day-add-event").exists, "a day that is over offers to add an event")
         XCTAssertTrue(any("days-today").exists, "no way back to today")
         shot("57d-days-back")
         any("days-today").tap()

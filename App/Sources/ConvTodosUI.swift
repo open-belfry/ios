@@ -479,7 +479,7 @@ struct ConvTodosPulled: View {
         let t = r.task
         let now = agent != nil && t.assignee == agent && t.claimed && !t.done
         let rowConv = AppModel.convOf(place: r.group)
-        return TodoAssignSwipe(r: r, recent: recent[r.group] ?? [], fill: channel != nil ? Color(uiColor: .secondarySystemGroupedBackground) : Color(.systemBackground),
+        return TodoAssignSwipe(r: r, recent: recent[r.group] ?? [], fill: Color(.systemBackground),
                                other: { hideKeyboard(); assigning = r }) { clock in
           HStack(spacing: 4) {
             TodoTick(t: t, group: r.group, readOnly: t.everybody && theirFace != nil)

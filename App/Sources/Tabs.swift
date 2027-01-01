@@ -114,6 +114,7 @@ struct PlaceBar<E: View>: ViewModifier {
     func body(content: Content) -> some View {
         let root = width != .regular && !pushed
         content
+            .background { if root { BarRoom() } }
             .navigationTitle(title)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -123,6 +124,22 @@ struct PlaceBar<E: View>: ViewModifier {
                 // iPad: the channel list
                 if !root, !pushed { ToolbarItem(placement: .topBarLeading) { AllChannelsButton() } }
             }
+    }
+}
+
+/// Room between the phone's clock and a place's title (Xavier, 2027-01-01): the whole stack's bar stands
+/// a little lower, a pushed screen's too, so nothing jumps while one is pushed.
+private struct BarRoom: UIViewControllerRepresentable {
+    static let room: CGFloat = 10
+    func makeUIViewController(context: Context) -> Probe { Probe() }
+    func updateUIViewController(_ v: Probe, context: Context) {}
+    final class Probe: UIViewController {
+        override func viewDidLoad() { super.viewDidLoad(); view.isUserInteractionEnabled = false; view.backgroundColor = .clear }
+        override func didMove(toParent parent: UIViewController?) { super.didMove(toParent: parent); lower() }
+        override func viewWillAppear(_ animated: Bool) { super.viewWillAppear(animated); lower() }
+        private func lower() {
+            if let n = navigationController, n.additionalSafeAreaInsets.top != BarRoom.room { n.additionalSafeAreaInsets.top = BarRoom.room }
+        }
     }
 }
 

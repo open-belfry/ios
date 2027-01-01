@@ -111,8 +111,7 @@ private struct MemberHome: View {
                 Section { ForEach(latest) { a in LatestActivityRow(a: a) } } header: { title("Latest activity") }
             }
             Section {
-                NavigationLink(value: PlaceRoute.mentions) { Text("All mentions").foregroundStyle(.secondary) }
-                    .accessibilityIdentifier("home-mentions")
+                HomeLink(title: "All mentions", to: .mentions, id: "home-mentions")
             }
         }
         .listStyle(.plain)
@@ -150,7 +149,7 @@ private struct MemberHome: View {
     }
 
     private func showMore(_ to: PlaceRoute, _ id: String) -> some View {
-        NavigationLink(value: to) { Text("Show more").foregroundStyle(.secondary) }.accessibilityIdentifier(id)
+        HomeLink(title: "Show more", to: to, id: id)
     }
 
     /// The Home reminder's line (board home/home): the first new agreement, its title and explanation.
@@ -167,6 +166,20 @@ private struct MemberHome: View {
     private func title(_ t: String) -> some View {
         // (a header is already grey: `.secondary` in it would be grey twice)
         Text(t).font(.subheadline.weight(.semibold)).foregroundStyle(Color.secondary).textCase(nil)
+    }
+}
+
+/// A link at a part's end, not a row: only its words open (Xavier, 2027-01-01).
+private struct HomeLink: View {
+    @EnvironmentObject var model: AppModel
+    let title: String
+    let to: PlaceRoute
+    let id: String
+    var body: some View {
+        Button(title) { hideKeyboard(); model.pushRoute = to }
+            .font(.subheadline).buttonStyle(.borderless)
+            .listRowSeparator(.hidden)
+            .accessibilityIdentifier(id)
     }
 }
 

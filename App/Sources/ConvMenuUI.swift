@@ -155,11 +155,8 @@ struct ConvTodosScreen: View {
                             autoAssign: model.launch.screen == "dmtodosassign", autoFilter: model.launch.screen == "dmtodosgroupfilter",
                             onFilter: { who = $0 })
                 .padding(.top, 8)
-                .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 26, style: .continuous))
-                .clipShape(RoundedRectangle(cornerRadius: 26, style: .continuous))
-                .padding(.horizontal, 16).padding(.top, 8).padding(.bottom, 12)
+                .padding(.bottom, 12)
         }
-        .background(Color(uiColor: .systemGroupedBackground))
         .scrollDismissesKeyboard(.interactively)
         .navigationTitle("To-dos")
         .navigationBarTitleDisplayMode(.inline)

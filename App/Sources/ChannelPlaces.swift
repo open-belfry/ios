@@ -157,11 +157,8 @@ struct ChannelPlaceView: View {
         ScrollView {
             ConvTodosPulled(channel: id, onFilter: { todoFor = $0 }) { r in todo = TodoKey(group: id, task: r.task.id) }
                 .padding(.top, 8)
-                .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 26, style: .continuous))
-                .clipShape(RoundedRectangle(cornerRadius: 26, style: .continuous))
-                .padding(.horizontal, 16).padding(.top, 8).padding(.bottom, 12)
+                .padding(.bottom, 12)
         }
-        .background(Color(uiColor: .systemGroupedBackground))
         .scrollDismissesKeyboard(.interactively)
     }
 

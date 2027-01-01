@@ -11,9 +11,8 @@ import SwiftUI
 struct CalendarView: View {
     @EnvironmentObject var model: AppModel
     @State private var list: CalendarList?
-    /// The day the list begins at (its midnight), 0 = today; PICKED: that day was tapped.
+    /// The chosen day (its midnight), 0 = today: the list begins there.
     @State private var from = 0
-    @State private var picked = false
     @State private var plus: PlusStart?
     @State private var demoDone = false   // screenshots: the demo swipe / open happened
 
@@ -28,42 +27,41 @@ struct CalendarView: View {
         let events = invited ? [] : model.calendar(current, back: CalendarDays.back)
         // a member's invitations without an answer stand in Invited: the row still shows them, as a ring
         let waiting = guest || invited ? [] : model.calendar(.invited)
-        let parts = days.parts(items(events), invited: items(waiting), from: begins, picked: picked)
+        let parts = days.parts(items(events), invited: items(waiting), from: begins)
         let byKey = Dictionary((events + waiting).map { ($0.coord, $0) }, uniquingKeysWith: { a, _ in a })
         List {
             if invited {
                 // To co-host, then event invitations (boards events/cohost-list, -list-swipe)
                 InvitedSections()
-            } else if parts.isEmpty {
-                Section {
-                    Text(from == 0 ? empty(current) : "Nothing from \(dayWords(from)) on.").font(.subheadline).foregroundStyle(.secondary)
-                        .frame(maxWidth: .infinity).padding(.vertical, 24)
-                        .listRowBackground(Color.clear)
-                }
             } else {
-                ForEach(parts, id: \.heading) { p in
+                ForEach(parts, id: \.day) { p in
                     Section {
                         ForEach(p.keys, id: \.self) { k in
-                            if let e = byKey[k] {
-                                CalendarRow(e: e, showDay: [.thisWeek, .nextWeek, .later].contains(p.heading)).opens(EventRoute(key: e.coord, ticket: nil))
-                            }
+                            if let e = byKey[k] { CalendarRow(e: e).opens(EventRoute(key: e.coord, ticket: nil)) }
                         }
-                        // a day with nothing on it: only what can be made for it (Xavier, 2026-12-31)
-                        if p.picked, p.keys.isEmpty, !guest, begins >= days.today {
-                            Button { hideKeyboard(); plus = PlusStart(kind: .event, day: begins) } label: { Label("Add an event or meeting", systemImage: "plus") }
-                                .accessibilityIdentifier("day-add-event")
+                        // the chosen day is there also with nothing on it, with what can be made for it
+                        if p.keys.isEmpty {
+                            HStack(spacing: 4) {
+                                Text(begins < days.today ? "Nothing was on." : "Nothing on this day.").foregroundStyle(.secondary)
+                                if !guest, begins >= days.today {
+                                    Button("Add an event") { hideKeyboard(); plus = PlusStart(kind: .event, day: begins) }
+                                        .buttonStyle(.borderless).accessibilityIdentifier("day-add-event")
+                                }
+                            }
+                            .font(.subheadline).listRowSeparator(.hidden)
                         }
                     } header: {
-                        HStack {
-                            Text(title(p.heading)).font(.subheadline.weight(.semibold)).foregroundStyle(Color.secondary)
-                            Spacer()
-                            if p.heading == .today { Text(Date.now.formatted(.dateTime.weekday(.wide).day())).font(.subheadline).foregroundStyle(Color.secondary) }
-                        }
-                        .textCase(nil)
+                        Text(title(p.day, days)).font(.subheadline.weight(.semibold)).foregroundStyle(Color.secondary).textCase(nil)
+                            .accessibilityIdentifier(p.day == begins ? "day-heading" : "day-heading-other")
                     }
+                }
+                if parts.count == 1, from == 0, parts[0].keys.isEmpty {
+                    Text(empty(current)).font(.subheadline).foregroundStyle(.secondary).listRowSeparator(.hidden)
                 }
             }
         }
+        // another day: a new list, at its top, however far the last one was scrolled
+        .id(begins)
         .listStyle(.plain)
         // on the list itself, before the bar of days: its room at the end is not for their row
         .roundPlus(.event, day: madeFor, open: $plus)
@@ -71,19 +69,15 @@ struct CalendarView: View {
         .chipsBar {
             VStack(spacing: 8) {
                 FilterChipRow(chips: lists.map { (key: $0, title: label($0), id: "calendar-chip-\($0)") },
-                              picked: Binding(get: { current }, set: { list = $0; from = 0; picked = false }))
+                              picked: Binding(get: { current }, set: { list = $0; from = 0 }))
                 if !invited {
-                    DayRow(days: days, from: begins, picked: picked, marks: marks(days, events, waiting)) { d, tapped in
-                        from = d == days.today ? 0 : d
-                        picked = tapped
-                    }
+                    DayRow(days: days, from: begins, marks: marks(days, events, waiting)) { from = $0 == days.today ? 0 : $0 }
                     .padding(.horizontal, 12)
                 }
             }
         }
         .placeBar("Calendar", id: "calendar-title")
         .safeAreaInset(edge: .bottom) { DecisionUndoBar().animation(.snappy, value: model.heldDecisions.count) }
-        .refreshable { await model.refresh(); if guest { await model.loadPublicEvents() } else { await model.loadCohostInvites() } }
         .task {
             if guest { await model.loadPublicEvents(); return }
             await model.loadCohostInvites()
@@ -138,8 +132,8 @@ struct CalendarView: View {
         }
     }
 
-    /// The + makes for the day that was tapped, when that day is not over.
-    private var madeFor: Int { picked && from > .now ? from : 0 }
+    /// The + makes for the chosen day, when that day is not over.
+    private var madeFor: Int { from > .now ? from : 0 }
 
     private func items(_ l: [CalEvent]) -> [CalendarDays.Item] {
         let d = model.derive
@@ -153,18 +147,12 @@ struct CalendarView: View {
         return out
     }
 
-    private func dayWords(_ t: Int) -> String {
-        Date(timeIntervalSince1970: TimeInterval(t)).formatted(.dateTime.weekday(.wide).day().month(.wide))
-    }
-
-    private func title(_ h: CalendarDays.Heading) -> String {
-        switch h {
-        case .day(let t): return Date(timeIntervalSince1970: TimeInterval(t)).formatted(.dateTime.weekday(.abbreviated).day().month(.abbreviated))
-        case .today: return "Today"
-        case .thisWeek: return "This week"
-        case .nextWeek: return "Next week"
-        case .later: return "Later"
-        }
+    /// "Today, Friday 1 January"; the year with a day of another one.
+    private func title(_ t: Int, _ days: CalendarDays) -> String {
+        let d = Date(timeIntervalSince1970: TimeInterval(t)), now = Date(timeIntervalSince1970: TimeInterval(days.today))
+        let same = Calendar.current.component(.year, from: d) == Calendar.current.component(.year, from: now)
+        let words = same ? d.formatted(.dateTime.weekday(.wide).day().month(.wide)) : d.formatted(.dateTime.weekday(.wide).day().month(.wide).year())
+        return t == days.today ? "Today, " + words : words
     }
 }
 
@@ -172,15 +160,11 @@ struct CalendarView: View {
 private struct CalendarRow: View {
     @EnvironmentObject var model: AppModel
     let e: CalEvent
-    let showDay: Bool
     var body: some View {
-        let date = Date(timeIntervalSince1970: TimeInterval(e.start))
         HStack(alignment: .top, spacing: 12) {
             VStack(alignment: .leading, spacing: 1) {
-                if showDay { Text(date.formatted(.dateTime.weekday(.abbreviated))).font(.subheadline) }
-                Text(e.allDay ? "All day" : Format.time(e.start)).font(showDay ? .subheadline : .subheadline.weight(.medium))
-                    .foregroundStyle(showDay ? .secondary : .primary)
-                if !showDay, let end = e.end, !e.allDay { Text(Format.time(end)).font(.subheadline).foregroundStyle(.secondary) }
+                Text(e.allDay ? "All day" : Format.time(e.start)).font(.subheadline.weight(.medium))
+                if let end = e.end, !e.allDay { Text(Format.time(end)).font(.subheadline).foregroundStyle(.secondary) }
             }
             .lineLimit(1)
             .minimumScaleFactor(0.75)
@@ -214,24 +198,23 @@ private struct CalendarRow: View {
     }
 }
 
-/// The row of days (EV-121): one month's name, seven days on show, moved sideways by a finger, back
-/// too; it stops at a day. The list below begins at the first one on show. A tap picks a day and
-/// the row stays where it is; moving the row lets go of it.
+/// The row of days (EV-121): one month's name, seven days on show, moved sideways only; it stops at a
+/// day. The disc is the chosen day, which the list below begins with: the one that was tapped (the row
+/// stays where it is), or the first on show once the row was moved.
 struct DayRow: View {
     let days: CalendarDays
     let from: Int
-    let picked: Bool
     /// true: something is on; false: an invitation without an answer (a ring).
     let marks: [Int: Bool]
-    let choose: (Int, Bool) -> Void
+    let choose: (Int) -> Void
     /// The first day on show, as the row stands.
     @State private var first: Int?
     @State private var settle: Task<Void, Never>?
     @ScaledMetric(relativeTo: .title3) private var height: CGFloat = 78
     @ScaledMetric(relativeTo: .title3) private var disc: CGFloat = 38
 
-    init(days: CalendarDays, from: Int, picked: Bool, marks: [Int: Bool], choose: @escaping (Int, Bool) -> Void) {
-        self.days = days; self.from = from; self.picked = picked; self.marks = marks; self.choose = choose
+    init(days: CalendarDays, from: Int, marks: [Int: Bool], choose: @escaping (Int) -> Void) {
+        self.days = days; self.from = from; self.marks = marks; self.choose = choose
         _first = State(initialValue: from)
     }
 
@@ -248,9 +231,9 @@ struct DayRow: View {
                 Text(date(first ?? days.today).formatted(.dateTime.month(.wide).year())).font(.headline)
                     .accessibilityIdentifier("days-month")
                 Spacer()
-                if picked || from != days.today {
+                if from != days.today || first != nil && first != days.today {
                     Button("Today") {
-                        choose(days.today, false)
+                        choose(days.today)
                         withAnimation { first = days.today }
                     }
                     .buttonStyle(.borderless)
@@ -265,8 +248,12 @@ struct DayRow: View {
                     }
                 }
                 .scrollTargetLayout()
+                // never up or down: what is in it is exactly as high as the row
+                .frame(height: height)
+                .background(ScrollViewFinder { v in v.alwaysBounceVertical = false; v.isDirectionalLockEnabled = true; v.contentInsetAdjustmentBehavior = .never })
             }
             .scrollIndicators(.hidden)
+            .scrollBounceBehavior(.basedOnSize, axes: .vertical)
             // as far as the finger throws it, to a day: by itself a phone stops it after a few
             .scrollTargetBehavior(.viewAligned(limitBehavior: .never))
             .scrollPosition(id: $first, anchor: .leading)
@@ -277,20 +264,20 @@ struct DayRow: View {
             settle?.cancel()
             settle = Task { @MainActor in
                 try? await Task.sleep(nanoseconds: 180_000_000)
-                guard !Task.isCancelled, let first, first != from || picked else { return }
-                choose(first, false)
+                guard !Task.isCancelled, let first, first != from else { return }
+                choose(first)
             }
         }
         .sensoryFeedback(.selection, trigger: from)
         // another list was chosen: it begins at today again
-        .onChange(of: from) { _, f in if f == days.today, !picked, first != f { first = f } }
+        .onChange(of: from) { _, f in if f == days.today, let t = first, t > f || f >= days.midnight(t, 7) { first = f } }
     }
 
     private func date(_ t: Int) -> Date { Date(timeIntervalSince1970: TimeInterval(t)) }
 
     private func cell(_ d: Int) -> some View {
-        let today = d == days.today, on = picked ? d == from : today, mark = marks[d]
-        return Button { choose(d, true) } label: {
+        let today = d == days.today, on = d == from, mark = marks[d]
+        return Button { choose(d) } label: {
             VStack(spacing: 4) {
                 Text(date(d).formatted(.dateTime.weekday(.abbreviated))).font(.caption2.weight(.semibold)).foregroundStyle(.secondary)
                 Text(date(d).formatted(.dateTime.day())).font(.title3.weight(today || on ? .bold : .regular))
