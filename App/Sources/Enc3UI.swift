@@ -142,7 +142,7 @@ struct Enc3NotesHeader: View {
                     Text("Notes to myself").font(.headline).foregroundStyle(.primary).lineLimit(1)
                     DoubleLockIcon(size: 13).foregroundStyle(.secondary)
                 }
-                Text(Enc3Words.notesLine(model.sealed.myDevices.count)).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                Text((model.writesIn.map { $0 + " · " } ?? "") + Enc3Words.notesLine(model.sealed.myDevices.count)).font(.caption).foregroundStyle(.secondary).lineLimit(1)
             }
             .contentShape(Rectangle())
         }

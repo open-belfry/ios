@@ -205,6 +205,10 @@ extension View {
     func saysCommunity(_ inset: CGFloat, in place: AppTab) -> some View { modifier(SaysCommunity(inset: inset, place: place)) }
 }
 extension AppModel {
+    /// With more communities on this phone: the one a conversation or a group on screen is in, and so the one
+    /// that is written in (the rows of Messages don't say it: MSG-118).
+    var writesIn: String? { others.isEmpty ? nil : config.name }
+
     /// The open account, as the lists name it.
     var liveEntry: AccountEntry? {
         if isDemo { var a = AccountEntry(slot: "", domain: config.domain, pubkey: nil); a.community = config.name; return a }

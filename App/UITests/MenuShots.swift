@@ -1463,6 +1463,13 @@ final class MenuShots: XCTestCase {
         XCTAssertFalse(any("messages-title").label.contains("All communities"), "one community picked, and Messages still says all")
         sleep(1)
         shot("58-all-one")
+        // the conversation says which community one writes in: its row didn't
+        app.staticTexts["Lina Moreau"].firstMatch.tap()
+        XCTAssertTrue(any("writes-in").waitForExistence(timeout: 8), "the conversation does not say which community it is in")
+        sleep(1)
+        shot("58-all-conversation")
+        app.navigationBars.buttons.firstMatch.tap()
+        sleep(1)
         // each place keeps its own choice, as on the web
         app.tabBars.buttons["Groups"].firstMatch.tap()
         XCTAssertTrue(any("groups-title").waitForExistence(timeout: 8))

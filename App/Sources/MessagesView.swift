@@ -839,13 +839,20 @@ struct ConversationView: View {
                         }
                         if writing {
                             Text("writing…").font(.caption2.weight(.medium)).foregroundStyle(.blue).accessibilityIdentifier("writing-header")
-                        }
+                        } else { inCommunity }
                     }
                     .layoutPriority(1)
                     Spacer(minLength: 0)
                     menuCaret.fixedSize()
                 }
             }
+        }
+    }
+
+    /// Which community one writes in here, when this phone has more than one.
+    @ViewBuilder private var inCommunity: some View {
+        if let c = model.writesIn {
+            Text(c).font(.caption2).foregroundStyle(.secondary).lineLimit(1).accessibilityIdentifier("writes-in")
         }
     }
 
@@ -866,13 +873,16 @@ struct ConversationView: View {
             // the others' faces, each with its open to-dos (Xavier, 16 Dec; board dm-todos-group)
             ConvTodoFaces(conv: conv)
             // the names, the lock, then the to-dos on one line (Xavier, 17 Dec)
-            HStack(spacing: 0) {
-                Text(convName(model, conv)).font(.subheadline.weight(.semibold)).lineLimit(1)
-                    .contentShape(Rectangle()).onTapGesture { togglePull() }
-                    .accessibilityAddTraits(.isButton).accessibilityIdentifier("dm-header")
-                if showsLock(sealed) { ConvLock(conv: conv) { hideKeyboard(); place = .who }.frame(width: 18, height: 16) }
-                Spacer(minLength: 4)
-                menuCaret.fixedSize()
+            VStack(alignment: .leading, spacing: 0) {
+                HStack(spacing: 0) {
+                    Text(convName(model, conv)).font(.subheadline.weight(.semibold)).lineLimit(1)
+                        .contentShape(Rectangle()).onTapGesture { togglePull() }
+                        .accessibilityAddTraits(.isButton).accessibilityIdentifier("dm-header")
+                    if showsLock(sealed) { ConvLock(conv: conv) { hideKeyboard(); place = .who }.frame(width: 18, height: 16) }
+                    Spacer(minLength: 4)
+                    menuCaret.fixedSize()
+                }
+                inCommunity
             }
         }
     }
@@ -894,10 +904,10 @@ struct ConversationView: View {
                 if hasMenu { Spacer(minLength: 4); menuCaret }
             }
             if mail, !MailThreads.isNewMail(conv), !MailThreads.address(conv).isEmpty {
-                Text(MailThreads.address(conv)).font(.caption).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
+                Text(MailThreads.address(conv) + (model.writesIn.map { " · " + $0 } ?? "")).font(.caption).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
                     .accessibilityIdentifier("mail-thread-address")
             } else if !mail, !notes {
-                WritingSwitch(center: model.typing, place: Typing.place(conv: conv)) { EmptyView() }
+                WritingSwitch(center: model.typing, place: Typing.place(conv: conv)) { inCommunity }
             }
         }
     }

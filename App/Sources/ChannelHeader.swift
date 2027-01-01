@@ -26,6 +26,8 @@ enum ChannelHeaderItems {
                 }
             }
         }
+        // (a channel stands in Town, whose bar says it)
+        if g?.isPod == true, let c = model.writesIn { out.append(HeaderItem(key: "community", icon: nil, text: c, label: "In " + c)) }
         // EV-96 (Xavier, 21 Dec: a header said 11 members, Members said 3): a GROUP's number is its
         // own people, the number Members shows. The larger of members and admins counted everyone
         // who may run the group from outside (the belfry's admins hold the role in every group).

@@ -1412,6 +1412,7 @@ struct EventPlus: View {
         case message, update, todo
         var id: String { rawValue }
         var title: String { self == .message ? "Message" : self == .update ? "Update" : "To-do" }
+        var edge: Color { self == .message ? PlusColor.messageEdge : self == .update ? PlusColor.eventEdge : PlusColor.todoEdge }
         var tint: Color { self == .message ? PlusColor.message : self == .update ? PlusColor.event : PlusColor.todo }
     }
     @EnvironmentObject var model: AppModel
@@ -1428,7 +1429,7 @@ struct EventPlus: View {
         let id = e.groupId, mine = model.mayEditTodo(in: id)
         let kinds: [Kind] = [.message] + (hosts ? [.update] : []) + (mine ? [.todo] : [])
         VStack(spacing: 0) {
-            PlusDeck(cards: kinds.map { .init(key: $0, title: $0.title, tint: $0.tint, id: "event-plus-" + $0.rawValue) }, picked: $kind, spread: $spread)
+            PlusDeck(cards: kinds.map { .init(key: $0, title: $0.title, tint: $0.tint, edge: $0.edge, id: "event-plus-" + $0.rawValue) }, picked: $kind, spread: $spread)
             VStack(spacing: 8) {
                 field(id)
                 Text(note).font(.footnote).foregroundStyle(.secondary)

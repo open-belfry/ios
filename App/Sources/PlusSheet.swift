@@ -28,6 +28,14 @@ enum PlusKind: String, CaseIterable, Identifiable {
     }
     /// What VoiceOver calls the plus where it starts with this kind.
     var newWords: String { "New " + title.lowercased() }
+    var edge: Color {
+        switch self {
+        case .todo: return PlusColor.todoEdge
+        case .event: return PlusColor.eventEdge
+        case .meeting: return PlusColor.meetingEdge
+        case .message: return PlusColor.messageEdge
+        }
+    }
     var tint: Color {
         switch self {
         case .todo: return PlusColor.todo
@@ -170,6 +178,9 @@ extension View {
 enum PlusColor {
     static let message = of(0xd9e7fc, 0x17304f), todo = of(0xd5efdb, 0x173a22), expense = of(0xfbe7b8, 0x453410),
                event = of(0xfcdcd6, 0x4a2620), meeting = of(0xe6dcfa, 0x32254f)
+    /// Behind another card, closed: in the dark a few points of the card's own colour are not told apart.
+    static let messageEdge = of(0xd9e7fc, 0x4a80c8), todoEdge = of(0xd5efdb, 0x459a5e), expenseEdge = of(0xfbe7b8, 0xb98d2b),
+               eventEdge = of(0xfcdcd6, 0xc96655), meetingEdge = of(0xe6dcfa, 0x8a68cf)
     private static func of(_ light: UInt32, _ dark: UInt32) -> Color {
         func c(_ x: UInt32) -> UIColor { UIColor(red: CGFloat(x >> 16 & 255) / 255, green: CGFloat(x >> 8 & 255) / 255, blue: CGFloat(x & 255) / 255, alpha: 1) }
         return Color(uiColor: UIColor { $0.userInterfaceStyle == .dark ? c(dark) : c(light) })
@@ -180,7 +191,7 @@ enum PlusColor {
 /// each a few points of its colour. A tap anywhere on the title or on those edges spreads them with their
 /// names, and never picks; a tap on a name brings that card to the front, in exchange with the one there.
 struct PlusDeck<K: Hashable>: View {
-    struct Card { let key: K; let title: String; let tint: Color; let id: String }
+    struct Card { let key: K; let title: String; let tint: Color; let edge: Color; let id: String }
     let cards: [Card]
     @Binding var picked: K
     @Binding var spread: Bool
@@ -204,7 +215,7 @@ struct PlusDeck<K: Hashable>: View {
                             .opacity(spread ? 1 : 0)
                             .frame(height: spread ? row : PlusDeck.edge)
                             .clipped()
-                            .background(alignment: .top) { top(c.tint).frame(height: (spread ? row : PlusDeck.edge) + 28) }
+                            .background(alignment: .top) { top(spread ? c.tint : c.edge).frame(height: (spread ? row : PlusDeck.edge) + 28) }
                             .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
@@ -407,7 +418,7 @@ struct PlusSheet: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            PlusDeck(cards: kinds.map { .init(key: $0, title: $0.title, tint: $0.tint, id: "plus-kind-" + $0.rawValue) }, picked: $kind, spread: $spread)
+            PlusDeck(cards: kinds.map { .init(key: $0, title: $0.title, tint: $0.tint, edge: $0.edge, id: "plus-kind-" + $0.rawValue) }, picked: $kind, spread: $spread)
                 .disabled(making)
             VStack(spacing: 0) { if let channel, kind == .message { message(channel) } else { form } }
                 .plusCard()
