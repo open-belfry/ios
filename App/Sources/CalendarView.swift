@@ -70,15 +70,19 @@ struct CalendarView: View {
         // days over it was made anew with it, and jumped to the day that was tapped.)
         .onChange(of: begins) { _, _ in listTop.up() }
         .listStyle(.plain)
+        .modifier(DayAtTop(top: listTop, days: parts.map(\.day)))
         // on the list itself, before the bar of days: its room at the end is not for their row
         .roundPlus(.event, day: madeFor, open: $plus)
         // the kinds and the row of days stay while the list moves
         .chipsBar {
             VStack(spacing: 8) {
                 FilterChipRow(chips: lists.map { (key: $0, title: label($0), id: "calendar-chip-\($0)") },
-                              picked: Binding(get: { current }, set: { list = $0; from = 0 }))
+                              picked: Binding(get: { current }, set: { list = $0; from = 0; listTop.up() }))
                 if !invited {
-                    DayRow(days: days, from: begins, marks: marks(days, events, waiting, others)) { from = $0 == days.today ? 0 : $0 }
+                    DayRow(days: days, from: begins, marks: marks(days, events, waiting, others), top: listTop) { d in
+                        from = d == days.today ? 0 : d
+                        listTop.up() // also for the day it begins with already
+                    }
                     .padding(.horizontal, 12)
                 }
             }
@@ -164,14 +168,36 @@ struct CalendarView: View {
     }
 }
 
-/// The list's own scroll view, to go to its top.
-@MainActor private final class ListTop {
+/// The list's own scroll view: to go to its top, and the day that stands there. Only the row of days
+/// watches it: the whole list made anew at each day passing by held the finger back.
+@MainActor final class ListTop: ObservableObject {
     weak var view: UIScrollView?
+    /// The day at the top of the list as it stands; nil: the one it begins with.
+    @Published private(set) var day: Int?
     func up() {
+        day = nil
         DispatchQueue.main.async { [weak self] in
             guard let v = self?.view else { return }
             v.setContentOffset(CGPoint(x: 0, y: -v.adjustedContentInset.top), animated: false)
         }
+    }
+    /// The list moved: DAYS are its sections, in order. The row just under the pinned heading says which.
+    func look(_ days: [Int]) {
+        guard let v = view as? UICollectionView else { return }
+        let y = v.contentOffset.y + v.adjustedContentInset.top
+        guard let at = v.indexPathForItem(at: CGPoint(x: v.bounds.midX, y: y + 48)), at.section < days.count else { return }
+        let now = y < 8 || at.section == 0 ? nil : days[at.section]
+        if now != day { day = now }
+    }
+}
+
+private struct DayAtTop: ViewModifier {
+    let top: ListTop
+    let days: [Int]
+    func body(content: Content) -> some View {
+        if #available(iOS 18, *) {
+            content.onScrollGeometryChange(for: Int.self) { Int($0.contentOffset.y / 12) } action: { _, _ in top.look(days) }
+        } else { content }
     }
 }
 
@@ -251,21 +277,25 @@ private struct OtherEventRow: View {
 
 /// The row of days (EV-121): one month's name, seven days on show, moved sideways only; it stops at a
 /// day. The disc is the chosen day, which the list below begins with: the one that was tapped (the row
-/// stays where it is), or the first on show once the row was moved.
+/// stays where it is), or the first on show once the row was moved. While the list is scrolled, the row
+/// goes along: the disc is then the day at the top of the list.
 struct DayRow: View {
     let days: CalendarDays
     let from: Int
     /// true: something is on; false: an invitation without an answer (a ring).
     let marks: [Int: Bool]
+    @ObservedObject var top: ListTop
     let choose: (Int) -> Void
+    /// The day the row went to along with the list: nothing was chosen by it.
+    @State private var along: Int?
     /// The first day on show, as the row stands.
     @State private var first: Int?
     @State private var settle: Task<Void, Never>?
     @ScaledMetric(relativeTo: .title3) private var height: CGFloat = 78
     @ScaledMetric(relativeTo: .title3) private var disc: CGFloat = 38
 
-    init(days: CalendarDays, from: Int, marks: [Int: Bool], choose: @escaping (Int) -> Void) {
-        self.days = days; self.from = from; self.marks = marks; self.choose = choose
+    init(days: CalendarDays, from: Int, marks: [Int: Bool], top: ListTop, choose: @escaping (Int) -> Void) {
+        self.days = days; self.from = from; self.marks = marks; self.top = top; self.choose = choose
         _first = State(initialValue: from)
     }
 
@@ -284,6 +314,7 @@ struct DayRow: View {
                 Spacer()
                 if from != days.today || first != nil && first != days.today {
                     Button("Today") {
+                        along = nil
                         choose(days.today)
                         withAnimation { first = days.today }
                     }
@@ -316,9 +347,16 @@ struct DayRow: View {
             settle?.cancel()
             settle = Task { @MainActor in
                 try? await Task.sleep(nanoseconds: 180_000_000)
-                guard !Task.isCancelled, let first, first != from else { return }
+                guard !Task.isCancelled, let first, first != from || along != nil, first != along else { return }
+                along = nil
                 choose(first)
             }
+        }
+        .onChange(of: top.day) { _, d in
+            // back at its beginning, the row too (not when a day was chosen: it stays where it is then)
+            guard let to = d ?? (along == nil ? nil : from), row.contains(to) else { return }
+            along = to
+            withAnimation(.snappy) { first = to }
         }
         .sensoryFeedback(.selection, trigger: from)
         // another list was chosen: it begins at today again
@@ -328,8 +366,8 @@ struct DayRow: View {
     private func date(_ t: Int) -> Date { Date(timeIntervalSince1970: TimeInterval(t)) }
 
     private func cell(_ d: Int) -> some View {
-        let today = d == days.today, on = d == from, mark = marks[d]
-        return Button { choose(d) } label: {
+        let today = d == days.today, on = d == (top.day ?? from), mark = marks[d]
+        return Button { along = nil; choose(d) } label: {
             VStack(spacing: 4) {
                 Text(date(d).formatted(.dateTime.weekday(.abbreviated))).font(.caption2.weight(.semibold)).foregroundStyle(.secondary)
                 Text(date(d).formatted(.dateTime.day())).font(.title3.weight(today || on ? .bold : .regular))

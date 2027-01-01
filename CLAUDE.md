@@ -362,7 +362,8 @@ show the sign-in's code screen / the older-belfry state with made-up values (not
 - The version only goes up: TestFlight offers a build only above the one installed, version first,
   then build number (2026-12-31: main's 0.9.0 builds never reached phones that had the trial's 0.10.0).
 - Calendar's row of days (EV-121, 2026-12-31): the rules are `CalendarDays` (core, tested), the row
-  is `DayRow`. The web's row also follows the list while it scrolls; the iPhone's doesn't. The chosen
+  is `DayRow`. The row goes along with the list while that is scrolled
+  (`ListTop.look`, iOS 18; only `DayRow` watches it, never the list itself), and nothing is chosen by it. The chosen
   day (tapped, or the first on show once the row was moved) is always the list's first heading, every heading
   is a date (never "Later"), and "+" and "Add an event" start from it (EV-126). No pull to refresh there.
 - An event's Updates are `ChannelView(only: announcement)`, written by the group's admins only.

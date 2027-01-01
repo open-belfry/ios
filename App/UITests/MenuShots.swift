@@ -1193,6 +1193,28 @@ final class MenuShots: XCTestCase {
         }
     }
 
+    /// EV-121: the row of days goes along with the list, and nothing is chosen by it: pulled down again, the
+    /// list still begins today. (Large text: the demo's events fill more than a screen.)
+    func testRowOfDaysFollowsTheList() {
+        let app = launch("calendar", ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityL"])
+        func any(_ id: String) -> XCUIElement { app.descendants(matching: .any)[id].firstMatch }
+        XCTAssertTrue(any("day-today").waitForExistence(timeout: 15), "Calendar has no row of days")
+        XCTAssertTrue(any("day-today").isSelected, "today is not the day it begins with")
+        let y = any("day-today").frame.minY
+        for _ in 0..<2 { app.swipeUp() }
+        sleep(2)
+        shot("57f-days-along")
+        XCTAssertFalse(any("day-today").exists && any("day-today").isHittable && any("day-today").isSelected, "the row did not go along with the list")
+        let on = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'day-' AND selected == true")).firstMatch
+        XCTAssertTrue(on.exists && on.isHittable, "no day of the row is the list's")
+        XCTAssertEqual(on.frame.minY, y, accuracy: 0.5, "the row moved up or down")
+        for _ in 0..<4 { app.swipeDown() }
+        sleep(2)
+        shot("57g-days-back-at-today")
+        XCTAssertTrue(any("day-today").isHittable && any("day-today").isSelected, "back at its top, the list does not begin today")
+        XCTAssertFalse(any("days-today").exists, "the row did not come back")
+    }
+
     /// EV-122: an event from its web page: a page with nothing on it is filled in by hand; one that says
     /// everything is shown first, goes into the form with Edit details, and is added with one tap.
     func testEventFromItsPage() {

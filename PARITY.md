@@ -332,8 +332,7 @@ To-dos column", boards todo-column/*). Where iOS differs from the boards, for th
   message); what was written offline and sent hours later (shared cases first). Never on a device.
 - 2026-12-31 (one look, `ios-one-look`): the five places have one bar, chips and plain lists; the round plus
   (EV-122) makes a to-do, an event, a meeting or a message. Not yet as on app.openbelfry.org:
-  expenses and pictures in the plus, people invited to an event from it, the
-  row of days following the list as it scrolls, all communities in one list.
+  expenses and pictures in the plus, people invited to an event from it.
 - 2027-01-01 (an event from its web page; EV-122, EV-61; the server's docs/event-details.md): the plus asks for
   the address first, shows what the belfry read there (Edit details, Add), or Create a new event; the form of a new
   event fills its empty fields from the Event website. The phone never asks the page itself. The page's date is

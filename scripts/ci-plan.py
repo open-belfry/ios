@@ -53,7 +53,7 @@ MAP = [
     (r"App/Sources/TodayHeader", "home|today.*", "testTodayMenu testTodayMenu2"),
     (r"App/Sources/(TownUI|PlusSheet)", "", "testTownPlus testMeetingStaysInItsChannel testTownIsOneConversation testRoundPlus testRowOfDays testEventFromItsPage"),
     (r"App/Sources/AllCommunities|Sources/BelfryCore/Model/KeptLists", "", "testAllCommunities"),
-    (r"App/Sources/CalendarView|Sources/BelfryCore/Model/CalendarDays", "calendar.*|guest-calendar", "testRowOfDays"),
+    (r"App/Sources/CalendarView|Sources/BelfryCore/Model/CalendarDays", "calendar.*|guest-calendar", "testRowOfDays testRowOfDaysFollowsTheList"),
     (r"App/Sources/CohostInvitesUI", "cohost.*|calendar", ""),
     (r"App/Sources/(GroupsView|GroupPage|NewGroupUI|ArchiveUI|AppModel\+Archive)", "groups.*|group.*|pod|archivedlist", ""),
     (r"App/Sources/(EventScreen|EventInviteUI|EventsUI|Tickets|AppModel\+Events|AppModel\+Checkin|GroupRoles)", "event.*|events|ticket|checkin.*|calendar|cohost.*|codes|checkoutcode", "testEventPage testEventChatTyping testEventParts testLinkToAMessageOfAnEvent"),
