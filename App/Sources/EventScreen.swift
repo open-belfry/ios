@@ -1412,7 +1412,7 @@ struct EventPlus: View {
         case message, update, todo
         var id: String { rawValue }
         var title: String { self == .message ? "Message" : self == .update ? "Update" : "To-do" }
-        var tint: Color { self == .message ? .blue : self == .update ? .orange : .green }
+        var tint: Color { self == .message ? PlusColor.message : self == .update ? PlusColor.event : PlusColor.todo }
     }
     @EnvironmentObject var model: AppModel
     @Environment(\.dismiss) private var dismiss

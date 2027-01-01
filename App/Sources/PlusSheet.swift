@@ -30,10 +30,10 @@ enum PlusKind: String, CaseIterable, Identifiable {
     var newWords: String { "New " + title.lowercased() }
     var tint: Color {
         switch self {
-        case .todo: return .green
-        case .event: return .orange
-        case .meeting: return .purple
-        case .message: return .blue
+        case .todo: return PlusColor.todo
+        case .event: return PlusColor.event
+        case .meeting: return PlusColor.meeting
+        case .message: return PlusColor.message
         }
     }
 }
@@ -166,42 +166,56 @@ extension View {
     }
 }
 
+/// A type's colour on its card (belfry-webapp's measures, 2027-01-01), light and dark.
+enum PlusColor {
+    static let message = of(0xd9e7fc, 0x17304f), todo = of(0xd5efdb, 0x173a22), expense = of(0xfbe7b8, 0x453410),
+               event = of(0xfcdcd6, 0x4a2620), meeting = of(0xe6dcfa, 0x32254f)
+    private static func of(_ light: UInt32, _ dark: UInt32) -> Color {
+        func c(_ x: UInt32) -> UIColor { UIColor(red: CGFloat(x >> 16 & 255) / 255, green: CGFloat(x >> 8 & 255) / 255, blue: CGFloat(x & 255) / 255, alpha: 1) }
+        return Color(uiColor: UIColor { $0.userInterfaceStyle == .dark ? c(dark) : c(light) })
+    }
+}
+
 /// The head of a card of the plus (UI-137): the type of the card in front, and behind it the other types,
 /// each a few points of its colour. A tap anywhere on the title or on those edges spreads them with their
-/// names; a tap on one brings it to the front.
+/// names, and never picks; a tap on a name brings that card to the front, in exchange with the one there.
 struct PlusDeck<K: Hashable>: View {
     struct Card { let key: K; let title: String; let tint: Color; let id: String }
     let cards: [Card]
     @Binding var picked: K
     @Binding var spread: Bool
-    @ScaledMetric(relativeTo: .body) private var row: CGFloat = 46
+    /// The cards behind, from the back; the one in front is not among them.
+    @State private var behind: [K] = []
+    @ScaledMetric(relativeTo: .body) private var row: CGFloat = 48
 
-    static var edge: CGFloat { 8 }
+    static var edge: CGFloat { 6 }
     /// How tall N cards' head is; ROW: a name's height.
-    static func height(_ n: Int, spread: Bool, row: CGFloat) -> CGFloat { row + CGFloat(max(0, n - 1)) * (spread ? row : edge) }
+    static func height(_ n: Int, spread: Bool, row: CGFloat) -> CGFloat { row + 2 + CGFloat(max(0, n - 1)) * (spread ? row : edge) }
 
     var body: some View {
         let front = cards.first { $0.key == picked } ?? cards[0]
-        let behind = cards.filter { $0.key != front.key }
+        let known = behind.filter { k in k != front.key && cards.contains { $0.key == k } }
+        let order = known + cards.map(\.key).filter { $0 != front.key && !known.contains($0) }
         VStack(spacing: 0) {
-            ForEach(Array(behind.enumerated()), id: \.element.key) { i, c in
-                Button { tap(c.key) } label: {
-                    name(c.title, chevron: false)
-                        .opacity(spread ? 1 : 0)
-                        .frame(height: spread ? row : PlusDeck.edge)
-                        .clipped()
-                        .background(alignment: .top) { top(c.tint, 0.5).frame(height: (spread ? row : PlusDeck.edge) + 26) }
-                        .contentShape(Rectangle())
+            ForEach(order, id: \.self) { k in
+                if let c = cards.first(where: { $0.key == k }) {
+                    Button { tap(k, order, front.key) } label: {
+                        name(c.title, chevron: false)
+                            .opacity(spread ? 1 : 0)
+                            .frame(height: spread ? row : PlusDeck.edge)
+                            .clipped()
+                            .background(alignment: .top) { top(c.tint).frame(height: (spread ? row : PlusDeck.edge) + 28) }
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityHidden(!spread)
+                    .accessibilityIdentifier(c.id)
                 }
-                .buttonStyle(.plain)
-                .padding(.horizontal, spread ? 0 : CGFloat(behind.count - i) * 7)
-                .accessibilityHidden(!spread)
-                .accessibilityIdentifier(c.id)
             }
-            Button { withAnimation(.snappy(duration: 0.25)) { spread.toggle() } } label: {
+            Button { turn { spread.toggle() } } label: {
                 name(front.title, chevron: cards.count > 1)
-                    .frame(height: row)
-                    .background(alignment: .top) { top(front.tint, 0.16) }
+                    .frame(height: row + 2)
+                    .background(alignment: .top) { top(front.tint) }
                     .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
@@ -212,25 +226,33 @@ struct PlusDeck<K: Hashable>: View {
         }
     }
 
-    private func tap(_ k: K) {
-        withAnimation(.snappy(duration: 0.25)) {
-            if spread { picked = k; spread = false } else { spread = true }
+    private func turn(_ change: () -> Void) { withAnimation(.easeOut(duration: 0.28), change) }
+
+    private func tap(_ k: K, _ order: [K], _ front: K) {
+        turn {
+            guard spread else { spread = true; return }
+            behind = order.map { $0 == k ? front : $0 }
+            picked = k
+            spread = false
         }
     }
 
     private func name(_ t: String, chevron: Bool) -> some View {
-        HStack(spacing: 5) {
-            Text(t).font(.headline).lineLimit(1)
-            if chevron { Image(systemName: "chevron.down").font(.caption.weight(.bold)).rotationEffect(.degrees(spread ? 180 : 0)).accessibilityHidden(true) }
+        HStack(spacing: 6) {
+            Text(t).font(.subheadline.weight(.bold)).lineLimit(1)
+            if chevron { Image(systemName: "chevron.down").font(.caption2.weight(.bold)).rotationEffect(.degrees(spread ? 180 : 0)).accessibilityHidden(true) }
             Spacer(minLength: 0)
         }
         .foregroundStyle(.primary)
-        .padding(.horizontal, 20)
+        .padding(.horizontal, 16)
     }
 
-    private func top(_ tint: Color, _ strength: Double) -> some View {
+    private func top(_ tint: Color) -> some View {
         let shape = UnevenRoundedRectangle(topLeadingRadius: 26, topTrailingRadius: 26, style: .continuous)
-        return shape.fill(Color(uiColor: .systemBackground)).overlay { shape.fill(tint.opacity(strength)) }
+        return shape.fill(tint)
+            .overlay(alignment: .top) { shape.stroke(LinearGradient(colors: [Color(uiColor: UIColor { $0.userInterfaceStyle == .dark ? UIColor(white: 1, alpha: 0.16) : .clear }), .clear], startPoint: .top, endPoint: .bottom), lineWidth: 1) }
+            .compositingGroup()
+            .shadow(color: .black.opacity(0.2), radius: 1.5, y: -1)
     }
 }
 
@@ -363,11 +385,12 @@ struct PlusSheet: View {
     @State private var field: CGFloat = 104
     /// The other types are spread, with their names.
     @State private var spread = false
-    @ScaledMetric(relativeTo: .body) private var row: CGFloat = 46
+    @ScaledMetric(relativeTo: .body) private var row: CGFloat = 48
     @FocusState private var typing: Bool
     @ScaledMetric(relativeTo: .body) private var low: CGFloat = 290
     @ScaledMetric(relativeTo: .body) private var high: CGFloat = 390
     @ScaledMetric(relativeTo: .body) private var found: CGFloat = 500
+    @ScaledMetric(relativeTo: .body) private var asks: CGFloat = 265
 
     init(start s: PlusStart, then: @escaping (PlusNext) -> Void) {
         self.then = then
@@ -433,6 +456,7 @@ struct PlusSheet: View {
         // what the names take when they are spread
         let more = head - PlusDeck<PlusKind>.height(kinds.count, spread: false, row: row)
         if let d = shows { return [.height((d.picture == nil ? high : found) + more)] }
+        if asksAddress, reading == nil, error == nil { return [.height(asks + more)] }
         return [.height((kind == .meeting || kind == .event && step == .fresh ? high : low) + more)]
     }
 
@@ -477,7 +501,8 @@ struct PlusSheet: View {
             }
             .disabled(making)
             .scrollBounceBehavior(.basedOnSize)
-            HStack(alignment: .center, spacing: 12) {
+            // (the address has its arrow beside it)
+            if !asksAddress || model.showsAll(model.tab) { HStack(alignment: .center, spacing: 12) {
                 // while all are shown: what is made belongs to the open one (UI-117)
                 Text((model.showsAll(model.tab) ? "In " + model.config.name + ". " : "") + note).font(.footnote).foregroundStyle(.secondary).lineLimit(3)
                 Spacer(minLength: 0)
@@ -486,31 +511,40 @@ struct PlusSheet: View {
                 } else if kind == .meeting || kind == .event && !asksAddress {
                     Button("More…") { more() }.font(.subheadline).buttonStyle(.borderless).disabled(making).accessibilityIdentifier("plus-more")
                 }
-                BusyButton {
-                    if asksAddress { await read(); return }
-                    making = true; await make(); making = false
-                } label: {
-                    Image(systemName: asksAddress ? "arrow.right" : "arrow.up").font(.body.weight(.bold)).foregroundStyle(ready ? Theme.onAccent : Color.secondary)
-                        .frame(width: 44, height: 44)
-                        .background(ready ? Theme.accent : Color(uiColor: .tertiarySystemFill), in: Circle())
-                }
-                .buttonStyle(.plain).disabled(!ready)
-                .accessibilityLabel(asksAddress ? "Next" : kind == .message ? "Send" : "Add").accessibilityIdentifier("plus-add")
+                if !asksAddress { addButton }
             }
-            .padding(.horizontal, 16).padding(.vertical, 10)
+            .padding(.horizontal, 16).padding(.vertical, 10) }
+    }
+
+    private var addButton: some View {
+        BusyButton {
+            if asksAddress { await read(); return }
+            making = true; await make(); making = false
+        } label: {
+            Image(systemName: asksAddress ? "arrow.right" : "arrow.up").font(.body.weight(.bold)).foregroundStyle(ready ? Theme.onAccent : Color.secondary)
+                .frame(width: 44, height: 44)
+                .background(ready ? Theme.accent : Color(uiColor: .tertiarySystemFill), in: Circle())
+        }
+        .buttonStyle(.plain).disabled(!ready)
+        .accessibilityLabel(asksAddress ? "Next" : kind == .message ? "Send" : "Add").accessibilityIdentifier("plus-add")
     }
 
     // ---- an event from its web page -------------------------------------------------------------------
 
     @ViewBuilder private var page: some View {
-        TextField("Paste the event's web address", text: $address).font(.title3)
-            .keyboardType(.URL).textContentType(.URL).textInputAutocapitalization(.never).autocorrectionDisabled()
-            .submitLabel(.next)
-            .focused($typing)
-            .disabled(reading != nil)
-            .onChange(of: address) { _, _ in error = nil }
-            .onSubmit { Task { await read() } }
-            .accessibilityIdentifier("plus-url")
+        HStack(spacing: 8) {
+            TextField("Paste the event's web address", text: $address).font(.body)
+                .keyboardType(.URL).textContentType(.URL).textInputAutocapitalization(.never).autocorrectionDisabled()
+                .submitLabel(.next)
+                .focused($typing)
+                .disabled(reading != nil)
+                .onChange(of: address) { _, _ in error = nil }
+                .onSubmit { Task { await read() } }
+                .accessibilityIdentifier("plus-url")
+                .padding(.horizontal, 14).frame(minHeight: 48)
+                .background(Color(uiColor: .secondarySystemBackground), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+            addButton
+        }
         if reading != nil {
             HStack(spacing: 8) { ProgressView(); Text("Reading the page…").foregroundStyle(.secondary) }.font(.subheadline)
         }
@@ -522,10 +556,11 @@ struct PlusSheet: View {
         }
         .accessibilityElement(children: .combine)
         Button { reading = nil; error = nil; step = .fresh; focusSoon(model) { typing = true } } label: {
-            Label("Create a new event", systemImage: "calendar.badge.plus").font(.body.weight(.medium))
+            Label("Create a new event", systemImage: "plus").font(.body.weight(.semibold))
                 .frame(maxWidth: .infinity, minHeight: 48).contentShape(Rectangle())
         }
-        .buttonStyle(.bordered).buttonBorderShape(.capsule).tint(.secondary).foregroundStyle(.primary)
+        .buttonStyle(.plain)
+        .background(Color(uiColor: .secondarySystemBackground), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
         .accessibilityIdentifier("plus-new-event")
     }
 
