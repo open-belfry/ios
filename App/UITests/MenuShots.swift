@@ -1238,7 +1238,12 @@ final class MenuShots: XCTestCase {
         app.navigationBars.buttons.firstMatch.tap()
         app.tabBars.buttons["Messages"].firstMatch.tap()
         plus()
-        XCTAssertFalse(any("plus-add").isEnabled, "a message to nobody can be sent")
+        // never off, and a message to nobody goes nowhere: it says what is missing
+        any("plus-field").tap()
+        any("plus-field").typeText("Hi. ")
+        any("plus-add").tap()
+        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label == %@", "Choose who it is for.")).firstMatch.waitForExistence(timeout: 4), "a message to nobody says nothing")
+        XCTAssertTrue(any("plus-field").exists, "a message to nobody was sent")
         any("plus-person").tap()
         any("plus-field").tap()
         any("plus-field").typeText("Are you coming")

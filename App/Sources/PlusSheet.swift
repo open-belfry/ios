@@ -528,15 +528,21 @@ struct PlusSheet: View {
     }
 
     private var addButton: some View {
-        BusyButton {
+        // a message's button is never off (UI-138): it says what is missing
+        let on = ready || kind == .message
+        return BusyButton {
             if asksAddress { await read(); return }
+            if kind == .message, !ready {
+                if words.isEmpty { typing = true } else { error = "Choose who it is for." }
+                return
+            }
             making = true; await make(); making = false
         } label: {
-            Image(systemName: asksAddress ? "arrow.right" : "arrow.up").font(.body.weight(.bold)).foregroundStyle(ready ? Theme.onAccent : Color.secondary)
+            Image(systemName: asksAddress ? "arrow.right" : "arrow.up").font(.body.weight(.bold)).foregroundStyle(on ? Theme.onAccent : Color.secondary)
                 .frame(width: 44, height: 44)
-                .background(ready ? Theme.accent : Color(uiColor: .tertiarySystemFill), in: Circle())
+                .background(on ? Theme.accent : Color(uiColor: .tertiarySystemFill), in: Circle())
         }
-        .buttonStyle(.plain).disabled(!ready)
+        .buttonStyle(.plain).disabled(!on)
         .accessibilityLabel(asksAddress ? "Next" : kind == .message ? "Send" : "Add").accessibilityIdentifier("plus-add")
     }
 
@@ -670,6 +676,7 @@ struct PlusSheet: View {
 
     private func toggle(_ k: String) {
         anybody = false
+        error = nil
         UISelectionFeedbackGenerator().selectionChanged()
         if people.contains(k) { people.removeAll { $0 == k } } else if kind == .message { people = [k] } else { people.append(k) }
     }
