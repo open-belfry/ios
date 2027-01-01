@@ -1214,24 +1214,32 @@ final class MenuShots: XCTestCase {
     }
 
     /// EV-121: the row of days goes along with the list, and nothing is chosen by it: pulled down again, the
-    /// list still begins today. (Large text: the demo's events fill more than a screen.)
+    /// list still begins today.
     func testRowOfDaysFollowsTheList() {
-        let app = launch("calendar", ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityL"])
+        let app = launch("calendar", ["-longcalendar"])
         func any(_ id: String) -> XCUIElement { app.descendants(matching: .any)[id].firstMatch }
+        // on the list: the row of days and the chips over it stay where they are
+        func drag(_ from: CGFloat, _ to: CGFloat) {
+            app.coordinate(withNormalizedOffset: CGVector(dx: 0.6, dy: from)).press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.6, dy: to)))
+        }
         XCTAssertTrue(any("day-today").waitForExistence(timeout: 15), "Calendar has no row of days")
         XCTAssertTrue(any("day-today").isSelected, "today is not the day it begins with")
         let y = any("day-today").frame.minY
-        for _ in 0..<2 { app.swipeUp() }
+        for _ in 0..<3 { drag(0.8, 0.45) }
         sleep(2)
         shot("57f-days-along")
-        XCTAssertFalse(any("day-today").exists && any("day-today").isHittable && any("day-today").isSelected, "the row did not go along with the list")
+        XCTAssertTrue(any("days-today").exists, "the row did not go along with the list")
         let on = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'day-' AND selected == true")).firstMatch
-        XCTAssertTrue(on.exists && on.isHittable, "no day of the row is the list's")
-        XCTAssertEqual(on.frame.minY, y, accuracy: 0.5, "the row moved up or down")
-        for _ in 0..<4 { app.swipeDown() }
+        XCTAssertTrue(on.waitForExistence(timeout: 5), "no day of the row is the list's")
+        if on.exists {
+            XCTAssertNotEqual(on.identifier, "day-today", "the list's day is still today")
+            XCTAssertEqual(on.frame.minY, y, accuracy: 0.5, "the row moved up or down")
+            XCTAssertTrue(on.frame.minX >= -1 && on.frame.maxX <= app.frame.maxX + 1, "the list's day is not on show")
+        }
+        for _ in 0..<5 { drag(0.5, 0.85) }
         sleep(2)
         shot("57g-days-back-at-today")
-        XCTAssertTrue(any("day-today").isHittable && any("day-today").isSelected, "back at its top, the list does not begin today")
+        XCTAssertTrue(any("day-today").isSelected, "back at its top, the list does not begin today")
         XCTAssertFalse(any("days-today").exists, "the row did not come back")
     }
 

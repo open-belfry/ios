@@ -343,7 +343,7 @@ struct PlusSheet: View {
     private var detents: Set<PresentationDetent> {
         if channel != nil, kind == .message { return [.height(max(130, field + chips))] }
         if typeSize.isAccessibilitySize { return [.large] }
-        if shows != nil { return [.height(found)] }
+        if let d = shows { return [.height(d.picture == nil ? high : found)] }
         return [.height(kind == .meeting || kind == .event && step == .fresh ? high : low)]
     }
 

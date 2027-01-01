@@ -401,6 +401,19 @@ enum Demo {
         photos(ps["chloe"]!, now - 600, "", ["p4", "p5"])
         msg(ps["emma"]!, rgroup, now - 300, "We need one more fixer at the electrics table.")
         DemoPictures.prepare()
+        // a calendar longer than the screen (testRowOfDaysFollowsTheList)
+        if ProcessInfo.processInfo.arguments.contains("-longcalendar") {
+            for i in 1...12 {
+                var f = EventForm(title: "Open workshop \(i)")
+                f.start = form.start + (i * 2 + 5) * day
+                f.end = f.start + 2 * 3600
+                f.tz = TimeZone.current.identifier
+                f.location = "The workshop"
+                for (j, dr) in EventActions.create(f, d: "2026-open\(i)", me: me, groupsRelay: "wss://groups-relay.demo.belfry.sh", mainRelay: "wss://relay.demo.belfry.sh").enumerated() {
+                    evs.append(ev(you, dr.kind, now - 2 * day + j, dr.tags, dr.content))
+                }
+            }
+        }
         // an event I host, by application, with someone asking
         let dd2 = "2026-gwday1"
         var form2 = EventForm(title: "Garden work day")
