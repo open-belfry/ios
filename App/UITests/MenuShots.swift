@@ -386,7 +386,8 @@ final class MenuShots: XCTestCase {
         XCTAssertTrue(goTo.exists, "the viewer has no Go to the message")
         goTo.tap()
         XCTAssertFalse(counter.waitForExistence(timeout: 3), "Go to the message did not close the viewer")
-        XCTAssertTrue(app.descendants(matching: .any).matching(identifier: "composer-field").firstMatch.waitForExistence(timeout: 10), "Go to the message did not open the channel")
+        XCTAssertTrue(app.descendants(matching: .any).matching(identifier: "message-row").firstMatch.waitForExistence(timeout: 10), "Go to the message did not open the channel")
+        XCTAssertTrue(header.isHittable, "Go to the message left something over the channel")
         sleep(1)
         shot("62d-went-to-the-message")
     }
@@ -1485,7 +1486,8 @@ final class MenuShots: XCTestCase {
         }
         XCTAssertFalse(bar.buttons["Contacts"].exists, "Contacts still has a tab")
         // nothing slides in from the left edge any more
-        app.coordinate(withNormalizedOffset: CGVector(dx: 0.01, dy: 0.5)).press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.8, dy: 0.5)))
+        // (at a heading: a to-do's row has swipes of its own, and the next tap only closes them)
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.01, dy: 0.19)).press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.8, dy: 0.19)))
         sleep(1)
         bar.buttons["Messages"].firstMatch.tap()
         sleep(1)

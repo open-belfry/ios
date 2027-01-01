@@ -107,6 +107,13 @@ struct RoundPlus: ViewModifier {
                 else { EventFormSheet(editing: nil, channel: generalId, seed: f.seed) }
             }
             .onAppear { waits = something }
+            // screenshots and tests: a form by itself, in the town square
+            .onChange(of: model.launchMeetingForm) { _, on in
+                if on, place == generalId { model.launchMeetingForm = false; form = Form(meeting: true, seed: PlusSeed(title: "", start: MeetingFormSheet.start(on: .now), minutes: 60)) }
+            }
+            .onChange(of: model.launchEventForm) { _, on in
+                if on, place == generalId { model.launchEventForm = false; form = Form(meeting: false, seed: PlusSeed(title: "", start: MeetingFormSheet.start(on: .now), minutes: 60)) }
+            }
             .modifier(PlusAsks(group: place) { k in open = PlusStart(kind: k, day: day, place: place) })
     }
 
