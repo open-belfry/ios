@@ -362,6 +362,8 @@ struct ChannelView: View {
         .navigationBarTitleDisplayMode(.inline)
         // a decoration under everything (nothing is measured from it: CLAUDE.md's layout rules)
         .background { if backdrop { BackdropLayer().ignoresSafeArea() } }
+        // Town opened with a channel picked: its bar as low as every place's
+        .background { if townPick != nil { BarRoom() } }
         .toolbarBackground(backdrop ? .visible : .automatic, for: .navigationBar)
         .toolbar {
             // Town with a chip picked: Town's own bar stays as it is; what this channel has is behind …
