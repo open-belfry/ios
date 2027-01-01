@@ -20,12 +20,27 @@ struct GroupsView: View {
         let picked = chips.contains(tag) ? tag : ""
         let groups = picked.isEmpty ? all.map(\.group) : all.filter { $0.tags.contains(picked) }.map(\.group)
         let archived = d.myArchived()
+        let others = picked.isEmpty ? model.otherRows(.group) : []
+        let joined = groups.filter { $0.members.contains(model.me) || $0.admins.contains(model.me) }
+        // mine, the other communities' among them by their time; then the ones I'm not in
+        let mine = (joined.map { GroupsRow.live($0) } + others.map { GroupsRow.other($0) }).sorted { $0.at > $1.at }
+        let rest = groups.filter { g in !joined.contains { $0.id == g.id } }.map { GroupsRow.live($0) }
+        let rows = mine + rest
         List {
             Section {
-                if groups.isEmpty {
+                if rows.isEmpty {
                     Text("No groups yet. Make the first one with ＋.").font(.subheadline).foregroundStyle(.secondary).padding(.vertical, 8)
                 }
-                ForEach(groups) { g in GroupRow(group: g).listRowSeparator(g.id == groups.first?.id ? .hidden : .automatic, edges: .top) }
+                ForEach(rows) { r in
+                    SwiftUI.Group {
+                        switch r {
+                        case .live(let g): GroupRow(group: g)
+                        case .other(let o): OtherLine(o: o)
+                        }
+                    }
+                    .listRowSeparator(r.id == rows.first?.id ? .hidden : .automatic, edges: .top)
+                }
+                OthersToOpen()
             }
             if !archived.isEmpty {
                 Section {
@@ -66,6 +81,13 @@ struct GroupsView: View {
     }
 }
 
+/// A group of the open account, or one another community kept.
+private enum GroupsRow: Identifiable {
+    case live(Channel), other(OtherRow)
+    var id: String { switch self { case .live(let g): return g.id; case .other(let o): return o.id } }
+    var at: Int { switch self { case .live(let g): return g.lastActivity; case .other(let o): return o.row.at } }
+}
+
 struct GroupRow: View {
     @EnvironmentObject var model: AppModel
     let group: Channel
@@ -75,10 +97,10 @@ struct GroupRow: View {
         let joined = group.members.contains(me) || group.admins.contains(me)
         let applied = group.applications.contains { $0.pubkey == me }
         if joined {
-            PlaceLine(group: group, subtitle: line(joined: true)).opens(ChatRoute(id: group.id))
+            PlaceLine(group: group, subtitle: line(joined: true)).saysCommunity(52).opens(ChatRoute(id: group.id))
         } else {
             HStack {
-                PlaceLine(group: group, subtitle: line(joined: false)).opens(GroupRoute(id: group.id))
+                PlaceLine(group: group, subtitle: line(joined: false)).saysCommunity(52).opens(GroupRoute(id: group.id))
                 if !group.closed && !model.locked(group.id) {
                     BusyButton { model.join(group.id) } label: { Text("Join") }
                         .buttonStyle(.bordered)

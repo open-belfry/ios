@@ -210,6 +210,10 @@ final class AppModel: ObservableObject {
     @Published var loginLink: LoginLinkState?
     /// A line over the app for 3 s ("Signed in as …").
     @Published var toast: String?
+    /// All communities at once (AllCommunities.swift): what the accounts that aren't open kept.
+    @Published var others = [OtherPlace]()
+    @Published var allPicked = UserDefaults.standard.object(forKey: "belfry-all-communities") as? Bool ?? true
+    var keepTask: Task<Void, Never>?
     func showToast(_ text: String) {
         toast = text
         DispatchQueue.main.asyncAfter(deadline: .now() + 3) { [weak self] in if self?.toast == text { self?.toast = nil } }
@@ -636,7 +640,7 @@ final class AppModel: ObservableObject {
     }
 
     private func bumped() { version += 1; afterChange() }
-    private func afterChange() { refreshSealed(); pinsCheck(); settingsCheck(); receiptsChanged() }
+    private func afterChange() { keepListsSoon(); refreshSealed(); pinsCheck(); settingsCheck(); receiptsChanged() }
 
     var groups: [BelfryCore.Group] {
         let ev = engine?.outboxVersion ?? -1
@@ -1283,6 +1287,7 @@ final class AppModel: ObservableObject {
         // boards home/mail-client-*: the demo belfry has mail clients on (Me › Apps › Mail client)
         cfg.imap = MailClientConfig(host: "demo.belfry.sh")
         open(s, config: cfg)
+        if launch.all { others = AppModel.demoOthers() }
         groupsKey = Demo.signer("groups").pubkey
         groupsAbsent = [Demo.deletedGroup: 0] // what the relay's answer would leave (SPEC 19.30)
         if reader { joinedChannel = generalId }
@@ -1767,6 +1772,7 @@ final class AppModel: ObservableObject {
     /// Entering background: queue pending read state synchronously and ask iOS for brief
     /// background execution time so outbox items finish sending before suspension.
     func backgroundFlush() {
+        keepLists()
         readSync?.flush()
         guard let engine, !engine.localOnly, engine.outboxItems().contains(where: { $0.status == .queued }) else { return }
         endBgTask()
@@ -1808,6 +1814,8 @@ enum EmojiUsage {
 /// Launch arguments for tests and screenshots: -demo, -screen <name>.
 struct LaunchOptions {
     let demo: Bool
+    /// `-all`: the demo with two other communities.
+    let all: Bool
     let screen: String?
     /// `-signin code` / `-signin older`: the sign-in screens with made-up state, for screenshots.
     let signin: String?
@@ -1823,6 +1831,7 @@ struct LaunchOptions {
     init() {
         let args = ProcessInfo.processInfo.arguments
         demo = args.contains("-demo")
+        all = args.contains("-all")
         member = args.contains("-member")
         if let i = args.firstIndex(of: "-join"), i + 1 < args.count { joinMember = args[i + 1] == "member" } else { joinMember = false }
         if let i = args.firstIndex(of: "-screen"), i + 1 < args.count { screen = args[i + 1] } else { screen = nil }

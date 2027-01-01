@@ -347,6 +347,12 @@ show the sign-in's code screen / the older-belfry state with made-up values (not
 - Look: neutral like the web's Belfry theme (ink on white / near-white on black) unless
   belfry.json `branding.primary` is set; then that colour is the tint (`Theme`, `Color.brand`,
   `Theme.onAccent` for text on it, `Theme.toggle` for switches: system green when neutral).
+- All communities at once (UI-117, 2027-01-01; `AllCommunities.swift`, core `KeptLists`): Today, Calendar,
+  Messages and Groups show every account on the phone. One engine is live, as ever; every other account's
+  rows are what its lists were when it was last open, written whole by itself into its OWN database (kv
+  `kept-lists`, so they go wherever the store goes) and read from there off the main thread. Each says
+  "… · as of 14:05", a tap switches the account and opens the thing there, and nothing acts on it from the
+  row. Town is always one community's. With one account none of it shows. `-demo -all` has two others.
 - The version only goes up: TestFlight offers a build only above the one installed, version first,
   then build number (2026-12-31: main's 0.9.0 builds never reached phones that had the trial's 0.10.0).
 - Calendar's row of days (EV-121, 2026-12-31): the rules are `CalendarDays` (core, tested), the row

@@ -65,8 +65,9 @@ extension AppModel {
     func tabCount(_ t: AppTab) -> Int {
         switch t {
         case .home: return derive.amGuest || guestReading ? 0 : todayCount
-        case .messages: return unreadDMs
-        case .groups: return groupsUnread
+        // the sum of all communities, also while one is picked (UI-117)
+        case .messages: return unreadDMs + others.reduce(0) { $0 + ($1.kept?.rows(.message).reduce(0) { $0 + ($1.new ?? 0) } ?? 0) }
+        case .groups: return groupsUnread + others.reduce(0) { $0 + ($1.kept?.rows(.group).filter { ($0.new ?? 0) > 0 }.count ?? 0) }
         case .town: return channelsUnread
         case .calendar: return derive.amGuest || guestReading ? 0 : newInvitedCount
         default: return 0

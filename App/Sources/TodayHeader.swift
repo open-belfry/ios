@@ -51,12 +51,12 @@ struct PlaceHeader: View {
             case .popover:
                 Button { open = true } label: { label }.buttonStyle(.plain)
                     .popover(isPresented: $open, attachmentAnchor: .rect(.bounds), arrowEdge: .top) {
-                        AccountSwitchCard(rows: rows, current: currentSlot, pick: pick)
+                        AccountSwitchCard(rows: rows, current: currentSlot, all: mayAll ? model.showsAll : nil, pick: pick)
                             .presentationCompactAdaptation(.popover)
                     }
             }
         }
-        .accessibilityLabel("\(title), \(model.config.name). Switch account or belfry")
+        .accessibilityLabel("\(title), \(shownName). Switch account or belfry")
         .accessibilityIdentifier(id)
         .onChange(of: model.version) { _, _ in if switching == currentSlot { switching = nil } }
         .task {
@@ -68,10 +68,13 @@ struct PlaceHeader: View {
     private func pick(_ p: AccountSwitchPick) {
         open = false
         switch p {
+        case .all: model.pickAll(true)
         case .account(let slot):
+            // (Town is always one community: picking there says nothing about the lists of all)
+            if mayAll { model.pickAll(false) }
             guard slot != currentSlot else { return }
             switching = slot
-            model.switchToToday(slot)
+            if model.isDemo { model.tab = .home } else { model.switchAccount(slot, to: model.tab) }
         case .add: model.addingAccount = true
         case .manage: model.showAccounts = true
         }
@@ -91,7 +94,7 @@ struct PlaceHeader: View {
 
     private var community: some View {
         HStack(spacing: 4) {
-            Text(model.config.name)
+            Text(shownName)
             if switching != nil { ProgressView().controlSize(.mini) } else {
                 Image(systemName: "chevron.down").font(.caption2.weight(.semibold))
             }
@@ -140,6 +143,9 @@ struct PlaceHeader: View {
     }
 
     private var currentSlot: String { model.accounts.current ?? "" }
+    /// This place can show all communities together (UI-117): all but Town, with more than one here.
+    private var mayAll: Bool { title != "Town" && !model.others.isEmpty && !model.guestReading }
+    private var shownName: String { mayAll && model.showsAll ? "All communities" : model.config.name }
 
     /// The accounts on this phone; the demo shows the board's three and a long address.
     private var rows: [AccountEntry] {
@@ -158,7 +164,7 @@ struct PlaceHeader: View {
     }
 }
 
-enum AccountSwitchPick { case account(String), add, manage }
+enum AccountSwitchPick { case all, account(String), add, manage }
 
 enum AccountSwitch {
     static func title(_ a: AccountEntry) -> String { a.community.isEmpty ? a.domain : a.community }
@@ -253,11 +259,28 @@ struct AccountSwitchSheet: View {
 struct AccountSwitchCard: View {
     let rows: [AccountEntry]
     let current: String
+    /// "All communities" on top, and whether it is picked; nil: not here.
+    var all: Bool? = nil
     let pick: (AccountSwitchPick) -> Void
     var body: some View {
         VStack(spacing: 0) {
+            if let all {
+                Button { pick(.all) } label: {
+                    HStack(spacing: 12) {
+                        Image(systemName: "square.stack.3d.up").font(.title3).frame(width: 32, height: 32).accessibilityHidden(true)
+                        Text("All communities").font(.body.weight(all ? .semibold : .regular))
+                        Spacer(minLength: 8)
+                        if all { Image(systemName: "checkmark").font(.body.weight(.semibold)).foregroundStyle(Color.brand) }
+                    }
+                    .padding(.horizontal, 16).padding(.vertical, 12).contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityAddTraits(all ? .isSelected : [])
+                .accessibilityIdentifier("switch-all")
+                Divider().padding(.leading, 60)
+            }
             ForEach(rows, id: \.slot) { a in
-                Button { pick(.account(a.slot)) } label: { AccountSwitchRow(entry: a, current: a.slot == current).padding(.horizontal, 16).padding(.vertical, 10) }
+                Button { pick(.account(a.slot)) } label: { AccountSwitchRow(entry: a, current: all != true && a.slot == current).padding(.horizontal, 16).padding(.vertical, 10) }
                     .buttonStyle(.plain)
                 Divider().padding(.leading, 60)
             }
@@ -291,10 +314,3 @@ struct BelfryCrest: View {
     }
 }
 
-extension AppModel {
-    /// Another account, landing on its Today (canvas switch-3), whatever screen was open.
-    func switchToToday(_ slot: String) {
-        if isDemo { tab = .home; return }
-        switchAccount(slot)
-    }
-}

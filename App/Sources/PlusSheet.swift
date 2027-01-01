@@ -355,7 +355,8 @@ struct PlusSheet: View {
             .disabled(making)
             .scrollBounceBehavior(.basedOnSize)
             HStack(alignment: .center, spacing: 12) {
-                Text(note).font(.footnote).foregroundStyle(.secondary).lineLimit(2)
+                // while all are shown: what is made belongs to the open one (UI-117)
+                Text((model.showsAll ? "In " + model.config.name + ". " : "") + note).font(.footnote).foregroundStyle(.secondary).lineLimit(3)
                 Spacer(minLength: 0)
                 if kind == .event || kind == .meeting {
                     Button("More…") { more() }.font(.subheadline).buttonStyle(.borderless).disabled(making).accessibilityIdentifier("plus-more")

@@ -39,6 +39,19 @@ private struct MemberHome: View {
         let onToday = coming.filter { d.startOfDay($0.start) <= today }
         let next = onToday.isEmpty ? Array((coming.first ?? model.calendar(.mine).first).map { [$0] } ?? []) : onToday
         let news = model.newForMe()
+        // the other communities', as they were (AllCommunities.swift)
+        let otherTodos = model.otherRows(.todo)
+        let otherEvents = model.otherRows(.event).filter { ($0.row.end ?? $0.row.at) > Int.now }
+        let otherToday = otherEvents.filter { d.startOfDay($0.row.at) <= today }
+        // nothing anywhere today: the one thing that comes next, wherever it is
+        let soonest = otherEvents.min { $0.row.at < $1.row.at }
+        let quiet = onToday.isEmpty && otherToday.isEmpty
+        let otherNext = quiet ? [soonest].compactMap { $0 }.filter { $0.row.at < next.first?.start ?? Int.max } : otherToday
+        let liveNext = onToday.isEmpty && !(otherToday.isEmpty && otherNext.isEmpty) ? [] : next
+        let otherNews = (model.otherRows(.message) + model.otherRows(.group)).filter { ($0.row.new ?? 0) > 0 }.sorted { $0.row.at > $1.row.at }
+        let live = mine.map { HomeTodo.live($0, at: $0.task.since(for: model.me)) }
+        let onMe = otherTodos.isEmpty ? live : (live + otherTodos.map { HomeTodo.other($0) }).sorted { $0.at > $1.at }
+        let asking = model.showsAll ? model.others.filter { ($0.kept?.asking ?? 0) > 0 } : []
         List {
             if model.access == .denied || model.launch.screen == "homedenied" {
                 Section {
@@ -46,7 +59,7 @@ private struct MemberHome: View {
                     Button("Apply to join") { model.showAlmostIn = true }.accessibilityIdentifier("almost-in")
                 }
             }
-            if requests > 0 || !toAgree.isEmpty || !cohost.isEmpty {
+            if requests > 0 || !toAgree.isEmpty || !cohost.isEmpty || !asking.isEmpty {
                 Section {
                     if requests > 0 {
                         NavigationLink(value: PlaceRoute.requests) {
@@ -67,20 +80,39 @@ private struct MemberHome: View {
                             HomeRow(icon: "person.badge.plus", title: "Host an event together?", detail: "\(i.by) asks you · \(i.title)")
                         }
                     }
+                    ForEach(asking) { o in
+                        Button { model.switchAccount(o.entry.slot) } label: {
+                            HStack(alignment: .top, spacing: 12) {
+                                AccountTile(entry: o.entry, size: 36)
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(o.kept!.asking == 1 ? "1 asking to join" : "\(o.kept!.asking) asking to join").font(.body.weight(.semibold)).foregroundStyle(.primary)
+                                    CommunityLine(entry: o.entry, asOf: o.kept!.at)
+                                }
+                            }
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain).rowLine(48)
+                    }
                 } header: { title("Waiting for you") }
             }
             // nothing at all: said once (a part with nothing in it isn't there)
-            if requests == 0, toAgree.isEmpty, cohost.isEmpty, mine.isEmpty, todos.open.isEmpty, next.isEmpty, news.isEmpty {
-                Text("Nothing is waiting for you.").foregroundStyle(.secondary)
+            if requests == 0, toAgree.isEmpty, cohost.isEmpty, onMe.isEmpty, todos.open.isEmpty, liveNext.isEmpty, otherNext.isEmpty, news.isEmpty, otherNews.isEmpty, asking.isEmpty {
+                // (the others' lists may be old: nothing is said of them)
+                Text(model.showsAll ? "Nothing is waiting for you in \(model.config.name)." : "Nothing is waiting for you.").foregroundStyle(.secondary)
                     .frame(maxWidth: .infinity).padding(.vertical, 32).listRowSeparator(.hidden)
             }
-            if !mine.isEmpty || !todos.doneToday.isEmpty { Section {
+            if !onMe.isEmpty || !todos.doneToday.isEmpty { Section {
                 // the three latest (UI-130); the whole list, and what is open, one tap further
-                ForEach(mine.prefix(3)) { r in todo(r) }
-                if mine.count > 3 || (!mine.isEmpty && !todos.open.isEmpty) || !todos.doneToday.isEmpty { showMore(.todos, "home-todos") }
+                ForEach(onMe.prefix(3)) { r in
+                    switch r {
+                    case .live(let t, _): todo(t)
+                    case .other(let o): OtherLine(o: o)
+                    }
+                }
+                if onMe.count > 3 || (!onMe.isEmpty && !todos.open.isEmpty) || !todos.doneToday.isEmpty { showMore(.todos, "home-todos") }
             } header: { title("Your to-dos") } }
             // nothing on me: what I could take
-            if mine.isEmpty, !todos.open.isEmpty {
+            if onMe.isEmpty, !todos.open.isEmpty {
                 Section {
                     ForEach(todos.open.prefix(3)) { r in
                         ClaimRow(ref: r) { model.openTodo = TodoKey(group: r.group, task: r.task.id) }
@@ -88,22 +120,37 @@ private struct MemberHome: View {
                     if todos.open.count > 3 { showMore(.openTodos, "home-todos-open") }
                 } header: { title("Open to-dos") }
             }
-            if !next.isEmpty {
+            if !liveNext.isEmpty || !otherNext.isEmpty {
                 Section {
-                    ForEach(next) { e in
-                        HomeEventLine(e: e).opens(EventRoute(key: e.coord, ticket: nil))
+                    ForEach(liveNext) { e in
+                        HomeEventLine(e: e).saysCommunity(52).opens(EventRoute(key: e.coord, ticket: nil))
                     }
-                } header: { title(onToday.isEmpty ? "Next" : "On today") }
+                    ForEach(otherNext) { o in
+                        Button { model.open(o) } label: {
+                            HStack(spacing: 12) {
+                                DateChip(at: o.row.at)
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(o.row.title).font(.body.weight(.medium)).foregroundStyle(.primary).lineLimit(1)
+                                    Text((o.row.allDay == true ? "All day" : Format.time(o.row.at)) + " · " + o.row.line).font(.subheadline).foregroundStyle(.secondary).lineLimit(1)
+                                    CommunityLine(entry: o.entry, asOf: o.asOf)
+                                }
+                            }
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                    }
+                } header: { title(quiet ? "Next" : "On today") }
             }
-            if !news.isEmpty { Section {
+            if !news.isEmpty || !otherNews.isEmpty { Section {
                 ForEach(news) { n in
                     switch n {
-                    case .mention(let e): MentionRow(e: e, fresh: true)
+                    case .mention(let e): MentionRow(e: e, fresh: true).saysCommunity(52)
                     case .thread(let t):
-                        Button { openConversation(t.conv) } label: { ThreadRow(thread: t).contentShape(Rectangle()) }.buttonStyle(.plain)
-                    case .group(let g): PlaceLine(group: g, subtitle: model.derive.appGroupEvent(g.id).map { "in " + $0.title }).opens(ChatRoute(id: g.id))
+                        Button { openConversation(t.conv) } label: { ThreadRow(thread: t).saysCommunity(52).contentShape(Rectangle()) }.buttonStyle(.plain)
+                    case .group(let g): PlaceLine(group: g, subtitle: model.derive.appGroupEvent(g.id).map { "in " + $0.title }).saysCommunity(52).opens(ChatRoute(id: g.id))
                     }
                 }
+                ForEach(otherNews) { o in OtherLine(o: o) }
             } header: { title("New for you") } }
             // who did what across the belfry (UI-94, UI-111); a section with nothing in it isn't shown
             let latest = d.latestActivity(limit: 5)
@@ -112,6 +159,7 @@ private struct MemberHome: View {
             }
             Section {
                 HomeLink(title: "All mentions", to: .mentions, id: "home-mentions")
+                OthersToOpen()
             }
         }
         .listStyle(.plain)
@@ -131,6 +179,7 @@ private struct MemberHome: View {
         let line = TodoLine(ref: r) {
             if personal { openConversation(Notes.conv(model.me)) } else { model.openTodo = TodoKey(group: r.group, task: r.task.id) }
         }
+        .saysCommunity(46)
         if personal || !model.mayEditTodo(in: r.group) {
             line
         } else {
@@ -167,6 +216,13 @@ private struct MemberHome: View {
         // (a header is already grey: `.secondary` in it would be grey twice)
         Text(t).font(.subheadline.weight(.semibold)).foregroundStyle(Color.secondary).textCase(nil)
     }
+}
+
+/// A to-do on me: the open account's, or one another community kept.
+private enum HomeTodo: Identifiable {
+    case live(TodoRef, at: Int), other(OtherRow)
+    var id: String { switch self { case .live(let t, _): return t.id; case .other(let o): return o.id } }
+    var at: Int { switch self { case .live(_, let at): return at; case .other(let o): return o.row.at } }
 }
 
 /// A link at a part's end, not a row: only its words open (Xavier, 2027-01-01).

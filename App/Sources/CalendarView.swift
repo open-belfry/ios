@@ -27,8 +27,10 @@ struct CalendarView: View {
         let events = invited ? [] : model.calendar(current, back: CalendarDays.back)
         // a member's invitations without an answer stand in Invited: the row still shows them, as a ring
         let waiting = guest || invited ? [] : model.calendar(.invited)
-        let parts = days.parts(items(events), invited: items(waiting), from: begins)
+        let others = current == .mine ? model.otherRows(.event) : []
+        let parts = days.parts(items(events) + others.map { .init(key: $0.id, start: $0.row.at, end: $0.row.end ?? $0.row.at + 3600) }, invited: items(waiting), from: begins)
         let byKey = Dictionary((events + waiting).map { ($0.coord, $0) }, uniquingKeysWith: { a, _ in a })
+        let byOther = Dictionary(others.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
         List {
             if invited {
                 // To co-host, then event invitations (boards events/cohost-list, -list-swipe)
@@ -37,7 +39,8 @@ struct CalendarView: View {
                 ForEach(parts, id: \.day) { p in
                     Section {
                         ForEach(p.keys, id: \.self) { k in
-                            if let e = byKey[k] { CalendarRow(e: e).opens(EventRoute(key: e.coord, ticket: nil)) }
+                            if let e = byKey[k] { CalendarRow(e: e).saysCommunity(98).opens(EventRoute(key: e.coord, ticket: nil)) }
+                            else if let o = byOther[k] { OtherEventRow(o: o) }
                         }
                         // the chosen day is there also with nothing on it, with what can be made for it
                         if p.keys.isEmpty {
@@ -58,6 +61,7 @@ struct CalendarView: View {
                 if parts.count == 1, from == 0, parts[0].keys.isEmpty {
                     Text(empty(current)).font(.subheadline).foregroundStyle(.secondary).listRowSeparator(.hidden)
                 }
+                if current == .mine { OthersToOpen() }
             }
         }
         // another day: a new list, at its top, however far the last one was scrolled
@@ -71,7 +75,7 @@ struct CalendarView: View {
                 FilterChipRow(chips: lists.map { (key: $0, title: label($0), id: "calendar-chip-\($0)") },
                               picked: Binding(get: { current }, set: { list = $0; from = 0 }))
                 if !invited {
-                    DayRow(days: days, from: begins, marks: marks(days, events, waiting)) { from = $0 == days.today ? 0 : $0 }
+                    DayRow(days: days, from: begins, marks: marks(days, events, waiting, others)) { from = $0 == days.today ? 0 : $0 }
                     .padding(.horizontal, 12)
                 }
             }
@@ -140,8 +144,9 @@ struct CalendarView: View {
         return l.map { .init(key: $0.coord, start: $0.start, end: d.endsAt($0)) }
     }
 
-    private func marks(_ days: CalendarDays, _ events: [CalEvent], _ waiting: [CalEvent]) -> [Int: Bool] {
+    private func marks(_ days: CalendarDays, _ events: [CalEvent], _ waiting: [CalEvent], _ others: [OtherRow]) -> [Int: Bool] {
         var out = [Int: Bool]()
+        for o in others { for d in days.days(.init(key: o.id, start: o.row.at, end: o.row.end ?? o.row.at)) { out[d] = true } }
         for x in items(events) { for d in days.days(x) { out[d] = true } }
         for x in items(waiting) { for d in days.days(x) { out[d] = false } }
         return out
@@ -195,6 +200,38 @@ private struct CalendarRow: View {
         if model.isInvited(e) { return .red }
         let palette: [Color] = [.blue, .green, .teal, .indigo, .purple]
         return palette[e.d.utf8.reduce(0) { $0 &+ Int($1) } % palette.count]
+    }
+}
+
+/// Another community's event, as it was; a tap opens it there.
+private struct OtherEventRow: View {
+    @EnvironmentObject var model: AppModel
+    let o: OtherRow
+    var body: some View {
+        Button { model.open(o) } label: {
+            HStack(alignment: .top, spacing: 12) {
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(o.row.allDay == true ? "All day" : Format.time(o.row.at)).font(.subheadline.weight(.medium))
+                    if let end = o.row.end, o.row.allDay != true { Text(Format.time(end)).font(.subheadline).foregroundStyle(.secondary) }
+                }
+                .lineLimit(1).minimumScaleFactor(0.75)
+                .frame(width: 70, alignment: .leading)
+                RoundedRectangle(cornerRadius: 2).fill(AccountSwitch.color(o.entry)).frame(width: 4)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(o.row.title).font(.body.weight(.medium)).lineLimit(2)
+                    Text(o.row.line).font(.subheadline).foregroundStyle(.secondary).lineLimit(2)
+                    CommunityLine(entry: o.entry, asOf: o.asOf)
+                }
+                Spacer(minLength: 0)
+            }
+            .padding(.vertical, 2)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .rowLine(98)
+        .accessibilityElement(children: .combine)
+        .accessibilityHint("Opens it in " + AccountSwitch.title(o.entry))
+        .accessibilityIdentifier("other-event")
     }
 }
 

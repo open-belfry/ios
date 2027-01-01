@@ -40,7 +40,9 @@ struct MessagesView: View {
         let everything = all.filter { $0.conv != notes && (q.isEmpty || found.contains($0.conv) || convName(model, $0.conv).localizedStandardContains(q)) }
         let threads = noAgentsShot ? [] : agentsOnly ? everything.filter { withAgents($0.conv) }
             : filterKey == "direct" ? everything.filter { !withAgents($0.conv) } : everything
-        let rows = threads.sorted { $0.last.at > $1.last.at }
+        // the other communities' conversations among them, by their time
+        let others = agentsOnly ? [] : model.otherRows(.message).filter { q.isEmpty || $0.row.title.localizedStandardContains(q) || $0.row.line.localizedStandardContains(q) }
+        let rows = (threads.map { MessagesRow.live($0) } + others.map { MessagesRow.other($0) }).sorted { $0.at > $1.at }
         // my agents I have not written with yet: a row each, so the filter shows every one of mine
         let quiet = agentsOnly && !noAgentsShot ? model.derive.agentsOf(model.me).filter { a in !everything.contains { $0.conv == "n:" + a } }
             // the demo's agent is a channel's guest, not listed as mine: shown for the board's screenshot
@@ -106,9 +108,13 @@ struct MessagesView: View {
                     .listRowSeparator(.hidden)
             }
             // a row opens its conversation; no chevron (the board has none)
-            ForEach(rows, id: \.conv) { t in
-                Button { navigate(t.conv) } label: { ThreadRow(thread: t).contentShape(Rectangle()) }.buttonStyle(.plain)
+            ForEach(rows) { r in
+                switch r {
+                case .live(let t): Button { navigate(t.conv) } label: { ThreadRow(thread: t).saysCommunity(52).contentShape(Rectangle()) }.buttonStyle(.plain)
+                case .other(let o): OtherLine(o: o)
+                }
             }
+            if !agentsOnly, q.isEmpty { OthersToOpen() }
             if agentsOnly {
                 ForEach(quiet, id: \.self) { a in
                     Button { navigate("n:" + a) } label: { QuietAgentRow(pubkey: a).contentShape(Rectangle()) }
@@ -211,6 +217,13 @@ struct MessagesView: View {
     }
 
     @Environment(\.openConversation) private var navigate
+}
+
+/// A conversation of the open account, or one another community kept.
+private enum MessagesRow: Identifiable {
+    case live(DmThread), other(OtherRow)
+    var id: String { switch self { case .live(let t): return t.conv; case .other(let o): return o.id } }
+    var at: Int { switch self { case .live(let t): return t.last.at; case .other(let o): return o.row.at } }
 }
 
 private struct OpenConversationKey: EnvironmentKey {
@@ -376,6 +389,13 @@ struct ThreadRow: View {
     /// The correspondent's name as their mail gave it (for the initials), when one did.
     private var mailName: String? {
         (model.dms?.thread(thread.conv) ?? []).last { !$0.mine && $0.fromName != nil }?.fromName
+    }
+
+    /// The row's line in words, for the list kept for when another account is open.
+    @MainActor static func words(_ model: AppModel, _ t: DmThread) -> String {
+        if model.lockedHere(t.conv) { return "Locked on this device" }
+        if MailThreads.isMail(t.conv), let s = model.dms?.threadName(t.conv), !s.isEmpty { return s }
+        return (t.last.mine ? "You: " : "") + (t.last.kind == DmFiles.kind ? t.last.text : model.derive.plainLine(t.last.text))
     }
 
     /// The row's one line: an e-mail thread's subject, else the last message ("You: " for mine).

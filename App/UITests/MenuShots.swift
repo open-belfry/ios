@@ -1165,6 +1165,45 @@ final class MenuShots: XCTestCase {
         XCTAssertFalse(any("days-today").exists)
     }
 
+    /// UI-117: the places open on all communities; a row says whose it is and since when it is known; one
+    /// community picked shows that one alone; Town is always one.
+    func testAllCommunities() {
+        let app = XCUIApplication()
+        app.launchArguments = ["-demo", "-all", "-screen", "home"]
+        app.launch()
+        func any(_ id: String) -> XCUIElement { app.descendants(matching: .any)[id].firstMatch }
+        func says(_ t: String) -> XCUIElement { app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", t)).firstMatch }
+        XCTAssertTrue(any("today-belfry").waitForExistence(timeout: 20))
+        XCTAssertTrue(any("today-belfry").label.contains("All communities"), "Today does not open on all communities")
+        XCTAssertTrue(says("Order the birch plywood").waitForExistence(timeout: 10), "another community's to-do is not on Today")
+        shot("58-all-today")
+        app.swipeUp()
+        sleep(1)
+        shot("58-all-today-more")
+        for (tab, id, row) in [("Calendar", "calendar-title", "Open workshop night"), ("Messages", "messages-title", "Tomas Reed"), ("Groups", "groups-title", "Lathe group")] {
+            app.tabBars.buttons[tab].firstMatch.tap()
+            XCTAssertTrue(any(id).waitForExistence(timeout: 8))
+            XCTAssertTrue(any(id).label.contains("All communities"), "\(tab) does not open on all communities")
+            for _ in 0..<4 where !(says(row).exists && says(row).isHittable) { app.swipeUp() }
+            XCTAssertTrue(says(row).exists, "\(row) is not in \(tab)")
+            XCTAssertTrue(says(row).label.contains("as of"), "\(row) does not say since when it is known: \(says(row).label)")
+            sleep(1)
+            shot("58-all-" + tab.lowercased())
+        }
+        app.tabBars.buttons["Town"].firstMatch.tap()
+        XCTAssertTrue(any("town-title").waitForExistence(timeout: 8))
+        XCTAssertFalse(any("town-title").label.contains("All communities"), "Town is not one community's")
+        app.tabBars.buttons["Messages"].firstMatch.tap()
+        any("messages-title").tap()
+        XCTAssertTrue(any("switch-all").waitForExistence(timeout: 6), "the menu has no All communities")
+        sleep(1)
+        shot("58-all-menu")
+        app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "Riverside Commons")).allElementsBoundByIndex.last { $0.isHittable }?.tap()
+        let gone = expectation(for: NSPredicate(format: "exists == false"), evaluatedWith: says("Tomas Reed"))
+        wait(for: [gone], timeout: 8)
+        shot("58-all-one")
+    }
+
     /// Every row of the old ☰ has another way in that is always there (panes version).
     func testEveryPlaceWithoutTheMenu() {
         func any(_ app: XCUIApplication, _ id: String) -> XCUIElement { app.descendants(matching: .any)[id].firstMatch }

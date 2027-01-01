@@ -17,6 +17,7 @@ extension AppModel {
     }
 
     func saveAccounts() {
+        defer { loadOthers() }
         if let d = try? JSONEncoder().encode(accounts) { UserDefaults.standard.set(d, forKey: AppModel.accountsKey) }
     }
 
@@ -186,7 +187,8 @@ extension AppModel {
     }
 
     /// Opens another account on this device.
-    func switchAccount(_ slot: String) {
+    /// TO: the place it opens at (a place's own menu keeps that place on screen); else Today.
+    func switchAccount(_ slot: String, to place: AppTab = .home) {
         guard slot != Keychain.slot || session == nil, let s = Keychain.load(slot: slot) else { return }
         closeLive()
         closedShown = nil
@@ -194,12 +196,17 @@ extension AppModel {
         Keychain.slot = slot
         saveAccounts()
         // every switch lands on that belfry's Today (canvas Home, switch-3), not the screen that was open
-        tab = .home
+        tab = place
+        // (its screens read its last place when they appear)
+        UserDefaults.standard.set(place.rawValue, forKey: AppModel.perAccount("belfry-last-tab"))
         open(s)
     }
 
     /// Stops the open session without forgetting it (switching, adding an account).
     func closeLive() {
+        // what the places show of this account while another one is open
+        keepLists()
+        keepTask?.cancel(); keepTask = nil
         // flush read state into SQLite outbox BEFORE stopping the engine/signer
         readSync?.flush()
         engine?.stop()
