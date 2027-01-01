@@ -291,13 +291,14 @@ struct PlusSheet: View {
                 .textInputAutocapitalization(.sentences)
                 .accessibilityIdentifier("plus-where")
             if kind == .event {
-                HStack {
-                    Text("Who sees it")
-                    Spacer()
+                // under each other with an accessibility text size: side by side the value was cut
+                let row = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4)) : AnyLayout(HStackLayout())
+                row {
+                    Text("Who sees it").frame(maxWidth: typeSize.isAccessibilitySize ? nil : .infinity, alignment: .leading)
                     Picker("Who sees it", selection: $sees) {
                         ForEach(BelfryCore.Visibility.allCases, id: \.self) { v in Text(v.label).tag(v) }
                     }
-                    .labelsHidden().tint(.primary)
+                    .labelsHidden().tint(.primary).fixedSize()
                 }
             } else if !VideoLink.ok(place) {
                 Toggle("Video call", isOn: $video).tint(Theme.toggle).accessibilityIdentifier("plus-video")

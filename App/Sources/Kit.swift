@@ -273,6 +273,9 @@ struct GroupTitle: View {
     var body: some View {
         if let g = group, g.named {
             Text(prefix + g.name)
+        } else if AppGroups.isAppGroup(id) {
+            // what it is, from its id, until the record says whose and for which event (never a grey bar)
+            Text(AppGroups.isHosts(id) ? "Hosts of an event" : "Application to an event")
         } else if gaveUp {
             Text(BelfryCore.Group.kindTitle(id))
         } else {
