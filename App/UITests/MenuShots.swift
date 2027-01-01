@@ -831,6 +831,44 @@ final class MenuShots: XCTestCase {
         shot("59e-town-garden-todo")
     }
 
+    /// A meeting made with the plus in a picked channel is that channel's, made at once or through More….
+    func testMeetingStaysInItsChannel() {
+        let app = launch("townall")
+        func any(_ id: String) -> XCUIElement { app.descendants(matching: .any)[id].firstMatch }
+        for (words, more) in [("Quick bench", false), ("Long bench", true)] {
+            if !any("channel-header").exists || !any("round-plus").isHittable {
+                reachChip(app, "town-chip-garden-3f2a")
+                any("town-chip-garden-3f2a").tap()
+            }
+            XCTAssertTrue(any("channel-header").waitForExistence(timeout: 8), "#Garden is not picked")
+            any("round-plus").tap()
+            XCTAssertTrue(any("plus-kind-meeting").waitForExistence(timeout: 6), "the plus opened nothing")
+            any("plus-kind-meeting").tap()
+            any("plus-field").tap()
+            any("plus-field").typeText(words)
+            any("plus-anybody").tap()
+            if more {
+                any("plus-more").tap()
+                XCTAssertTrue(app.navigationBars["New meeting"].waitForExistence(timeout: 8), "More… opened no form")
+                app.navigationBars["New meeting"].buttons["Create"].tap()
+            } else { any("plus-add").tap() }
+            XCTAssertTrue(any("event-title").waitForExistence(timeout: 15), "\(words) did not open")
+            sleep(1)
+            app.navigationBars.buttons.firstMatch.tap()
+            XCTAssertTrue(any("round-plus").waitForExistence(timeout: 8))
+            sleep(1)
+        }
+        app.tabBars.buttons["Calendar"].firstMatch.tap()
+        XCTAssertTrue(any("calendar-title").waitForExistence(timeout: 8))
+        sleep(1)
+        for words in ["Quick bench", "Long bench"] {
+            let row = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@ AND label CONTAINS %@", words, "Garden")).firstMatch
+            for _ in 0..<4 where !row.exists { app.swipeUp() }
+            XCTAssertTrue(row.exists, "\(words) is not in #Garden")
+        }
+        shot("59f-meetings-in-garden")
+    }
+
     /// What Town takes as on show (docs/panes.md rule 11) is what stands on the screen: the app's
     /// own measures against the frames the system gives, with a message taller than the list, at
     /// the end and after each of some scrolls up.

@@ -99,7 +99,8 @@ struct RoundPlus: ViewModifier {
             .sheet(isPresented: $newMessage) { NewConversation() }
             // (the form forgets the words once it has made it, never when it is cancelled)
             .sheet(item: $form, onDismiss: { waits = something }) { f in
-                if f.meeting { MeetingFormSheet(channel: generalId, seed: f.seed) }
+                // the channel the card said, as when it is made there at once; an event names none either way
+                if f.meeting { MeetingFormSheet(channel: place ?? generalId, seed: f.seed) }
                 else { EventFormSheet(editing: nil, channel: generalId, seed: f.seed) }
             }
             .onAppear { waits = something }
