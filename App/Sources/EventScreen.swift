@@ -141,7 +141,8 @@ struct EventScreenBody: View {
                         full
                     }
                 }
-                .frame(width: page.width)
+                // never as wide as what was measured: a scroll view is as wide as its content, and it would measure itself
+                .frame(maxWidth: .infinity)
                 .background(ScrollViewFinder { outer.view = $0 })
             }
             .noTopEdgeEffect()
@@ -151,6 +152,7 @@ struct EventScreenBody: View {
                 go = nil
             }
         }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
         .opacity(page.height > 0 ? 1 : 0)
         .background(
             Color(.systemBackground)
