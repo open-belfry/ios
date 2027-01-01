@@ -643,8 +643,8 @@ struct EventInfoRows: View {
 /// My status as the main control: Show my ticket, Get tickets, Going / Maybe / Can't go, my
 /// application; "Check people in" on the event's days for hosts, co-hosts and stewards.
 struct EventStatusControl: View {
-    /// UI tests (`-madein`): the event's title says the channel a meeting was made in, which no screen shows.
-    static let sayingChannel = ProcessInfo.processInfo.arguments.contains("-madein")
+    /// UI tests (`-demo -madein`): the event's title says the channel a meeting was made in, which no screen shows.
+    static let sayingChannel = Set(ProcessInfo.processInfo.arguments).isSuperset(of: ["-demo", "-madein"])
     @EnvironmentObject var model: AppModel
     let e: CalEvent
     let api: ApiEvent?
