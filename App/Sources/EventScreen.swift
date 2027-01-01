@@ -10,7 +10,8 @@ import SwiftUI
 // - the part below is a pane of a FIXED height (the page less the parts' row) with its own scroll view,
 //   which takes the finger only once the page is at its end (`compact`). So the page's height never
 //   follows the chat's, and nothing here writes view state while scrolling but two Booleans.
-// - written with the round plus (EventPlus): a message, an update (hosts), a to-do. No field here.
+// - the Chat is a conversation: the app's one field at the page's foot, UNDER the scroll view (so the page's
+//   measured height is without it). The other parts have the round plus (EventPlus).
 // - everything else about the event (to-dos, files, links, the hosts' tools) is its Details, pushed.
 // Everything draws from the local log; the belfry's `viewer` block refreshes in the background
 // and is kept per event (AppModel+Checkin).
@@ -118,6 +119,7 @@ struct EventScreenBody: View {
         let d = model.derive
         let access = hasAccess(d)
         let top = page.top
+        VStack(spacing: 0) {
         ScrollViewReader { proxy in
             ScrollView {
                 VStack(spacing: 0) {
@@ -132,7 +134,7 @@ struct EventScreenBody: View {
                         parts.id("event-parts")
                         // a fixed height (see the top of this file)
                         partView
-                            .safeAreaInset(edge: .bottom, spacing: 0) { Color.clear.frame(height: plusOffered ? 76 : 0) }
+                            .safeAreaInset(edge: .bottom, spacing: 0) { Color.clear.frame(height: plusOn ? 76 : 0) }
                             .scrollDisabled(!compact)
                             .frame(width: page.width, height: max(0, page.height - EventScreenBody.partsH))
                             .clipped()
@@ -157,13 +159,14 @@ struct EventScreenBody: View {
                     if p != page { page = p }
                 }
         )
-        .ignoresSafeArea(.keyboard)
         .overlay(alignment: .bottomLeading) {
-            if access, plusOffered {
+            if access, plusOn {
                 PlusButton(waits: false) { hideKeyboard(); plus = part == .updates && hostsIt ? .update : .message }
                     .accessibilityLabel("New message, update or to-do")
                     .accessibilityIdentifier("event-plus")
             }
+        }
+        if access, part == .chat, writes { field(d) }
         }
         .overlay(alignment: .top) {
             if let code = scanCard, model.mayCheckIn(e) {
@@ -202,11 +205,21 @@ struct EventScreenBody: View {
                 go = "event-parts"
             }
         }
+        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { _ in
+            // writing in the chat: the event's own words step out of the way
+            if access, part == .chat, sub == nil, plus == nil, !compact { go = "event-parts" }
+        }
         .onChange(of: part) { _, _ in if compact { outer.handOver() } }
         .onChange(of: showTicket || checkingIn || getTickets || editing) { _, open in if open { hideKeyboard() } }
         .task(id: e.d) { await model.loadViewer(e) }
         .onAppear(perform: applyLaunch)
         .onAppear(perform: applyAsk)
+        .task {
+            // a link to one message of its chat: the chat takes the page, the feed goes to the message
+            guard focus != nil else { return }
+            try? await Task.sleep(nanoseconds: 500_000_000)
+            go = "event-parts"
+        }
         .onChange(of: model.eventAsk) { _, _ in applyAsk() }
     }
 
@@ -217,9 +230,10 @@ struct EventScreenBody: View {
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) {
             if a.what == "ticket", model.viewer(e)?.ticketCode != nil, !e.meeting { showTicket = true }
             else if a.what == "record", !model.locked(e.groupId), !model.guestReading {
-                // the recorder is the field's: its sheet first
-                plus = .message
-                DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) { model.recordIn = e.groupId }
+                // the recorder is the field's
+                sub = nil
+                part = .chat
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { model.recordIn = e.groupId }
             }
         }
     }
@@ -229,8 +243,18 @@ struct EventScreenBody: View {
         return d.inChannel(g, model.me) || d.isHost(e) || d.eventPeople(e).holders[model.me] != nil
     }
 
-    private var hostsIt: Bool { model.group(e.groupId)?.admins.contains(model.me) ?? false }
-    private var plusOffered: Bool { AddHereItems.offered(model, e.groupId) }
+    private var hostsIt: Bool { EventStatusControl.hosting(model, e) }
+    /// I may write in its group.
+    private var writes: Bool { AddHereItems.offered(model, e.groupId) }
+    private var plusOn: Bool { writes && part != .chat }
+
+    private func field(_ d: Derive) -> some View {
+        let id = e.groupId
+        return Composer(group: id, placeholder: "Message", canAnnounce: d.runsGroup(model.group(id)), draftKey: "c:" + id) { text, files, announce in
+            model.post(text, in: id, attachments: files, announce: announce)
+            model.feedToEnd += 1
+        }
+    }
 
     /// The page's own scroll view. While the parts stand under the bar the finger moves the part; pulled
     /// down at the part's top it moves the page again: UIKit hands it over only when the inner one
@@ -317,7 +341,7 @@ struct EventScreenBody: View {
     private func hostedLine(_ d: Derive) -> String? {
         let hosts = d.eventPeopleList(e).hosts.filter { $0 != model.me && d.eventRole(e, $0) != .steward }
         let names = hosts.map { pk in api?.hosts.first { $0.first == pk }?.last.flatMap { $0.isEmpty ? nil : $0 } ?? model.name(pk) }
-        return EventShape.hostedBy(names, me: EventStatusControl.hosting(model, e) || model.cohostAccepted.contains(e.d))
+        return EventShape.hostedBy(names, me: EventStatusControl.hosting(model, e))
     }
 
     /// A meeting: one row of faces, each with the mark of its status, and the counts in words
@@ -511,7 +535,7 @@ struct EventScreenBody: View {
         model.launchEventDone = true
         DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) {
             switch s {
-            case "eventplus": plus = .message
+            case "eventplus": part = .people; plus = .message
             case "eventup", "eventtiny": go = "event-parts"
             case "eventfull", "applications", "eventaddress", "eventqr": sub = .details
             case "eventinvite": DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) { invitingPeople = true }
@@ -641,8 +665,13 @@ struct EventStatusControl: View {
     var asking: () -> Void = {}
     @State private var applying: Ticket?
 
-    /// Shown as its host: who hosts stands in the "Hosted by" line, me among them.
-    static func hosting(_ model: AppModel, _ e: CalEvent) -> Bool { e.hosts.contains(model.me) || (model.derive.isHost(e) && !e.meeting) }
+    /// I made it, or was asked to host it with them and said yes (EV-14): never a steward of the community
+    /// who is neither. The belfry's own word when it gave one: a steward's key runs every group, so the
+    /// relay alone can't tell.
+    static func hosting(_ model: AppModel, _ e: CalEvent) -> Bool {
+        let r = model.derive.eventRole(e, model.me)
+        return r == .host || r == .cohost || model.cohostAccepted.contains(e.d) || !Set(model.viewer(e)?.roles ?? []).isDisjoint(with: ["host", "cohost"])
+    }
 
     var body: some View {
         let d = model.derive

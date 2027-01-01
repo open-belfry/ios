@@ -314,30 +314,41 @@ final class MenuShots: XCTestCase {
 
     /// The event's chat with the keyboard up (the header steps out of the way), three times: focus,
     /// type, dismiss. The app must answer within seconds after each step (a freeze was seen here).
-    /// It is written with the round plus: the card, its field, what was written in the chat.
+    /// Its chat has the field at the foot, and writing there doesn't hang; the other parts have the plus.
     func testEventChatTyping() {
         let app = launch("event")
         func any(_ id: String) -> XCUIElement { app.descendants(matching: .any)[id].firstMatch }
-        for round in 1...2 {
-            XCTAssertTrue(any("event-plus").waitForExistence(timeout: 15), "the event has no plus")
-            sleep(1)
-            any("event-plus").tap()
-            answers(app, after: "opening the plus (round \(round))")
-            XCTAssertTrue(any("event-plus-message").waitForExistence(timeout: 6), "the plus opened nothing")
+        func said(_ t: String) -> XCUIElement { app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", t)).firstMatch }
+        func send() {
+            guard let b = app.buttons.matching(NSPredicate(format: "label == %@", "Send")).allElementsBoundByIndex.last(where: { $0.isHittable }) else { return XCTFail("no Send") }
+            b.tap()
+        }
+        XCTAssertTrue(any("event-parts").waitForExistence(timeout: 15))
+        XCTAssertFalse(any("event-plus").exists, "the chat has a plus beside its field")
+        for round in 1...3 {
+            guard let field = app.descendants(matching: .any).matching(identifier: "composer-field").allElementsBoundByIndex.last(where: { $0.isHittable }) else { return XCTFail("no field in the chat") }
+            field.tap()
+            answers(app, after: "focusing the field (round \(round))")
             XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 8), "no keyboard (round \(round))")
-            let fields = app.descendants(matching: .any).matching(identifier: "composer-field").allElementsBoundByIndex
-            guard let field = fields.last(where: { $0.isHittable }) else { return XCTFail("no field in the plus") }
             field.typeText("On my way \(round)")
             answers(app, after: "typing (round \(round))")
-            shot("82-event-plus-\(round)")
-            guard let send = app.buttons.matching(NSPredicate(format: "label == %@", "Send")).allElementsBoundByIndex.last(where: { $0.isHittable }) else { return XCTFail("no Send") }
-            send.tap()
-            let said = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", "On my way \(round)")).firstMatch
-            XCTAssertTrue(said.waitForExistence(timeout: 10), "what was sent is not in the chat")
+            if round == 1 { sleep(1); shot("82-event-chat-typing") }
+            send()
+            XCTAssertTrue(said("On my way \(round)").waitForExistence(timeout: 10), "what was sent is not in the chat")
             answers(app, after: "sending (round \(round))")
         }
         sleep(1)
-        shot("82-event-plus-sent")
+        shot("82b-event-chat-sent")
+        app.segmentedControls["event-parts"].firstMatch.buttons["Attendees"].tap()
+        XCTAssertTrue(any("event-plus").waitForExistence(timeout: 6), "Attendees has no plus")
+        any("event-plus").tap()
+        XCTAssertTrue(any("event-plus-message").waitForExistence(timeout: 6), "the plus opened nothing")
+        XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 8), "no keyboard over the plus")
+        app.typeText("From the plus")
+        sleep(1)
+        shot("82c-event-plus")
+        send()
+        XCTAssertTrue(said("From the plus").waitForExistence(timeout: 10), "what the plus sent is not in the chat")
     }
 
     /// UI-99 (Xavier, 21 Dec): a screen opened from a channel's pull-down, then back: the same
@@ -940,7 +951,7 @@ final class MenuShots: XCTestCase {
         XCTAssertTrue(app.navigationBars["New channel"].firstMatch.waitForExistence(timeout: 8), "a category's ＋ opened nothing")
     }
 
-    /// An event's four parts: each opens, and none has a field (the round plus writes).
+    /// An event's four parts: each opens; the field is the Chat's.
     func testEventParts() {
         let app = launch("event")
         let parts = app.segmentedControls["event-parts"].firstMatch
@@ -954,11 +965,11 @@ final class MenuShots: XCTestCase {
         shot("58c-event-photos")
         parts.buttons["Updates"].tap()
         XCTAssertTrue(app.staticTexts["No updates yet"].firstMatch.waitForExistence(timeout: 6), "Updates says nothing")
-        XCTAssertFalse(app.buttons["composer-attach"].firstMatch.exists, "who doesn't host can write in Updates")
+        XCTAssertTrue(app.descendants(matching: .any)["event-plus"].firstMatch.isHittable, "Updates has no plus")
         shot("58d-event-updates")
         parts.buttons["Chat"].tap()
         sleep(1)
-        XCTAssertTrue(app.descendants(matching: .any)["event-plus"].firstMatch.isHittable, "Chat has no plus")
+        XCTAssertTrue(app.descendants(matching: .any).matching(identifier: "composer-attach").allElementsBoundByIndex.contains { $0.isHittable }, "Chat has no field")
     }
 
     /// UI-132: one bar for the five places: the name of the place at the very same spot, in Town

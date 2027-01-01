@@ -284,8 +284,9 @@ show the sign-in's code screen / the older-belfry state with made-up values (not
   drawer from the top"): the cover, its words, then Updates · Attendees · Chat · Photos. Scrolled, the
   title goes into the bar and the parts stay under it. The part is a pane of a fixed height with its own
   scroll view, which takes the finger only once the page is at its end (`compact`; its bounce is off, so a
-  pull at its top moves the page again). Never let the page's height follow the chat's. No field there:
-  the round plus (`EventPlus`) writes. The rest is its Details, pushed. The cover is drawn upwards under
+  pull at its top moves the page again). Never let the page's height follow the chat's. The
+  Chat's field is at the page's foot, under the scroll view; the other parts have the round plus (`EventPlus`). "Hosted by"
+  has me only when I made it or was asked (`EventStatusControl.hosting`, EV-14), never as a steward. The rest is its Details, pushed. The cover is drawn upwards under
   the bar from a clear gap. (A proposal still has the three levels, `EventLevel`.)
 - The feed's end is a 1 pt anchor with NO padding: the composer is the scroll view's safe-area
   inset, and scrollTo / defaultScrollAnchor(.bottom) stop above it (a pad of the composer's

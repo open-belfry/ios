@@ -27,7 +27,7 @@ struct ChannelView: View {
     /// Inside the event screen (its Chat tab): the feed and the composer only; the event screen
     /// has the header, the bar and the pull-down.
     var embedded = false
-    /// Without its field: an event's chat is written with the round plus.
+    /// Without its field: an event's page has it at its own foot.
     var field = true
     /// One topic only, with no way out of it here (an event's Updates).
     var only: String? = nil
@@ -229,7 +229,7 @@ struct ChannelView: View {
                 if pendingThreadLaunch { openBusiestThread(proxy) }
             }
             .onChange(of: scrollTarget) { _, t in if let t { jump(to: t, proxy); scrollTarget = nil } }
-            .onChange(of: model.feedToEnd) { _, _ in if model.visibleChannel == id, !embedded { feedPos.toEnd(animated: true, mine: true) } }
+            .onChange(of: model.feedToEnd) { _, _ in if model.visibleChannel == id, !embedded || !field { feedPos.toEnd(animated: true, mine: true) } }
             .onChange(of: model.openThread) { _, _ in takeThread() }
             .onChange(of: model.closePlaces) { _, _ in place = nil; closePull() }
             .onAppear {
