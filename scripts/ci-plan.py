@@ -11,6 +11,10 @@ Reads the changed files (git diff BASE..HEAD) and prints GitHub outputs:
 There is no full suite any more, for any trigger (no tag, version change or input asks for every
 screen). The screens and UI tests mapped from the changed files
 (MAP below: keep it current when a screen moves to another file), a small smoke set for shared code.
+
+A push never runs every UI test (the lead, 2027-01-01): a change to the UI tests runs the tests it
+changed. All of them run only when asked for (-f uitests=all), once before a build goes to the public
+group, split over enough jobs to fit their time. A job cut by its time limit is "not run", never green.
 """
 import json, math, os, re, subprocess, sys
 
@@ -26,7 +30,7 @@ MAP = [
     (r"App/Sources/(CharterUI|AppModel\+Charter)", "charter|whoagreed|agreement|welcomecharter|guest-apply|home|mytodos.*", "testMyTodosSwipe"),
     (r"App/Sources/WelcomeUI", "welcome.*", ""),
     (r"App/Sources/(Composer|MessageField)", "composer.*|feed|thread|mailreply", "testKeyboardComposer testAttachAndAdd testEventChatTyping"),
-    (r"App/Sources/(ChannelView|MessageRow|MarkdownText|MessageButtons|RefBox)", "feed|reactors|thread|threadscreen|website|reqclose|reqcloseconfirm|composer|mailfeed|town|linkboxes|backdropchannel", "testMessageMenu testKeyboardComposer testReactorsLongPress testTownOpensAtEnd testRefInThread testMessageOpensOnTap testWaitingForADecision testComposerTallAndPublicLine testPublicLineInAThread"),
+    (r"App/Sources/(ChannelView|MessageRow|MarkdownText|MessageButtons|RefBox)", "feed|reactors|thread|threadscreen|website|reqclose|reqcloseconfirm|composer|mailfeed|town|linkboxes|backdropchannel", "testMessageMenu testKeyboardComposer testReactorsLongPress testTownOpensAtEnd testRefInThread testMessageOpensOnTap testWaitingForADecision testComposerTallAndPublicLine testPublicLineInAThread testLinkToAMessageOfAnEvent"),
     (r"App/Sources/MessageActions", "menu|delete|edit|feed|thread|threadscreen|steward.*", "testMessageMenu"),
     (r"App/Sources/DmThreadUI", "dmthread|conversation", "testDmMenu"),
     (r"App/Sources/ThreadView", "thread|threadscreen|threadlong|mentions", "testThreadMention"),
@@ -52,7 +56,7 @@ MAP = [
     (r"App/Sources/CalendarView|Sources/BelfryCore/Model/CalendarDays", "calendar.*|guest-calendar", "testRowOfDays"),
     (r"App/Sources/CohostInvitesUI", "cohost.*|calendar", ""),
     (r"App/Sources/(GroupsView|GroupPage|NewGroupUI|ArchiveUI|AppModel\+Archive)", "groups.*|group.*|pod|archivedlist", ""),
-    (r"App/Sources/(EventScreen|EventInviteUI|EventsUI|Tickets|AppModel\+Events|AppModel\+Checkin|GroupRoles)", "event.*|events|ticket|checkin.*|calendar|cohost.*|codes|checkoutcode", "testEventPage testEventChatTyping testEventParts"),
+    (r"App/Sources/(EventScreen|EventInviteUI|EventsUI|Tickets|AppModel\+Events|AppModel\+Checkin|GroupRoles)", "event.*|events|ticket|checkin.*|calendar|cohost.*|codes|checkoutcode", "testEventPage testEventChatTyping testEventParts testLinkToAMessageOfAnEvent"),
     (r"Sources/BelfryCore/Model/EventShape", "event.*", ""),
     (r"App/(Sources/EventLive|Live/|LiveActivity/)", "eventlive|event", ""),
     (r"App/Sources/(CodesUI|AppModel\+Codes)|Sources/BelfryCore/Net/EventCodes", "codes.*|checkoutcode.*", ""),
@@ -85,7 +89,7 @@ MAP = [
     (r"App/Sources/TypingUI", "typing.*", ""),
     (r"App/Sources/(AccountsSheet|AppModel\+Accounts|AboutScreen)", "accounts|about|diagnostics|enclinked", ""),
     (r"App/Sources/(Sealed|EncryptionUI|Enc3UI|AppModel\+Enc|DeviceRows)", "enc.*|e3.*|messages|conversation", ""),
-    (r"App/Sources/CreateMenu", "create|add", "testAddMenu"),
+    (r"App/Sources/CreateMenu", "create|add", ""),
     (r"App/Sources/AppModel\+Push", "notifications", ""),
 ]
 DOCS = re.compile(r"(\.md$|^LICENSE|^\.gitignore$|^tools/)")
@@ -93,6 +97,10 @@ DOCS = re.compile(r"(\.md$|^LICENSE|^\.gitignore$|^tools/)")
 CORE = re.compile(r"^(Sources/|Tests/|vectors/|\.github/workflows/|Package\.(swift|resolved)$)")
 APP = re.compile(r"^(App/Sources/|App/NotificationService/|App/Live/|App/LiveActivity/|Sources/|\.github/workflows/|project\.yml$|Package\.(swift|resolved)$)")
 PER_JOB = 45  # app launches one simulator job takes in about ten minutes
+# a job has 60 minutes and its build takes up to 25; a UI test takes 1.4 minutes, the longest 2.6
+# (runs 53138927717, 53153976151)
+TESTS_PER_JOB = 14
+UITESTS = "App/UITests/MenuShots.swift"
 
 
 def git(*a):
@@ -108,7 +116,53 @@ def screens():
     return out
 
 
-def plan(changed, shots="", uitests=""):
+def ui_functions():
+    """The UI tests' file as [(function, its text, first line, last line)]: the methods of the class."""
+    lines = open(UITESTS, encoding="utf-8").read().split("\n")
+    starts = [(i, m.group(1)) for i, l in enumerate(lines) if (m := re.match(r"    (?:private )?(?:override )?func (\w+)", l))]
+    ends = [i for i, _ in starts[1:]] + [len(lines)]
+    return [(name, "\n".join(lines[i:end]), i + 1, end) for (i, name), end in zip(starts, ends)]
+
+
+def every_test():
+    return [f[0] for f in ui_functions() if f[0].startswith("test")]
+
+
+def changed_tests(base):
+    """The UI tests the change wrote or altered; for a helper the tests that use it (the smoke set when
+    that is more than one job's work)."""
+    touched, fs = [], ui_functions()
+    lines = open(UITESTS, encoding="utf-8").read().split("\n")
+    for m in re.finditer(r"^@@ -\S+ \+(\d+)(?:,(\d+))? @@", git("diff", "-U0", base, "HEAD", "--", UITESTS), re.M):
+        first, n = int(m.group(1)), int(m.group(2) or 1)
+        for at in range(first, first + max(n, 1)):
+            # the words above a test stand in the one before it
+            if n and (at > len(lines) or not lines[at - 1].strip() or lines[at - 1].strip().startswith("//")):
+                continue
+            touched += [f[0] for f in fs if f[2] <= at <= f[3]] or ["setUp"]
+    out = []
+    for name in dict.fromkeys(touched):
+        if name.startswith("test"):
+            out.append(name)
+            continue
+        users = [f[0] for f in fs if f[0].startswith("test") and re.search(rf"\b{name}\(", f[1])]
+        out += users if 0 < len(users) <= TESTS_PER_JOB else SMOKE_TESTS.split()
+    return list(dict.fromkeys(out))
+
+
+def split(n, tests, rx):
+    """The simulator jobs for N screens and TESTS: one when both fit it, else the screens' and the tests' own."""
+    shot_jobs = min(3, math.ceil(n / PER_JOB))
+    chunks = [tests[i::k] for k in [math.ceil(len(tests) / TESTS_PER_JOB)] for i in range(k)]
+    if shot_jobs == 1 and len(chunks) == 1 and len(tests) <= TESTS_PER_JOB // 2:
+        jobs = [(rx, "1/1", chunks[0])]
+    else:
+        jobs = [(rx, f"{i}/{shot_jobs}", []) for i in range(1, shot_jobs + 1)] + [("none", "1/1", c) for c in chunks]
+    return [{"name": f"selected-{i}" if len(jobs) > 1 else "selected", "shots": s, "shard": shard,
+             "uitests": " ".join(t) or "none", "uimodes": "light"} for i, (s, shard, t) in enumerate(jobs, 1)]
+
+
+def plan(changed, shots="", uitests="", base="HEAD~1"):
     code = [f for f in changed if not DOCS.search(f)]
     core = any(CORE.search(f) for f in code)
     app = any(APP.search(f) for f in code)
@@ -117,7 +171,9 @@ def plan(changed, shots="", uitests=""):
         shots = ""
     want, tests, why = [], [], []
     if shots or uitests:
-        want, tests, why = [shots] if shots else [], uitests.split(), ["asked for"]
+        want, tests, why = [shots] if shots else [], uitests.replace(",", " ").split(), ["asked for"]
+        if "all" in tests:
+            tests = every_test()
     else:
         for f in code:
             hit = [m for m in MAP if re.match(m[0], f)]
@@ -126,18 +182,15 @@ def plan(changed, shots="", uitests=""):
                     want.append(s); tests += t.split()
                 why.append(os.path.basename(f))
             elif f.startswith("App/UITests/"):
-                tests = ["all"]; why.append("the UI tests")
+                tests += changed_tests(base); why.append("the UI tests")
             elif APP.search(f) or f.startswith(("scripts/", ".github/")):
                 want.append(SMOKE); tests += SMOKE_TESTS.split(); why.append(os.path.basename(f) + " (shared: smoke)")
     rx = "|".join(dict.fromkeys(want))
     n = len([s for s in screens() if rx and re.fullmatch(rx, s)])
-    ui = "all" if "all" in tests else " ".join(dict.fromkeys(tests)) or "none"
-    if n == 0 and ui == "none":
+    tests = [t for t in dict.fromkeys(tests) if t != "none"]
+    if n == 0 and not tests:
         return core, app, [], "no screen touched" if code else "documentation only"
-    jobs = min(3, max(1, math.ceil(n / PER_JOB)))
-    parts = [{"name": f"selected-{i}" if jobs > 1 else "selected", "shots": rx or "none", "shard": f"{i}/{jobs}",
-              "uitests": ui if i == 1 else "none", "uimodes": "light"} for i in range(1, jobs + 1)]
-    return core, app, parts, f"{n} screens, UI tests: {ui} ({', '.join(dict.fromkeys(why))[:300]})"
+    return core, app, split(n, tests, rx or "none"), f"{n} screens, {len(tests)} UI tests: {' '.join(tests) or 'none'} ({', '.join(dict.fromkeys(why))[:300]})"
 
 
 def main():
@@ -149,7 +202,7 @@ def main():
         mb = git("merge-base", "origin/main", "HEAD")
         base = mb if mb and mb != git("rev-parse", "HEAD") else git("rev-parse", "HEAD~1")
     changed = [f for f in git("diff", "--name-only", base, "HEAD").splitlines() if f]
-    core, app, parts, why = plan(changed, os.environ.get("INPUT_SHOTS", "").strip(), os.environ.get("INPUT_UITESTS", "").strip())
+    core, app, parts, why = plan(changed, os.environ.get("INPUT_SHOTS", "").strip(), os.environ.get("INPUT_UITESTS", "").strip(), base)
     if os.environ.get("INPUT_UPLOAD", "").strip().lower() == "yes":
         core, app = True, True  # the upload itself still asks for main and a green core (ci.yml)
     lines = [f"core={'true' if core else 'false'}", f"app={'true' if app else 'false'}", "parts=" + json.dumps(parts), f"why={why}"]

@@ -10,7 +10,7 @@ on:
         description: Screens to capture (a regex on scripts/screenshots.sh's names, e.g. "invite.*|charter"); empty = from the changed files
         default: ''
       uitests:
-        description: UI tests to run ("testAddMenu testTodoAssign", or "all"); empty = from the changed files
+        description: UI tests to run ("testAddMenu testTodoAssign", or "all", split over several jobs, before a build for the public group); empty = from the changed files
         default: ''
       tsan:
         description: Core tests to run with the Thread Sanitizer (a filter, e.g. "CarryTests|SnapshotLineTests"); empty = none
@@ -39,7 +39,9 @@ env:
 # - plan: reads the changed files (scripts/ci-plan.py) and says what they can have touched.
 # - core: BelfryCore's tests, when the core, its tests or the vectors changed.
 # - sim: the app built for the simulator, then only the screenshots and UI tests of the screens the
-#   change touched (one job; up to three for many screens). No full suite, for any trigger
+#   change touched (split so that each job fits its time; three at once). All UI tests only when asked
+#   for (uitests=all), before a build goes to the public group; a job cut by its time limit = not run.
+#   No full suite of screenshots, for any trigger
 #   (Xavier, 2026-11-24: "Stop this full screenshot… It takes too long. Remove that from the process.").
 # - testflight: on main, after the core tests only. It does not wait for the simulator jobs: its
 #   own archive is the compile check.
@@ -129,6 +131,7 @@ jobs:
     if: always() && needs.plan.result == 'success' && needs.plan.outputs.parts != '[]' && !contains(github.event.head_commit.message || '', '[no-sim]')
     strategy:
       fail-fast: false
+      max-parallel: 3 # more would wait in the queue of a short pool, and be cancelled there
       matrix:
         part: ${{ fromJSON(needs.plan.outputs.parts) }}
     concurrency:

@@ -99,6 +99,9 @@ This Linux box has no Xcode. Push and let GitHub Actions build (`gh run watch`, 
   `scripts/ci-plan.py`. **Keep its MAP current** (file → the screens and UI tests it can touch)
   when a screen moves to another file or a screenshot scenario is added; shared files (Kit, Theme,
   RootView, AppModel, the core) get a small smoke set.
+- A push never runs every UI test (the lead, 2027-01-01): a change to `MenuShots.swift` runs the tests it
+  changed. Before a build goes to the PUBLIC group all of them run once: `gh workflow run ci.yml --ref <branch>
+  -f uitests=all` (split by `ci-plan.py`, 14 a job). A job cut by its time limit is "not run", never green.
 - `core`: `swift test` on the xcode-27 runner (Xcode 27; macos-15 until 2026-12-15, when it gave no runner five times in a day), only when `Sources/`, `Tests/`,
   `vectors/` or the package changed. Core is Swift language mode 5.
 - `sim` (xcode-27 runner, Xcode 27; the TestFlight job too, Apple requires the iOS 27 SDK from April 2027): boots the simulator, `xcodegen generate`, `xcodebuild …
