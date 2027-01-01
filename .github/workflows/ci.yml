@@ -39,7 +39,7 @@ env:
 # - plan: reads the changed files (scripts/ci-plan.py) and says what they can have touched.
 # - core: BelfryCore's tests, when the core, its tests or the vectors changed.
 # - sim: the app built for the simulator, then only the screenshots and UI tests of the screens the
-#   change touched (split so that each job fits its time; three at once). All UI tests only when asked
+#   change touched (split so that each job fits its time; two at once). All UI tests only when asked
 #   for (uitests=all), before a build goes to the public group; a job cut by its time limit = not run.
 #   No full suite of screenshots, for any trigger
 #   (Xavier, 2026-11-24: "Stop this full screenshot… It takes too long. Remove that from the process.").
@@ -131,7 +131,7 @@ jobs:
     if: always() && needs.plan.result == 'success' && needs.plan.outputs.parts != '[]' && !contains(github.event.head_commit.message || '', '[no-sim]')
     strategy:
       fail-fast: false
-      max-parallel: 3 # more would wait in the queue of a short pool, and be cancelled there
+      max-parallel: 2 # the pool is short, and a job is cancelled after 15 minutes in its queue (run 53172294118, with 3)
       matrix:
         part: ${{ fromJSON(needs.plan.outputs.parts) }}
     concurrency:
