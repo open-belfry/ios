@@ -4,8 +4,9 @@ import SwiftUI
 import UniformTypeIdentifiers
 
 // The composer: @ picker (marks people who can't read the channel, with Invite / Add as a guest
-// above the field), # picker for channel references (SPEC 19.14), then a paper clip, the
-// microphone and Send that can't fire twice (MSG-117). What else can be added (a to-do, an event…)
+// above the field), # picker for channel references (SPEC 19.14), then a paper clip and ONE button:
+// the microphone while there is nothing to send, Send (which can't fire twice) as soon as there is
+// (UI-138). What else can be added (a to-do, an event…)
 // is behind "Add…" in the menu under the bar (`AddHere`), which asks this composer.
 
 struct Composer: View {
@@ -43,8 +44,10 @@ struct Composer: View {
     var channels = true
     /// Who @ offers (a conversation's people); nil: everyone known here.
     var mentionable: [String]? = nil
-    /// The place's own paper clip and microphone (a conversation's encrypted files): in place of the channel's.
+    /// The place's own paper clip (a conversation's encrypted files): in place of the channel's.
     var attach: AnyView? = nil
+    /// The place's own recorder; nil: the channel's, where audio goes.
+    var record: (() -> Void)? = nil
     /// The link preview of what is typed: the channel's, encrypted for a conversation, or none.
     var preview: ComposerPreview = .channel
     /// Where "writing…" goes when this is not a channel (a conversation: Typing.place(conv:)).
@@ -88,16 +91,15 @@ struct Composer: View {
     @State private var publicInfo = false
     /// The text's inset beside the marks while they share the row.
     private var side: CGFloat { b * CGFloat(marks) + 18 }
-    /// The text has the full width, the marks a row under it: with the keyboard, words or attachments.
-    private var tall: Bool { focused || !text.isEmpty || !attachments.isEmpty }
     /// Photos only: somebody reading as a guest, or a guest in a thread.
     private var photosOnly: Bool { plain || model.derive.amGuest }
-    /// How many marks stand at the end of the field: send, and what can be attached here.
-    private var marks: Int {
-        if attach != nil { return 3 }
-        if !files || (compact && !threadMode) { return 1 }
-        return photosOnly || !audio ? 2 : 3
-    }
+    /// Something can be attached here: the clip stands before the button.
+    private var attaches: Bool { attach != nil || files && !(compact && !threadMode) }
+    private var marks: Int { attaches ? 2 : 1 }
+    /// A voice message can be sent here: the button is the microphone while there is nothing to send.
+    private var voice: Bool { record != nil || attach == nil && attaches && !photosOnly && audio }
+    /// A message, not a to-do's words: its button is never off (UI-138).
+    private var isMessage: Bool { !todoTitle && (audio || record != nil) }
     /// PRIV-54: where this place is public on the website (a message's composer in a published
     /// channel, its threads and replies, and a to-do's comment there: "thread, reply, comment",
     /// the lead 23 Dec; not a new to-do's title or an e-mail's).
@@ -220,11 +222,8 @@ struct Composer: View {
             if focused, let address = publicAddress {
                 PublicLine(address: address) { hideKeyboard(); publicInfo = true }
             }
-            // UI-100 + MSG-117: one tall rounded field; the clip, the microphone and send inside it
-            // at its end, beside the text while it is empty and at rest, on a row under it once it
-            // has the keyboard, words or attachments. The field and the marks each keep ONE place
-            // in the tree (only the paddings change): a text view moved to another branch would
-            // lose the keyboard, the clip its picker.
+            // UI-100 + UI-138: one tall rounded field; the clip and the one button inside it at its
+            // end, beside the last line. Neither the text nor they ever move or change their width.
             ZStack(alignment: .bottom) {
                 VStack(alignment: .leading, spacing: 8) {
                     if !attachments.isEmpty { attached }
@@ -242,18 +241,14 @@ struct Composer: View {
                         }
                 }
                 .padding(.leading, 16)
-                .padding(.trailing, tall ? 16 : side)
-                .padding(.top, tall ? 14 : 0)
-                .padding(.bottom, tall ? b + 18 : 0)
+                .padding(.trailing, side)
+                .padding(.vertical, 15)
                 .frame(maxWidth: .infinity, minHeight: fieldHeight, alignment: .leading)
                 HStack(spacing: 0) {
                     Spacer(minLength: 0)
                     if let attach { attach }
-                    else if marks > 1 {
-                        if photosOnly { photoButton } else { clip }
-                        if marks > 2 { mic }
-                    }
-                    sendButton
+                    else if attaches { if photosOnly { photoButton } else { clip } }
+                    theButton
                 }
                 .padding(.horizontal, 10)
                 .padding(.bottom, (fieldHeight - b) / 2)
@@ -424,20 +419,26 @@ struct Composer: View {
         return !(text.jsTrim().isEmpty && attachments.isEmpty)
     }
 
-    /// Send, inside the field: filled with the tint when there is something to send.
-    private var sendButton: some View {
-        Button(action: send) {
-            Image(systemName: "arrow.up")
+    /// The one button, inside the field (UI-138): the microphone while there is nothing to send, else Send,
+    /// at the same place and of the same size. Where no voice goes it is Send alone. In a message's field it
+    /// is never off: Send with nothing written takes the keyboard.
+    private var theButton: some View {
+        let mic = voice && !canSend, on = canSend || isMessage
+        return Button {
+            if mic { if let record { record() } else { choose(.audio) } } else if canSend { send() } else { focused = true }
+        } label: {
+            Image(systemName: mic ? "mic.fill" : "arrow.up")
                 .font(.system(size: 16, weight: .bold))
-                .foregroundStyle(canSend ? (tint == nil ? Theme.onAccent : onTint) : Color.secondary)
+                .foregroundStyle(on ? (tint == nil ? Theme.onAccent : onTint) : Color.secondary)
                 .frame(width: b, height: b)
-                .background(canSend ? (tint ?? Theme.accent) : (tint?.opacity(0.35) ?? Color.secondary.opacity(0.18)), in: Circle())
+                .background(on ? (tint ?? Theme.accent) : (tint?.opacity(0.35) ?? Color.secondary.opacity(0.18)), in: Circle())
                 .padding(4).contentShape(Circle()).padding(-4) // a 44 pt target around the mark
         }
         .buttonStyle(.plain)
-        .disabled(!canSend)
+        .disabled(!on)
         .animation(.easeOut(duration: 0.15), value: canSend)
-        .accessibilityLabel("Send")
+        .accessibilityLabel(mic ? "Record audio" : "Send")
+        .accessibilityIdentifier(mic ? "composer-mic" : "composer-send")
     }
 
     /// A reading guest's one attachment: photos.
@@ -459,14 +460,6 @@ struct Composer: View {
         .menuOrder(.fixed)
         .accessibilityLabel("Attach photos or a file")
         .accessibilityIdentifier("composer-attach")
-    }
-
-    /// MSG-117: the microphone, before Send.
-    private var mic: some View {
-        Button { choose(.audio) } label: { ComposerMark(symbol: "mic", size: b) }
-            .buttonStyle(.plain)
-            .accessibilityLabel("Record audio")
-            .accessibilityIdentifier("composer-mic")
     }
 
     private func takeFocus(_ id: String?) {

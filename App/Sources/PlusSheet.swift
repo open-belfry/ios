@@ -166,6 +166,82 @@ extension View {
     }
 }
 
+/// The head of a card of the plus (UI-137): the type of the card in front, and behind it the other types,
+/// each a few points of its colour. A tap anywhere on the title or on those edges spreads them with their
+/// names; a tap on one brings it to the front.
+struct PlusDeck<K: Hashable>: View {
+    struct Card { let key: K; let title: String; let tint: Color; let id: String }
+    let cards: [Card]
+    @Binding var picked: K
+    @Binding var spread: Bool
+    @ScaledMetric(relativeTo: .body) private var row: CGFloat = 46
+
+    static var edge: CGFloat { 8 }
+    /// How tall N cards' head is; ROW: a name's height.
+    static func height(_ n: Int, spread: Bool, row: CGFloat) -> CGFloat { row + CGFloat(max(0, n - 1)) * (spread ? row : edge) }
+
+    var body: some View {
+        let front = cards.first { $0.key == picked } ?? cards[0]
+        let behind = cards.filter { $0.key != front.key }
+        VStack(spacing: 0) {
+            ForEach(Array(behind.enumerated()), id: \.element.key) { i, c in
+                Button { tap(c.key) } label: {
+                    name(c.title, chevron: false)
+                        .opacity(spread ? 1 : 0)
+                        .frame(height: spread ? row : PlusDeck.edge)
+                        .clipped()
+                        .background(alignment: .top) { top(c.tint, 0.5).frame(height: (spread ? row : PlusDeck.edge) + 26) }
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .padding(.horizontal, spread ? 0 : CGFloat(behind.count - i) * 7)
+                .accessibilityHidden(!spread)
+                .accessibilityIdentifier(c.id)
+            }
+            Button { withAnimation(.snappy(duration: 0.25)) { spread.toggle() } } label: {
+                name(front.title, chevron: cards.count > 1)
+                    .frame(height: row)
+                    .background(alignment: .top) { top(front.tint, 0.16) }
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .allowsHitTesting(cards.count > 1)
+            .accessibilityLabel(front.title)
+            .accessibilityHint(cards.count < 2 ? "" : spread ? "Hides the other types" : "Shows the other types")
+            .accessibilityIdentifier("plus-title")
+        }
+    }
+
+    private func tap(_ k: K) {
+        withAnimation(.snappy(duration: 0.25)) {
+            if spread { picked = k; spread = false } else { spread = true }
+        }
+    }
+
+    private func name(_ t: String, chevron: Bool) -> some View {
+        HStack(spacing: 5) {
+            Text(t).font(.headline).lineLimit(1)
+            if chevron { Image(systemName: "chevron.down").font(.caption.weight(.bold)).rotationEffect(.degrees(spread ? 180 : 0)).accessibilityHidden(true) }
+            Spacer(minLength: 0)
+        }
+        .foregroundStyle(.primary)
+        .padding(.horizontal, 20)
+    }
+
+    private func top(_ tint: Color, _ strength: Double) -> some View {
+        let shape = UnevenRoundedRectangle(topLeadingRadius: 26, topTrailingRadius: 26, style: .continuous)
+        return shape.fill(Color(uiColor: .systemBackground)).overlay { shape.fill(tint.opacity(strength)) }
+    }
+}
+
+extension View {
+    /// The card under a deck's head: the sheet around it shows nothing of its own.
+    func plusCard() -> some View {
+        frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+            .background(Color(uiColor: .systemBackground).ignoresSafeArea(edges: .bottom))
+    }
+}
+
 /// Where a channel has no field of its own on screen (Town, an event): what asks for its field opens the
 /// plus, and is asked again once the field is there. GROUP nil: nothing is watched.
 struct PlusAsks: ViewModifier {
@@ -283,9 +359,11 @@ struct PlusSheet: View {
     @State private var reading: UUID?
     /// What the page did not give, over what is filled in by hand.
     @State private var said: String?
-    /// How tall a message's card is: its field, the chips over it.
+    /// How tall a message's card is.
     @State private var field: CGFloat = 104
-    @State private var chips: CGFloat = 66
+    /// The other types are spread, with their names.
+    @State private var spread = false
+    @ScaledMetric(relativeTo: .body) private var row: CGFloat = 46
     @FocusState private var typing: Bool
     @ScaledMetric(relativeTo: .body) private var low: CGFloat = 290
     @ScaledMetric(relativeTo: .body) private var high: CGFloat = 390
@@ -306,18 +384,17 @@ struct PlusSheet: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            FilterChipRow(chips: kinds.map { (key: $0, title: $0.title, id: "plus-kind-" + $0.rawValue) }, picked: $kind)
-                .padding(.top, 22).padding(.bottom, 10)
-                .background(kind.tint.opacity(0.14))
-                .onGeometryChange(for: CGFloat.self) { $0.size.height.rounded() } action: { h in if abs(h - chips) >= 2 { chips = h } }
+            PlusDeck(cards: kinds.map { .init(key: $0, title: $0.title, tint: $0.tint, id: "plus-kind-" + $0.rawValue) }, picked: $kind, spread: $spread)
                 .disabled(making)
-            if let channel, kind == .message { message(channel) } else { form }
+            VStack(spacing: 0) { if let channel, kind == .message { message(channel) } else { form } }
+                .plusCard()
         }
         // a card above the keyboard: with .large among them the keyboard made it fill the screen
         .presentationDetents(detents)
-        .presentationDragIndicator(.visible)
+        .presentationDragIndicator(.hidden)
         .interactiveDismissDisabled(making)
-        .presentationBackground(Color(uiColor: .systemBackground))
+        // the cards behind stand against what is under the sheet
+        .presentationBackground(.clear)
         .onAppear {
             known = PlusSheet.people(model)
             forAnybody()
@@ -350,10 +427,13 @@ struct PlusSheet: View {
     }
 
     private var detents: Set<PresentationDetent> {
-        if channel != nil, kind == .message { return [.height(max(130, field + chips))] }
+        let head = PlusDeck<PlusKind>.height(kinds.count, spread: spread, row: row)
+        if channel != nil, kind == .message { return [.height(max(130, field + head))] }
         if typeSize.isAccessibilitySize { return [.large] }
-        if let d = shows { return [.height(d.picture == nil ? high : found)] }
-        return [.height(kind == .meeting || kind == .event && step == .fresh ? high : low)]
+        // what the names take when they are spread
+        let more = head - PlusDeck<PlusKind>.height(kinds.count, spread: false, row: row)
+        if let d = shows { return [.height((d.picture == nil ? high : found) + more)] }
+        return [.height((kind == .meeting || kind == .event && step == .fresh ? high : low) + more)]
     }
 
     /// A message in the channel the plus stands in, as tall as its field.
@@ -434,16 +514,18 @@ struct PlusSheet: View {
         if reading != nil {
             HStack(spacing: 8) { ProgressView(); Text("Reading the page…").foregroundStyle(.secondary) }.font(.subheadline)
         }
-        Button { reading = nil; error = nil; step = .fresh; focusSoon(model) { typing = true } } label: {
-            Label {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("Create a new event")
-                    Text(start.formatted(.dateTime.weekday(.wide).day().month(.wide).hour().minute())).font(.footnote).foregroundStyle(.secondary)
-                }
-            } icon: { Image(systemName: "calendar.badge.plus") }
-            .frame(minHeight: 44).contentShape(Rectangle())
+        // EV-128: two ways, clearly apart
+        HStack(spacing: 12) {
+            VStack { Divider() }
+            Text("or").font(.subheadline).foregroundStyle(.secondary)
+            VStack { Divider() }
         }
-        .buttonStyle(.borderless)
+        .accessibilityElement(children: .combine)
+        Button { reading = nil; error = nil; step = .fresh; focusSoon(model) { typing = true } } label: {
+            Label("Create a new event", systemImage: "calendar.badge.plus").font(.body.weight(.medium))
+                .frame(maxWidth: .infinity, minHeight: 48).contentShape(Rectangle())
+        }
+        .buttonStyle(.bordered).buttonBorderShape(.capsule).tint(.secondary).foregroundStyle(.primary)
         .accessibilityIdentifier("plus-new-event")
     }
 

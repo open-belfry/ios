@@ -359,6 +359,10 @@ show the sign-in's code screen / the older-belfry state with made-up values (not
 - An event from its web page (EV-122, EV-61, 2027-01-01; core `EventDetails`, `PlusSheet`'s `EventStep`): the belfry
   reads the page (`GET /event-details`), never this app; of the address only the domain is shown; its picture is the
   belfry's copy, uploaded as the cover; the call's link never comes from a page.
+- The plus is a deck of cards (UI-137, `PlusDeck`, the event's own plus too): the type in front, the others behind it as a
+  few points of their colour; a tap on the title or those edges spreads them with their names. The sheet is clear
+  (`presentationBackground(.clear)`): each card draws its own background. Rows of Messages never name a community
+  (MSG-118); it stands on the profile.
 - The version only goes up: TestFlight offers a build only above the one installed, version first,
   then build number (2026-12-31: main's 0.9.0 builds never reached phones that had the trial's 0.10.0).
 - Calendar's row of days (EV-121, 2026-12-31): the rules are `CalendarDays` (core, tested), the row
@@ -369,12 +373,12 @@ show the sign-in's code screen / the older-belfry state with made-up values (not
 - An event's Updates are `ChannelView(only: announcement)`, written by the group's admins only.
 - Join online (2026-12-31): one way in, `EventShape.joinOpen` (an hour before until the end) and
   `AppModel.joinsEvent` (going, or creator / co-host); never the link anywhere else, the live card included.
-- Composer (UI-100, 2026-12-22; MSG-117, 2026-12-31): one tall rounded field (56 pt at rest); a paper
-  clip, the microphone and send INSIDE it, at its end; no ＋. A to-do, an event, a meeting, a drop box
-  link, an announcement: "Add…" (`AddHereItems`) in the menu under the bar, through `model.addHere`. The
-  text view and the marks each keep one place in the tree (a `ZStack`: only paddings change
-  between "at rest" and "tall"): never move them into an `if` branch per mode, a moved text view
-  loses the keyboard and a moved clip loses its picker state. `PublicLine` (PRIV-54) sits right
+- Composer (UI-100; MSG-117; UI-138, 2027-01-01): one tall rounded field (56 pt at rest); a paper clip and ONE button
+  INSIDE it at its end: the microphone while there is nothing to send, Send at the same place and size as soon as there
+  is; in a message's field never disabled (to-dos keep a Send that is off); no voice there = Send alone. Neither the
+  text nor the marks move or change their width between rest, focus and typing. No ＋. A to-do, an event, a meeting, a
+  drop box link, an announcement: "Add…" (`AddHereItems`) in the menu under the bar, through `model.addHere`. Never move the
+  text view or the clip into an `if` branch: a moved text view loses the keyboard, a moved clip its picker state. `PublicLine` (PRIV-54) sits right
   above the field while it is focused. Lists whose rows change section use ONE `ForEach` of
   headings and rows (the to-dos column, 2026-12-22: stale rows otherwise). Drafts per channel (`c:<id>`) and thread (`t:<group>:<root>`) and per form
   (`Drafts`, UserDefaults; cleared on sign-out).

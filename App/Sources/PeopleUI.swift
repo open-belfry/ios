@@ -204,6 +204,10 @@ struct ProfileView: View {
                     Text(me ? (model.realName(pubkey).isEmpty ? "You" : model.realName(pubkey)) : model.name(pubkey))
                         .font(.title.bold()).multilineTextAlignment(.center)
                     if let address { Text(address).font(.subheadline).foregroundStyle(.secondary).textSelection(.enabled) }
+                    // MSG-118: the community we share stands here, never on the rows of Messages
+                    if !me, !model.others.isEmpty, let e = model.liveEntry {
+                        CommunityLine(entry: e).accessibilityIdentifier("profile-community")
+                    }
                     guestLine(d)
                     ProfileMetaLine(pubkey: pubkey, place: x?.place, tags: shownTags(x, d), model_: p?.model, roleAction: d.isCommunityAdmin && owner == nil ? { picking = true } : nil)
                     HStack(spacing: 12) {

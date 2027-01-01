@@ -110,8 +110,8 @@ struct MessagesView: View {
             // a row opens its conversation; no chevron (the board has none)
             ForEach(rows) { r in
                 switch r {
-                case .live(let t): Button { navigate(t.conv) } label: { ThreadRow(thread: t).saysCommunity(52, in: .messages).contentShape(Rectangle()) }.buttonStyle(.plain)
-                case .other(let o): OtherLine(o: o)
+                case .live(let t): Button { navigate(t.conv) } label: { ThreadRow(thread: t).contentShape(Rectangle()) }.buttonStyle(.plain)
+                case .other(let o): OtherLine(o: o, named: false)
                 }
             }
             if !agentsOnly, q.isEmpty { OthersToOpen(place: .messages) }
@@ -438,6 +438,8 @@ struct ConversationView: View {
     init(conv: String) { opened = conv }
     @State private var subject = ""
     @State private var error: String?
+    /// The recorder, opened by the field's one button.
+    @State private var recordingHere = false
     @State private var sending = 0
     /// The Encryption screen, pushed by the lock and by a device line.
     @State private var encryption = false
@@ -932,7 +934,8 @@ struct ConversationView: View {
             Composer(group: "", placeholder: mail ? (MailThreads.isNewMail(conv) ? "Write an e-mail" : "Reply by e-mail") : notes ? "Note to myself" : "Message",
                      draftKey: "d:" + conv, typing: rich, files: rich, mentions: rich, channels: rich,
                      mentionable: MailThreads.peers(conv),
-                     attach: rich ? AnyView(DmAttach(conv: conv, error: $error)) : nil,
+                     attach: rich ? AnyView(DmAttach(conv: conv, error: $error, recording: $recordingHere)) : nil,
+                     record: rich ? { hideKeyboard(); recordingHere = true } : nil,
                      preview: rich ? .encrypted(conv: conv) : .off,
                      typingPlace: rich ? Typing.place(conv: conv) : nil,
                      fieldId: "dm-field",

@@ -281,9 +281,11 @@ extension AppModel {
 
     /// The device's card: Share (every key this device holds, in packs, then the answer).
     func enc3Share(_ a: Enc3Added) async -> String? {
+        // (the test of a share that fails the first time)
+        if isDemo, ProcessInfo.processInfo.arguments.contains("-sharefails"), !demoShareFailed { demoShareFailed = true; return "It could not be shared." }
         if isDemo { try? await Task.sleep(nanoseconds: 900_000_000); sealed.enc3Added.removeAll { $0.id == a.id }; showToast("Earlier messages shared with \(a.name)"); return nil }
-        guard a.known, !websiteKeys.contains(a.id), let enc = encEngine, let d = enc.addedDevices().first(where: { $0.device == a.id }) else { return "It could not be shared. Try again." }
-        do { try await enc.share(with: d) } catch { return "It could not be shared. Try again." }
+        guard a.known, !websiteKeys.contains(a.id), let enc = encEngine, let d = enc.addedDevices().first(where: { $0.device == a.id }) else { return "It could not be shared." }
+        do { try await enc.share(with: d) } catch { return "It could not be shared." }
         showToast("Earlier messages shared with \(a.name)")
         refreshSealed()
         return nil

@@ -1412,6 +1412,7 @@ struct EventPlus: View {
         case message, update, todo
         var id: String { rawValue }
         var title: String { self == .message ? "Message" : self == .update ? "Update" : "To-do" }
+        var tint: Color { self == .message ? .blue : self == .update ? .orange : .green }
     }
     @EnvironmentObject var model: AppModel
     @Environment(\.dismiss) private var dismiss
@@ -1421,25 +1422,31 @@ struct EventPlus: View {
     /// It was sent: the part of the event it stands in.
     let sent: (EventPart) -> Void
     @State private var high: CGFloat = 150
+    @State private var spread = false
 
     var body: some View {
         let id = e.groupId, mine = model.mayEditTodo(in: id)
         let kinds: [Kind] = [.message] + (hosts ? [.update] : []) + (mine ? [.todo] : [])
-        VStack(spacing: 8) {
-            FilterChipRow(chips: kinds.map { (key: $0, title: $0.title, id: "event-plus-" + $0.rawValue) }, picked: $kind)
-                .padding(.top, 22)
-            field(id)
-            Text(note).font(.footnote).foregroundStyle(.secondary)
-                .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 20).padding(.bottom, 8)
+        VStack(spacing: 0) {
+            PlusDeck(cards: kinds.map { .init(key: $0, title: $0.title, tint: $0.tint, id: "event-plus-" + $0.rawValue) }, picked: $kind, spread: $spread)
+            VStack(spacing: 8) {
+                field(id)
+                Text(note).font(.footnote).foregroundStyle(.secondary)
+                    .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 20).padding(.bottom, 8)
+            }
+            .padding(.top, 8)
+            .background(Color(uiColor: .systemBackground))
         }
         .fixedSize(horizontal: false, vertical: true)
         .onGeometryChange(for: CGFloat.self) { $0.size.height.rounded() } action: { h in
             if abs(h - high) >= 2 { high = h }
         }
         .frame(maxHeight: .infinity, alignment: .top)
+        // (what is left under the card, behind the keyboard's corners, is the card's too)
+        .background(alignment: .bottom) { Color(uiColor: .systemBackground).ignoresSafeArea(edges: .bottom).padding(.top, max(0, high - 20)) }
         .presentationDetents([.height(max(120, high))])
-        .presentationDragIndicator(.visible)
-        .presentationBackground(Color(uiColor: .systemBackground))
+        .presentationDragIndicator(.hidden)
+        .presentationBackground(.clear)
     }
 
     private var note: String {

@@ -1637,6 +1637,7 @@ final class AppModel: ObservableObject {
     var launchCodesDone = false
     var launchCodeDeleteDone = false
     /// Screenshots: open the delete confirmation / the ＋ menu once.
+    var demoShareFailed = false
     @Published var launchDelete = false
     @Published var launchAdd = false
     @Published var launchSettings = false

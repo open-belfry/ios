@@ -12,6 +12,9 @@ on:
       uitests:
         description: UI tests to run ("testAddMenu testTodoAssign", or "all", split over several jobs, before a build for the public group); empty = from the changed files
         default: ''
+      uimodes:
+        description: The UI tests' appearance ("light dark" runs each twice, for pictures of both); empty = light
+        default: ''
       tsan:
         description: Core tests to run with the Thread Sanitizer (a filter, e.g. "CarryTests|SnapshotLineTests"); empty = none
         default: ''
@@ -66,6 +69,7 @@ jobs:
           BEFORE: ${{ github.event.before }}
           INPUT_SHOTS: ${{ inputs.shots }}
           INPUT_UITESTS: ${{ inputs.uitests }}
+          INPUT_UIMODES: ${{ inputs.uimodes }}
           INPUT_UPLOAD: ${{ inputs.upload }}
         run: python3 scripts/ci-plan.py
 

@@ -314,27 +314,22 @@ struct DmAudioRow: View {
     func stop() { player?.stop(); playing = false }
 }
 
-/// The paper clip and the microphone of a conversation (MSG-117): photos, a file, a recording.
+/// The paper clip of a conversation (MSG-117): photos, a file; and its recorder, which the field's one
+/// button opens (UI-138).
 struct DmAttach: View {
     @EnvironmentObject var model: AppModel
     let conv: String
     @Binding var error: String?
+    @Binding var recording: Bool
     /// A thread's root: the files go in that thread (the e of a kind 14 reply, Android 0.18.0's form).
     var root: String? = nil
     @ScaledMetric(relativeTo: .body) private var b: CGFloat = 36
     @State private var photoPicker = false
     @State private var photos = [PhotosPickerItem]()
     @State private var filePicker = false
-    @State private var recording = false
 
     var body: some View {
-        HStack(spacing: 0) {
-            clip
-            Button { hideKeyboard(); recording = true } label: { ComposerMark(symbol: "mic", size: b) }
-                .buttonStyle(.plain)
-                .accessibilityLabel("Record audio")
-                .accessibilityIdentifier("dm-mic")
-        }
+        clip
         .photosPicker(isPresented: $photoPicker, selection: $photos, maxSelectionCount: 10, matching: .images)
         .onChange(of: photos) { _, items in loadPhotos(items) }
         .fileImporter(isPresented: $filePicker, allowedContentTypes: [.item]) { r in

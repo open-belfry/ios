@@ -88,7 +88,7 @@ MAP = [
     (r"Sources/BelfryCore/Model/PersonActivity", "profile|profiletodos.*", ""),
     (r"App/Sources/TypingUI", "typing.*", ""),
     (r"App/Sources/(AccountsSheet|AppModel\+Accounts|AboutScreen)", "accounts|about|diagnostics|enclinked", ""),
-    (r"App/Sources/(Sealed|EncryptionUI|Enc3UI|AppModel\+Enc|DeviceRows)", "enc.*|e3.*|messages|conversation", ""),
+    (r"App/Sources/(Sealed|EncryptionUI|Enc3UI|AppModel\+Enc|DeviceRows)", "enc.*|e3.*|messages|conversation", "testDeviceCards"),
     (r"App/Sources/CreateMenu", "create|add", ""),
     (r"App/Sources/AppModel\+Push", "notifications", ""),
 ]
@@ -101,6 +101,7 @@ PER_JOB = 45  # app launches one simulator job takes in about ten minutes
 # (runs 53138927717, 53153976151)
 TESTS_PER_JOB = 14
 UITESTS = "App/UITests/MenuShots.swift"
+MODES = os.environ.get("INPUT_UIMODES", "").strip() or "light"  # "light dark" only when asked: every test twice
 
 
 def git(*a):
@@ -159,7 +160,7 @@ def split(n, tests, rx):
     else:
         jobs = [(rx, f"{i}/{shot_jobs}", []) for i in range(1, shot_jobs + 1)] + [("none", "1/1", c) for c in chunks]
     return [{"name": f"selected-{i}" if len(jobs) > 1 else "selected", "shots": s, "shard": shard,
-             "uitests": " ".join(t) or "none", "uimodes": "light"} for i, (s, shard, t) in enumerate(jobs, 1)]
+             "uitests": " ".join(t) or "none", "uimodes": MODES} for i, (s, shard, t) in enumerate(jobs, 1)]
 
 
 def plan(changed, shots="", uitests="", base="HEAD~1"):

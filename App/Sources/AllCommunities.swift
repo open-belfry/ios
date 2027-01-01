@@ -216,6 +216,8 @@ extension AppModel {
 struct OtherLine: View {
     @EnvironmentObject var model: AppModel
     let o: OtherRow
+    /// It says which community it is from; in Messages it never does (MSG-118).
+    var named = true
     var body: some View {
         let new = o.row.new ?? 0
         Button { model.open(o) } label: {
@@ -223,11 +225,12 @@ struct OtherLine: View {
             HStack(alignment: .top, spacing: o.row.part == .todo ? 6 : 12) {
                 if o.row.part == .todo {
                     Image(systemName: "circle").font(.title2).foregroundStyle(.tertiary).frame(width: 42, height: 28).accessibilityHidden(true)
-                } else { AccountTile(entry: o.entry, size: 40) }
+                } else if named { AccountTile(entry: o.entry, size: 40) }
+                else { FaceCircle(name: o.row.title, picture: nil, seed: o.row.id, size: 40) }
                 VStack(alignment: .leading, spacing: 2) {
                     Text(o.row.title).font(.body.weight(new > 0 ? .semibold : .medium)).foregroundStyle(.primary).lineLimit(o.row.part == .todo ? 3 : 1)
                     if !o.row.line.isEmpty { Text(o.row.line).font(.subheadline).foregroundStyle(new > 0 ? .primary : .secondary).lineLimit(1) }
-                    CommunityLine(entry: o.entry, asOf: o.asOf)
+                    if named { CommunityLine(entry: o.entry, asOf: o.asOf) }
                 }
                 Spacer(minLength: 4)
                 if o.row.part != .todo {

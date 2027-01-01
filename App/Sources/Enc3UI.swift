@@ -44,6 +44,9 @@ struct Enc3DeviceCard: View {
     let added: Enc3Added
     @State private var removing = false
     @State private var error: String?
+    /// Sharing failed: said here, and the same button tries again (ENC-120). Shared: the card is gone on
+    /// every device, and nothing more asks for an OK.
+    @State private var failed = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
@@ -63,7 +66,10 @@ struct Enc3DeviceCard: View {
                     .buttonStyle(.brand).frame(maxWidth: .infinity)
                     .accessibilityIdentifier("enc3-ok")
             } else if added.known {
-                BusyButton("Share earlier messages") { error = await model.enc3Share(added) }
+                BusyButton(failed ? "Try again" : "Share earlier messages") {
+                    error = await model.enc3Share(added)
+                    failed = error != nil
+                }
                     .buttonStyle(.brand).frame(maxWidth: .infinity)
                     .accessibilityIdentifier("enc3-share")
             }

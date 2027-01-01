@@ -15,6 +15,19 @@ final class MenuShots: XCTestCase {
         return app
     }
 
+    /// UI-137: the cards of the plus: a tap on the title spreads the other types with their names; one is taken.
+    private func turn(_ app: XCUIApplication, _ id: String) {
+        let title = app.descendants(matching: .any)["plus-title"].firstMatch
+        XCTAssertTrue(title.waitForExistence(timeout: 6), "the plus has no title to tap")
+        title.tap()
+        let card = app.descendants(matching: .any)[id].firstMatch
+        // the card in front already: nothing to take
+        guard card.waitForExistence(timeout: 3) else { title.tap(); return }
+        usleep(400_000)
+        card.tap()
+        usleep(500_000)
+    }
+
     /// The first element of LIST that can be tapped, waiting up to TIMEOUT seconds for one.
     private func hittable(_ list: XCUIElementQuery, timeout: TimeInterval) -> XCUIElement? {
         let end = Date().addingTimeInterval(timeout)
@@ -83,11 +96,25 @@ final class MenuShots: XCTestCase {
         func any(_ id: String) -> XCUIElement { app.descendants(matching: .any)[id].firstMatch }
         XCTAssertTrue(any("composer-attach").waitForExistence(timeout: 20), "no paper clip")
         XCTAssertFalse(any("composer-add").exists, "the field still has a ＋")
-        let mic = app.buttons["composer-mic"].firstMatch, send = app.buttons["Send"].firstMatch
+        // UI-138: one button, the microphone while nothing is written, Send at the same place once there is
+        let mic = app.buttons["composer-mic"].firstMatch, send = app.buttons["composer-send"].firstMatch
         XCTAssertLessThan(any("composer-attach").frame.midX, mic.frame.midX, "the clip is not before the microphone")
-        XCTAssertLessThan(mic.frame.midX, send.frame.midX, "the microphone is not before Send")
+        XCTAssertFalse(send.exists, "Send stands beside the microphone")
+        let spot = mic.frame, room = any("composer-field").frame
         XCTAssertLessThanOrEqual(any("composer-field").frame.maxX, any("composer-attach").frame.minX + 6, "the text runs under the clip")
         shot("50-field")
+        any("composer-field").tap()
+        XCTAssertTrue(mic.waitForExistence(timeout: 5), "the microphone went with the keyboard")
+        any("composer-field").typeText("Hi")
+        XCTAssertTrue(send.waitForExistence(timeout: 5), "words, and no Send")
+        XCTAssertFalse(mic.exists, "the microphone stands beside Send")
+        XCTAssertEqual(send.frame.midX, spot.midX, accuracy: 1, "Send is not where the microphone was")
+        XCTAssertEqual(send.frame.width, spot.width, accuracy: 1, "Send is of another size")
+        XCTAssertEqual(any("composer-field").frame.width, room.width, accuracy: 1, "the field changed its width")
+        sleep(1)
+        shot("50-field-send")
+        any("composer-field").typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: 2))
+        XCTAssertTrue(mic.waitForExistence(timeout: 5), "nothing written, and no microphone")
         any("composer-attach").tap()
         XCTAssertTrue(app.buttons["Photos"].firstMatch.waitForExistence(timeout: 5), "the clip has no Photos")
         XCTAssertTrue(app.buttons["File"].firstMatch.exists, "the clip has no File")
@@ -112,7 +139,7 @@ final class MenuShots: XCTestCase {
 
         app = launch("dmtodos")
         XCTAssertTrue(any("dm-attach").waitForExistence(timeout: 25), "a conversation has no paper clip")
-        XCTAssertTrue(any("dm-mic").exists, "a conversation has no microphone")
+        XCTAssertTrue(any("composer-mic").exists, "a conversation has no microphone")
         shot("50e-conversation-field")
         any("dm-header").tap()
         XCTAssertTrue(any("cm-add").waitForExistence(timeout: 6), "a conversation's menu has no Add…")
@@ -160,6 +187,21 @@ final class MenuShots: XCTestCase {
         XCTAssertTrue(app.staticTexts["Chrome on Android was added"].firstMatch.exists, "the card doesn't name the device")
         XCTAssertTrue(app.buttons["enc3-remove"].firstMatch.exists)
         shot("51d-device-card")
+        app.terminate()
+        // ENC-120: a share that fails says so on the card, with Try again; once shared nothing asks for an OK
+        app = launch("e3card", ["-sharefails"])
+        let share = app.buttons["enc3-share"].firstMatch
+        XCTAssertTrue(share.waitForExistence(timeout: 20))
+        share.tap()
+        XCTAssertTrue(app.staticTexts["It could not be shared."].firstMatch.waitForExistence(timeout: 6), "a failed share says nothing")
+        XCTAssertEqual(share.label, "Try again")
+        shot("51d-share-failed")
+        share.tap()
+        let shared = expectation(for: NSPredicate(format: "exists == false"), evaluatedWith: share)
+        wait(for: [shared], timeout: 8)
+        XCTAssertFalse(app.buttons["OK"].exists, "something asks for an OK after the share")
+        sleep(1)
+        shot("51d-shared")
         app.terminate()
         app = launch("e3cardunnamed")
         XCTAssertTrue(app.staticTexts["A device this app can't name was added"].firstMatch.waitForExistence(timeout: 20))
@@ -334,7 +376,7 @@ final class MenuShots: XCTestCase {
             sleep(1)
             any("event-plus").tap()
             answers(app, after: "opening the plus (round \(round))")
-            XCTAssertTrue(any("event-plus-message").waitForExistence(timeout: 6), "the plus opened nothing")
+            XCTAssertTrue(any("plus-title").waitForExistence(timeout: 6), "the plus opened nothing")
             XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 8), "no keyboard (round \(round))")
             app.typeText("On my way \(round)")
             answers(app, after: "typing (round \(round))")
@@ -845,8 +887,7 @@ final class MenuShots: XCTestCase {
         send()
         XCTAssertTrue(said("The beans are up").waitForExistence(timeout: 10), "what the plus sent is not in the picked channel")
         any("round-plus").tap()
-        XCTAssertTrue(any("plus-kind-todo").waitForExistence(timeout: 6))
-        any("plus-kind-todo").tap()
+        turn(app, "plus-kind-todo")
         XCTAssertTrue(any("plus-anybody").waitForExistence(timeout: 6), "a to-do in a channel is not offered to anybody")
         sleep(1)
         shot("59e-town-garden-todo")
@@ -863,8 +904,7 @@ final class MenuShots: XCTestCase {
             }
             XCTAssertTrue(any("channel-header").waitForExistence(timeout: 8), "#Garden is not picked")
             any("round-plus").tap()
-            XCTAssertTrue(any("plus-kind-meeting").waitForExistence(timeout: 6), "the plus opened nothing")
-            any("plus-kind-meeting").tap()
+            turn(app, "plus-kind-meeting")
             any("plus-field").tap()
             any("plus-field").typeText(words)
             any("plus-anybody").tap()
@@ -1153,12 +1193,18 @@ final class MenuShots: XCTestCase {
         plus()
         sleep(1)
         shot("81a-plus-todo")
+        any("plus-title").tap()
+        sleep(1)
+        XCTAssertTrue(any("plus-kind-event").exists && any("plus-kind-meeting").exists && any("plus-kind-message").exists, "the other types are not shown")
+        shot("81a-plus-spread")
+        any("plus-title").tap()
+        sleep(1)
         any("plus-field").tap()
         any("plus-field").typeText("Water the plants")
         sleep(1)
         shot("81b-plus-typed")
         // More… takes all of it along; cancelled, the words are still in the plus
-        any("plus-kind-event").tap()
+        turn(app, "plus-kind-event")
         any("plus-where").tap()
         any("plus-where").typeText("The garden")
         any("plus-more").tap()
@@ -1172,7 +1218,7 @@ final class MenuShots: XCTestCase {
         sleep(1)
         plus()
         for k in ["event", "meeting", "message", "todo"] {
-            any("plus-kind-" + k).tap()
+            turn(app, "plus-kind-" + k)
             sleep(1)
             shot("81c-plus-" + k)
         }
@@ -1204,7 +1250,7 @@ final class MenuShots: XCTestCase {
             app.terminate()
             app = launch("home", ["-UIPreferredContentSizeCategoryName", size])
             plus()
-            any("plus-kind-event").tap()
+            turn(app, "plus-kind-event")
             // (words typed before are an event's name: no address is asked for then)
             if any("plus-new-event").waitForExistence(timeout: 3) { shot("81f-plus-address-\(name)"); any("plus-new-event").tap() }
             any("plus-field").tap()
@@ -1395,7 +1441,9 @@ final class MenuShots: XCTestCase {
             XCTAssertTrue(any(id).label.contains("All communities"), "\(tab) does not open on all communities")
             for _ in 0..<4 where !(says(row).exists && says(row).isHittable) { app.swipeUp() }
             XCTAssertTrue(says(row).exists, "\(row) is not in \(tab)")
-            XCTAssertTrue(says(row).label.contains("as of"), "\(row) does not say since when it is known: \(says(row).label)")
+            // MSG-118: Messages never says which community a conversation is in
+            if tab == "Messages" { XCTAssertFalse(says(row).label.contains("Hillside"), "a row of Messages names a community: \(says(row).label)") }
+            else { XCTAssertTrue(says(row).label.contains("as of"), "\(row) does not say since when it is known: \(says(row).label)") }
             sleep(1)
             shot("58-all-" + tab.lowercased())
         }

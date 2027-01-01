@@ -339,3 +339,6 @@ To-dos column", boards todo-column/*). Where iOS differs from the boards, for th
   offered in the form ("Use this date"), never taken over a chosen one. Never on a device, never against a real belfry.
 - 2027-01-01 (UI-126): a community is added in the two steps of the very first start: its address (or its QR code), then
   the log-in there. The code itself is the one the first start has. Never on a device.
+- 2027-01-01 (0.14.0: MSG-118, ENC-120, UI-137, UI-138, EV-128, EV-129): done. Of the communities somebody shares with me
+  the profile names the open one only: another community on this phone knows the person under a key of its own, which
+  this app can't match. Never on a device.
