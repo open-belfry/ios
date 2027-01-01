@@ -37,6 +37,23 @@ extension AppModel {
         return try? await engine.upload(data, name: name, mime: "image/jpeg", sha: Crypto.sha256(data).hex)
     }
 
+    /// An event's web page, read by the belfry (EV-122, EV-61): this phone never asks the page itself.
+    func readEventPage(_ address: String) async -> Result<EventDetails, ApiError> {
+        if engine?.localOnly != false {
+            if let o = Demo.eventPage(address), let d = EventDetails.parse(o, asked: address, api: config.apiBase, here: .current) { return .success(d) }
+            return .failure(ApiError("none", 404, "No details found on this page."))
+        }
+        do { return .success(try await api.eventDetails(address)) }
+        catch let e as ApiError { return .failure(e) } catch { return .failure(ApiError("network", 0, BelfryAPI.network)) }
+    }
+
+    /// The page's picture (the belfry's copy of it) as the event's own cover; nil: none, or it can't be had.
+    func eventPageCover(_ picture: String?) async -> String? {
+        guard let picture, engine?.localOnly == false, let img = await ImageCache.shared.load(picture),
+              let data = img.jpegData(compressionQuality: 0.95), let jpeg = Images.jpeg(data, max: 1600) else { return nil }
+        return await uploadImage(jpeg, name: "cover.jpg")
+    }
+
     func setEventStatus(_ e: CalEvent, _ s: EventStatus, reason: String = "") {
         for dr in EventActions.setStatus(e, s, reason: reason) { engine?.enqueue(dr) }
     }
@@ -129,4 +146,29 @@ extension AppModel {
     }
 
     // An event address opened from outside: AppModel+Checkin handleTicketURL (also /t/<code>).
+}
+
+@MainActor extension EventDetails {
+    /// An all-day event's days, as this phone has them.
+    var firstDay: Date? { AppModel.ymdFormatter.date(from: startDate) }
+    var lastDay: Date? { endDate.flatMap { AppModel.ymdFormatter.date(from: $0) } }
+
+    /// "Monday 25 January, 10:00 – 18:00", "Monday 25 January – Wednesday 27 January".
+    var whenLine: String {
+        func day(_ d: Date) -> String {
+            let same = Calendar.current.component(.year, from: d) == Calendar.current.component(.year, from: .now)
+            let f = Date.FormatStyle.dateTime.weekday(.wide).day().month(.wide)
+            return d.formatted(same ? f : f.year())
+        }
+        if allDay {
+            guard let a = firstDay else { return "" }
+            return lastDay.map { day(a) + " – " + day($0) } ?? day(a) + ", all day"
+        }
+        guard let start else { return "" }
+        let a = Date(timeIntervalSince1970: TimeInterval(start))
+        guard let end else { return day(a) + ", " + Format.time(start) }
+        let b = Date(timeIntervalSince1970: TimeInterval(end))
+        let last = Calendar.current.isDate(a, inSameDayAs: b) ? "" : day(b) + ", "
+        return day(a) + ", " + Format.time(start) + " – " + last + Format.time(end)
+    }
 }

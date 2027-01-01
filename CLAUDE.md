@@ -356,6 +356,9 @@ show the sign-in's code screen / the older-belfry state with made-up values (not
   `kept-lists`, so they go wherever the store goes) and read from there off the main thread. Each says
   "… · as of 14:05", a tap switches the account and opens the thing there, and nothing acts on it from the
   row. Each place keeps its own choice of all or one (`showsAll(place)`, as on the web); Town is always one community's. With one account none of it shows. `-demo -all` has two others.
+- An event from its web page (EV-122, EV-61, 2027-01-01; core `EventDetails`, `PlusSheet`'s `EventStep`): the belfry
+  reads the page (`GET /event-details`), never this app; of the address only the domain is shown; its picture is the
+  belfry's copy, uploaded as the cover; the call's link never comes from a page.
 - The version only goes up: TestFlight offers a build only above the one installed, version first,
   then build number (2026-12-31: main's 0.9.0 builds never reached phones that had the trial's 0.10.0).
 - Calendar's row of days (EV-121, 2026-12-31): the rules are `CalendarDays` (core, tested), the row

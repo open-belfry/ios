@@ -55,6 +55,9 @@ struct PlusSeed {
     var title: String, start: Date, minutes: Int
     var people = [String](), place = "", link = "", video = false
     var sees: BelfryCore.Visibility = .members
+    /// An event read from its web page, or the page alone when nothing could be read there.
+    var details: EventDetails? = nil
+    var website = ""
 }
 
 enum PlusDraft {
@@ -259,12 +262,25 @@ struct PlusSheet: View {
     /// On its way to being made: nothing in the sheet changes meanwhile, so what is made is what stands there.
     @State private var making = false
     @State private var error: String?
+    /// An event begins with the address of its web page (EV-122): read, it is shown before it is added;
+    /// without one, or when nothing can be read there, it is filled in here.
+    private enum EventStep { case address, found, fresh }
+    @State private var step: EventStep
+    @State private var address = ""
+    @State private var details: EventDetails?
+    /// The page read last, kept with an event filled in by hand.
+    @State private var website = ""
+    /// The page being read; another one, or none: its answer is not waited for any more.
+    @State private var reading: UUID?
+    /// What the page did not give, over what is filled in by hand.
+    @State private var said: String?
     /// How tall a message's card is: its field, the chips over it.
     @State private var field: CGFloat = 104
     @State private var chips: CGFloat = 66
     @FocusState private var typing: Bool
     @ScaledMetric(relativeTo: .body) private var low: CGFloat = 290
     @ScaledMetric(relativeTo: .body) private var high: CGFloat = 390
+    @ScaledMetric(relativeTo: .body) private var found: CGFloat = 500
 
     init(start s: PlusStart, then: @escaping (PlusNext) -> Void) {
         self.then = then
@@ -272,7 +288,12 @@ struct PlusSheet: View {
         _kind = State(initialValue: s.kind)
         let day = s.day == 0 ? Date.now : Date(timeIntervalSince1970: TimeInterval(s.day))
         _start = State(initialValue: MeetingFormSheet.start(on: day))
+        // (words typed before are an event's name)
+        _step = State(initialValue: PlusDraft.text.jsTrim().isEmpty ? .address : .fresh)
     }
+
+    private var asksAddress: Bool { kind == .event && step == .address }
+    private var shows: EventDetails? { kind == .event && step == .found ? details : nil }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -296,6 +317,8 @@ struct PlusSheet: View {
         .onChange(of: text) { _, t in PlusDraft.keep(t); error = nil }
         .onChange(of: kind) { _, k in
             error = nil
+            reading = nil
+            if k == .event, step == .address, !words.isEmpty { step = .fresh }
             // a message goes to one person; what is for me or for anybody means nothing to it
             if k == .message, channel == nil { anybody = false; people = Array(people.prefix(1)) }
             if k != .message, channel != nil { forAnybody(); focusSoon(model) { typing = true } }
@@ -319,7 +342,9 @@ struct PlusSheet: View {
 
     private var detents: Set<PresentationDetent> {
         if channel != nil, kind == .message { return [.height(max(130, field + chips))] }
-        return typeSize.isAccessibilitySize ? [.large] : [.height(kind == .event || kind == .meeting ? high : low)]
+        if typeSize.isAccessibilitySize { return [.large] }
+        if shows != nil { return [.height(found)] }
+        return [.height(kind == .meeting || kind == .event && step == .fresh ? high : low)]
     }
 
     /// A message in the channel the plus stands in, as tall as its field.
@@ -344,11 +369,18 @@ struct PlusSheet: View {
     @ViewBuilder private var form: some View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 14) {
-                    TextField(kind.words, text: $text, axis: .vertical).font(.title3).lineLimit(1...5)
-                        .focused($typing)
-                        .accessibilityIdentifier("plus-field")
-                    if kind != .event { who }
-                    when
+                    if asksAddress {
+                        page
+                    } else if let d = shows {
+                        preview(d)
+                    } else {
+                        TextField(kind.words, text: $text, axis: .vertical).font(.title3).lineLimit(1...5)
+                            .focused($typing)
+                            .accessibilityIdentifier("plus-field")
+                        if kind == .event, let said { Text(said).font(.footnote).foregroundStyle(.secondary).accessibilityIdentifier("plus-said") }
+                        if kind != .event { who }
+                        when
+                    }
                     if let error { Label(error, systemImage: "exclamationmark.circle").font(.footnote).foregroundStyle(.red) }
                 }
                 .padding(.horizontal, 16).padding(.top, 16)
@@ -359,18 +391,107 @@ struct PlusSheet: View {
                 // while all are shown: what is made belongs to the open one (UI-117)
                 Text((model.showsAll(model.tab) ? "In " + model.config.name + ". " : "") + note).font(.footnote).foregroundStyle(.secondary).lineLimit(3)
                 Spacer(minLength: 0)
-                if kind == .event || kind == .meeting {
+                if shows != nil {
+                    Button("Edit details") { more() }.font(.subheadline).buttonStyle(.borderless).disabled(making).accessibilityIdentifier("plus-more")
+                } else if kind == .meeting || kind == .event && !asksAddress {
                     Button("More…") { more() }.font(.subheadline).buttonStyle(.borderless).disabled(making).accessibilityIdentifier("plus-more")
                 }
-                BusyButton { making = true; await make(); making = false } label: {
-                    Image(systemName: "arrow.up").font(.body.weight(.bold)).foregroundStyle(ready ? Theme.onAccent : Color.secondary)
+                BusyButton {
+                    if asksAddress { await read(); return }
+                    making = true; await make(); making = false
+                } label: {
+                    Image(systemName: asksAddress ? "arrow.right" : "arrow.up").font(.body.weight(.bold)).foregroundStyle(ready ? Theme.onAccent : Color.secondary)
                         .frame(width: 44, height: 44)
                         .background(ready ? Theme.accent : Color(uiColor: .tertiarySystemFill), in: Circle())
                 }
                 .buttonStyle(.plain).disabled(!ready)
-                .accessibilityLabel(kind == .message ? "Send" : "Add").accessibilityIdentifier("plus-add")
+                .accessibilityLabel(asksAddress ? "Next" : kind == .message ? "Send" : "Add").accessibilityIdentifier("plus-add")
             }
             .padding(.horizontal, 16).padding(.vertical, 10)
+    }
+
+    // ---- an event from its web page -------------------------------------------------------------------
+
+    @ViewBuilder private var page: some View {
+        TextField("Paste the event's web address", text: $address).font(.title3)
+            .keyboardType(.URL).textContentType(.URL).textInputAutocapitalization(.never).autocorrectionDisabled()
+            .submitLabel(.next)
+            .focused($typing)
+            .disabled(reading != nil)
+            .onChange(of: address) { _, _ in error = nil }
+            .onSubmit { Task { await read() } }
+            .accessibilityIdentifier("plus-url")
+        if reading != nil {
+            HStack(spacing: 8) { ProgressView(); Text("Reading the page…").foregroundStyle(.secondary) }.font(.subheadline)
+        }
+        Button { reading = nil; error = nil; step = .fresh; focusSoon(model) { typing = true } } label: {
+            Label {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Create a new event")
+                    Text(start.formatted(.dateTime.weekday(.wide).day().month(.wide).hour().minute())).font(.footnote).foregroundStyle(.secondary)
+                }
+            } icon: { Image(systemName: "calendar.badge.plus") }
+            .frame(minHeight: 44).contentShape(Rectangle())
+        }
+        .buttonStyle(.borderless)
+        .accessibilityIdentifier("plus-new-event")
+    }
+
+    /// What the page says, before it is added.
+    private func preview(_ d: EventDetails) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            if let p = d.picture {
+                CachedImage(url: URL(string: p)) { phase in
+                    if let img = phase.image {
+                        Color.clear.frame(height: 130).frame(maxWidth: .infinity)
+                            .overlay { img.resizable().scaledToFill() }
+                            .clipShape(RoundedRectangle(cornerRadius: 12))
+                    }
+                }
+                .accessibilityHidden(true)
+            }
+            Text(d.title).font(.title3.weight(.semibold)).accessibilityIdentifier("plus-found")
+            Text(d.whenLine).font(.subheadline)
+            if !d.place.isEmpty { Text(d.place).font(.subheadline) }
+            if !d.description.isEmpty { Text(d.description).font(.subheadline).foregroundStyle(.secondary).lineLimit(3) }
+            HStack {
+                Text("From " + d.site).font(.footnote).foregroundStyle(.secondary)
+                Spacer(minLength: 8)
+                Button("Another page") { details = nil; website = ""; step = .address; focusSoon(model) { typing = true } }
+                    .font(.footnote).buttonStyle(.borderless).accessibilityIdentifier("plus-another")
+            }
+            seenBy
+        }
+    }
+
+    private func read() async {
+        guard asksAddress, reading == nil, let a = EventDetails.address(address) else { return }
+        let mine = UUID()
+        reading = mine
+        error = nil
+        let answer = await model.readEventPage(a)
+        guard reading == mine else { return }
+        reading = nil
+        switch answer {
+        case .success(let d):
+            details = d
+            website = d.url
+            if d.dated { hideKeyboard(); said = nil; step = .found; return }
+            text = d.title
+            place = d.place
+            byHand("The page gives no date. Choose one.")
+        case .failure(let e) where e.code == "none":
+            details = nil
+            website = a
+            byHand("No details found on this page. Fill them in here.")
+        case .failure(let e): error = e.message
+        }
+    }
+
+    private func byHand(_ why: String) {
+        said = why
+        step = .fresh
+        focusSoon(model) { typing = true }
     }
 
     // ---- whom it is for ----------------------------------------------------------------------------
@@ -444,19 +565,21 @@ struct PlusSheet: View {
             TextField("Where? A place or a link", text: $place).font(.body)
                 .textInputAutocapitalization(.sentences)
                 .accessibilityIdentifier("plus-where")
-            if kind == .event {
-                // under each other with an accessibility text size: side by side the value was cut
-                let row = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4)) : AnyLayout(HStackLayout())
-                row {
-                    Text("Who sees it").frame(maxWidth: typeSize.isAccessibilitySize ? nil : .infinity, alignment: .leading)
-                    Picker("Who sees it", selection: $sees) {
-                        ForEach(BelfryCore.Visibility.allCases, id: \.self) { v in Text(v.label).tag(v) }
-                    }
-                    .labelsHidden().tint(.primary).fixedSize()
-                }
-            } else if !VideoLink.ok(place) {
+            if kind == .event { seenBy } else if !VideoLink.ok(place) {
                 Toggle("Video call", isOn: $video).tint(Theme.toggle).accessibilityIdentifier("plus-video")
             }
+        }
+    }
+
+    private var seenBy: some View {
+        // under each other with an accessibility text size: side by side the value was cut
+        let row = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4)) : AnyLayout(HStackLayout())
+        return row {
+            Text("Who sees it").frame(maxWidth: typeSize.isAccessibilitySize ? nil : .infinity, alignment: .leading)
+            Picker("Who sees it", selection: $sees) {
+                ForEach(BelfryCore.Visibility.allCases, id: \.self) { v in Text(v.label).tag(v) }
+            }
+            .labelsHidden().tint(.primary).fixedSize()
         }
     }
 
@@ -465,6 +588,8 @@ struct PlusSheet: View {
     private var words: String { text.jsTrim() }
 
     private var ready: Bool {
+        if asksAddress { return reading == nil && EventDetails.address(address) != nil }
+        if shows != nil { return true }
         guard !words.isEmpty else { return false }
         switch kind {
         case .todo: return Actions.taskOver(words) == 0
@@ -482,7 +607,7 @@ struct PlusSheet: View {
         case .todo:
             if let over = Actions.taskLimitLine(text) { return over }
             return anybody || !people.isEmpty ? all + " can see it." : "Only you can see it."
-        case .event: return sees.hint + "."
+        case .event: return asksAddress ? "" : sees.hint + "."
         case .meeting:
             return anybody ? all + " can come." : people.isEmpty ? "Choose who it is with." : "They are invited, and get its chat."
         case .message: return people.isEmpty ? "Choose who it is for." : ""
@@ -490,9 +615,14 @@ struct PlusSheet: View {
     }
 
     private func more() {
+        if let d = shows {
+            then(.eventForm(PlusSeed(title: d.title, start: start, minutes: minutes, sees: sees, details: d, website: website)))
+            dismiss()
+            return
+        }
         let link = VideoLink.ok(place) ? place.jsTrim() : ""
         let seed = PlusSeed(title: words, start: start, minutes: minutes, people: people, place: link.isEmpty ? place.jsTrim() : "",
-                            link: link, video: !link.isEmpty || video, sees: sees)
+                            link: link, video: !link.isEmpty || video, sees: sees, details: kind == .event ? details : nil, website: kind == .event ? website : "")
         then(kind == .meeting ? .meetingForm(seed) : .eventForm(seed))
         dismiss()
     }
@@ -529,18 +659,26 @@ struct PlusSheet: View {
             made("To-do added")
         case .event:
             var f = EventForm(title: words)
-            f.start = at
-            f.end = at + minutes * 60
-            f.tz = TimeZone.current.identifier
-            f.location = link.isEmpty ? place.jsTrim() : ""
-            f.online = link
-            f.visibility = sees
+            if let d = shows {
+                f = d.form(sees: sees, here: TimeZone.current.identifier)
+            } else {
+                f.start = at
+                f.end = at + minutes * 60
+                f.tz = TimeZone.current.identifier
+                f.location = link.isEmpty ? place.jsTrim() : ""
+                f.online = link
+                f.visibility = sees
+                f.website = website
+                f.description = details?.description ?? ""
+            }
+            let picture = details?.picture
+            f.cover = await model.eventPageCover(picture)
             // its address from its name while that is free; else the belfry's own
-            let slug = EventLinks.slugOf(words)
+            let slug = EventLinks.slugOf(f.title)
             if !slug.isEmpty, await model.slugCheck(slug, event: "")?.free == true { f.slug = slug }
             let (d, x) = await model.createEvent(f)
             if let d { then(.event(d)) }
-            made(x)
+            made(x ?? (picture != nil && f.cover == nil ? "Added, without the page's picture" : nil))
         case .meeting:
             var m = MeetingForm(topic: words, start: at)
             m.people = people

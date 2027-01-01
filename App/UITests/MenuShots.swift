@@ -1128,7 +1128,7 @@ final class MenuShots: XCTestCase {
     func testRoundPlus() {
         var app = launch("home")
         func any(_ id: String) -> XCUIElement { app.descendants(matching: .any)[id].firstMatch }
-        func plus() { XCTAssertTrue(any("round-plus").waitForExistence(timeout: 15), "no plus"); any("round-plus").tap(); XCTAssertTrue(any("plus-field").waitForExistence(timeout: 6), "the plus opened nothing") }
+        func plus(_ field: String = "plus-field") { XCTAssertTrue(any("round-plus").waitForExistence(timeout: 15), "no plus"); any("round-plus").tap(); XCTAssertTrue(any(field).waitForExistence(timeout: 6), "the plus opened nothing") }
         plus()
         sleep(1)
         shot("81a-plus-todo")
@@ -1159,7 +1159,9 @@ final class MenuShots: XCTestCase {
         any("plus-add").tap()
         XCTAssertTrue(app.staticTexts["Water the plants"].firstMatch.waitForExistence(timeout: 8), "the to-do is not on Today")
         app.tabBars.buttons["Calendar"].firstMatch.tap()
-        plus()
+        plus("plus-url")
+        any("plus-new-event").tap()
+        XCTAssertTrue(any("plus-field").waitForExistence(timeout: 6), "no event to fill in")
         any("plus-field").tap()
         any("plus-field").typeText("Soup on the square")
         any("plus-add").tap()
@@ -1182,11 +1184,61 @@ final class MenuShots: XCTestCase {
             app = launch("home", ["-UIPreferredContentSizeCategoryName", size])
             plus()
             any("plus-kind-event").tap()
+            // (words typed before are an event's name: no address is asked for then)
+            if any("plus-new-event").waitForExistence(timeout: 3) { shot("81f-plus-address-\(name)"); any("plus-new-event").tap() }
             any("plus-field").tap()
             any("plus-field").typeText("Soup")
             sleep(1)
             shot("81f-plus-\(name)")
         }
+    }
+
+    /// EV-122: an event from its web page: a page with nothing on it is filled in by hand; one that says
+    /// everything is shown first, goes into the form with Edit details, and is added with one tap.
+    func testEventFromItsPage() {
+        let app = launch("calendar")
+        func any(_ id: String) -> XCUIElement { app.descendants(matching: .any)[id].firstMatch }
+        func holds(_ v: String) -> Bool { app.descendants(matching: .any).matching(NSPredicate(format: "value CONTAINS %@", v)).firstMatch.waitForExistence(timeout: 4) }
+        func ask(_ address: String) {
+            XCTAssertTrue(any("round-plus").waitForExistence(timeout: 15), "no plus")
+            any("round-plus").tap()
+            XCTAssertTrue(any("plus-url").waitForExistence(timeout: 6), "no address is asked for")
+            XCTAssertFalse(any("plus-add").isEnabled, "Next without an address")
+            any("plus-url").tap()
+            any("plus-url").typeText(address)
+            sleep(1)
+        }
+        ask("nothing.example/page")
+        shot("81g-plus-address")
+        any("plus-add").tap()
+        XCTAssertTrue(any("plus-said").waitForExistence(timeout: 8), "nothing says that the page gave nothing")
+        XCTAssertTrue(any("plus-field").exists, "it can't be filled in by hand")
+        sleep(1)
+        shot("81h-plus-by-hand")
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.08)).tap()
+        sleep(2)
+        ask("fair.example/spring")
+        any("plus-add").tap()
+        XCTAssertTrue(any("plus-found").waitForExistence(timeout: 8), "the event of the page is not shown")
+        sleep(1)
+        shot("81i-plus-found")
+        any("plus-more").tap()
+        XCTAssertTrue(app.navigationBars["New event"].firstMatch.waitForExistence(timeout: 8), "Edit details opened no form")
+        XCTAssertTrue(holds("Spring fair"), "the form has not the page's title")
+        XCTAssertTrue(holds("fair.example/spring"), "the form has not the page's address")
+        XCTAssertTrue(holds("Market square 1"), "the form has not the page's place")
+        sleep(1)
+        shot("81j-plus-found-form")
+        app.navigationBars["New event"].buttons["Cancel"].tap()
+        sleep(2)
+        ask("fair.example/spring")
+        any("plus-add").tap()
+        XCTAssertTrue(any("plus-found").waitForExistence(timeout: 8))
+        any("plus-add").tap()
+        XCTAssertTrue(any("event-parts").waitForExistence(timeout: 12), "the added event did not open")
+        sleep(1)
+        shot("81k-plus-found-added")
+        XCTAssertTrue(app.staticTexts["Spring fair"].firstMatch.exists, "another event opened")
     }
 
     /// EV-121: a tapped day has its heading, and what can be made for it when nothing is on; the row
@@ -1225,7 +1277,7 @@ final class MenuShots: XCTestCase {
         XCTAssertEqual(any("day-3").frame.minY, high, accuracy: 0.5, "the row of days moves up or down")
         shot("57b-days-picked")
         any("day-add-event").tap()
-        XCTAssertTrue(any("plus-field").waitForExistence(timeout: 6), "Add an event opened nothing")
+        XCTAssertTrue(any("plus-url").waitForExistence(timeout: 6), "Add an event opened nothing")
         shot("57c-days-new-event")
         app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.12)).tap()
         XCTAssertTrue(any("day-3").waitForExistence(timeout: 6))

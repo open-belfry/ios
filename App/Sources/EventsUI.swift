@@ -200,6 +200,15 @@ struct EventFormSheet: View {
     @State private var before: EventForm?
     @State private var asking: EventSaveQuestion?
     @FocusState private var titleFocused: Bool
+    /// The event's own page (EV-61): the one read already, and the one being read.
+    @State private var readPage = ""
+    @State private var reading = false
+    @State private var pageSaid: String?
+    /// The page's picture, until it is the event's cover.
+    @State private var picture: String?
+    /// The page's zone, while the times are the page's.
+    @State private var zone: String?
+    @State private var pageTimes: EventDetails?
 
     /// DAY: a day of the calendar it is made for (its midnight).
     /// SEED: what the round plus held (More…).
@@ -213,6 +222,13 @@ struct EventFormSheet: View {
             _location = State(initialValue: s.place)
             _online = State(initialValue: s.link)
             _visibility = State(initialValue: s.sees)
+            _website = State(initialValue: s.website)
+            _readPage = State(initialValue: s.website)
+            if let d = s.details {
+                _description = State(initialValue: d.description)
+                _picture = State(initialValue: d.picture)
+                if d.dated { fill(d) }
+            }
         }
         if editing == nil, let day {
             let at = MeetingFormSheet.start(on: day)
@@ -227,6 +243,57 @@ struct EventFormSheet: View {
         _start = State(initialValue: from)
         _end = State(initialValue: e.end.map { Date(timeIntervalSince1970: TimeInterval($0)) } ?? from.addingTimeInterval(3600))
         _hasEnd = State(initialValue: e.end != nil)
+    }
+
+    /// The times and the place the plus read on the page (before the first frame: see above).
+    private mutating func fill(_ d: EventDetails) {
+        _location = State(initialValue: d.place)
+        _allDay = State(initialValue: d.allDay)
+        _zone = State(initialValue: d.zone)
+        let from = d.allDay ? d.firstDay : d.start.map { Date(timeIntervalSince1970: TimeInterval($0)) }
+        let to = d.allDay ? d.lastDay : d.end.map { Date(timeIntervalSince1970: TimeInterval($0)) }
+        guard let from else { return }
+        _start = State(initialValue: from)
+        _end = State(initialValue: to ?? from.addingTimeInterval(d.allDay ? 0 : 7200))
+        _hasEnd = State(initialValue: to != nil)
+    }
+
+    /// The page typed in the form of a new event is read once it rests; what is filled in already stays.
+    private func readTyped() async {
+        pageSaid = nil
+        pageTimes = nil
+        guard editing == nil, let a = EventDetails.address(website), website != readPage else { return }
+        try? await Task.sleep(nanoseconds: 800_000_000)
+        guard !Task.isCancelled else { return }
+        reading = true
+        let answer = await model.readEventPage(a)
+        reading = false
+        guard !Task.isCancelled else { return }
+        readPage = website
+        switch answer {
+        case .failure(let e): pageSaid = e.message
+        case .success(let d):
+            if title.jsTrim().isEmpty { title = d.title }
+            if description.jsTrim().isEmpty { description = d.description }
+            if location.jsTrim().isEmpty { location = d.place }
+            if cover == nil, coverItem == nil { picture = d.picture }
+            pageSaid = d.dated ? "On the page: " + d.whenLine : "The page gives no date."
+            pageTimes = d.dated ? d : nil
+        }
+    }
+
+    /// The page's times, taken by a tap: the form can't tell its own first times from chosen ones.
+    private func take(_ d: EventDetails) {
+        pageTimes = nil
+        pageSaid = nil
+        zone = d.zone
+        allDay = d.allDay
+        let from = d.allDay ? d.firstDay : d.start.map { Date(timeIntervalSince1970: TimeInterval($0)) }
+        let to = d.allDay ? d.lastDay : d.end.map { Date(timeIntervalSince1970: TimeInterval($0)) }
+        guard let from else { return }
+        start = from
+        // after the start: "the end follows the start" moves it
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) { hasEnd = to != nil; end = to ?? from.addingTimeInterval(d.allDay ? 0 : 7200) }
     }
 
     var body: some View {
@@ -255,7 +322,10 @@ struct EventFormSheet: View {
                     TextField("Event website (https://…)", text: $website).font(.body).keyboardType(.URL)
                         .textInputAutocapitalization(.never).autocorrectionDisabled()
                         .accessibilityIdentifier("event-website-field")
-                } header: { Text("Event website") } footer: { Text("Optional: the event's own page elsewhere.") }
+                    if reading { HStack(spacing: 8) { ProgressView(); Text("Fetching event details…").foregroundStyle(.secondary) } }
+                    if let pageSaid { Text(pageSaid).font(.subheadline).foregroundStyle(.secondary) }
+                    if let d = pageTimes { Button("Use this date") { take(d) } }
+                } header: { Text("Event website") } footer: { Text(editing == nil ? "Optional: the event's own page elsewhere. What is empty here is filled in from it." : "Optional: the event's own page elsewhere.") }
                 Section("Where") {
                     TextField("A place", text: $location).font(.body)
                     ForEach(Array(places), id: \.self) { p in Button(p) { location = p } }
@@ -303,6 +373,14 @@ struct EventFormSheet: View {
                 try? await Task.sleep(nanoseconds: 400_000_000)
                 slugState = await model.slugCheck(slug, event: editing?.d ?? "")
             }
+            .task(id: website) { await readTyped() }
+            .task(id: picture) {
+                guard let p = picture, cover == nil else { return }
+                coverBusy = true
+                let c = await model.eventPageCover(p)
+                if cover == nil, coverItem == nil { cover = c }
+                coverBusy = false
+            }
             .onChange(of: coverItem) { _, item in
                 guard let item else { return }
                 coverBusy = true
@@ -329,7 +407,7 @@ struct EventFormSheet: View {
         guard !loaded else { return }
         loaded = true
         guard let e = editing else {
-            focusSoon(model) { titleFocused = true }
+            if seed?.details == nil { focusSoon(model) { titleFocused = true } }
             return
         }
         title = e.fullTitle
@@ -361,7 +439,7 @@ struct EventFormSheet: View {
             f.start = Int(start.timeIntervalSince1970)
             f.end = hasEnd ? Int(end.timeIntervalSince1970) : nil
         }
-        f.tz = TimeZone.current.identifier
+        f.tz = zone ?? TimeZone.current.identifier
         f.location = location
         f.online = online
         f.website = website

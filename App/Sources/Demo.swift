@@ -94,6 +94,17 @@ enum Demo {
     static let orphanGroup = "pod-bike-workshop-7f3a"
     /// The message of the Repair café's chat a link leads to (`-screen eventmessage`).
     static let eventMessageWords = "Who has the soldering iron? It was on this table yesterday."
+    /// What a belfry reads on a page (the plus, testEventFromItsPage): one page has everything, one no date,
+    /// every other one nothing.
+    @MainActor static func eventPage(_ address: String) -> [String: Any]? {
+        guard let u = URL(string: address), u.host == "fair.example" else { return nil }
+        if u.path == "/soon" { return ["title": "Seed swap", "place": ["name": "The garden"]] }
+        let day = Calendar.current.date(byAdding: .day, value: 20, to: .now) ?? .now
+        return ["url": "https://fair.example/spring", "title": "Spring fair", "starts_at": AppModel.ymdFormatter.string(from: day) + "T10:00:00",
+                "ends_at": AppModel.ymdFormatter.string(from: day) + "T18:00:00", "all_day": false,
+                "place": ["name": "Market square", "address": "Market square 1"], "online": false,
+                "description": "Plants, bread and music, all day.\nBring your own cup."]
+    }
     static let people: [(String, String)] = [
         ("ana", "Ana Silva"), ("ben", "Ben Okafor"), ("chloe", "Chloé Martin"), ("dev", "Dev Patel"), ("emma", "Emma Lind"),
     ]
