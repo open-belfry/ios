@@ -309,8 +309,8 @@ struct MyTodosView: View {
             if half == .open {
                 if t.open.isEmpty { nothing("No open to-dos just now.") } else { Section { ForEach(t.open) { r in line(r, recent, claim: true) } } }
             } else {
-                let others = model.otherRows(.todo)
-                if t.onMe.isEmpty, others.isEmpty { nothing(model.showsAll ? "Nothing is on you in \(model.config.name)." : "Nothing is on you just now.") } else { Section { ForEach(t.onMe) { r in line(r, recent) } } }
+                let others = model.otherRows(.todo, in: .home)
+                if t.onMe.isEmpty, others.isEmpty { nothing(model.showsAll(.home) ? "Nothing is on you in \(model.config.name)." : "Nothing is on you just now.") } else { Section { ForEach(t.onMe) { r in line(r, recent) } } }
                 if !others.isEmpty { Section { ForEach(others) { OtherLine(o: $0) } } header: { Text("In your other communities") } }
                 // CH-104: done today stays until midnight
                 if !t.doneToday.isEmpty { Section("Done today") { ForEach(t.doneToday) { r in TodoLine(ref: r) { go(r) } } } }

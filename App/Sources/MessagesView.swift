@@ -41,7 +41,7 @@ struct MessagesView: View {
         let threads = noAgentsShot ? [] : agentsOnly ? everything.filter { withAgents($0.conv) }
             : filterKey == "direct" ? everything.filter { !withAgents($0.conv) } : everything
         // the other communities' conversations among them, by their time
-        let others = agentsOnly ? [] : model.otherRows(.message).filter { q.isEmpty || $0.row.title.localizedStandardContains(q) || $0.row.line.localizedStandardContains(q) }
+        let others = agentsOnly ? [] : model.otherRows(.message, in: .messages).filter { q.isEmpty || $0.row.title.localizedStandardContains(q) || $0.row.line.localizedStandardContains(q) }
         let rows = (threads.map { MessagesRow.live($0) } + others.map { MessagesRow.other($0) }).sorted { $0.at > $1.at }
         // my agents I have not written with yet: a row each, so the filter shows every one of mine
         let quiet = agentsOnly && !noAgentsShot ? model.derive.agentsOf(model.me).filter { a in !everything.contains { $0.conv == "n:" + a } }
@@ -110,11 +110,11 @@ struct MessagesView: View {
             // a row opens its conversation; no chevron (the board has none)
             ForEach(rows) { r in
                 switch r {
-                case .live(let t): Button { navigate(t.conv) } label: { ThreadRow(thread: t).saysCommunity(52).contentShape(Rectangle()) }.buttonStyle(.plain)
+                case .live(let t): Button { navigate(t.conv) } label: { ThreadRow(thread: t).saysCommunity(52, in: .messages).contentShape(Rectangle()) }.buttonStyle(.plain)
                 case .other(let o): OtherLine(o: o)
                 }
             }
-            if !agentsOnly, q.isEmpty { OthersToOpen() }
+            if !agentsOnly, q.isEmpty { OthersToOpen(place: .messages) }
             if agentsOnly {
                 ForEach(quiet, id: \.self) { a in
                     Button { navigate("n:" + a) } label: { QuietAgentRow(pubkey: a).contentShape(Rectangle()) }

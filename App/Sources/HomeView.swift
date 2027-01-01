@@ -40,18 +40,18 @@ private struct MemberHome: View {
         let next = onToday.isEmpty ? Array((coming.first ?? model.calendar(.mine).first).map { [$0] } ?? []) : onToday
         let news = model.newForMe()
         // the other communities', as they were (AllCommunities.swift)
-        let otherTodos = model.otherRows(.todo)
-        let otherEvents = model.otherRows(.event).filter { ($0.row.end ?? $0.row.at) > Int.now }
+        let otherTodos = model.otherRows(.todo, in: .home)
+        let otherEvents = model.otherRows(.event, in: .home).filter { ($0.row.end ?? $0.row.at) > Int.now }
         let otherToday = otherEvents.filter { d.startOfDay($0.row.at) <= today }
         // nothing anywhere today: the one thing that comes next, wherever it is
         let soonest = otherEvents.min { $0.row.at < $1.row.at }
         let quiet = onToday.isEmpty && otherToday.isEmpty
         let otherNext = quiet ? [soonest].compactMap { $0 }.filter { $0.row.at < next.first?.start ?? Int.max } : otherToday
         let liveNext = onToday.isEmpty && !(otherToday.isEmpty && otherNext.isEmpty) ? [] : next
-        let otherNews = (model.otherRows(.message) + model.otherRows(.group)).filter { ($0.row.new ?? 0) > 0 }.sorted { $0.row.at > $1.row.at }
+        let otherNews = (model.otherRows(.message, in: .home) + model.otherRows(.group, in: .home)).filter { ($0.row.new ?? 0) > 0 }.sorted { $0.row.at > $1.row.at }
         let live = mine.map { HomeTodo.live($0, at: $0.task.since(for: model.me)) }
         let onMe = otherTodos.isEmpty ? live : (live + otherTodos.map { HomeTodo.other($0) }).sorted { $0.at > $1.at }
-        let asking = model.showsAll ? model.others.filter { ($0.kept?.asking ?? 0) > 0 } : []
+        let asking = model.showsAll(.home) ? model.others.filter { ($0.kept?.asking ?? 0) > 0 } : []
         List {
             if model.access == .denied || model.launch.screen == "homedenied" {
                 Section {
@@ -98,7 +98,7 @@ private struct MemberHome: View {
             // nothing at all: said once (a part with nothing in it isn't there)
             if requests == 0, toAgree.isEmpty, cohost.isEmpty, onMe.isEmpty, todos.open.isEmpty, liveNext.isEmpty, otherNext.isEmpty, news.isEmpty, otherNews.isEmpty, asking.isEmpty {
                 // (the others' lists may be old: nothing is said of them)
-                Text(model.showsAll ? "Nothing is waiting for you in \(model.config.name)." : "Nothing is waiting for you.").foregroundStyle(.secondary)
+                Text(model.showsAll(.home) ? "Nothing is waiting for you in \(model.config.name)." : "Nothing is waiting for you.").foregroundStyle(.secondary)
                     .frame(maxWidth: .infinity).padding(.vertical, 32).listRowSeparator(.hidden)
             }
             if !onMe.isEmpty || !todos.doneToday.isEmpty { Section {
@@ -123,7 +123,7 @@ private struct MemberHome: View {
             if !liveNext.isEmpty || !otherNext.isEmpty {
                 Section {
                     ForEach(liveNext) { e in
-                        HomeEventLine(e: e).saysCommunity(52).opens(EventRoute(key: e.coord, ticket: nil))
+                        HomeEventLine(e: e).saysCommunity(52, in: .home).opens(EventRoute(key: e.coord, ticket: nil))
                     }
                     ForEach(otherNext) { o in
                         Button { model.open(o) } label: {
@@ -144,10 +144,10 @@ private struct MemberHome: View {
             if !news.isEmpty || !otherNews.isEmpty { Section {
                 ForEach(news) { n in
                     switch n {
-                    case .mention(let e): MentionRow(e: e, fresh: true).saysCommunity(52)
+                    case .mention(let e): MentionRow(e: e, fresh: true).saysCommunity(52, in: .home)
                     case .thread(let t):
-                        Button { openConversation(t.conv) } label: { ThreadRow(thread: t).saysCommunity(52).contentShape(Rectangle()) }.buttonStyle(.plain)
-                    case .group(let g): PlaceLine(group: g, subtitle: model.derive.appGroupEvent(g.id).map { "in " + $0.title }).saysCommunity(52).opens(ChatRoute(id: g.id))
+                        Button { openConversation(t.conv) } label: { ThreadRow(thread: t).saysCommunity(52, in: .home).contentShape(Rectangle()) }.buttonStyle(.plain)
+                    case .group(let g): PlaceLine(group: g, subtitle: model.derive.appGroupEvent(g.id).map { "in " + $0.title }).saysCommunity(52, in: .home).opens(ChatRoute(id: g.id))
                     }
                 }
                 ForEach(otherNews) { o in OtherLine(o: o) }
@@ -159,7 +159,7 @@ private struct MemberHome: View {
             }
             Section {
                 HomeLink(title: "All mentions", to: .mentions, id: "home-mentions")
-                OthersToOpen()
+                OthersToOpen(place: .home)
             }
         }
         .listStyle(.plain)
@@ -179,7 +179,7 @@ private struct MemberHome: View {
         let line = TodoLine(ref: r) {
             if personal { openConversation(Notes.conv(model.me)) } else { model.openTodo = TodoKey(group: r.group, task: r.task.id) }
         }
-        .saysCommunity(48)
+        .saysCommunity(48, in: .home)
         if personal || !model.mayEditTodo(in: r.group) {
             line
         } else {

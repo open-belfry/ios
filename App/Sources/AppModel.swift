@@ -212,7 +212,8 @@ final class AppModel: ObservableObject {
     @Published var toast: String?
     /// All communities at once (AllCommunities.swift): what the accounts that aren't open kept.
     @Published var others = [OtherPlace]()
-    @Published var allPicked = UserDefaults.standard.object(forKey: "belfry-all-communities") as? Bool ?? true
+    /// The places (AppTab) where the open community alone was picked; each keeps its own choice (UI-117).
+    @Published var onePicked = Set(UserDefaults.standard.stringArray(forKey: AppModel.oneKey) ?? [])
     var keepTask: Task<Void, Never>?
     func showToast(_ text: String) {
         toast = text

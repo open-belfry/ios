@@ -24,19 +24,20 @@ struct OtherRow: Identifiable, Equatable {
 }
 
 extension AppModel {
-    static let allKey = "belfry-all-communities"
+    static let oneKey = "belfry-one-community"
 
-    /// The places show all communities: more than one on this phone, and not one alone picked.
-    var showsAll: Bool { allPicked && !others.isEmpty && !guestReading }
+    /// PLACE shows all communities: more than one on this phone, and not one alone picked there.
+    func showsAll(_ place: AppTab) -> Bool { place != .town && !onePicked.contains(place.rawValue) && !others.isEmpty && !guestReading }
 
-    func pickAll(_ on: Bool) {
-        allPicked = on
-        if !isDemo { UserDefaults.standard.set(on, forKey: AppModel.allKey) }
+    /// All, or the open one alone, in PLACE; the other places stay as they were (as on the web).
+    func pickAll(_ on: Bool, in place: AppTab) {
+        if on { onePicked.remove(place.rawValue) } else { onePicked.insert(place.rawValue) }
+        if !isDemo { UserDefaults.standard.set(onePicked.sorted(), forKey: AppModel.oneKey) }
     }
 
-    /// The other communities' rows of PART, as they were; none while one community is picked.
-    func otherRows(_ part: KeptLists.Part) -> [OtherRow] {
-        guard showsAll else { return [] }
+    /// The other communities' rows of PART, as they were; none while one community is picked in PLACE.
+    func otherRows(_ part: KeptLists.Part, in place: AppTab) -> [OtherRow] {
+        guard showsAll(place) else { return [] }
         return others.flatMap { o in (o.kept?.rows(part) ?? []).map { OtherRow(entry: o.entry, asOf: o.kept!.at, row: $0) } }
     }
 
@@ -193,14 +194,15 @@ struct CommunityLine: View {
 private struct SaysCommunity: ViewModifier {
     @EnvironmentObject var model: AppModel
     let inset: CGFloat
+    let place: AppTab
     func body(content: Content) -> some View {
-        if model.showsAll, let e = model.liveEntry {
+        if model.showsAll(place), let e = model.liveEntry {
             VStack(alignment: .leading, spacing: 3) { content; CommunityLine(entry: e).padding(.leading, inset) }
         } else { content }
     }
 }
 extension View {
-    func saysCommunity(_ inset: CGFloat) -> some View { modifier(SaysCommunity(inset: inset)) }
+    func saysCommunity(_ inset: CGFloat, in place: AppTab) -> some View { modifier(SaysCommunity(inset: inset, place: place)) }
 }
 extension AppModel {
     /// The open account, as the lists name it.
@@ -249,8 +251,9 @@ struct OtherLine: View {
 /// At a list's end: the communities nothing is known of yet on this phone.
 struct OthersToOpen: View {
     @EnvironmentObject var model: AppModel
+    let place: AppTab
     var body: some View {
-        if model.showsAll {
+        if model.showsAll(place) {
             ForEach(model.others.filter { $0.kept == nil }) { o in
                 Button { model.switchAccount(o.entry.slot) } label: {
                     HStack(spacing: 12) {

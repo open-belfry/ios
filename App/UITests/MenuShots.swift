@@ -1235,10 +1235,16 @@ final class MenuShots: XCTestCase {
         XCTAssertTrue(any("switch-all").waitForExistence(timeout: 6), "the menu has no All communities")
         sleep(1)
         shot("58-all-menu")
-        app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "Riverside Commons")).allElementsBoundByIndex.last { $0.isHittable }?.tap()
+        app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "sam@demo.belfry.sh")).firstMatch.tap()
         let gone = expectation(for: NSPredicate(format: "exists == false"), evaluatedWith: says("Tomas Reed"))
         wait(for: [gone], timeout: 8)
+        XCTAssertFalse(any("messages-title").label.contains("All communities"), "one community picked, and Messages still says all")
+        sleep(1)
         shot("58-all-one")
+        // each place keeps its own choice, as on the web
+        app.tabBars.buttons["Groups"].firstMatch.tap()
+        XCTAssertTrue(any("groups-title").waitForExistence(timeout: 8))
+        XCTAssertTrue(any("groups-title").label.contains("All communities"), "what was picked in Messages changed Groups")
     }
 
     /// Every row of the old ☰ has another way in that is always there (panes version).

@@ -28,7 +28,7 @@ struct CalendarView: View {
         let events = invited ? [] : model.calendar(current, back: CalendarDays.back)
         // a member's invitations without an answer stand in Invited: the row still shows them, as a ring
         let waiting = guest || invited ? [] : model.calendar(.invited)
-        let others = current == .mine ? model.otherRows(.event) : []
+        let others = current == .mine ? model.otherRows(.event, in: .calendar) : []
         let parts = days.parts(items(events) + others.map { .init(key: $0.id, start: $0.row.at, end: $0.row.end ?? $0.row.at + 3600) }, invited: items(waiting), from: begins)
         let byKey = Dictionary((events + waiting).map { ($0.coord, $0) }, uniquingKeysWith: { a, _ in a })
         let byOther = Dictionary(others.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
@@ -40,7 +40,7 @@ struct CalendarView: View {
                 ForEach(parts, id: \.day) { p in
                     Section {
                         ForEach(p.keys, id: \.self) { k in
-                            if let e = byKey[k] { CalendarRow(e: e).saysCommunity(98).opens(EventRoute(key: e.coord, ticket: nil)) }
+                            if let e = byKey[k] { CalendarRow(e: e).saysCommunity(98, in: .calendar).opens(EventRoute(key: e.coord, ticket: nil)) }
                             else if let o = byOther[k] { OtherEventRow(o: o) }
                         }
                         // the chosen day is there also with nothing on it, with what can be made for it
@@ -63,7 +63,7 @@ struct CalendarView: View {
                 if parts.count == 1, from == 0, parts[0].keys.isEmpty {
                     Text(empty(current)).font(.subheadline).foregroundStyle(.secondary).listRowSeparator(.hidden)
                 }
-                if current == .mine { OthersToOpen() }
+                if current == .mine { OthersToOpen(place: .calendar) }
             }
         }
         // another day: from its top, however far the list was scrolled. (Never by a new `.id`: the row of

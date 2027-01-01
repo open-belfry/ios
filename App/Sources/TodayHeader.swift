@@ -51,7 +51,7 @@ struct PlaceHeader: View {
             case .popover:
                 Button { open = true } label: { label }.buttonStyle(.plain)
                     .popover(isPresented: $open, attachmentAnchor: .rect(.bounds), arrowEdge: .top) {
-                        AccountSwitchCard(rows: rows, current: currentSlot, all: mayAll ? model.showsAll : nil, pick: pick)
+                        AccountSwitchCard(rows: rows, current: currentSlot, all: mayAll ? model.showsAll(place) : nil, pick: pick)
                             .presentationCompactAdaptation(.popover)
                     }
             }
@@ -68,10 +68,10 @@ struct PlaceHeader: View {
     private func pick(_ p: AccountSwitchPick) {
         open = false
         switch p {
-        case .all: model.pickAll(true)
+        case .all: model.pickAll(true, in: place)
         case .account(let slot):
             // (Town is always one community: picking there says nothing about the lists of all)
-            if mayAll { model.pickAll(false) }
+            if mayAll { model.pickAll(false, in: place) }
             guard slot != currentSlot else { return }
             switching = slot
             if model.isDemo { model.tab = .home } else { model.switchAccount(slot, to: model.tab) }
@@ -143,9 +143,10 @@ struct PlaceHeader: View {
     }
 
     private var currentSlot: String { model.accounts.current ?? "" }
+    private var place: AppTab { AppTab.allCases.first { $0.title == title } ?? .town }
     /// This place can show all communities together (UI-117): all but Town, with more than one here.
-    private var mayAll: Bool { title != "Town" && !model.others.isEmpty && !model.guestReading }
-    private var shownName: String { mayAll && model.showsAll ? "All communities" : model.config.name }
+    private var mayAll: Bool { place != .town && !model.others.isEmpty && !model.guestReading }
+    private var shownName: String { mayAll && model.showsAll(place) ? "All communities" : model.config.name }
 
     /// The accounts on this phone; the demo shows the board's three and a long address.
     private var rows: [AccountEntry] {
