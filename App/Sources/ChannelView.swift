@@ -27,7 +27,7 @@ struct ChannelView: View {
     /// Inside the event screen (its Chat tab): the feed and the composer only; the event screen
     /// has the header, the bar and the pull-down.
     var embedded = false
-    /// Without its field: an event's page has it at its own foot.
+    /// Without its field: an event is written with the round plus.
     var field = true
     /// One topic only, with no way out of it here (an event's Updates).
     var only: String? = nil
@@ -36,6 +36,7 @@ struct ChannelView: View {
     var pushed = false
     /// In Town: the chips over the feed (no button top left then).
     var townPick: ((String?) -> Void)? = nil
+    @State private var plus: PlusStart?
     @State private var openThreads = Set<String>()
     @State private var pull: PullLevel = .closed
     /// A screen of the channel pushed from its pull-down (Members, To-dos, Settings…).
@@ -180,6 +181,7 @@ struct ChannelView: View {
                 guard feedPos.atBottom && focus == nil && scrollTarget == nil else { return }
                 feedPos.settle { feedPos.toEnd() }
             }
+            .plusRoom(townPick != nil && AddHereItems.offered(model, id))
             .scrollDismissesKeyboard(.interactively)
             // focusing the composer shows the latest messages (iMessage)
             .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardDidShowNotification)) { _ in
@@ -249,6 +251,7 @@ struct ChannelView: View {
             .onChange(of: model.myPins) { _, _ in model.previewCheck(id) }
             .onDisappear { openRuns = []; if model.visibleChannel == id { model.visibleChannel = nil }; if model.missingMessage == id { model.missingMessage = nil } }
             .onUserScroll { if model.missingMessage == id { withAnimation { model.missingMessage = nil } } }
+            .modifier(TownPlus(id: townPick == nil ? nil : id, open: $plus))
             .bottomBar {
                 VStack(spacing: 0) {
                 if model.guestReading, model.guestCardTopic == id, !embedded, !locked {
@@ -275,6 +278,9 @@ struct ChannelView: View {
                     EmptyView()
                 } else if !field {
                     EmptyView()
+                } else if townPick != nil, AddHereItems.offered(model, id) {
+                    // the round plus writes (TownPlus)
+                    if model.previewing.contains(id) { PreviewBar(label: model.derive.label(id)) }
                 } else if only == Derive.announcement, !(g?.admins.contains(model.me) ?? false) {
                     // an event's Updates: its hosts write them (what is sent there carries the tag)
                     EmptyView()
@@ -682,6 +688,15 @@ struct ChannelView: View {
         case "add": DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { model.launchAdd = true }
         default: break
         }
+    }
+}
+
+/// In Town the picked channel is written with the round plus.
+private struct TownPlus: ViewModifier {
+    let id: String?
+    @Binding var open: PlusStart?
+    func body(content: Content) -> some View {
+        if let id { content.roundPlus(.message, place: id, open: $open) } else { content }
     }
 }
 

@@ -2,8 +2,9 @@ import BelfryCore
 import SwiftUI
 
 // Town (docs/panes.md, "Town"): chips on top (All, every channel, All channels ›). All = one
-// conversation of every channel, the newest at the bottom next to the field, which writes in the
-// Town square. A chip = that channel itself (ChannelView under the same chips).
+// conversation of every channel, the newest at the bottom. A chip = that channel itself (ChannelView under
+// the same chips). Written with the round plus (Xavier, 2027-01-01: "Town square should use the new
+// input"): in All a message goes to the Town square, under a chip to that channel. No field at the foot.
 
 extension AppModel {
     /// The town's channels in the belfry's order: the Town square, then the categories'.
@@ -143,6 +144,7 @@ struct TownFeed: View {
     @State private var actionsFor: Message?
     @State private var editing: Message?
     @State private var proposeSite: Message?
+    @State private var plus: PlusStart?
 
     var body: some View {
         let _ = LoopWatch.tick("TownFeed")
@@ -151,6 +153,7 @@ struct TownFeed: View {
         let channels = model.townChannelsInOrder
         let names = Dictionary(channels.map { ($0.id, model.townName($0)) }, uniquingKeysWith: { a, _ in a })
         let feed = d.townFeed(channels.map(\.id), limit: limit)
+        let writes = d.townWriteIn(channels.map(\.id))?.id
         ScrollViewReader { proxy in
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 0) {
@@ -182,6 +185,7 @@ struct TownFeed: View {
                 guard feedPos.atBottom else { return }
                 feedPos.settle { feedPos.toEnd() }
             }
+            .plusRoom(writes.map { AddHereItems.offered(model, $0) } ?? false)
             .scrollDismissesKeyboard(.interactively)
             .refreshable { await model.refresh() }
             .onAppear {
@@ -196,7 +200,8 @@ struct TownFeed: View {
                 if old == nil { toEnd() } else if feedPos.atBottom { feedPos.toEnd(animated: true) }
             }
             .onChange(of: model.feedToEnd) { _, _ in feedPos.toEnd(animated: true, mine: true) }
-            .bottomBar { composer(d, channels) }
+            .bottomBar { if model.guestReading { GuestBar(group: channels.first?.id ?? generalId) } }
+            .roundPlus(.message, place: writes ?? generalId, open: $plus)
             .topBar {
                 VStack(spacing: 0) {
                     TownChips(on: nil, pick: pick)
@@ -208,7 +213,7 @@ struct TownFeed: View {
         .task {
             reader.away() // back from a pushed screen
             while !Task.isCancelled {
-                reader.look(model, feedPos.scrollView, covered: thread != nil || actionsFor != nil || editing != nil || proposeSite != nil)
+                reader.look(model, feedPos.scrollView, covered: plus != nil || thread != nil || actionsFor != nil || editing != nil || proposeSite != nil)
                 if TownReader.probing, measured != reader.measured { measured = reader.measured }
                 try? await Task.sleep(nanoseconds: 500_000_000)
             }
@@ -253,18 +258,6 @@ struct TownFeed: View {
             .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(townSpace)) } action: { reader.place(r, $0) }
             .onDisappear { reader.gone(r) }
             .id(m.id)
-    }
-
-    @ViewBuilder private func composer(_ d: Derive, _ channels: [Channel]) -> some View {
-        if model.guestReading {
-            GuestBar(group: channels.first?.id ?? generalId)
-        } else if let g = d.townWriteIn(channels.map(\.id)), !model.locked(g.id) {
-            Composer(group: g.id, placeholder: "Message " + model.townName(g), canAnnounce: d.runsGroup(g), draftKey: "c:" + g.id) { text, attachments, announce in
-                model.post(text, in: g.id, attachments: attachments, announce: announce, topic: nil)
-                feedPos.toEnd(animated: true, mine: true)
-            }
-            .id(g.id) // another channel: its own draft
-        }
     }
 
     /// The channel a message was said in.

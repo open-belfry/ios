@@ -107,7 +107,7 @@ final class MenuShots: XCTestCase {
         sleep(2)
         shot("50d-add-meeting")
         XCTAssertFalse(any("pd-search").isHittable, "the menu stayed open")
-        XCTAssertTrue(app.buttons["Cancel"].firstMatch.waitForExistence(timeout: 6), "the meeting's form did not open")
+        XCTAssertTrue(any("plus-field").waitForExistence(timeout: 6), "the plus did not open for a meeting")
         app.terminate()
 
         app = launch("dmtodos")
@@ -314,41 +314,29 @@ final class MenuShots: XCTestCase {
 
     /// The event's chat with the keyboard up (the header steps out of the way), three times: focus,
     /// type, dismiss. The app must answer within seconds after each step (a freeze was seen here).
-    /// Its chat has the field at the foot, and writing there doesn't hang; the other parts have the plus.
+    /// Every part is written with the round plus: the card, its keyboard, what was written in the chat.
     func testEventChatTyping() {
         let app = launch("event")
         func any(_ id: String) -> XCUIElement { app.descendants(matching: .any)[id].firstMatch }
         func said(_ t: String) -> XCUIElement { app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", t)).firstMatch }
-        func send() {
-            guard let b = app.buttons.matching(NSPredicate(format: "label == %@", "Send")).allElementsBoundByIndex.last(where: { $0.isHittable }) else { return XCTFail("no Send") }
-            b.tap()
-        }
-        XCTAssertTrue(any("event-parts").waitForExistence(timeout: 15))
-        XCTAssertFalse(any("event-plus").exists, "the chat has a plus beside its field")
-        for round in 1...3 {
-            guard let field = app.descendants(matching: .any).matching(identifier: "composer-field").allElementsBoundByIndex.last(where: { $0.isHittable }) else { return XCTFail("no field in the chat") }
-            field.tap()
-            answers(app, after: "focusing the field (round \(round))")
+        for round in 1...2 {
+            XCTAssertTrue(any("event-plus").waitForExistence(timeout: 15), "the event has no plus")
+            sleep(1)
+            any("event-plus").tap()
+            answers(app, after: "opening the plus (round \(round))")
+            XCTAssertTrue(any("event-plus-message").waitForExistence(timeout: 6), "the plus opened nothing")
             XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 8), "no keyboard (round \(round))")
-            field.typeText("On my way \(round)")
+            app.typeText("On my way \(round)")
             answers(app, after: "typing (round \(round))")
-            if round == 1 { sleep(1); shot("82-event-chat-typing") }
-            send()
+            sleep(1)
+            shot("82-event-plus-\(round)")
+            guard let send = app.buttons.matching(NSPredicate(format: "label == %@", "Send")).allElementsBoundByIndex.last(where: { $0.isHittable }) else { return XCTFail("no Send") }
+            send.tap()
             XCTAssertTrue(said("On my way \(round)").waitForExistence(timeout: 10), "what was sent is not in the chat")
             answers(app, after: "sending (round \(round))")
         }
         sleep(1)
-        shot("82b-event-chat-sent")
-        app.segmentedControls["event-parts"].firstMatch.buttons["Attendees"].tap()
-        XCTAssertTrue(any("event-plus").waitForExistence(timeout: 6), "Attendees has no plus")
-        any("event-plus").tap()
-        XCTAssertTrue(any("event-plus-message").waitForExistence(timeout: 6), "the plus opened nothing")
-        XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 8), "no keyboard over the plus")
-        app.typeText("From the plus")
-        sleep(1)
-        shot("82c-event-plus")
-        send()
-        XCTAssertTrue(said("From the plus").waitForExistence(timeout: 10), "what the plus sent is not in the chat")
+        shot("82-event-plus-sent")
     }
 
     /// UI-99 (Xavier, 21 Dec): a screen opened from a channel's pull-down, then back: the same
@@ -756,7 +744,8 @@ final class MenuShots: XCTestCase {
         XCTAssertTrue(any("town-title").waitForExistence(timeout: 20), "Town has no title")
         sleep(4)
         shot("57a-town-all")
-        XCTAssertTrue(field("Message Town square").waitForExistence(timeout: 5), "the field does not say where it writes")
+        XCTAssertFalse(field("Message Town square").exists, "Town still has a field at its foot")
+        XCTAssertTrue(any("round-plus").isHittable, "Town has no plus")
         XCTAssertTrue(app.descendants(matching: .any).matching(identifier: "message-row").firstMatch.exists, "no message in Town")
         reachChip(app, "town-chip-garden-3f2a")
         any("town-chip-garden-3f2a").tap()
@@ -782,6 +771,56 @@ final class MenuShots: XCTestCase {
         XCTAssertTrue(any("town-title").waitForExistence(timeout: 8), "back did not return to Town")
     }
 
+    /// Town is written with the round plus: the keyboard is up at once, the card says where it goes, what is
+    /// typed stays, and under a chip it goes to that channel.
+    func testTownPlus() {
+        let app = launch("townall")
+        func any(_ id: String) -> XCUIElement { app.descendants(matching: .any)[id].firstMatch }
+        func said(_ t: String) -> XCUIElement { app.descendants(matching: .any).matching(NSPredicate(format: "identifier == 'message-row' AND label CONTAINS %@", t)).firstMatch }
+        func open(_ to: String) {
+            XCTAssertTrue(any("round-plus").waitForExistence(timeout: 15), "no plus")
+            sleep(1)
+            any("round-plus").tap()
+            XCTAssertTrue(any("plus-to").waitForExistence(timeout: 6), "the plus opened nothing")
+            XCTAssertTrue(any("plus-to").label.contains(to), "it does not say where it goes: \(any("plus-to").label)")
+            XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 8), "the keyboard is not up")
+        }
+        func send() {
+            guard let b = app.buttons.matching(NSPredicate(format: "label == %@", "Send")).allElementsBoundByIndex.last(where: { $0.isHittable }) else { return XCTFail("no Send") }
+            b.tap()
+        }
+        open("Town square")
+        XCTAssertTrue(any("composer-attach").exists && any("composer-mic").exists, "no paper clip or microphone in the plus")
+        app.typeText("Tea at four")
+        sleep(1)
+        shot("59a-town-plus")
+        // closed and opened again: the words are there
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.2)).tap()
+        sleep(1)
+        shot("59b-town-plus-waits")
+        open("Town square")
+        send()
+        XCTAssertTrue(said("Tea at four").waitForExistence(timeout: 10), "what the plus sent is not in Town")
+        answers(app, after: "sending from the plus")
+        sleep(1)
+        shot("59c-town-sent")
+        reachChip(app, "town-chip-garden-3f2a")
+        any("town-chip-garden-3f2a").tap()
+        XCTAssertTrue(any("channel-header").waitForExistence(timeout: 8))
+        open("garden")
+        app.typeText("The beans are up")
+        sleep(1)
+        shot("59d-town-garden-plus")
+        send()
+        XCTAssertTrue(said("The beans are up").waitForExistence(timeout: 10), "what the plus sent is not in the picked channel")
+        any("round-plus").tap()
+        XCTAssertTrue(any("plus-kind-todo").waitForExistence(timeout: 6))
+        any("plus-kind-todo").tap()
+        XCTAssertTrue(any("plus-anybody").waitForExistence(timeout: 6), "a to-do in a channel is not offered to anybody")
+        sleep(1)
+        shot("59e-town-garden-todo")
+    }
+
     /// What Town takes as on show (docs/panes.md rule 11) is what stands on the screen: the app's
     /// own measures against the frames the system gives, with a message taller than the list, at
     /// the end and after each of some scrolls up.
@@ -791,8 +830,9 @@ final class MenuShots: XCTestCase {
         XCTAssertTrue(probe.waitForExistence(timeout: 20), "the measures are not said")
         sleep(4) // the feed goes to its end while its rows are measured
         let chip = app.descendants(matching: .any)["town-chip-all"].firstMatch
-        let field = app.descendants(matching: .any).matching(NSPredicate(format: "placeholderValue == %@ OR label == %@", "Message Town square", "Message Town square")).firstMatch
-        XCTAssertTrue(chip.exists && field.exists, "no chips or no field")
+        // the list's free height ends above the plus (its room is 76: the plus, 12 under it, 8 over it)
+        let plus = app.descendants(matching: .any)["round-plus"].firstMatch
+        XCTAssertTrue(chip.exists && plus.exists, "no chips or no plus")
         func measures() -> [String: [Int]] {
             var said = [String: [Int]]()
             for l in probe.label.split(separator: "\n") {
@@ -816,7 +856,7 @@ final class MenuShots: XCTestCase {
         for step in 0..<14 {
             sleep(2) // still, and longer than a second
             let said = measures()
-            let top = chip.frame.maxY, bottom = field.frame.minY
+            let top = chip.frame.maxY, bottom = plus.frame.minY - 8
             guard let list = said["list"]?.first else { return XCTFail("step \(step): not measured: \(probe.label)") }
             XCTAssertEqual(Double(list), Double(bottom - top), accuracy: 40, "step \(step): the list's free height")
             for words in ["Short one above", "Tall one", "Short one below"] {
@@ -951,7 +991,7 @@ final class MenuShots: XCTestCase {
         XCTAssertTrue(app.navigationBars["New channel"].firstMatch.waitForExistence(timeout: 8), "a category's ＋ opened nothing")
     }
 
-    /// An event's four parts: each opens; the field is the Chat's.
+    /// An event's four parts: each opens, and none has a field (the round plus writes).
     func testEventParts() {
         let app = launch("event")
         let parts = app.segmentedControls["event-parts"].firstMatch
@@ -969,7 +1009,7 @@ final class MenuShots: XCTestCase {
         shot("58d-event-updates")
         parts.buttons["Chat"].tap()
         sleep(1)
-        XCTAssertTrue(app.descendants(matching: .any).matching(identifier: "composer-attach").allElementsBoundByIndex.contains { $0.isHittable }, "Chat has no field")
+        XCTAssertTrue(app.descendants(matching: .any)["event-plus"].firstMatch.isHittable, "Chat has no plus")
     }
 
     /// UI-132: one bar for the five places: the name of the place at the very same spot, in Town
@@ -1005,7 +1045,7 @@ final class MenuShots: XCTestCase {
             if tab == "Town" { any("town-chip-all").tap(); sleep(2) }
             shot("80-place-\(tab)")
             same(id)
-            XCTAssertEqual(any("round-plus").exists, !["Groups", "Town"].contains(tab), "\(tab): the plus")
+            XCTAssertEqual(any("round-plus").exists, tab != "Groups", "\(tab): the plus")
         }
         reachChip(app, "town-chip-garden-3f2a")
         any("town-chip-garden-3f2a").tap()

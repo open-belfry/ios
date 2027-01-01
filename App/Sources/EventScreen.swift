@@ -10,8 +10,8 @@ import SwiftUI
 // - the part below is a pane of a FIXED height (the page less the parts' row) with its own scroll view,
 //   which takes the finger only once the page is at its end (`compact`). So the page's height never
 //   follows the chat's, and nothing here writes view state while scrolling but two Booleans.
-// - the Chat is a conversation: the app's one field at the page's foot, UNDER the scroll view (so the page's
-//   measured height is without it). The other parts have the round plus (EventPlus).
+// - written with the round plus (EventPlus): a message, an update (hosts), a to-do. No field here; a
+//   message is answered in its thread, which has one.
 // - everything else about the event (to-dos, files, links, the hosts' tools) is its Details, pushed.
 // Everything draws from the local log; the belfry's `viewer` block refreshes in the background
 // and is kept per event (AppModel+Checkin).
@@ -119,7 +119,6 @@ struct EventScreenBody: View {
         let d = model.derive
         let access = hasAccess(d)
         let top = page.top
-        VStack(spacing: 0) {
         ScrollViewReader { proxy in
             ScrollView {
                 VStack(spacing: 0) {
@@ -134,7 +133,7 @@ struct EventScreenBody: View {
                         parts.id("event-parts")
                         // a fixed height (see the top of this file)
                         partView
-                            .safeAreaInset(edge: .bottom, spacing: 0) { Color.clear.frame(height: plusOn ? 76 : 0) }
+                            .safeAreaInset(edge: .bottom, spacing: 0) { Color.clear.frame(height: writes ? 76 : 0) }
                             .scrollDisabled(!compact)
                             .frame(width: page.width, height: max(0, page.height - EventScreenBody.partsH))
                             .clipped()
@@ -160,13 +159,11 @@ struct EventScreenBody: View {
                 }
         )
         .overlay(alignment: .bottomLeading) {
-            if access, plusOn {
+            if access, writes {
                 PlusButton(waits: false) { hideKeyboard(); plus = part == .updates && hostsIt ? .update : .message }
                     .accessibilityLabel("New message, update or to-do")
                     .accessibilityIdentifier("event-plus")
             }
-        }
-        if access, part == .chat, writes { field(d) }
         }
         .overlay(alignment: .top) {
             if let code = scanCard, model.mayCheckIn(e) {
@@ -205,10 +202,7 @@ struct EventScreenBody: View {
                 go = "event-parts"
             }
         }
-        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { _ in
-            // writing in the chat: the event's own words step out of the way
-            if access, part == .chat, sub == nil, plus == nil, !compact { go = "event-parts" }
-        }
+        .modifier(PlusAsks(group: access ? e.groupId : nil) { k in plus = k == .todo ? .todo : .message })
         .onChange(of: part) { _, _ in if compact { outer.handOver() } }
         .onChange(of: showTicket || checkingIn || getTickets || editing) { _, open in if open { hideKeyboard() } }
         .task(id: e.d) { await model.loadViewer(e) }
@@ -230,7 +224,7 @@ struct EventScreenBody: View {
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) {
             if a.what == "ticket", model.viewer(e)?.ticketCode != nil, !e.meeting { showTicket = true }
             else if a.what == "record", !model.locked(e.groupId), !model.guestReading {
-                // the recorder is the field's
+                // the recorder is the field's: the plus brings it (PlusAsks)
                 sub = nil
                 part = .chat
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { model.recordIn = e.groupId }
@@ -246,15 +240,6 @@ struct EventScreenBody: View {
     private var hostsIt: Bool { EventStatusControl.hosting(model, e) }
     /// I may write in its group.
     private var writes: Bool { AddHereItems.offered(model, e.groupId) }
-    private var plusOn: Bool { writes && part != .chat }
-
-    private func field(_ d: Derive) -> some View {
-        let id = e.groupId
-        return Composer(group: id, placeholder: "Message", canAnnounce: d.runsGroup(model.group(id)), draftKey: "c:" + id) { text, files, announce in
-            model.post(text, in: id, attachments: files, announce: announce)
-            model.feedToEnd += 1
-        }
-    }
 
     /// The page's own scroll view. While the parts stand under the bar the finger moves the part; pulled
     /// down at the part's top it moves the page again: UIKit hands it over only when the inner one
@@ -535,7 +520,7 @@ struct EventScreenBody: View {
         model.launchEventDone = true
         DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) {
             switch s {
-            case "eventplus": part = .people; plus = .message
+            case "eventplus": plus = .message
             case "eventup", "eventtiny": go = "event-parts"
             case "eventfull", "applications", "eventaddress", "eventqr": sub = .details
             case "eventinvite": DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) { invitingPeople = true }
@@ -1459,18 +1444,8 @@ struct EventPlus: View {
 
     @ViewBuilder private func field(_ id: String) -> some View {
         switch kind {
-        case .message:
-            Composer(group: id, placeholder: "Message", autoFocus: true, draftKey: "c:" + id) { text, files, _ in
-                model.post(text, in: id, attachments: files)
-                done(.chat)
-            }
-            .id(kind)
-        case .update:
-            Composer(group: id, placeholder: "What is new?", autoFocus: true, topic: Derive.announcement, draftKey: "c:" + id + ":" + Derive.announcement) { text, files, announce in
-                model.post(text, in: id, attachments: files, announce: announce, topic: Derive.announcement)
-                done(.updates)
-            }
-            .id(kind)
+        case .message: PlaceField(group: id) { done(.chat) }.id(kind)
+        case .update: PlaceField(group: id, update: true) { done(.updates) }.id(kind)
         case .todo:
             Composer(group: id, placeholder: "What needs doing?", autoFocus: true, threadMode: true, draftKey: "newtodo:" + id, typing: false,
                      audio: false, mentions: false, channels: false, preview: .off, todoTitle: true) { text, files, _ in
@@ -1484,7 +1459,7 @@ struct EventPlus: View {
 
     private func done(_ p: EventPart?) {
         UINotificationFeedbackGenerator().notificationOccurred(.success)
-        if let p { sent(p) }
+        if let p { sent(p); model.feedToEnd += 1 }
         dismiss()
     }
 }

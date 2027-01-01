@@ -42,7 +42,9 @@ enum PlusKind: String, CaseIterable, Identifiable {
 struct PlusStart: Identifiable {
     let kind: PlusKind
     var day = 0
-    var id: String { "\(kind.rawValue) \(day)" }
+    /// The channel it stands in (Town): a message goes there, a to-do for anybody too.
+    var place: String? = nil
+    var id: String { "\(kind.rawValue) \(day) \(place ?? "")" }
 }
 
 /// What the sheet leaves to be opened once it is gone.
@@ -69,6 +71,8 @@ struct RoundPlus: ViewModifier {
     let kind: PlusKind
     /// The day it is made for (Calendar); 0 = none.
     var day = 0
+    /// The channel it stands in (Town); nil: none.
+    var place: String? = nil
     @State private var next: PlusNext?
     @State private var waits = false
     @State private var newMessage = false
@@ -77,13 +81,16 @@ struct RoundPlus: ViewModifier {
     private struct Form: Identifiable { let meeting: Bool, seed: PlusSeed; let id = UUID() }
 
     func body(content: Content) -> some View {
-        let offered = !model.derive.amGuest && !model.guestReading && !model.me.isEmpty
+        let member = !model.derive.amGuest && !model.guestReading && !model.me.isEmpty
+        // in a channel: only who may write there
+        let offered = place.map { AddHereItems.offered(model, $0) } ?? member
         content
             // the last row can be scrolled clear of the plus
-            .contentMargins(.bottom, offered ? 76 : 0, for: .scrollContent)
+            // (a feed has rows that scroll sideways, which would take the margin too: the room there is the feed's own)
+            .contentMargins(.bottom, offered && place == nil ? 76 : 0, for: .scrollContent)
             .overlay(alignment: .bottomLeading) {
                 if offered, model.heldDecisions.isEmpty {
-                    PlusButton(waits: waits) { hideKeyboard(); open = PlusStart(kind: kind, day: day) }
+                    PlusButton(waits: waits) { hideKeyboard(); open = PlusStart(kind: kind, day: day, place: place) }
                     .accessibilityLabel(waits ? kind.newWords + ". Something typed is not sent yet." : kind.newWords)
                     .accessibilityIdentifier("round-plus")
                 }
@@ -91,15 +98,19 @@ struct RoundPlus: ViewModifier {
             .sheet(item: $open, onDismiss: after) { s in PlusSheet(start: s) { next = $0 } }
             .sheet(isPresented: $newMessage) { NewConversation() }
             // (the form forgets the words once it has made it, never when it is cancelled)
-            .sheet(item: $form, onDismiss: { waits = !PlusDraft.text.isEmpty }) { f in
+            .sheet(item: $form, onDismiss: { waits = something }) { f in
                 if f.meeting { MeetingFormSheet(channel: generalId, seed: f.seed) }
                 else { EventFormSheet(editing: nil, channel: generalId, seed: f.seed) }
             }
-            .onAppear { waits = !PlusDraft.text.isEmpty }
+            .onAppear { waits = something }
+            .modifier(PlusAsks(group: place) { k in open = PlusStart(kind: k, day: day, place: place) })
     }
 
+    /// Something typed is not sent yet, here.
+    private var something: Bool { !PlusDraft.text.isEmpty || place.flatMap { Drafts.get("c:" + $0) } != nil }
+
     private func after() {
-        waits = !PlusDraft.text.isEmpty
+        waits = something
         guard let n = next else { return }
         next = nil
         switch n {
@@ -133,8 +144,93 @@ struct PlusButton: View {
 }
 
 extension View {
-    func roundPlus(_ kind: PlusKind, day: Int = 0, open: Binding<PlusStart?>) -> some View {
-        modifier(RoundPlus(open: open, kind: kind, day: day))
+    func roundPlus(_ kind: PlusKind, day: Int = 0, place: String? = nil, open: Binding<PlusStart?>) -> some View {
+        modifier(RoundPlus(open: open, kind: kind, day: day, place: place))
+    }
+    /// A feed's room at its end, so that its last row can be scrolled clear of the plus.
+    func plusRoom(_ on: Bool) -> some View {
+        safeAreaInset(edge: .bottom, spacing: 0) { Color.clear.frame(height: on ? 76 : 0).allowsHitTesting(false) }
+    }
+}
+
+/// Where a channel has no field of its own on screen (Town, an event): what asks for its field opens the
+/// plus, and is asked again once the field is there. GROUP nil: nothing is watched.
+struct PlusAsks: ViewModifier {
+    @EnvironmentObject var model: AppModel
+    let group: String?
+    let open: (PlusKind) -> Void
+    /// This screen is the one in front: another one may have the same channel's field.
+    @State private var front = false
+    /// The field is on its way: what is asked again is the field's.
+    @State private var coming = false
+
+    func body(content: Content) -> some View {
+        content
+            .onAppear { front = true }
+            .onDisappear { front = false }
+            .onChange(of: model.addHere) { _, a in
+                guard let a, a.group == group, front, !coming else { return }
+                model.addHere = nil
+                switch a.choice {
+                case .create(.todo): open(.todo)
+                case .event: open(.event)
+                case .meeting: open(.meeting)
+                default: open(.message); again { model.addHere = a }
+                }
+            }
+            .onChange(of: model.recordIn) { _, id in
+                guard let id, id == group, front, !coming else { return }
+                model.recordIn = nil
+                open(.message); again { model.recordIn = id }
+            }
+            .onChange(of: group.flatMap { model.composerMention[$0] }) { _, pk in
+                guard let pk, let group, front, !coming else { return }
+                model.composerMention[group] = nil
+                open(.message); again { model.composerMention[group] = pk }
+            }
+            // (the field takes the keyboard, and the wish, by itself)
+            .onChange(of: model.focusComposer) { _, id in
+                guard let id, id == group, front, !coming else { return }
+                open(.message); again {}
+            }
+    }
+
+    private func again(_ ask: @escaping () -> Void) {
+        coming = true
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) { ask() }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.4) { coming = false }
+    }
+}
+
+/// The app's one field for a message in GROUP, in a card of the plus: text, pictures, files, voice, @ and #,
+/// and the draft its field had. UPDATE: an event's update.
+struct PlaceField: View {
+    @EnvironmentObject var model: AppModel
+    let group: String
+    var update = false
+    let sent: () -> Void
+
+    var body: some View {
+        let d = model.derive, g = model.group(group)
+        let takes = d.webPage(g)?.takes ?? Set(WebPage.kinds)
+        if update {
+            Composer(group: group, placeholder: "What is new?", autoFocus: true, topic: Derive.announcement, draftKey: "c:" + group + ":" + Derive.announcement) { text, files, announce in
+                model.post(text, in: group, attachments: files, announce: announce, topic: Derive.announcement)
+                sent()
+            }
+        } else if takes.contains("message") {
+            Composer(group: group, placeholder: "Message", canAnnounce: d.runsGroup(g), autoFocus: true, draftKey: "c:" + group) { text, files, announce in
+                model.post(text, in: group, attachments: files, announce: announce)
+                sent()
+            }
+        } else {
+            // threads only: the first line is the thread's title, the rest its text
+            Composer(group: group, placeholder: "Start a thread", autoFocus: true, draftKey: "c:" + group) { text, files, _ in
+                let lines = text.split(separator: "\n", maxSplits: 1, omittingEmptySubsequences: false).map(String.init)
+                model.postThread(title: lines.first ?? text, text: lines.count > 1 ? lines[1] : "", in: group, attachments: files)
+                sent()
+            }
+        }
     }
 }
 
@@ -143,6 +239,8 @@ struct PlusSheet: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.dynamicTypeSize) private var typeSize
     let then: (PlusNext) -> Void
+    /// The channel the plus stands in (Town); nil: none.
+    let channel: String?
     @State private var kind: PlusKind
     @State private var text = PlusDraft.text
     /// The people picked, in the order they were picked; for a message at most one.
@@ -160,12 +258,16 @@ struct PlusSheet: View {
     /// On its way to being made: nothing in the sheet changes meanwhile, so what is made is what stands there.
     @State private var making = false
     @State private var error: String?
+    /// How tall a message's card is: its field, the chips over it.
+    @State private var field: CGFloat = 104
+    @State private var chips: CGFloat = 66
     @FocusState private var typing: Bool
     @ScaledMetric(relativeTo: .body) private var low: CGFloat = 290
     @ScaledMetric(relativeTo: .body) private var high: CGFloat = 390
 
     init(start s: PlusStart, then: @escaping (PlusNext) -> Void) {
         self.then = then
+        channel = s.place
         _kind = State(initialValue: s.kind)
         let day = s.day == 0 ? Date.now : Date(timeIntervalSince1970: TimeInterval(s.day))
         _start = State(initialValue: MeetingFormSheet.start(on: day))
@@ -173,10 +275,72 @@ struct PlusSheet: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            FilterChipRow(chips: PlusKind.allCases.map { (key: $0, title: $0.title, id: "plus-kind-" + $0.rawValue) }, picked: $kind)
+            FilterChipRow(chips: kinds.map { (key: $0, title: $0.title, id: "plus-kind-" + $0.rawValue) }, picked: $kind)
                 .padding(.top, 22).padding(.bottom, 10)
                 .background(kind.tint.opacity(0.14))
+                .onGeometryChange(for: CGFloat.self) { $0.size.height.rounded() } action: { h in if abs(h - chips) >= 2 { chips = h } }
                 .disabled(making)
+            if let channel, kind == .message { message(channel) } else { form }
+        }
+        // a card above the keyboard: with .large among them the keyboard made it fill the screen
+        .presentationDetents(detents)
+        .presentationDragIndicator(.visible)
+        .interactiveDismissDisabled(making)
+        .presentationBackground(Color(uiColor: .systemBackground))
+        .onAppear {
+            known = PlusSheet.people(model)
+            forAnybody()
+            if channel == nil || kind != .message { focusSoon(model) { typing = true } }
+        }
+        .onChange(of: text) { _, t in PlusDraft.keep(t); error = nil }
+        .onChange(of: kind) { _, k in
+            error = nil
+            // a message goes to one person; what is for me or for anybody means nothing to it
+            if k == .message, channel == nil { anybody = false; people = Array(people.prefix(1)) }
+            if k != .message, channel != nil { forAnybody(); focusSoon(model) { typing = true } }
+        }
+        .sheet(isPresented: $picking) {
+            PlusPeople(picked: people, several: kind != .message, elsewhere: { n in then(n); dismiss() }) { pick in
+                people = pick
+                if !pick.isEmpty { anybody = false }
+            }
+        }
+    }
+
+    /// A guest writes in the channels they were let into, and makes nothing else.
+    private var kinds: [PlusKind] { model.derive.amGuest ? [.message] : PlusKind.allCases }
+
+    /// In a channel a to-do is for whoever takes it, until somebody is picked; a meeting never by itself.
+    private func forAnybody() {
+        guard channel != nil, people.isEmpty else { return }
+        anybody = kind == .todo && mayGive
+    }
+
+    private var detents: Set<PresentationDetent> {
+        if channel != nil, kind == .message { return [.height(max(130, field + chips))] }
+        return typeSize.isAccessibilitySize ? [.large] : [.height(kind == .event || kind == .meeting ? high : low)]
+    }
+
+    /// A message in the channel the plus stands in, as tall as its field.
+    private func message(_ id: String) -> some View {
+        let to = model.group(id).map { model.townName($0) } ?? AppModel.townSquare
+        return VStack(spacing: 6) {
+            PlaceField(group: id) {
+                UINotificationFeedbackGenerator().notificationOccurred(.success)
+                model.feedToEnd += 1
+                dismiss()
+            }
+            Text("To \(to) · \(model.config.name)").font(.footnote).foregroundStyle(.secondary)
+                .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 20).padding(.bottom, 8)
+                .accessibilityIdentifier("plus-to")
+        }
+        .padding(.top, 8)
+        .fixedSize(horizontal: false, vertical: true)
+        .onGeometryChange(for: CGFloat.self) { $0.size.height.rounded() } action: { h in if abs(h - field) >= 2 { field = h } }
+        .frame(maxHeight: .infinity, alignment: .top)
+    }
+
+    @ViewBuilder private var form: some View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 14) {
                     TextField(kind.words, text: $text, axis: .vertical).font(.title3).lineLimit(1...5)
@@ -205,33 +369,12 @@ struct PlusSheet: View {
                 .accessibilityLabel(kind == .message ? "Send" : "Add").accessibilityIdentifier("plus-add")
             }
             .padding(.horizontal, 16).padding(.vertical, 10)
-        }
-        // a card above the keyboard: with .large among them the keyboard made it fill the screen
-        .presentationDetents(typeSize.isAccessibilitySize ? [.large] : [.height(kind == .event || kind == .meeting ? high : low)])
-        .presentationDragIndicator(.visible)
-        .interactiveDismissDisabled(making)
-        .presentationBackground(Color(uiColor: .systemBackground))
-        .onAppear {
-            known = PlusSheet.people(model)
-            focusSoon(model) { typing = true }
-        }
-        .onChange(of: text) { _, t in PlusDraft.keep(t); error = nil }
-        .onChange(of: kind) { _, k in
-            error = nil
-            // a message goes to one person; what is for me or for anybody means nothing to it
-            if k == .message { anybody = false; people = Array(people.prefix(1)) }
-        }
-        .sheet(isPresented: $picking) {
-            PlusPeople(picked: people, several: kind != .message, elsewhere: { n in then(n); dismiss() }) { pick in
-                people = pick
-                if !pick.isEmpty { anybody = false }
-            }
-        }
     }
 
     // ---- whom it is for ----------------------------------------------------------------------------
 
-    private var mayGive: Bool { model.mayEditTodo(in: generalId) && !model.locked(generalId) }
+    private var home: String { channel ?? generalId }
+    private var mayGive: Bool { model.mayEditTodo(in: home) && !model.locked(home) }
 
     private var who: some View {
         ScrollView(.horizontal, showsIndicators: false) {
@@ -332,7 +475,7 @@ struct PlusSheet: View {
 
     /// Who can see it, or what is still missing.
     private var note: String {
-        let all = "Every member of \(model.config.name)"
+        let all = home == generalId ? "Every member of \(model.config.name)" : "Everybody who reads \(model.derive.label(home))"
         switch kind {
         case .todo:
             if let over = Actions.taskLimitLine(text) { return over }
@@ -369,14 +512,14 @@ struct PlusSheet: View {
             // due at noon of its day, as the web has it
             let noon = due.flatMap { Calendar.current.date(bySettingHour: 12, minute: 0, second: 0, of: $0) }.map { Int($0.timeIntervalSince1970) }
             if anybody {
-                guard model.addTodo(words, in: generalId, due: noon) else { error = "Not added. Try again."; return }
+                guard model.addTodo(words, in: home, due: noon) else { error = "Not added. Try again."; return }
             } else if people.isEmpty {
                 let r = PersonalTodos.create(title: words, me: model.me, at: model.dms?.personalAt(after: nil) ?? .now, due: noon)
                 guard await model.sendPersonal(r) else { error = "Not added. Try again."; return }
             } else {
                 // each gets a to-do of their own; who has one is taken off, so a second try makes only the missing ones
                 let count = people.count
-                for p in people where model.addTodo(words, in: generalId, for: p, due: noon) { people.removeAll { $0 == p } }
+                for p in people where model.addTodo(words, in: home, for: p, due: noon) { people.removeAll { $0 == p } }
                 guard people.isEmpty else { error = "Not added for " + people.map { model.firstName($0) }.joined(separator: ", ") + ". Try again."; return }
                 made(count > 1 ? "\(count) to-dos added" : "To-do added")
                 return
@@ -403,7 +546,7 @@ struct PlusSheet: View {
             m.place = link.isEmpty ? place.jsTrim() : ""
             m.online = !link.isEmpty ? link : video ? Actions.jitsiLink(words) : ""
             m.tz = TimeZone.current.identifier
-            let (d, x) = await model.createMeeting(m, named: [], channel: generalId)
+            let (d, x) = await model.createMeeting(m, named: [], channel: home)
             then(.event(d))
             made(x)
         case .message:
