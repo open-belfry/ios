@@ -727,7 +727,7 @@ struct RootView: View {
         case "eventmessage":
             selection = .channel(generalId)
             Task { @MainActor in
-                func linked() -> String? { model.derive.messages("ev-2026-rpcafe").first { $0.text.contains(Demo.eventMessageWords) }?.id }
+                @MainActor func linked() -> String? { model.derive.messages("ev-2026-rpcafe").first { $0.text.contains(Demo.eventMessageWords) }?.id }
                 for _ in 0..<80 where linked() == nil { try? await Task.sleep(nanoseconds: 100_000_000) }
                 try? await Task.sleep(nanoseconds: 1_500_000_000)
                 if let id = linked() { showPlace("ev-2026-rpcafe", id) }
