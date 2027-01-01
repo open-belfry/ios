@@ -129,7 +129,7 @@ struct PlaceBar<E: View>: ViewModifier {
 
 /// Room between the phone's clock and a place's title (Xavier, 2027-01-01): the whole stack's bar stands
 /// a little lower, a pushed screen's too, so nothing jumps while one is pushed.
-private struct BarRoom: UIViewControllerRepresentable {
+struct BarRoom: UIViewControllerRepresentable {
     static let room: CGFloat = 10
     func makeUIViewController(context: Context) -> Probe { Probe() }
     func updateUIViewController(_ v: Probe, context: Context) {}

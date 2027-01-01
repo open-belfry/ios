@@ -1076,6 +1076,15 @@ final class MenuShots: XCTestCase {
         XCTAssertTrue(empty, "no day of this week offers to add an event")
         XCTAssertTrue(any("day-today").isHittable, "the row moved when a day was tapped")
         XCTAssertTrue(any("day-heading").exists, "the chosen day has no heading")
+        // Town opened first with a channel picked: its name as high as Calendar's
+        let calendar = any("calendar-title").frame.minY
+        app.tabBars.buttons["Town"].firstMatch.tap()
+        XCTAssertTrue(any("town-channel-title").waitForExistence(timeout: 8), "Town did not open with a channel")
+        sleep(1)
+        XCTAssertEqual(any("town-channel-title").frame.minY, calendar, accuracy: 1, "Town's bar stands higher than Calendar's")
+        shot("57e-town-first")
+        app.tabBars.buttons["Calendar"].firstMatch.tap()
+        XCTAssertTrue(any("day-3").waitForExistence(timeout: 6))
         XCTAssertFalse(app.staticTexts["Later"].firstMatch.exists, "a heading still says Later")
         // up and down the row stays where it is
         let high = any("day-3").frame.minY
