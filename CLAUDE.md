@@ -280,10 +280,13 @@ show the sign-in's code screen / the older-belfry state with made-up values (not
 - Views inside animated containers stay in the tree (opacity / allowsHitTesting /
   accessibilityHidden), never inserted mid-animation (drawer shade fix 4c549e1, pull-down).
 - An event is one screen, pushed on the stack (`model.openEvent` → `EventRoute`; an `ev-` group
-  chosen in the drawer opens it as the root): the header at three levels (`EventLevel` up / half /
-  full, the same handle drag as `PullDownPanel`), opening at half; Chat · Photos · People under it,
-  all three kept in the tree. The cover runs under the navigation bar (`toolbarBackground(.hidden)`,
-  the root ignores the top safe area and adds it back by hand).
+  chosen in the drawer opens it as the root), and ONE page (Xavier, 2027-01-01: "Remove this concept of
+  drawer from the top"): the cover, its words, then Updates · Attendees · Chat · Photos. Scrolled, the
+  title goes into the bar and the parts stay under it. The part is a pane of a fixed height with its own
+  scroll view, which takes the finger only once the page is at its end (`compact`; its bounce is off, so a
+  pull at its top moves the page again). Never let the page's height follow the chat's. No field there:
+  the round plus (`EventPlus`) writes. The rest is its Details, pushed. The cover is drawn upwards under
+  the bar from a clear gap. (A proposal still has the three levels, `EventLevel`.)
 - The feed's end is a 1 pt anchor with NO padding: the composer is the scroll view's safe-area
   inset, and scrollTo / defaultScrollAnchor(.bottom) stop above it (a pad of the composer's
   height showed as an empty band, fixed 2026-11-15).
@@ -346,8 +349,7 @@ show the sign-in's code screen / the older-belfry state with made-up values (not
   is `DayRow`. The web's row also follows the list while it scrolls; the iPhone's doesn't. The chosen
   day (tapped, or the first on show once the row was moved) is always the list's first heading, every heading
   is a date (never "Later"), and "+" and "Add an event" start from it (EV-126). No pull to refresh there.
-- An event's four parts (2026-12-31, the web's): `EventPart` under the header, one at a time in a fixed
-  height (`partsH`); Updates is `ChannelView(only: announcement)`, written by the group's admins only.
+- An event's Updates are `ChannelView(only: announcement)`, written by the group's admins only.
 - Join online (2026-12-31): one way in, `EventShape.joinOpen` (an hour before until the end) and
   `AppModel.joinsEvent` (going, or creator / co-host); never the link anywhere else, the live card included.
 - Composer (UI-100, 2026-12-22; MSG-117, 2026-12-31): one tall rounded field (56 pt at rest); a paper

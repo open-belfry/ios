@@ -32,6 +32,8 @@ final class EventShapeTests: XCTestCase {
 
     func testHostedByAndGoing() {
         XCTAssertNil(EventShape.hostedBy([]))
+        XCTAssertEqual(EventShape.hostedBy([], me: true), "Hosted by you")
+        XCTAssertEqual(EventShape.hostedBy(["Lina Moreau"], me: true), "Hosted by you and Lina Moreau")
         XCTAssertEqual(EventShape.hostedBy(["Lina Moreau", "Ben Okafor"]), "Hosted by Lina Moreau and Ben Okafor")
         XCTAssertEqual(EventShape.hostedBy(["A", "B", "C", "D"]), "Hosted by A, B and 2 more")
         XCTAssertEqual(EventShape.goingLine(going: 15, maybe: 3), "15 going · 3 maybe")

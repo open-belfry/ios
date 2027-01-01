@@ -345,6 +345,7 @@ shot 64b-event-tiny eventtiny light
 shot 64c-event-tiny-dark eventtiny dark
 shot 64d-event-online eventonline light
 shot 64e-event-online-dark eventonline dark
+shot 64f-event-plus eventplus light
 shot 65-event-full eventfull light
 shot 65b-event-full-dark eventfull dark
 shot 65c-event-address eventaddress light

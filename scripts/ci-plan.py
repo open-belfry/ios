@@ -51,7 +51,7 @@ MAP = [
     (r"App/Sources/CalendarView|Sources/BelfryCore/Model/CalendarDays", "calendar.*|guest-calendar", "testRowOfDays"),
     (r"App/Sources/CohostInvitesUI", "cohost.*|calendar", ""),
     (r"App/Sources/(GroupsView|GroupPage|NewGroupUI|ArchiveUI|AppModel\+Archive)", "groups.*|group.*|pod|archivedlist", ""),
-    (r"App/Sources/(EventScreen|EventInviteUI|EventsUI|Tickets|AppModel\+Events|AppModel\+Checkin|GroupRoles)", "event.*|events|ticket|checkin.*|calendar|cohost.*|codes|checkoutcode", "testEventHeaderDrag testEventChatTyping testEventParts"),
+    (r"App/Sources/(EventScreen|EventInviteUI|EventsUI|Tickets|AppModel\+Events|AppModel\+Checkin|GroupRoles)", "event.*|events|ticket|checkin.*|calendar|cohost.*|codes|checkoutcode", "testEventPage testEventChatTyping testEventParts"),
     (r"Sources/BelfryCore/Model/EventShape", "event.*", ""),
     (r"App/(Sources/EventLive|Live/|LiveActivity/)", "eventlive|event", ""),
     (r"App/Sources/(CodesUI|AppModel\+Codes)|Sources/BelfryCore/Net/EventCodes", "codes.*|checkoutcode.*", ""),

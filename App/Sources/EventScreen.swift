@@ -2,33 +2,26 @@ import BelfryCore
 import PhotosUI
 import SwiftUI
 
-// The event screen (SPEC 19.29, Xavier 2026-11-15: "Opening an event should show a header with
-// the main event info and current rsvp status as part of the summary pull down already pulled
-// half way that can be pulled further down or back up to reveal the chat about it"). One screen,
-// pushed (Events, a card in a feed, a universal link, the drawer's Your events):
-// - the header at three levels with the channel pull-down's mechanics (a handle that drags and
-//   snaps, a tap toggles): half (it opens there: cover, title, when, where, my status as the main
-//   control, who is going), up (the navigation bar names the event; the content takes the
-//   screen), full (also hosted by, going / maybe, the description, the address, host tools);
-// - under it Chat · Photos · People (a native segmented picker): the event group's feed and
-//   composer, the photos with Add photos, the people with a message button.
-// One shape (0.8.0, boards one-shape/event-default, -online, -tiny, -full, 2026-11-22): the
-// levels are now tiny (up: the two-line header in the bar, my answer leading its icon row), mid
-// (half, how it opens: the cover fitted to the width at 16:9 under the floating ‹ and •••, the
-// title full width, when, where or the call with Join, hosted by, who's going, Going / Maybe /
-// Can't go) and full (Directions, to-dos, files, photos, people, everything); the conversation
-// is under the header (no tabs), people / photos / to-dos / files are pushed screens; scrolling
-// the conversation up folds mid to tiny.
+// The event screen (one page since 2027-01-01, Xavier: "Remove this concept of drawer from the top. Just
+// as people scroll down it should transition to a compact version of the event info"):
+// - one scroll view: the cover, the title, when, where, who hosts, who is going, my answer; then
+//   Updates · Attendees · Chat · Photos. Scrolled, the title and the day go into the bar, and the four
+//   parts stay under it; a tap on the bar's title goes back to the top. No handle, no levels.
+// - the part below is a pane of a FIXED height (the page less the parts' row) with its own scroll view,
+//   which takes the finger only once the page is at its end (`compact`). So the page's height never
+//   follows the chat's, and nothing here writes view state while scrolling but two Booleans.
+// - written with the round plus (EventPlus): a message, an update (hosts), a to-do. No field here.
+// - everything else about the event (to-dos, files, links, the hosts' tools) is its Details, pushed.
 // Everything draws from the local log; the belfry's `viewer` block refreshes in the background
 // and is kept per event (AppModel+Checkin).
 
+/// The proposal's three levels (ProposalScreen); the event has none any more.
 enum EventLevel: Hashable { case up, half, full }
 
-/// What the event pushes (one shape, 2026-11-22: no tabs any more; the conversation is under the
-/// header, people / photos / to-dos / files are screens of their own).
-enum EventSub: String, Hashable, Identifiable { case people, photos, todos, files; var id: String { rawValue } }
+/// What the event pushes.
+enum EventSub: String, Hashable, Identifiable { case details, people, photos, todos, files; var id: String { rawValue } }
 
-/// What stands under the header (the web's event since 2026-12-25): four parts, Chat first.
+/// What stands under the event's own words (the web's event since 2026-12-25): four parts, Chat first.
 enum EventPart: String, CaseIterable, Hashable {
     case updates, people, chat, photos
     func title(meeting: Bool) -> String {
@@ -87,15 +80,17 @@ struct EventScreenBody: View {
     let ticket: String?
     let root: Bool
     var focus: String? = nil
-    @State private var level: EventLevel = .half
     @State private var sub: EventSub?
     @State private var part: EventPart = .chat
-    @State private var drag: CGFloat = 0
-    @State private var halfContentH: CGFloat = 0
-    /// The page's height below the bar and the bar's height (see body).
+    /// The page below the bar (see body).
     @State private var page = PageBox(top: 0, width: 0, height: 0)
-    /// The header is out of the tree once it has been pulled up (after its animation).
-    @State private var headerGone = false
+    /// The title has gone under the bar: the bar says it. COMPACT: the parts stand under the bar.
+    @State private var titleGone = false
+    @State private var compact = false
+    /// Where the page is to scroll to (an id), once.
+    @State private var go: String?
+    @State private var outer = OuterScroll()
+    @State private var plus: EventPlus.Kind?
     @State private var showTicket = false
     @State private var checkingIn = false
     @State private var scanCard: String?
@@ -104,15 +99,14 @@ struct EventScreenBody: View {
     @State private var ticketsSheet = false
     @State private var cancelSheet = false
     @State private var confirmDelete = false
-    @State private var coHost: String?
     @State private var invitingPeople = false
     /// Discount codes (hosts, EV-73) and a buyer's order opened for screenshots (CodesUI).
     @State private var codesOpen = false
     @State private var ordering: Ticket?
     @State private var profile: ProfileKey?
-    @State private var error: String?
     @State private var launched = false
 
+    /// (the proposal's handle)
     static let handleH: CGFloat = 22
     static let partsH: CGFloat = 44
 
@@ -123,37 +117,54 @@ struct EventScreenBody: View {
         let _ = LoopWatch.tick("EventScreenBody")
         let d = model.derive
         let access = hasAccess(d)
-        let total = page.height
-        let hs = heights(total: total, access: access)
-        let h = height(hs, access: access)
-        // Nothing of the page leaves the safe area. The cover under the navigation bar is a
-        // background decoration (it never takes part in layout); the header shows a clear gap of
-        // the cover's height over it. (Content that ignored the top safe area, measured by a
-        // GeometryReader around it, froze the app when the keyboard rose in the event's chat:
-        // UIKit's safe-area and keyboard layout never settled, 2026-11-16.)
-        Color.clear
-            .onGeometryChange(for: PageBox.self) { PageBox(top: $0.safeAreaInsets.top.rounded(), width: $0.size.width.rounded(), height: $0.size.height.rounded()) } action: { p in
-                LoopWatch.tick("page"); if p != page { page = p }
-            }
-            .background(alignment: .top) {
-                EventBackdrop(e: e, height: page.top + coverGap)
-                    .ignoresSafeArea(edges: .top)
-                    .opacity(access && level == .up ? 0 : 1)
-                    .allowsHitTesting(false)
-            }
-            .overlay(alignment: .top) {
+        let top = page.top
+        ScrollViewReader { proxy in
+            ScrollView {
                 VStack(spacing: 0) {
-                    header(d, h: h, hs: hs, access: access)
+                    info(d, access: access)
+                        .id("event-top")
+                        .onGeometryChange(for: Bool.self) { $0.frame(in: .global).maxY <= top + 1 } action: { c in
+                            guard c != compact else { return }
+                            compact = c
+                            if c { outer.handOver() }
+                        }
                     if access {
-                        handle(hs)
-                        // a fixed height: a flexible content area made every stack above it measure
-                        // the chat (and the composer's text view) at several sizes per pass, which
-                        // multiplied level by level until the main thread was busy for good
-                        content(hidden: level == .full && drag == 0, height: max(0, total - h - EventScreenBody.handleH))
+                        parts.id("event-parts")
+                        // a fixed height (see the top of this file)
+                        partView
+                            .safeAreaInset(edge: .bottom, spacing: 0) { Color.clear.frame(height: plusOffered ? 76 : 0) }
+                            .scrollDisabled(!compact)
+                            .frame(width: page.width, height: max(0, page.height - EventScreenBody.partsH))
+                            .clipped()
+                    } else {
+                        full
                     }
                 }
-                .opacity(page.height > 0 ? 1 : 0)
+                .frame(width: page.width)
+                .background(ScrollViewFinder { outer.view = $0 })
             }
+            .noTopEdgeEffect()
+            .onChange(of: go) { _, to in
+                guard let to else { return }
+                withAnimation(.snappy) { proxy.scrollTo(to, anchor: .top) }
+                go = nil
+            }
+        }
+        .opacity(page.height > 0 ? 1 : 0)
+        .background(
+            Color(.systemBackground)
+                .onGeometryChange(for: PageBox.self) { PageBox(top: $0.safeAreaInsets.top.rounded(), width: $0.size.width.rounded(), height: $0.size.height.rounded()) } action: { p in
+                    if p != page { page = p }
+                }
+        )
+        .ignoresSafeArea(.keyboard)
+        .overlay(alignment: .bottomLeading) {
+            if access, plusOffered {
+                PlusButton(waits: false) { hideKeyboard(); plus = part == .updates && hostsIt ? .update : .message }
+                    .accessibilityLabel("New message, update or to-do")
+                    .accessibilityIdentifier("event-plus")
+            }
+        }
         .overlay(alignment: .top) {
             if let code = scanCard, model.mayCheckIn(e) {
                 CheckInCard(e: e, code: code) { withAnimation { scanCard = nil } }
@@ -163,7 +174,8 @@ struct EventScreenBody: View {
         }
         .navigationTitle(e.title)
         .navigationBarTitleDisplayMode(.inline)
-        .toolbarBackground(.hidden, for: .navigationBar)
+        .toolbarBackground(Color(.systemBackground), for: .navigationBar)
+        .toolbarBackground(titleGone ? .visible : .hidden, for: .navigationBar)
         .toolbar { toolbar(d) }
         .navigationDestination(item: $profile) { ProfileView(pubkey: $0.pubkey, pushed: true, group: $0.group).overRoot() }
         .navigationDestination(item: $sub) { s in subScreen(s).overRoot() }
@@ -184,21 +196,13 @@ struct EventScreenBody: View {
         .confirmationDialog("Delete this event?", isPresented: $confirmDelete, titleVisibility: .visible) {
             Button("Delete", role: .destructive) { model.deleteEvent(e) }
         } message: { Text("It disappears for everyone. This can't be undone.") }
-        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { _ in
-            // typing in the event's chat: the header steps out of the way
-            LoopWatch.tick("keyboardWillShow")
-            LoopWatch.mark("keyboardWillShow level=\(level)")
-            if access && sub == nil && level != .up { withAnimation(.snappy(duration: 0.25)) { level = .up } }
-        }
-        .onChange(of: level) { _, l in
-            if l == .up {
-                // once the pull-up has finished; back in at once (at height 0) when it comes down
-                DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { if level == .up { headerGone = true } }
-            } else {
-                headerGone = false
+        .sheet(item: $plus) { k in
+            EventPlus(e: e, kind: k, hosts: hostsIt) { shown in
+                part = shown
+                go = "event-parts"
             }
         }
-        .onChange(of: drag) { _, v in if v != 0 { headerGone = false } }
+        .onChange(of: part) { _, _ in if compact { outer.handOver() } }
         .onChange(of: showTicket || checkingIn || getTickets || editing) { _, open in if open { hideKeyboard() } }
         .task(id: e.d) { await model.loadViewer(e) }
         .onAppear(perform: applyLaunch)
@@ -213,176 +217,107 @@ struct EventScreenBody: View {
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) {
             if a.what == "ticket", model.viewer(e)?.ticketCode != nil, !e.meeting { showTicket = true }
             else if a.what == "record", !model.locked(e.groupId), !model.guestReading {
-                sub = nil
-                part = .chat
-                model.recordIn = e.groupId
+                // the recorder is the field's: its sheet first
+                plus = .message
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) { model.recordIn = e.groupId }
             }
         }
     }
-
-    // ---- levels --------------------------------------------------------------------------------
 
     private func hasAccess(_ d: Derive) -> Bool {
         guard !e.remote, let g = model.group(e.groupId) else { return false }
         return d.inChannel(g, model.me) || d.isHost(e) || d.eventPeople(e).holders[model.me] != nil
     }
 
-    private func heights(total: CGFloat, access: Bool) -> Heights {
-        guard access else { return Heights(up: total, half: total, full: total) }
-        let up: CGFloat = 0
-        let measured = halfContentH > 0 ? halfContentH : 320
-        let full = max(up + 120, total - EventScreenBody.handleH)
-        let half = min(full, max(up + 120, min(measured, total * 0.72)))
-        return Heights(up: up, half: half, full: full)
-    }
+    private var hostsIt: Bool { model.group(e.groupId)?.admins.contains(model.me) ?? false }
+    private var plusOffered: Bool { AddHereItems.offered(model, e.groupId) }
 
-    private func height(_ hs: Heights, access: Bool) -> CGFloat {
-        guard access else { return hs.full }
-        let base: CGFloat
-        switch level {
-        case .up: base = hs.up
-        case .half: base = hs.half
-        case .full: base = hs.full
-        }
-        return max(hs.up, min(hs.full, base + drag))
-    }
-
-    private func handle(_ hs: Heights) -> some View {
-        Capsule().fill(Color.secondary.opacity(0.45)).frame(width: 36, height: 5)
-            .frame(maxWidth: .infinity)
-            .frame(width: page.width, height: EventScreenBody.handleH)
-            .background(PDSurface.color)
-            .overlay(alignment: .bottom) { Divider() }
-            .contentShape(Rectangle())
-            .gesture(DragGesture(coordinateSpace: .global)
-                .onChanged { v in drag = v.translation.height }
-                .onEnded { v in
-                    let base: CGFloat = level == .full ? hs.full : level == .half ? hs.half : hs.up
-                    let end = base + v.predictedEndTranslation.height
-                    let next: EventLevel = end < (hs.up + hs.half) / 2 ? .up : end < (hs.half + hs.full) / 2 ? .half : .full
-                    withAnimation(.snappy(duration: 0.28)) { level = next; drag = 0 }
-                })
-            .onTapGesture { withAnimation(.snappy(duration: 0.28)) { level = level == .full ? .half : level == .half ? .full : .half } }
-            .accessibilityElement()
-            .accessibilityIdentifier("event-handle")
-            .accessibilityLabel(level == .full ? "Show less" : "Show everything about the event")
-            .accessibilityAddTraits(.isButton)
-            .accessibilityAction { withAnimation { level = level == .full ? .half : .full } }
-            .accessibilityAction(named: "Show the chat") { withAnimation { level = .up } }
-            // ⌃ and ⌄ at its ends (Xavier, 2026-11-22: "When pulling down fully, there should be a
-            // way to push back up mid way, then all the way"); drag and tap stay. Overlays: they
-            // take no part in the handle's fixed frame.
-            .overlay(alignment: .leading) {
-                handleArrow("chevron.up", "Show less", "event-handle-up", off: level == .up) { level = level == .full ? .half : .up }
-            }
-            .overlay(alignment: .trailing) {
-                handleArrow("chevron.down", "Show more", "event-handle-down", off: level == .full) { level = level == .up ? .half : .full }
-            }
-    }
-
-    private func handleArrow(_ symbol: String, _ label: String, _ id: String, off: Bool, _ step: @escaping () -> Void) -> some View {
-        Button { withAnimation(.snappy(duration: 0.28)) { step() } } label: {
-            Image(systemName: symbol).font(.system(size: 11, weight: .bold)).foregroundStyle(.secondary)
-                .frame(width: 56, height: EventScreenBody.handleH)
-                .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .opacity(off ? 0.25 : 1)
-        .disabled(off)
-        .accessibilityLabel(label)
-        .accessibilityIdentifier(id)
-    }
-
-    // ---- the header ------------------------------------------------------------------------------
-
-    @ViewBuilder private func header(_ d: Derive, h: CGFloat, hs: Heights, access: Bool) -> some View {
-        if headerGone {
-            // pulled up (the keyboard is up, or the chat takes the screen): nothing of the header
-            // stays to be laid out with every change of the chat
-            Color.clear.frame(width: page.width, height: 0)
-        } else {
-            headerBody(d, h: h, hs: hs, access: access)
-        }
-    }
-
-    private func headerBody(_ d: Derive, h: CGFloat, hs: Heights, access: Bool) -> some View {
-        ScrollViewReader { proxy in
-            ScrollView {
-                VStack(alignment: .leading, spacing: 0) {
-                    halfPart(d, access: access)
-                        .id("event-top")
-                        .onGeometryChange(for: CGFloat.self) { $0.size.height.rounded() } action: { h in
-                            // only real changes (a sub-point wobble redrew the screen for nothing)
-                            LoopWatch.tick("halfContentH")
-                            if abs(h - halfContentH) >= 1 { halfContentH = h }
-                        }
-                    // kept in the tree at every level (clipped away): nothing pops in while pulling
-                    EventFullPart(e: e, api: api, error: $error, coHost: $coHost, open: openProfile,
-                                  showPeople: { hideKeyboard(); sub = .people }, push: { hideKeyboard(); sub = $0 },
-                                  edit: { editing = true }, tickets: { ticketsSheet = true }, cancel: { cancelSheet = true },
-                                  invite: { hideKeyboard(); invitingPeople = true },
-                                  codes: { hideKeyboard(); codesOpen = true },
-                                  delete: { confirmDelete = true })
-                        .background(PDSurface.color)
-                }
-            }
-            .scrollDisabled(access && level != .full)
-            .scrollBounceBehavior(.basedOnSize)
-            .noTopEdgeEffect()
-            .onChange(of: level) { _, l in
-                if l != .full { withAnimation(.snappy) { proxy.scrollTo("event-top", anchor: .top) } }
-                // screenshots: the address and its buttons, at the bottom of the full level
-                else if ["eventaddress", "eventqr"].contains(model.launch.screen ?? "") { DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { proxy.scrollTo("event-address", anchor: .bottom) } }
+    /// The page's own scroll view. While the parts stand under the bar the finger moves the part; pulled
+    /// down at the part's top it moves the page again: UIKit hands it over only when the inner one
+    /// doesn't bounce.
+    @MainActor final class OuterScroll {
+        weak var view: UIScrollView?
+        func handOver() {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { [weak self] in
+                guard let v = self?.view else { return }
+                Self.still(v)
             }
         }
-        .opacity(access ? min(1, max(0, (h - hs.up) / 60)) : 1)
-        // width and height both fixed: the stacks around never measure the header's content
-        .frame(width: page.width, height: h, alignment: .top)
-        .clipped()
-        .accessibilityHidden(access && level == .up)
+        private static func still(_ v: UIView) {
+            for s in v.subviews {
+                if let sv = s as? UIScrollView, !(sv is UITextView) { sv.bounces = false }
+                still(s)
+            }
+        }
     }
 
-    /// The cover fitted to the width at 16:9, from the top of the screen (under the bar): the
-    /// part of it below the bar is a clear gap at the top of the header.
+    /// Everything about the event, with no four parts to go to: who isn't in it.
+    private var full: some View {
+        EventFullPart(e: e, api: api, open: openProfile, showPeople: {}, edit: { editing = true }, tickets: { ticketsSheet = true },
+                      cancel: { cancelSheet = true }, invite: { hideKeyboard(); invitingPeople = true },
+                      codes: { hideKeyboard(); codesOpen = true }, delete: { confirmDelete = true })
+    }
+
+    // ---- what it is ------------------------------------------------------------------------------
+
+    /// The cover fitted to the width at 16:9, from the top of the screen (under the bar): how much of
+    /// it is below the bar.
     private var coverGap: CGFloat {
         guard e.hasCover, page.width > 0 else { return 0 }
         return max(0, (page.width * 9 / 16).rounded() - page.top)
     }
 
-    /// Mid, how it opens (board one-shape/event-default): the title over the full width (26 pt),
-    /// when, where (a maps link, or the call with Join), hosted by, who's going (People), then
-    /// Going / Maybe / Can't go with my answer highlighted.
-    private func halfPart(_ d: Derive, access: Bool) -> some View {
-        VStack(alignment: .leading, spacing: 0) {
-            // the cover itself is the page's backdrop (under the bar too): a clear gap shows it
-            Color.clear.frame(height: coverGap).accessibilityHidden(true)
+    private func info(_ d: Derive, access: Bool) -> some View {
+        let top = page.top
+        return VStack(alignment: .leading, spacing: 0) {
+            // drawn upwards too, under the bar: it takes only the room below it
+            Color.clear.frame(height: coverGap)
+                .background(alignment: .bottom) { if e.hasCover { EventBackdrop(e: e, height: top + coverGap) } }
+                .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 12) {
                 VStack(alignment: .leading, spacing: 4) {
                     if e.meeting { Text("Meeting · members only").font(.footnote.weight(.semibold)).foregroundStyle(.secondary) }
-                    Text(e.title).font(.system(size: 26, weight: .bold)).fixedSize(horizontal: false, vertical: true)
+                    Text(e.title).font(.title.bold()).fixedSize(horizontal: false, vertical: true)
                         .accessibilityAddTraits(.isHeader)
+                        .accessibilityIdentifier("event-title")
+                        .onGeometryChange(for: Bool.self) { $0.frame(in: .global).maxY <= top } action: { g in
+                            if g != titleGone { withAnimation(.easeInOut(duration: 0.2)) { titleGone = g } }
+                        }
                 }
                 EventInfoRows(e: e, api: api)
                 CohostBanner(e: e)
                 if let hosted = hostedLine(d) {
                     Text(hosted).font(.subheadline).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                        .accessibilityIdentifier("event-hosted")
                 }
                 if e.meeting { meetingFaces(d, access: access) } else { goingLine(d, access: access) }
                 EventStatusControl(e: e, api: api, showTicket: { showTicket = true }, getTickets: { getTickets = true },
-                                   checkIn: { checkingIn = true })
+                                   checkIn: { checkingIn = true }, asking: { hideKeyboard(); sub = .details })
+                if access { about(d) }
             }
             .padding(.horizontal, 16)
             .padding(.top, 14)
             .padding(.bottom, 14)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(PDSurface.color)
         }
     }
 
+    /// Its first lines, and the way to everything else about it.
+    private func about(_ d: Derive) -> some View {
+        let words = d.plainLine(Markdown.beforeFold(e.description))
+        return VStack(alignment: .leading, spacing: 4) {
+            if !words.isEmpty { Text(words).font(.subheadline).lineLimit(3) }
+            Button(words.isEmpty ? "Details" : "Show more") { hideKeyboard(); sub = .details }
+                .font(.subheadline).buttonStyle(.borderless)
+                .accessibilityIdentifier("event-details")
+        }
+    }
+
+    /// Who hosts, me among them, in one line.
     private func hostedLine(_ d: Derive) -> String? {
-        let hosts = d.eventPeopleList(e).hosts.filter { d.eventRole(e, $0) != .steward }
+        let hosts = d.eventPeopleList(e).hosts.filter { $0 != model.me && d.eventRole(e, $0) != .steward }
         let names = hosts.map { pk in api?.hosts.first { $0.first == pk }?.last.flatMap { $0.isEmpty ? nil : $0 } ?? model.name(pk) }
-        return EventShape.hostedBy(names)
+        return EventShape.hostedBy(names, me: EventStatusControl.hosting(model, e) || model.cohostAccepted.contains(e.d))
     }
 
     /// A meeting: one row of faces, each with the mark of its status, and the counts in words
@@ -392,7 +327,7 @@ struct EventScreenBody: View {
         let text = Meetings.counts(people)
         return Button {
             hideKeyboard()
-            if access { sub = .people } else { withAnimation(.snappy(duration: 0.28)) { level = .full } }
+            if access { part = .people; go = "event-parts" }
         } label: {
             VStack(alignment: .leading, spacing: 6) {
                 HStack(spacing: 8) {
@@ -402,7 +337,7 @@ struct EventScreenBody: View {
                                 Image(systemName: p.status.symbol).font(.system(size: 8, weight: .bold))
                                     .foregroundStyle(p.status == .checkedIn ? Color.green : Color.secondary)
                                     .frame(width: 15, height: 15)
-                                    .background(PDSurface.color, in: Circle())
+                                    .background(Color(.systemBackground), in: Circle())
                                     .offset(x: 3, y: 3)
                             }
                             .frame(width: 30, height: 30)
@@ -427,7 +362,7 @@ struct EventScreenBody: View {
         let text = EventShape.goingLine(going: e.going, maybe: maybe) ?? ""
         return Button {
             hideKeyboard()
-            if access { sub = .people } else { withAnimation(.snappy(duration: 0.28)) { level = .full } }
+            if access { part = .people; go = "event-parts" }
         } label: {
             HStack(spacing: 10) {
                 FacePile(keys: Array(going.prefix(5)))
@@ -445,48 +380,37 @@ struct EventScreenBody: View {
         .accessibilityIdentifier("event-going")
     }
 
-    // ---- the content ---------------------------------------------------------------------------
+    // ---- the four parts ------------------------------------------------------------------------
 
-    /// The conversation about the event, under the header (a plain stack: see CLAUDE.md, the
-    /// event-chat freeze). Scrolling it up folds the header to the tiny one.
-    private func content(hidden: Bool, height: CGFloat) -> some View {
-        VStack(spacing: 0) {
-            Picker("The event", selection: $part) {
-                ForEach(EventPart.allCases, id: \.self) { Text($0.title(meeting: e.meeting)).tag($0) }
-            }
-            .pickerStyle(.segmented)
-            .padding(.horizontal, 16)
-            .frame(width: page.width, height: EventScreenBody.partsH)
-            .background(PDSurface.color)
-            .accessibilityIdentifier("event-parts")
-            .onChange(of: part) { _, _ in hideKeyboard() }
-            // a fixed height again (see body)
-            partView.frame(width: page.width, height: max(0, height - EventScreenBody.partsH))
+    private var parts: some View {
+        Picker("The event", selection: $part) {
+            ForEach(EventPart.allCases, id: \.self) { Text($0.title(meeting: e.meeting)).tag($0) }
         }
-            .frame(width: page.width, height: height, alignment: .top)
-            .clipped()
-            .simultaneousGesture(DragGesture(minimumDistance: 24).onEnded { v in
-                if level == .half && v.translation.height < -60 && abs(v.translation.width) < 40 {
-                    withAnimation(.snappy(duration: 0.28)) { level = .up }
-                }
-            })
-            .opacity(hidden ? 0 : 1)
-            .allowsHitTesting(!hidden)
-            .accessibilityHidden(hidden)
+        .pickerStyle(.segmented)
+        .padding(.horizontal, 16)
+        .frame(width: page.width, height: EventScreenBody.partsH)
+        .background(Color(.systemBackground))
+        .overlay(alignment: .bottom) { if compact { Divider() } }
+        .accessibilityIdentifier("event-parts")
     }
 
     @ViewBuilder private var partView: some View {
         switch part {
-        case .chat: ChannelView(id: e.groupId, focus: focus, embedded: true).id(EventPart.chat)
-        case .updates: ChannelView(id: e.groupId, embedded: true, only: Derive.announcement).id(EventPart.updates)
+        case .chat: ChannelView(id: e.groupId, focus: focus, embedded: true, field: false).id(EventPart.chat)
+        case .updates: ChannelView(id: e.groupId, embedded: true, field: false, only: Derive.announcement).id(EventPart.updates)
         case .people: EventPeopleTab(e: e, open: openProfile, checkIn: { checkingIn = true })
         case .photos: EventPhotosTab(e: e)
         }
     }
 
-    /// People, photos, to-dos and files: screens of their own, pushed.
+    /// Details, people, photos, to-dos and files: screens of their own, pushed.
     @ViewBuilder private func subScreen(_ s: EventSub) -> some View {
         switch s {
+        case .details:
+            EventDetailsScreen(e: e, api: api, open: openProfile, people: { sub = nil; part = .people; go = "event-parts" },
+                               photos: { sub = nil; part = .photos; go = "event-parts" },
+                               edit: { editing = true }, tickets: { ticketsSheet = true }, cancel: { cancelSheet = true },
+                               delete: { confirmDelete = true })
         case .people:
             EventPeopleTab(e: e, open: openProfile, checkIn: { checkingIn = true })
                 .navigationTitle("People").navigationBarTitleDisplayMode(.inline)
@@ -505,17 +429,17 @@ struct EventScreenBody: View {
             // tiny (board one-shape/event-tiny): the title, then my answer, the date in the
             // accent colour, 👥 going, open to-dos, files
             OneHeader(title: e.title, items: tinyItems(d), chevron: false, width: OneHeader.gap(leading: 1, trailing: 1)) {
-                withAnimation(.snappy(duration: 0.28)) { level = .half }
+                go = "event-top"
             }
-            .opacity(level == .up ? 1 : 0)
-            .accessibilityHidden(level != .up)
+            .opacity(titleGone ? 1 : 0)
+            .allowsHitTesting(titleGone)
+            .accessibilityHidden(!titleGone)
             .accessibilityIdentifier("event-tiny")
         }
         ToolbarItem(placement: .topBarTrailing) {
             Menu {
-                // MSG-117: what can be added in its chat; the chat comes to the front first
-                if hasAccess(d), AddHereItems.offered(model, e.groupId) {
-                    Menu { AddHereItems(id: e.groupId, close: { sub = nil; part = .chat }) } label: { Label("Add…", systemImage: "plus") }
+                if hasAccess(d) {
+                    Button { hideKeyboard(); sub = .details } label: { Label("Details", systemImage: "info.circle") }
                 }
                 if let u = URL(string: d.eventURL(e)), e.isNew {
                     ShareLink(item: u, subject: Text(e.title)) { Label("Share the event", systemImage: "square.and.arrow.up") }
@@ -587,12 +511,9 @@ struct EventScreenBody: View {
         model.launchEventDone = true
         DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) {
             switch s {
-            case "eventup": withAnimation { level = .up }
-            // no animation: the picture is taken at a fixed time after launch
-            case "eventtiny": level = .up
-            case "eventfull", "applications": withAnimation { level = .full }
-            // no animation: the scroll to the links follows at once (the picture is at a fixed time)
-            case "eventaddress", "eventqr": level = .full
+            case "eventplus": plus = .message
+            case "eventup", "eventtiny": go = "event-parts"
+            case "eventfull", "applications", "eventaddress", "eventqr": sub = .details
             case "eventinvite": DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) { invitingPeople = true }
             case "eventphotos": sub = .photos
             case "eventpeople", "meetingpeople": sub = .people
@@ -716,7 +637,12 @@ struct EventStatusControl: View {
     let showTicket: () -> Void
     let getTickets: () -> Void
     let checkIn: () -> Void
+    /// The people who ask for a place (Details).
+    var asking: () -> Void = {}
     @State private var applying: Ticket?
+
+    /// Shown as its host: who hosts stands in the "Hosted by" line, me among them.
+    static func hosting(_ model: AppModel, _ e: CalEvent) -> Bool { e.hosts.contains(model.me) || (model.derive.isHost(e) && !e.meeting) }
 
     var body: some View {
         let d = model.derive
@@ -762,10 +688,13 @@ struct EventStatusControl: View {
             // "Show my ticket" UNDER Going / Maybe / Can't go (Xavier, 2026-11-22; board events/event-mid-ticket)
             RsvpControl(e: e)
             wide("Show my ticket", symbol: "ticket", action: showTicket)
-        } else if e.hosts.contains(model.me) || (d.isHost(e) && !e.meeting) {
-            let asking = people.applications.count
-            Text(asking > 0 ? "You’re hosting · \(asking) \(asking == 1 ? "person asks" : "people ask") for a place" : e.meeting ? "You’re hosting this meeting" : "You’re hosting")
-                .font(.subheadline.weight(.semibold))
+        } else if EventStatusControl.hosting(model, e) {
+            let n = people.applications.count
+            if n > 0 {
+                Button(n == 1 ? "1 person asks for a place" : "\(n) people ask for a place", action: asking)
+                    .font(.subheadline.weight(.semibold)).buttonStyle(.borderless)
+                    .accessibilityIdentifier("event-asking")
+            }
         } else {
             switch state {
             case .applied, .waitlist:
@@ -843,21 +772,69 @@ struct FacePile: View {
         HStack(spacing: -8) {
             ForEach(keys, id: \.self) { k in
                 Avatar(pubkey: k, size: 26)
-                    .overlay(Circle().stroke(PDSurface.color, lineWidth: 2))
+                    .overlay(Circle().stroke(Color(.systemBackground), lineWidth: 2))
             }
         }
         .accessibilityHidden(true)
     }
 }
 
-/// What the header shows when pulled fully down: hosted by, asking (hosts), going, maybe, the
-/// description, the address with Share, the hosts' tools.
+/// Details: everything about the event that doesn't stand on its page. Its to-dos and files are pushed
+/// from here; people and photos are the page's own parts.
+struct EventDetailsScreen: View {
+    let e: CalEvent
+    let api: ApiEvent?
+    let open: (String) -> Void
+    let people: () -> Void
+    let photos: () -> Void
+    let edit: () -> Void
+    let tickets: () -> Void
+    let cancel: () -> Void
+    let delete: () -> Void
+    @EnvironmentObject var model: AppModel
+    @State private var place: ChannelPlace?
+    @State private var inviting = false
+    @State private var codes = false
+
+    var body: some View {
+        let _ = model.version
+        ScrollViewReader { proxy in
+            ScrollView {
+                EventFullPart(e: e, api: api, open: open, showPeople: people, push: { s in
+                    hideKeyboard()
+                    switch s {
+                    case .todos: place = .todos
+                    case .files: place = .files
+                    case .photos: photos()
+                    case .people, .details: people()
+                    }
+                }, edit: edit, tickets: tickets, cancel: cancel, invite: { inviting = true }, codes: { codes = true }, delete: delete)
+            }
+            .task {
+                // screenshots: the address and its buttons
+                guard ["eventaddress", "eventqr"].contains(model.launch.screen ?? "") else { return }
+                try? await Task.sleep(nanoseconds: 600_000_000)
+                proxy.scrollTo("event-address", anchor: .bottom)
+            }
+        }
+        .navigationTitle("Details")
+        .navigationBarTitleDisplayMode(.inline)
+        .navigationDestination(item: $place) { p in
+            ChannelPlaceView(id: e.groupId, place: p, go: { _ in place = nil }, filter: { _ in place = nil }).overRoot()
+        }
+        .navigationDestination(isPresented: $inviting) { EventInviteScreen(e: e) }
+        .navigationDestination(isPresented: $codes) { EventCodesScreen(e: e).overRoot() }
+        .accessibilityIdentifier("event-details-screen")
+    }
+}
+
+/// Hosted by, asking (hosts), going, maybe, the description, the address with Share, the hosts' tools.
 struct EventFullPart: View {
     @EnvironmentObject var model: AppModel
     let e: CalEvent
     let api: ApiEvent?
-    @Binding var error: String?
-    @Binding var coHost: String?
+    @State private var error: String?
+    @State private var coHost: String?
     let open: (String) -> Void
     let showPeople: () -> Void
     var push: (EventSub) -> Void = { _ in }
@@ -1252,7 +1229,7 @@ struct EventLinkRow: View {
                     EventLinkIcon(symbol: "qrcode", tint: .primary) { hideKeyboard(); qr = true }
                         .accessibilityLabel("QR code").accessibilityIdentifier("event-qr")
                         .sheet(isPresented: $qr) { EventQRSheet(url: url, title: name) }
-                        // screenshots: after the level and the scroll (a sheet asked mid-push is lost)
+                        // screenshots: after the push and the scroll (a sheet asked mid-push is lost)
                         .task { if model.launch.screen == "eventqr" { try? await Task.sleep(nanoseconds: 2_200_000_000); qr = true } }
                 }
                 .padding(.leading, 12).padding(.trailing, 4).padding(.vertical, 4)
@@ -1326,7 +1303,7 @@ struct EventQRSheet: View {
 
 /// The invitee's side of a co-host invitation (boards events/cohost-banner, -accepted): "Ben Okafor
 /// invited you to co-host this event" with Accept · Decline · Ignore (Ignore hides it on this phone,
-/// nothing is sent); the three lock while one works. After Accept: "You're a co-host".
+/// nothing is sent); the three lock while one works. After Accept the "Hosted by" line has me.
 struct CohostBanner: View {
     @EnvironmentObject var model: AppModel
     let e: CalEvent
@@ -1337,12 +1314,8 @@ struct CohostBanner: View {
     var body: some View {
         let _ = model.version
         if model.cohostAccepted.contains(e.d) {
-            Label { Text("You're a co-host").font(.body.weight(.semibold)) } icon: { Image(systemName: "checkmark.circle.fill") }
-                .foregroundStyle(scheme == .dark ? Color(red: 0.55, green: 0.85, blue: 0.65) : Color(red: 0.09, green: 0.28, blue: 0.16))
-                .padding(14)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .background(Color.green.opacity(scheme == .dark ? 0.22 : 0.12), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
-                .accessibilityIdentifier("cohost-accepted")
+            // "Hosted by you and …" says it
+            EmptyView()
         } else if let i = model.cohostInvite(e) {
             VStack(alignment: .leading, spacing: 4) {
                 Text("\(i.by) invited you to co-host this event").font(.body.weight(.semibold))
@@ -1408,4 +1381,81 @@ struct CohostBanner: View {
     guard EventApply.way(threads: model.config.eventApplications == "thread") == .web else { sheet(t); return }
     // in Safari's own view: the address is also this app's universal link and must not come back here
     if let u = EventApply.page(chat: model.config.chatURL, link: e.link) { openWebPage(u) }
+}
+
+/// The round plus of an event: one card over the keyboard with the app's one field (pictures, files, voice
+/// and names as anywhere), for a message in its chat, an update (its hosts) or a to-do.
+struct EventPlus: View {
+    enum Kind: String, Identifiable {
+        case message, update, todo
+        var id: String { rawValue }
+        var title: String { self == .message ? "Message" : self == .update ? "Update" : "To-do" }
+    }
+    @EnvironmentObject var model: AppModel
+    @Environment(\.dismiss) private var dismiss
+    let e: CalEvent
+    @State var kind: Kind
+    let hosts: Bool
+    /// It was sent: the part of the event it stands in.
+    let sent: (EventPart) -> Void
+    @State private var high: CGFloat = 150
+
+    var body: some View {
+        let id = e.groupId, mine = model.mayEditTodo(in: id)
+        let kinds: [Kind] = [.message] + (hosts ? [.update] : []) + (mine ? [.todo] : [])
+        VStack(spacing: 8) {
+            FilterChipRow(chips: kinds.map { (key: $0, title: $0.title, id: "event-plus-" + $0.rawValue) }, picked: $kind)
+                .padding(.top, 22)
+            field(id)
+            Text(note).font(.footnote).foregroundStyle(.secondary)
+                .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 20).padding(.bottom, 8)
+        }
+        .fixedSize(horizontal: false, vertical: true)
+        .onGeometryChange(for: CGFloat.self) { $0.size.height.rounded() } action: { h in
+            if abs(h - high) >= 2 { high = h }
+        }
+        .frame(maxHeight: .infinity, alignment: .top)
+        .presentationDetents([.height(max(120, high))])
+        .presentationDragIndicator(.visible)
+        .presentationBackground(Color(uiColor: .systemBackground))
+    }
+
+    private var note: String {
+        switch kind {
+        case .message: return "In the event's chat."
+        case .update: return "In Updates, for everybody in the event."
+        case .todo: return "Everybody in the event can see it and take it."
+        }
+    }
+
+    @ViewBuilder private func field(_ id: String) -> some View {
+        switch kind {
+        case .message:
+            Composer(group: id, placeholder: "Message", autoFocus: true, draftKey: "c:" + id) { text, files, _ in
+                model.post(text, in: id, attachments: files)
+                done(.chat)
+            }
+            .id(kind)
+        case .update:
+            Composer(group: id, placeholder: "What is new?", autoFocus: true, topic: Derive.announcement, draftKey: "c:" + id + ":" + Derive.announcement) { text, files, announce in
+                model.post(text, in: id, attachments: files, announce: announce, topic: Derive.announcement)
+                done(.updates)
+            }
+            .id(kind)
+        case .todo:
+            Composer(group: id, placeholder: "What needs doing?", autoFocus: true, threadMode: true, draftKey: "newtodo:" + id, typing: false,
+                     audio: false, mentions: false, channels: false, preview: .off, todoTitle: true) { text, files, _ in
+                guard model.addTodo(text, in: id, files: files) else { return }
+                model.showToast("To-do added")
+                done(nil)
+            }
+            .id(kind)
+        }
+    }
+
+    private func done(_ p: EventPart?) {
+        UINotificationFeedbackGenerator().notificationOccurred(.success)
+        if let p { sent(p) }
+        dismiss()
+    }
 }

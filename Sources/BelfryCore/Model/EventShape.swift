@@ -30,9 +30,10 @@ public enum EventShape {
         return "Started " + (mins < 60 ? "\(mins) min" : "\(Int((Double(mins) / 60).rounded())) h") + " ago"
     }
 
-    /// "Hosted by Lina", "Hosted by Lina and Ben", "Hosted by Lina, Ben and 2 more".
-    public static func hostedBy(_ names: [String]) -> String? {
-        let n = names.filter { !$0.isEmpty }
+    /// "Hosted by Lina", "Hosted by Lina and Ben", "Hosted by Lina, Ben and 2 more"; ME: I
+    /// host it too: "Hosted by you and Lina".
+    public static func hostedBy(_ names: [String], me: Bool = false) -> String? {
+        let n = (me ? ["you"] : []) + names.filter { !$0.isEmpty }
         switch n.count {
         case 0: return nil
         case 1: return "Hosted by " + n[0]

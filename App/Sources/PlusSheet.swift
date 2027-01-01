@@ -83,18 +83,7 @@ struct RoundPlus: ViewModifier {
             .contentMargins(.bottom, offered ? 76 : 0, for: .scrollContent)
             .overlay(alignment: .bottomLeading) {
                 if offered, model.heldDecisions.isEmpty {
-                    Button { hideKeyboard(); open = PlusStart(kind: kind, day: day) } label: {
-                        Image(systemName: "plus").font(.title2.weight(.semibold)).foregroundStyle(Theme.onAccent)
-                            .frame(width: 56, height: 56)
-                            .background(Theme.accent, in: Circle())
-                            .overlay(alignment: .topTrailing) {
-                                if waits { Circle().fill(.red).frame(width: 12, height: 12).offset(x: -2, y: 2) }
-                            }
-                            .shadow(color: .black.opacity(0.22), radius: 8, y: 3)
-                            .contentShape(Circle())
-                    }
-                    .buttonStyle(.plain)
-                    .padding(.leading, 16).padding(.bottom, 12)
+                    PlusButton(waits: waits) { hideKeyboard(); open = PlusStart(kind: kind, day: day) }
                     .accessibilityLabel(waits ? kind.newWords + ". Something typed is not sent yet." : kind.newWords)
                     .accessibilityIdentifier("round-plus")
                 }
@@ -120,6 +109,26 @@ struct RoundPlus: ViewModifier {
         case .eventForm(let s): form = Form(meeting: false, seed: s)
         case .meetingForm(let s): form = Form(meeting: true, seed: s)
         }
+    }
+}
+
+/// The round plus itself, at the bottom left. WAITS: something typed isn't sent yet.
+struct PlusButton: View {
+    let waits: Bool
+    let action: () -> Void
+    var body: some View {
+        Button(action: action) {
+            Image(systemName: "plus").font(.title2.weight(.semibold)).foregroundStyle(Theme.onAccent)
+                .frame(width: 56, height: 56)
+                .background(Theme.accent, in: Circle())
+                .overlay(alignment: .topTrailing) {
+                    if waits { Circle().fill(.red).frame(width: 12, height: 12).offset(x: -2, y: 2) }
+                }
+                .shadow(color: .black.opacity(0.22), radius: 8, y: 3)
+                .contentShape(Circle())
+        }
+        .buttonStyle(.plain)
+        .padding(.leading, 16).padding(.bottom, 12)
     }
 }
 

@@ -272,21 +272,34 @@ final class MenuShots: XCTestCase {
         shot("68b-public-reply")
     }
 
-    /// The event's header: dragged up (the chat takes the screen), then all the way down.
-    func testEventHeaderDrag() {
+    /// The event is one page: scrolled, its title goes into the bar and the four parts stay under it;
+    /// pulled down at a part's top, and with a tap on the bar's title, the whole of it is back.
+    func testEventPage() {
         let app = launch("event")
-        sleep(2)
-        let handle = app.descendants(matching: .any).matching(identifier: "event-handle").firstMatch
-        XCTAssertTrue(handle.waitForExistence(timeout: 10), "the event screen did not open")
-        let from = handle.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
-        from.press(forDuration: 0.05, thenDragTo: from.withOffset(CGVector(dx: 0, dy: -500)))
-        sleep(2)
-        shot("80-event-dragged-up")
-        let h2 = app.descendants(matching: .any).matching(identifier: "event-handle").firstMatch
-        let from2 = h2.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
-        from2.press(forDuration: 0.05, thenDragTo: from2.withOffset(CGVector(dx: 0, dy: 800)))
-        sleep(2)
-        shot("81-event-dragged-full")
+        func any(_ id: String) -> XCUIElement { app.descendants(matching: .any)[id].firstMatch }
+        XCTAssertTrue(any("event-title").waitForExistence(timeout: 15), "the event did not open")
+        XCTAssertFalse(any("event-handle").exists, "the event still has a handle")
+        sleep(1)
+        shot("80-event-top")
+        func down() { for _ in 0..<5 where !(any("event-tiny").exists && any("event-tiny").isHittable && any("event-parts").frame.minY < 170) { app.swipeUp() } }
+        down()
+        XCTAssertTrue(any("event-tiny").isHittable, "the bar does not say the event")
+        XCTAssertLessThan(any("event-parts").frame.minY, 170, "the parts do not stand under the bar")
+        shot("81-event-compact")
+        app.segmentedControls["event-parts"].firstMatch.buttons["Attendees"].tap()
+        XCTAssertTrue(app.staticTexts["Hosts"].firstMatch.waitForExistence(timeout: 6))
+        sleep(1)
+        shot("81b-event-compact-attendees")
+        for _ in 0..<3 where !any("event-title").isHittable { app.swipeDown() }
+        XCTAssertTrue(any("event-title").isHittable, "pulled down, the event's own words do not come back")
+        down()
+        any("event-tiny").tap()
+        sleep(1)
+        XCTAssertTrue(any("event-title").isHittable, "a tap on the bar's title does not go back to the top")
+        any("event-details").tap()
+        XCTAssertTrue(app.navigationBars["Details"].firstMatch.waitForExistence(timeout: 6), "no Details")
+        sleep(1)
+        shot("81c-event-details")
     }
 
     /// The event's chat with the keyboard up (the header steps out of the way).
@@ -301,30 +314,30 @@ final class MenuShots: XCTestCase {
 
     /// The event's chat with the keyboard up (the header steps out of the way), three times: focus,
     /// type, dismiss. The app must answer within seconds after each step (a freeze was seen here).
+    /// It is written with the round plus: the card, its field, what was written in the chat.
     func testEventChatTyping() {
         let app = launch("event")
-        sleep(2)
-        for round in 1...3 {
-            // the channel under the pushed event screen has a composer too: the event's own is the
-            // last one in the tree
-            let fields = app.descendants(matching: .any).matching(identifier: "composer-field")
-            XCTAssertTrue(fields.firstMatch.waitForExistence(timeout: 10))
-            guard let field = fields.allElementsBoundByIndex.last else { XCTFail("no composer on screen"); return }
-            field.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
-            // the screen right after the tap, twice (no query: these work while the app hangs)
-            if round == 1 { sleep(1); shot("83-after-tap-a"); sleep(2); shot("83-after-tap-b") }
-            answers(app, after: "focusing the composer (round \(round))")
-            if !app.keyboards.firstMatch.waitForExistence(timeout: 3) { field.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap() }
-            XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5), "no keyboard (round \(round))")
-            field.typeText(round == 1 ? "On my way" : " and more")
-            answers(app, after: "typing (round \(round))")
-            if round == 1 { sleep(2); shot("82-event-chat-typing") }
-            // the feed dismisses the keyboard when dragged down
-            let from = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.3))
-            from.press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.7)))
+        func any(_ id: String) -> XCUIElement { app.descendants(matching: .any)[id].firstMatch }
+        for round in 1...2 {
+            XCTAssertTrue(any("event-plus").waitForExistence(timeout: 15), "the event has no plus")
             sleep(1)
-            answers(app, after: "dismissing the keyboard (round \(round))")
+            any("event-plus").tap()
+            answers(app, after: "opening the plus (round \(round))")
+            XCTAssertTrue(any("event-plus-message").waitForExistence(timeout: 6), "the plus opened nothing")
+            XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 8), "no keyboard (round \(round))")
+            let fields = app.descendants(matching: .any).matching(identifier: "composer-field").allElementsBoundByIndex
+            guard let field = fields.last(where: { $0.isHittable }) else { return XCTFail("no field in the plus") }
+            field.typeText("On my way \(round)")
+            answers(app, after: "typing (round \(round))")
+            shot("82-event-plus-\(round)")
+            guard let send = app.buttons.matching(NSPredicate(format: "label == %@", "Send")).allElementsBoundByIndex.last(where: { $0.isHittable }) else { return XCTFail("no Send") }
+            send.tap()
+            let said = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", "On my way \(round)")).firstMatch
+            XCTAssertTrue(said.waitForExistence(timeout: 10), "what was sent is not in the chat")
+            answers(app, after: "sending (round \(round))")
         }
+        sleep(1)
+        shot("82-event-plus-sent")
     }
 
     /// UI-99 (Xavier, 21 Dec): a screen opened from a channel's pull-down, then back: the same
@@ -927,7 +940,7 @@ final class MenuShots: XCTestCase {
         XCTAssertTrue(app.navigationBars["New channel"].firstMatch.waitForExistence(timeout: 8), "a category's ＋ opened nothing")
     }
 
-    /// An event's four parts under its header: each opens, and Chat has its field again.
+    /// An event's four parts: each opens, and none has a field (the round plus writes).
     func testEventParts() {
         let app = launch("event")
         let parts = app.segmentedControls["event-parts"].firstMatch
@@ -944,7 +957,8 @@ final class MenuShots: XCTestCase {
         XCTAssertFalse(app.buttons["composer-attach"].firstMatch.exists, "who doesn't host can write in Updates")
         shot("58d-event-updates")
         parts.buttons["Chat"].tap()
-        XCTAssertTrue(app.descendants(matching: .any)["composer-attach"].firstMatch.waitForExistence(timeout: 6), "Chat has no field")
+        sleep(1)
+        XCTAssertTrue(app.descendants(matching: .any)["event-plus"].firstMatch.isHittable, "Chat has no plus")
     }
 
     /// UI-132: one bar for the five places: the name of the place at the very same spot, in Town

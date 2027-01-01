@@ -27,6 +27,8 @@ struct ChannelView: View {
     /// Inside the event screen (its Chat tab): the feed and the composer only; the event screen
     /// has the header, the bar and the pull-down.
     var embedded = false
+    /// Without its field: an event's chat is written with the round plus.
+    var field = true
     /// One topic only, with no way out of it here (an event's Updates).
     var only: String? = nil
     /// Pushed on the main stack (an archived group opened from its card or the Archived list):
@@ -270,6 +272,8 @@ struct ChannelView: View {
                     // boards, the web and Android (ce1146f2)
                     PodJoinBar(group: g, asked: g.applications.contains { $0.pubkey == model.me }) { podAsk = true }
                 } else if let g, d.readOnlyClosed(g) {
+                    EmptyView()
+                } else if !field {
                     EmptyView()
                 } else if only == Derive.announcement, !(g?.admins.contains(model.me) ?? false) {
                     // an event's Updates: its hosts write them (what is sent there carries the tag)
