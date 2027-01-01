@@ -709,7 +709,7 @@ final class MenuShots: XCTestCase {
         XCTAssertTrue(app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", "Burst 49")).firstMatch.exists, "the last message is not on screen")
     }
 
-    /// The counts: Messages (news in one conversation and one group), never Town, which
+    /// The counts: news in one conversation on Messages and in one group on Groups, never Town, which
     /// has news too.
     func testTabBarCounts() {
         let app = launch("barcounts")
@@ -719,7 +719,8 @@ final class MenuShots: XCTestCase {
         shot("75g-bar-counts")
         func said(_ t: String) -> String { let b = bar.buttons[t].firstMatch; return "\(b.label) \(b.value as? String ?? "")" }
         print("bar: [\(said("Messages"))] [\(said("Calendar"))] [\(said("Town"))]")
-        XCTAssertTrue(said("Messages").contains("2"), "Messages does not count the conversation and the group: \(said("Messages"))")
+        XCTAssertTrue(said("Messages").contains("1"), "Messages does not count the conversation: \(said("Messages"))")
+        XCTAssertTrue(said("Groups").contains("1"), "Groups does not count the group: \(said("Groups"))")
         XCTAssertNil(said("Town").rangeOfCharacter(from: .decimalDigits), "a count on Town: \(said("Town"))")
     }
 

@@ -726,8 +726,11 @@ struct RootView: View {
         // a link to one message of an event's chat, from outside the app (testLinkToAMessageOfAnEvent)
         case "eventmessage":
             selection = .channel(generalId)
-            DispatchQueue.main.asyncAfter(deadline: .now() + 2) {
-                if let m = model.derive.messages("ev-2026-rpcafe").first(where: { $0.text == Demo.eventMessageWords }) { showPlace("ev-2026-rpcafe", m.id) }
+            Task { @MainActor in
+                func linked() -> String? { model.derive.messages("ev-2026-rpcafe").first { $0.text.contains(Demo.eventMessageWords) }?.id }
+                for _ in 0..<80 where linked() == nil { try? await Task.sleep(nanoseconds: 100_000_000) }
+                try? await Task.sleep(nanoseconds: 1_500_000_000)
+                if let id = linked() { showPlace("ev-2026-rpcafe", id) }
             }
         // the garden work day, its place changed and Save tapped: "Save changes?" (testTellThePeopleGoing)
         case "eventsave":
