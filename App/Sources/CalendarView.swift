@@ -278,6 +278,7 @@ struct DayRow: View {
                 }
             }
             .frame(minHeight: 30)
+            .padding(.horizontal, 4) // from where the other lines start
             ScrollView(.horizontal) {
                 LazyHStack(spacing: 0) {
                     ForEach(row, id: \.self) { d in

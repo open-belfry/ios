@@ -179,7 +179,7 @@ private struct MemberHome: View {
         let line = TodoLine(ref: r) {
             if personal { openConversation(Notes.conv(model.me)) } else { model.openTodo = TodoKey(group: r.group, task: r.task.id) }
         }
-        .saysCommunity(46)
+        .saysCommunity(48)
         if personal || !model.mayEditTodo(in: r.group) {
             line
         } else {

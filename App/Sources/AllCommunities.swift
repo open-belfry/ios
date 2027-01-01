@@ -217,9 +217,10 @@ struct OtherLine: View {
     var body: some View {
         let new = o.row.new ?? 0
         Button { model.open(o) } label: {
-            HStack(alignment: .top, spacing: 12) {
+            // (a to-do's circle and words stand where the open community's do)
+            HStack(alignment: .top, spacing: o.row.part == .todo ? 6 : 12) {
                 if o.row.part == .todo {
-                    Image(systemName: "circle").font(.title2).foregroundStyle(.tertiary).frame(width: 40, height: 28).accessibilityHidden(true)
+                    Image(systemName: "circle").font(.title2).foregroundStyle(.tertiary).frame(width: 42, height: 28).accessibilityHidden(true)
                 } else { AccountTile(entry: o.entry, size: 40) }
                 VStack(alignment: .leading, spacing: 2) {
                     Text(o.row.title).font(.body.weight(new > 0 ? .semibold : .medium)).foregroundStyle(.primary).lineLimit(o.row.part == .todo ? 3 : 1)

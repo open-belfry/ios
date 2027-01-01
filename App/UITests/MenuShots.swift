@@ -1191,8 +1191,10 @@ final class MenuShots: XCTestCase {
             shot("58-all-" + tab.lowercased())
         }
         app.tabBars.buttons["Town"].firstMatch.tap()
-        XCTAssertTrue(any("town-title").waitForExistence(timeout: 8))
-        XCTAssertFalse(any("town-title").label.contains("All communities"), "Town is not one community's")
+        // (a tap on Town opens it with the Town square picked)
+        let town = app.descendants(matching: .any).matching(NSPredicate(format: "identifier IN %@", ["town-title", "town-channel-title"])).firstMatch
+        XCTAssertTrue(town.waitForExistence(timeout: 8))
+        XCTAssertFalse(town.label.contains("All communities"), "Town is not one community's")
         app.tabBars.buttons["Messages"].firstMatch.tap()
         any("messages-title").tap()
         XCTAssertTrue(any("switch-all").waitForExistence(timeout: 6), "the menu has no All communities")
