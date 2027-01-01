@@ -14,6 +14,7 @@ struct CalendarView: View {
     /// The chosen day (its midnight), 0 = today: the list begins there.
     @State private var from = 0
     @State private var plus: PlusStart?
+    @State private var listTop = ListTop()
     @State private var demoDone = false   // screenshots: the demo swipe / open happened
 
     var body: some View {
@@ -55,6 +56,7 @@ struct CalendarView: View {
                         }
                     } header: {
                         Text(title(p.day, days)).font(.subheadline.weight(.semibold)).foregroundStyle(Color.secondary).textCase(nil)
+                            .background(ScrollViewFinder { listTop.view = $0 })
                             .accessibilityIdentifier(p.day == begins ? "day-heading" : "day-heading-other")
                     }
                 }
@@ -64,8 +66,9 @@ struct CalendarView: View {
                 if current == .mine { OthersToOpen() }
             }
         }
-        // another day: a new list, at its top, however far the last one was scrolled
-        .id(begins)
+        // another day: from its top, however far the list was scrolled. (Never by a new `.id`: the row of
+        // days over it was made anew with it, and jumped to the day that was tapped.)
+        .onChange(of: begins) { _, _ in listTop.up() }
         .listStyle(.plain)
         // on the list itself, before the bar of days: its room at the end is not for their row
         .roundPlus(.event, day: madeFor, open: $plus)
@@ -158,6 +161,17 @@ struct CalendarView: View {
         let same = Calendar.current.component(.year, from: d) == Calendar.current.component(.year, from: now)
         let words = same ? d.formatted(.dateTime.weekday(.wide).day().month(.wide)) : d.formatted(.dateTime.weekday(.wide).day().month(.wide).year())
         return t == days.today ? "Today, " + words : words
+    }
+}
+
+/// The list's own scroll view, to go to its top.
+@MainActor private final class ListTop {
+    weak var view: UIScrollView?
+    func up() {
+        DispatchQueue.main.async { [weak self] in
+            guard let v = self?.view else { return }
+            v.setContentOffset(CGPoint(x: 0, y: -v.adjustedContentInset.top), animated: false)
+        }
     }
 }
 
