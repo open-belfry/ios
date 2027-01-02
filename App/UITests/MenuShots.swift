@@ -1332,7 +1332,7 @@ final class MenuShots: XCTestCase {
         plus("plus-field")
         any("plus-field").tap()
         any("plus-field").typeText("Only a draft")
-        XCTAssertTrue(any("plus-title").waitForNonExistence(timeout: 30), "a notification opens something, and the plus stays over it")
+        XCTAssertTrue(any("plus-title").waitForNonExistence(timeout: 50), "a notification opens something, and the plus stays over it")
         XCTAssertTrue(any("channel-header").waitForExistence(timeout: 8), "the notification opened nothing")
         sleep(1)
         shot("81n-notification")

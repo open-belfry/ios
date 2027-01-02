@@ -31,8 +31,6 @@ private struct PlusCover<I: Identifiable, C: View>: ViewModifier {
 
     func body(content: Content) -> some View {
         content
-            // VoiceOver stays in the card
-            .accessibilityHidden(shown != nil)
             .onChange(of: item?.id) { _, _ in still { shown = item } }
             .onAppear { if shown == nil, item != nil { still { shown = item } } }
             .fullScreenCover(item: $shown, onDismiss: { item = nil; onDismiss() }) { i in
@@ -110,16 +108,24 @@ private struct CardStage<C: View>: View {
     }
 }
 
-/// The cover's own view says that VoiceOver stays in it: the places' bar under it is another view's.
+/// VoiceOver stays in the card: the screen it was opened from, its bar of places too, is hidden from it while
+/// the card is there. (Said to UIKit: what is under a cover isn't drawn anew, so `.accessibilityHidden` there
+/// came too late.)
 private struct KeepsInside: UIViewRepresentable {
     func makeUIView(context: Context) -> Probe { Probe() }
     func updateUIView(_ v: Probe, context: Context) {}
     final class Probe: UIView {
+        private weak var under: UIView?
         override func didMoveToWindow() {
             super.didMoveToWindow()
-            var v: UIView = self
-            while let s = v.superview, !(s is UIWindow) { v = s }
-            if window != nil, v !== self { v.accessibilityViewIsModal = true }
+            guard window != nil else { under?.accessibilityElementsHidden = false; under = nil; return }
+            var r: UIResponder? = self
+            while let x = r, !(x is UIViewController) { r = x.next }
+            guard var c = r as? UIViewController else { return }
+            while let p = c.parent { c = p }
+            c.view.accessibilityViewIsModal = true
+            under = c.presentingViewController?.view
+            under?.accessibilityElementsHidden = true
         }
     }
 }

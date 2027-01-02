@@ -551,7 +551,7 @@ struct RootView: View {
         }
         // a notification tapped while the plus is open (testThePlusOverTheScreen)
         if model.isDemo, ProcessInfo.processInfo.arguments.contains("-pushlater") {
-            DispatchQueue.main.asyncAfter(deadline: .now() + 16) {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 30) {
                 model.openPush(["domain": model.config.domain, "url": "https://chat.\(model.config.domain)/#/c/garden-3f2a"])
             }
         }
