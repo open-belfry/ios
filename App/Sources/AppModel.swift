@@ -66,6 +66,8 @@ final class AppModel: ObservableObject {
     @Published var pushState: PushState = .unknown
     /// A tapped notification to open (a channel at a message, or Messages).
     @Published var pushOpen: PushOpen?
+    /// Something from outside the app is opened: a card of the plus over the screen goes (its words are kept).
+    @Published var leavePlus = 0
     /// The message a private link names: its conversation scrolls to it once (CH-135).
     @Published var dmFocus: String?
     var demoNotifications = NotificationSettings()

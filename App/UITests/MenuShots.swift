@@ -1252,6 +1252,116 @@ final class MenuShots: XCTestCase {
         }
     }
 
+    /// What the system's sheet did by itself: the keyboard, a turned phone, the largest text, VoiceOver kept
+    /// inside, and the words kept however the card goes.
+    func testThePlusOverTheScreen() {
+        var app = launch("calendar")
+        defer { XCUIDevice.shared.orientation = .portrait }
+        func any(_ id: String) -> XCUIElement { app.descendants(matching: .any)[id].firstMatch }
+        func plus(_ field: String) {
+            XCTAssertTrue(any("round-plus").waitForExistence(timeout: 20), "no plus")
+            any("round-plus").tap()
+            XCTAssertTrue(any(field).waitForExistence(timeout: 6), "the plus opened nothing")
+            sleep(1)
+        }
+        /// The card is whole: its title on the screen, its button too and over the keyboard, its field not squeezed away.
+        func whole(_ when: String) {
+            XCTAssertGreaterThanOrEqual(any("plus-title").frame.minY, app.frame.minY - 1, "\(when): the title is off the screen")
+            XCTAssertTrue(any("plus-title").isHittable, "\(when): the title is covered")
+            XCTAssertTrue(any("plus-add").isHittable, "\(when): the button is covered")
+            XCTAssertTrue(any("plus-field").isHittable, "\(when): the field is covered")
+            if app.keyboards.firstMatch.exists { XCTAssertLessThanOrEqual(any("plus-add").frame.maxY, app.keyboards.firstMatch.frame.minY + 1, "\(when): the button is under the keyboard") }
+        }
+        // the tallest card, with the keyboard; VoiceOver sees nothing under it
+        plus("plus-url")
+        XCTAssertFalse(any("round-plus").exists, "what is under the card can be reached")
+        any("plus-new-event").tap()
+        XCTAssertTrue(any("plus-field").waitForExistence(timeout: 5))
+        any("plus-field").tap()
+        XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 6), "no keyboard")
+        sleep(1)
+        whole("the keyboard up")
+        shot("81n-keyboard")
+        any("plus-field").typeText("Only a draft")
+        // however it goes, the words stay
+        func kept(_ how: String) {
+            XCTAssertTrue(any("plus-title").waitForNonExistence(timeout: 5), "\(how) does not close the plus")
+            XCTAssertTrue(app.keyboards.firstMatch.waitForNonExistence(timeout: 5), "\(how): the keyboard stayed")
+            plus("plus-field")
+            XCTAssertTrue(((any("plus-field").value as? String) ?? "").contains("Only a draft"), "\(how): the words are gone")
+        }
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.09)).tap()
+        kept("a tap outside")
+        let c = any("plus-title").coordinate(withNormalizedOffset: CGVector(dx: 0.7, dy: 0.5))
+        c.press(forDuration: 0.1, thenDragTo: c.withOffset(CGVector(dx: 0, dy: 160)))
+        kept("a swipe down")
+        // a turned phone
+        XCUIDevice.shared.orientation = .landscapeLeft
+        sleep(2)
+        whole("turned")
+        shot("81n-turned")
+        any("plus-field").tap()
+        XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 6))
+        sleep(1)
+        whole("turned, the keyboard up")
+        shot("81n-turned-keyboard")
+        any("plus-title").tap()
+        sleep(2)
+        for k in ["todo", "meeting", "message"] { XCTAssertTrue(any("plus-kind-" + k).isHittable, "turned: \(k) can't be tapped") }
+        shot("81n-turned-spread")
+        XCUIDevice.shared.orientation = .portrait
+        sleep(1)
+        app.terminate()
+        // the largest text
+        app = launch("calendar", ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"])
+        plus("plus-url")
+        shot("81n-largest-address")
+        any("plus-new-event").tap()
+        XCTAssertTrue(any("plus-field").waitForExistence(timeout: 5))
+        sleep(1)
+        whole("the largest text")
+        shot("81n-largest")
+        any("plus-title").tap()
+        sleep(2)
+        for k in ["todo", "meeting", "message"] { XCTAssertTrue(any("plus-kind-" + k).isHittable, "the largest text: \(k) can't be tapped") }
+        shot("81n-largest-spread")
+        app.terminate()
+        // a notification tapped meanwhile opens its channel; the card goes, the words stay
+        app = launch("home", ["-pushlater"])
+        plus("plus-field")
+        any("plus-field").tap()
+        any("plus-field").typeText("Only a draft")
+        XCTAssertTrue(any("plus-title").waitForNonExistence(timeout: 30), "a notification opens something, and the plus stays over it")
+        XCTAssertTrue(any("channel-header").waitForExistence(timeout: 8), "the notification opened nothing")
+        sleep(1)
+        shot("81n-notification")
+        app.tabBars.buttons["Today"].firstMatch.tap()
+        plus("plus-field")
+        XCTAssertTrue(((any("plus-field").value as? String) ?? "").contains("Only a draft"), "a notification took the words")
+    }
+
+    /// The same card on an iPad (-f device="iPad"), upright and turned; on an iPhone it passes too.
+    func testThePlusOnAnIPad() {
+        let app = launch("messages")
+        defer { XCUIDevice.shared.orientation = .portrait }
+        func any(_ id: String) -> XCUIElement { app.descendants(matching: .any)[id].firstMatch }
+        XCTAssertTrue(any("round-plus").waitForExistence(timeout: 20), "no plus")
+        shot("81p-ipad-screen")
+        any("round-plus").tap()
+        XCTAssertTrue(any("plus-title").waitForExistence(timeout: 6), "the plus opened nothing")
+        sleep(1)
+        shot("81p-ipad")
+        XCTAssertLessThanOrEqual(any("plus-title").frame.width, 561, "the card is as wide as the screen")
+        any("plus-title").tap()
+        sleep(1)
+        XCTAssertTrue(any("plus-kind-event").isHittable)
+        shot("81p-ipad-spread")
+        XCUIDevice.shared.orientation = .landscapeLeft
+        sleep(2)
+        XCTAssertTrue(any("plus-title").isHittable)
+        shot("81p-ipad-turned")
+    }
+
     /// EV-122: the round plus: a to-do from Today, what was typed stays when the kind changes and
     /// when it is closed; an event from Calendar opens once made; a message goes to one person.
     func testRoundPlus() {

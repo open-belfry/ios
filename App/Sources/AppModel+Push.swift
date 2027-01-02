@@ -175,6 +175,7 @@ extension AppModel {
             switchAccount(targetSlot)
         }
         guard phase == .ready, let domain, domain.lowercased() == config.domain.lowercased() else { return }
+        leavePlus += 1
         switch Push.route(url, domain: config.domain) {
         case .channel(let id, let message): pushOpen = PushOpen(channel: id, message: message)
         case .thread(let id, let root): pushOpen = PushOpen(channel: id, message: nil, thread: root)

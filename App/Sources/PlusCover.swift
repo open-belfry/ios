@@ -46,6 +46,8 @@ private struct PlusCover<I: Identifiable, C: View>: ViewModifier {
 }
 
 private struct CardStage<C: View>: View {
+    @EnvironmentObject var model: AppModel
+    @Environment(\.verticalSizeClass) private var tallness
     let above: CGFloat
     let gone: () -> Void
     @ViewBuilder let card: () -> C
@@ -71,7 +73,8 @@ private struct CardStage<C: View>: View {
                 .overlay { if !awake { Color.clear.contentShape(Rectangle()).onTapGesture {}.accessibilityHidden(true) } }
                 .frame(maxWidth: 560)
                 .padding(.horizontal, 8)
-                .padding(.bottom, keyboard ? 8 : above)
+                .padding(.bottom, keyboard || tallness == .compact ? 8 : above)
+                .environment(\.cardTight, keyboard || tallness == .compact)
                 .offset(y: up ? max(0, pulled) : calm ? 0 : 900)
                 .opacity(up || !calm ? 1 : 0)
                 .animation(.spring(duration: 0.3), value: pulled == 0)
@@ -87,6 +90,9 @@ private struct CardStage<C: View>: View {
         .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { _ in withAnimation(.easeOut(duration: 0.25)) { keyboard = true } }
         .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { _ in withAnimation(.easeOut(duration: 0.25)) { keyboard = false } }
         .accessibilityAction(.escape) { leave() }
+        .accessibilityAddTraits(.isModal)
+        // a tapped notification or a link opens something else: the card goes, what was typed stays
+        .onChange(of: model.leavePlus) { _, _ in leave() }
         .onAppear { withAnimation(.easeOut(duration: 0.28)) { up = true } }
         .task { try? await Task.sleep(nanoseconds: 700_000_000); awake = true }
     }
@@ -100,6 +106,12 @@ private struct CardStage<C: View>: View {
         withAnimation(.easeIn(duration: 0.22)) { up = false }
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.24) { gone() }
     }
+}
+
+private struct CardTightKey: EnvironmentKey { static let defaultValue = false }
+extension EnvironmentValues {
+    /// The keyboard is up or the phone is turned: what is written comes before the room for the other cards.
+    var cardTight: Bool { get { self[CardTightKey.self] } set { self[CardTightKey.self] = newValue } }
 }
 
 private struct CardPullKey: EnvironmentKey { static let defaultValue: AnyGesture<Void>? = nil }

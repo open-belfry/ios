@@ -200,8 +200,13 @@ struct PlusDeck<K: Hashable>: View {
     @State private var spread = false
     /// The cards behind, from the back; the one in front is not among them.
     @State private var behind: [K] = []
-    @ScaledMetric(relativeTo: .body) private var row: CGFloat = 48
+    @ScaledMetric(relativeTo: .body) private var full: CGFloat = 48
     @Environment(\.cardPull) private var pull
+    @Environment(\.cardTight) private var tight
+    @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(\.verticalSizeClass) private var tallness
+    /// A turned phone is low: its names are too.
+    private var row: CGFloat { tallness == .compact ? min(full, 36) : full }
 
     static var edge: CGFloat { 6 }
     /// How tall N cards' head is, the room for their names included; ROW: a name's height.
@@ -230,7 +235,7 @@ struct PlusDeck<K: Hashable>: View {
                     .accessibilityIdentifier(c.id)
                 }
             }
-            Button { turn { spread.toggle() } } label: {
+            Button { if !spread { makeRoom() }; turn { spread.toggle() } } label: {
                 name(front.title, chevron: cards.count > 1)
                     .frame(height: row + 2)
                     .background(alignment: .top) { top(front.tint) }
@@ -242,15 +247,20 @@ struct PlusDeck<K: Hashable>: View {
             .accessibilityHint(cards.count < 2 ? "" : spread ? "Hides the other types" : "Shows the other types")
             .accessibilityIdentifier("plus-title")
         }
-        .frame(height: PlusDeck.height(cards.count, row: row))
+        // the names' whole room; where there is less, what is written in the card comes first and the names rise
+        // over what is above it
+        .frame(minHeight: row + 2 + CGFloat(max(0, cards.count - 1)) * PlusDeck.edge, maxHeight: PlusDeck.height(cards.count, row: row))
+        .layoutPriority(typeSize.isAccessibilitySize && !tight ? 1 : -1)
         .highPriorityGesture(pull ?? AnyGesture(DragGesture(minimumDistance: 10_000).map { _ in () }))
     }
 
+    /// With the largest text or on a turned phone the names and the keyboard don't fit together.
+    private func makeRoom() { if typeSize.isAccessibilitySize || tallness == .compact { hideKeyboard() } }
     private func turn(_ change: () -> Void) { withAnimation(.easeOut(duration: 0.28), change) }
 
     private func tap(_ k: K, _ order: [K], _ front: K) {
         turn {
-            guard spread else { spread = true; return }
+            guard spread else { makeRoom(); spread = true; return }
             behind = order.map { $0 == k ? front : $0 }
             picked = k
             spread = false

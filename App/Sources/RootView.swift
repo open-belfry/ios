@@ -549,6 +549,12 @@ struct RootView: View {
         case .some: model.tab = .town
         case nil: break
         }
+        // a notification tapped while the plus is open (testThePlusOverTheScreen)
+        if model.isDemo, ProcessInfo.processInfo.arguments.contains("-pushlater") {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 16) {
+                model.openPush(["domain": model.config.domain, "url": "https://chat.\(model.config.domain)/#/c/garden-3f2a"])
+            }
+        }
         switch model.launch.screen {
         case "home", "homecalm", "todaysheet", "todaypopover", "todaymenu2", "longfeedhome": model.tab = .home
         case "calendar", "cohostcalmany", "cohostlist", "cohostundo": model.tab = .calendar

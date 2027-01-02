@@ -1445,7 +1445,6 @@ struct EventPlus: View {
             .padding(.top, 8)
             .plusCard()
         }
-        .fixedSize(horizontal: false, vertical: true)
     }
 
     private var note: String {

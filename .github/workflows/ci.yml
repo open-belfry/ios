@@ -12,6 +12,9 @@ on:
       uitests:
         description: UI tests to run ("testAddMenu testTodoAssign", or "all", split over several jobs, before a build for the public group); empty = from the changed files
         default: ''
+      device:
+        description: The simulator to test on ("iPad" = an iPad Pro); empty = the newest iPhone
+        default: ''
       film:
         description: Say "yes" to record the UI tests as a film (few tests only, in the artifact "screenshots")
         default: ''
@@ -155,14 +158,17 @@ jobs:
           [ -n "$XCODE" ] || { echo "no Xcode 27 on this runner"; ls /Applications | grep -i xcode; exit 1; }
           sudo xcode-select -s "$XCODE" && xcodebuild -version
       - name: Boot the simulator (it goes on booting while the app compiles)
+        env:
+          DEVICE: ${{ inputs.device }}
         run: |
           UDID=$(xcrun simctl list devices available -j | python3 -c '
-          import json, sys
+          import json, os, sys
           d = json.load(sys.stdin)["devices"]
-          for want in ["iPhone 17 Pro", "iPhone 16 Pro", "iPhone 17", "iPhone 16", "iPhone 15 Pro"]:
+          pad = os.environ.get("DEVICE", "").strip().lower() == "ipad"
+          for want in ["iPad Pro"] if pad else ["iPhone 17 Pro", "iPhone 16 Pro", "iPhone 17", "iPhone 16", "iPhone 15 Pro"]:
               for rt, devs in sorted(d.items(), reverse=True):
                   for x in devs:
-                      if x["name"] == want and "iOS" in rt:
+                      if (x["name"].startswith(want) if pad else x["name"] == want) and "iOS" in rt:
                           print(x["udid"]); sys.exit(0)
           ')
           [ -n "$UDID" ] || exit 0
