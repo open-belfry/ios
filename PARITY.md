@@ -342,3 +342,6 @@ To-dos column", boards todo-column/*). Where iOS differs from the boards, for th
 - 2027-01-01 (0.14.0: MSG-118, ENC-120, UI-137, UI-138, EV-128, EV-129): done. Of the communities somebody shares with me
   the profile names the open one only: another community on this phone knows the person under a key of its own, which
   this app can't match. Never on a device.
+- 2027-01-02 (0.14.1): the plus at the bottom right, its front card never moves, no pull to refresh in sheets, a link to a
+  message of an event holds on a slow phone, a new key is written before it is used. Not yet: the back of the card (UI-140), labels
+  that stay and five suggestions (UI-139), In person / Online (EV-130). Never on a device.

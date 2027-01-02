@@ -427,6 +427,9 @@ show the sign-in's code screen / the older-belfry state with made-up values (not
 
 ## Known debt
 
+- A new key made here is written to the phone BEFORE it is held or used (`EncEngine.keepNew`, 2027-01-02); `saveLock` is taken before
+  `lock`, and `lock` is never held during a write. Known limit: two quick first messages in a new conversation can send the same
+  key's envelopes once or twice too often (extra events, no leak).
 - NSLock is used from async functions in `Net/` and `DM/` (warnings "unavailable from asynchronous
   contexts" in Swift 5 mode, errors in Swift 6). Move SyncEngine / DirectMessages / Relay state
   into actors before switching the package to Swift 6 language mode.
