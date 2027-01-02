@@ -19,11 +19,11 @@ final class EncKeySavedTests: XCTestCase {
     override func tearDown() { for e in ["", "-wal", "-shm"] { try? FileManager.default.removeItem(atPath: file + e) } }
 
     /// Sam on d2, his store in a file: another connection can make it refuse.
-    func sam(_ db: Database? = nil) throws -> (SyncEngine, EncEngine) {
+    func sam(_ db: Database? = nil, only: Bool = true) throws -> (SyncEngine, EncEngine) {
         var cfg = BelfryConfig.defaults(domain: "example.org")
         cfg.belfryKey = v.str("belfry")
         cfg.encryptedFormat = 3
-        let e = SyncEngine(config: cfg, db: try db ?? Database(path: file), signer: try LocalSigner(secret: sk("sam")), localOnly: true,
+        let e = SyncEngine(config: cfg, db: try db ?? Database(path: file), signer: try LocalSigner(secret: sk("sam")), localOnly: only,
                            attachmentsDir: URL(fileURLWithPath: NSTemporaryDirectory()))
         _ = e.add(try ["L1", "L2", "L3", "LC1"].map { try event(v.dict("lists").dict("valid").dict($0)["event"]) }, verify: false)
         let enc = EncEngine(engine: e, deviceSecret: sk("d2"))
@@ -77,33 +77,28 @@ final class EncKeySavedTests: XCTestCase {
         XCTAssertEqual(out.events.filter { $0.kind == Enc.key }.count, 2, "its envelopes go with it")
     }
 
-    /// The same through the conversation: the text stays, and it goes once the write works.
+    /// The same through the conversation, as a person sends: the text stays, and it goes once the write works.
+    /// (Not `localOnly`, which encrypts nothing; never started, so what is queued stays there.)
     func testASendIsHeldAndGoesOnceTheWriteWorks() async throws {
-        let (e, enc) = try sam()
-        e.localHold = true
-        let lina = K["lina"]!
+        let (e, enc) = try sam(only: false)
+        defer { e.stop() }
+        let lina = K["lina"]!, conv = "n:" + lina
         let d = DirectMessages(engine: e)
         d.enc = enc
-        // the conversation's own way asks whether it is open to encryption: what it holds is a rumor kept with its text
-        let r = rumor("Bread on Saturday?", to: [lina])
         try refuseKeys()
-        do { _ = try await enc.encrypt(r, people: [lina]); XCTFail("not held") } catch let h as EncEngine.Held {
-            var row = Dm(rid: r.id, conv: "n:" + lina, from: K["sam"]!, mine: true, at: r.createdAt, kind: 14, text: r.content)
-            row.failed = h.errorDescription; row.rumor = Sealed.json(r)
-            e.db.set("dm-items", [row])
-        }
-        let again = DirectMessages(engine: e)
-        again.enc = enc
-        let held = try XCTUnwrap(again.item(r.id))
+        try await d.send("Bread on Saturday?", in: conv)
+        let held = try XCTUnwrap(d.thread(conv).first { $0.mine })
         XCTAssertEqual(held.text, "Bread on Saturday?")
-        XCTAssertTrue(again.heldByEncryption(held), "not tried again like any held send")
+        XCTAssertEqual(held.failed, EncEngine.Held.notSaved.errorDescription)
+        XCTAssertTrue(d.heldByEncryption(held), "not tried again like any held send")
+        XCTAssertTrue(e.outboxItems().isEmpty, "something of it is on its way")
         try allowKeys()
-        again.retryHeld()
-        for _ in 0..<100 where !e.outboxItems().contains(where: { $0.dm == r.id }) { try await Task.sleep(nanoseconds: 50_000_000) }
-        let sent = e.outboxItems().filter { $0.dm == r.id }.compactMap(\.signed)
+        d.retryHeld()
+        for _ in 0..<100 where !e.outboxItems().contains(where: { $0.dm == held.rid }) { try await Task.sleep(nanoseconds: 50_000_000) }
+        let sent = e.outboxItems().filter { $0.dm == held.rid }.compactMap(\.signed)
         XCTAssertFalse(sent.isEmpty, "the write works again, and it did not go")
         XCTAssertEqual(named(sent), namesOnDisk(e))
-        XCTAssertNil(again.item(r.id)?.failed)
+        XCTAssertNil(d.item(held.rid)?.failed)
     }
 
     /// Two sends at once in a new conversation: one key, and it was on the disk when each came back.
