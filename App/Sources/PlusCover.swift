@@ -60,6 +60,9 @@ private struct CardStage<C: View>: View {
     @State private var locked = false
     @State private var closing = false
     @State private var keyboard = false
+    /// How often the keyboard went since the card is there (the tests read it).
+    @State private var hides = 0
+    @State private var keeper = KeyboardKeeper()
     @GestureState private var pulled: CGFloat = 0
     @Environment(\.accessibilityReduceMotion) private var calm
 
@@ -72,6 +75,7 @@ private struct CardStage<C: View>: View {
             card()
                 .environment(\.closeCard) { close() }
                 .environment(\.cardLock, $locked)
+                .environment(\.keepKeyboard) { _ = keeper.field?.becomeFirstResponder() }
                 .overlay { if !awake { Color.clear.contentShape(Rectangle()).onTapGesture {}.accessibilityHidden(true) } }
                 .frame(maxWidth: 560)
                 .padding(.horizontal, 8)
@@ -90,9 +94,13 @@ private struct CardStage<C: View>: View {
                     .map { _ in () }))
         }
         .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { _ in withAnimation(.easeOut(duration: 0.25)) { keyboard = true } }
-        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { _ in withAnimation(.easeOut(duration: 0.25)) { keyboard = false } }
+        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { _ in hides += 1; withAnimation(.easeOut(duration: 0.25)) { keyboard = false } }
         .accessibilityAction(.escape) { leave() }
         .background(KeepsInside().frame(width: 0, height: 0))
+        .background(alignment: .bottom) { KeeperField(keeper: keeper).frame(width: 1, height: 1).opacity(0.02).allowsHitTesting(false).accessibilityHidden(true) }
+        .overlay(alignment: .topLeading) {
+            if SaysPull.on { Color.clear.frame(width: 2, height: 2).accessibilityElement().accessibilityLabel("keyboard probe").accessibilityIdentifier("keyboard-hides-\(hides)") }
+        }
         // a tapped notification or a link opens something else: the card goes, what was typed stays
         .onChange(of: model.leavePlus) { _, _ in leave() }
         .onAppear { withAnimation(.easeOut(duration: 0.28)) { up = true } }
@@ -122,6 +130,27 @@ private struct KeepsInside: UIViewRepresentable {
             if window != nil, v !== self { v.accessibilityViewIsModal = true }
         }
     }
+}
+
+/// Holds the keyboard while one card's field goes and the next one's comes (UI-143): without it the keyboard
+/// went down and up again, and every card with it. Nothing is written in it.
+@MainActor private final class KeyboardKeeper { weak var field: UITextField? }
+private struct KeeperField: UIViewRepresentable {
+    let keeper: KeyboardKeeper
+    func makeUIView(context: Context) -> UITextField {
+        let f = UITextField()
+        f.isAccessibilityElement = false
+        f.accessibilityElementsHidden = true
+        f.tintColor = .clear
+        keeper.field = f
+        return f
+    }
+    func updateUIView(_ f: UITextField, context: Context) { keeper.field = f }
+}
+private struct KeepKeyboardKey: EnvironmentKey { static let defaultValue: @MainActor () -> Void = {} }
+extension EnvironmentValues {
+    /// Before another card comes to the front: the keyboard stays (or comes) until that card's field has it.
+    var keepKeyboard: @MainActor () -> Void { get { self[KeepKeyboardKey.self] } set { self[KeepKeyboardKey.self] = newValue } }
 }
 
 private struct CardTightKey: EnvironmentKey { static let defaultValue = false }

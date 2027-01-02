@@ -1363,6 +1363,49 @@ final class MenuShots: XCTestCase {
         shot("81p-ipad-turned")
     }
 
+    /// UI-143: the card opens with the cursor in its first field; changing cards keeps the keyboard up, never down
+    /// in between, and what is typed goes into the new card's first field.
+    func testTheCursorFollowsTheCard() {
+        for (screen, from, to) in [("home", "Today", ["meeting", "event", "message", "todo"]), ("townall", "Town", ["todo", "message", "event", "todo"])] {
+            let app = launch(screen, ["-pullprobe"])
+            func any(_ id: String) -> XCUIElement { app.descendants(matching: .any)[id].firstMatch }
+            XCTAssertTrue(any("round-plus").waitForExistence(timeout: 15))
+            any("round-plus").tap()
+            XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 6), "\(from): the card opens without the keyboard")
+            sleep(1)
+            shot("81q-\(from)-0-open")
+            let bottom = any("plus-title").frame
+            for (i, k) in to.enumerated() {
+                any("plus-title").tap()
+                usleep(600_000)
+                any("plus-kind-" + k).tap()
+                sleep(1)
+                XCTAssertTrue(app.keyboards.firstMatch.exists, "\(from) → \(k): the keyboard is gone")
+                XCTAssertTrue(any("keyboard-hides-0").exists, "\(from) → \(k): the keyboard went down in between")
+                app.typeText("\(i)")
+                sleep(1)
+                let field = k == "message" && screen == "townall" ? any("composer-field") : any("plus-field").exists ? any("plus-field") : any("plus-url")
+                XCTAssertTrue(((field.value as? String) ?? "").contains("\(i)"), "\(from) → \(k): what is typed goes elsewhere: \(field.value ?? "")")
+                shot("81q-\(from)-\(i + 1)-\(k)")
+            }
+            XCTAssertGreaterThan(bottom.width, 0)
+            app.terminate()
+        }
+        // the largest text: the keyboard may go while the names are spread, and is back with the card picked
+        let app = launch("home", ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"])
+        func any(_ id: String) -> XCUIElement { app.descendants(matching: .any)[id].firstMatch }
+        XCTAssertTrue(any("round-plus").waitForExistence(timeout: 15))
+        any("round-plus").tap()
+        XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 6), "the largest text: no keyboard")
+        sleep(1)
+        any("plus-title").tap()
+        sleep(1)
+        any("plus-kind-meeting").tap()
+        XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5), "the largest text: the keyboard does not come back with the card")
+        sleep(1)
+        shot("81q-largest-meeting")
+    }
+
     /// EV-122: the round plus: a to-do from Today, what was typed stays when the kind changes and
     /// when it is closed; an event from Calendar opens once made; a message goes to one person.
     func testRoundPlus() {

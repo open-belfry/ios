@@ -203,6 +203,7 @@ struct PlusDeck<K: Hashable>: View {
     @ScaledMetric(relativeTo: .body) private var full: CGFloat = 48
     @Environment(\.cardPull) private var pull
     @Environment(\.cardTight) private var tight
+    @Environment(\.keepKeyboard) private var keepKeyboard
     @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.verticalSizeClass) private var tallness
     /// A turned phone is low: its names are too.
@@ -259,6 +260,7 @@ struct PlusDeck<K: Hashable>: View {
     private func turn(_ change: () -> Void) { withAnimation(.easeOut(duration: 0.28), change) }
 
     private func tap(_ k: K, _ order: [K], _ front: K) {
+        if spread { keepKeyboard() }
         turn {
             guard spread else { makeRoom(); spread = true; return }
             behind = order.map { $0 == k ? front : $0 }
@@ -450,7 +452,7 @@ struct PlusSheet: View {
         .onAppear {
             known = PlusSheet.people(model)
             forAnybody()
-            if channel == nil || kind != .message { focusSoon(model) { typing = true } }
+            if channel == nil || kind != .message { write() }
         }
         .onChange(of: text) { _, t in PlusDraft.keep(t, page: website); error = nil }
         .onChange(of: kind) { _, k in
@@ -459,7 +461,8 @@ struct PlusSheet: View {
             if k == .event, step == .address, !words.isEmpty { step = .fresh }
             // a message goes to one person; what is for me or for anybody means nothing to it
             if k == .message, channel == nil { anybody = false; people = Array(people.prefix(1)) }
-            if k != .message, channel != nil { forAnybody(); focusSoon(model) { typing = true } }
+            if k != .message, channel != nil { forAnybody() }
+            if k != .message || channel == nil { write() }
         }
         .sheet(isPresented: $picking) {
             PlusPeople(picked: people, several: kind != .message, elsewhere: { n in then(n); dismiss() }) { pick in
@@ -468,6 +471,9 @@ struct PlusSheet: View {
             }
         }
     }
+
+    /// The cursor in the card's first field (UI-143), once that field is there.
+    private func write() { DispatchQueue.main.asyncAfter(deadline: .now() + 0.08) { typing = true } }
 
     /// A guest writes in the channels they were let into, and makes nothing else.
     private var kinds: [PlusKind] { model.derive.amGuest ? [.message] : PlusKind.allCases }
@@ -587,7 +593,7 @@ struct PlusSheet: View {
             VStack { Divider() }
         }
         .accessibilityElement(children: .combine)
-        Button { reading = nil; error = nil; step = .fresh; focusSoon(model) { typing = true } } label: {
+        Button { reading = nil; error = nil; step = .fresh; write() } label: {
             Label("Create a new event", systemImage: "plus").font(.body.weight(.semibold))
                 .frame(maxWidth: .infinity, minHeight: 48).contentShape(Rectangle())
         }
@@ -626,7 +632,7 @@ struct PlusSheet: View {
             Button("Another page") {
                 details = nil; website = ""; said = nil; step = .address
                 PlusDraft.keep(text)
-                focusSoon(model) { typing = true }
+                write()
             }
             .font(.footnote).buttonStyle(.borderless).accessibilityIdentifier("plus-another")
         }
@@ -659,7 +665,7 @@ struct PlusSheet: View {
     private func byHand(_ why: String) {
         said = why
         step = .fresh
-        focusSoon(model) { typing = true }
+        write()
     }
 
     // ---- whom it is for ----------------------------------------------------------------------------
