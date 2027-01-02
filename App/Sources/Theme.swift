@@ -111,6 +111,8 @@ extension View {
     /// A jump to a message holds for its first seconds: on a slow phone the feed gets its size, and its first
     /// place at the end, only after the jump (run 53226027357: a link to a message of an event's chat ended at
     /// the chat's end). Done again until then; never once a finger took the feed or it was sent elsewhere.
+    /// (iOS 17 has no scroll phase: there a finger stops it only while it moves the feed, and a try up to
+    /// 3.5 s after the opening can still bring it back.)
     private var again: (@MainActor () -> Void)?
     func hold(_ jump: @escaping @MainActor () -> Void) {
         let mark = goes

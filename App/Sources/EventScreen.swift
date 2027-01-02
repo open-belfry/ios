@@ -219,7 +219,7 @@ struct EventScreenBody: View {
             for _ in 0..<80 where page.height == 0 { try? await Task.sleep(nanoseconds: 100_000_000) }
             try? await Task.sleep(nanoseconds: 500_000_000)
             for _ in 0..<3 {
-                if compact || Task.isCancelled { return }
+                if compact || Task.isCancelled || outer.view?.isTracking == true { return } // (a finger has the page)
                 go = "event-parts"
                 try? await Task.sleep(nanoseconds: 900_000_000)
             }
