@@ -538,6 +538,8 @@ struct PlusSheet: View {
                         when
                     }
                     if let error { Label(error, systemImage: "exclamationmark.circle").font(.footnote).foregroundStyle(.red) }
+                    // the largest text: beside More… and the button it broke inside its words
+                    if typeSize.isAccessibilitySize, !asksAddress || model.showsAll(model.tab) { footnote.fixedSize(horizontal: false, vertical: true) }
                 }
                 .padding(.horizontal, 16).padding(.top, 16)
             }
@@ -545,8 +547,7 @@ struct PlusSheet: View {
             .scrollBounceBehavior(.basedOnSize)
             // (the address has its arrow beside it)
             if !asksAddress || model.showsAll(model.tab) { HStack(alignment: .center, spacing: 12) {
-                // while all are shown: what is made belongs to the open one (UI-117)
-                Text((model.showsAll(model.tab) ? "In " + model.config.name + ". " : "") + note).font(.footnote).foregroundStyle(.secondary).lineLimit(3)
+                if !typeSize.isAccessibilitySize { footnote.lineLimit(3) }
                 Spacer(minLength: 0)
                 if shows != nil {
                     Button("Edit details") { more() }.font(.subheadline).buttonStyle(.borderless).disabled(making).accessibilityIdentifier("plus-more")
@@ -556,6 +557,12 @@ struct PlusSheet: View {
                 if !asksAddress { addButton }
             }
             .padding(.horizontal, 16).padding(.vertical, 10) }
+    }
+
+    /// Who sees it, or what is missing; while all are shown, what is made belongs to the open one (UI-117).
+    private var footnote: some View {
+        Text((model.showsAll(model.tab) ? "In " + model.config.name + ". " : "") + note).font(.footnote).foregroundStyle(.secondary)
+            .accessibilityIdentifier("plus-note")
     }
 
     private var addButton: some View {

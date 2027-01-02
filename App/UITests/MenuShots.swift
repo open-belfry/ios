@@ -1494,6 +1494,11 @@ final class MenuShots: XCTestCase {
         XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5), "the largest text: the keyboard does not come back with the card")
         sleep(1)
         shot("81q-largest-meeting")
+        XCTAssertTrue(any("plus-more").isHittable, "the largest text: More… cannot be reached")
+        app.swipeUp()
+        sleep(1)
+        XCTAssertTrue(any("plus-note").isHittable, "the largest text: the line under the card cannot be read")
+        shot("81q-largest-meeting-end")
     }
 
     /// Return in the address field of an event's card asks for the page as Next does: the keyboard stays meanwhile.
