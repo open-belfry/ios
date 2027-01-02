@@ -748,9 +748,11 @@ struct PlusSheet: View {
             }
             .frame(minHeight: 36)
         case .event, .meeting:
-            HStack(spacing: 4) {
+            // (the largest text: the length under the time; beside it it was cut at the card's edge)
+            let row = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8)) : AnyLayout(HStackLayout(spacing: 4))
+            row {
                 DatePicker("Starts", selection: $start, displayedComponents: [.date, .hourAndMinute]).labelsHidden()
-                Spacer(minLength: 0)
+                if !typeSize.isAccessibilitySize { Spacer(minLength: 0) }
                 Picker("How long", selection: $minutes) {
                     ForEach([15, 30, 45, 60, 90, 120, 180, 240, 480], id: \.self) { Text(Meetings.lengthLabel($0)).tag($0) }
                 }

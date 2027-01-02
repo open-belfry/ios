@@ -1322,6 +1322,12 @@ final class MenuShots: XCTestCase {
         sleep(1)
         whole("the largest text")
         shot("81n-largest")
+        let long = any("plus-length")
+        XCTAssertTrue(long.exists, "the largest text: no length")
+        XCTAssertLessThanOrEqual(long.frame.maxX, app.frame.maxX - 16, "the largest text: the length is cut at the card's edge")
+        any("plus-field").swipeUp()
+        sleep(1)
+        shot("81n-largest-length")
         any("plus-title").tap()
         sleep(2)
         for k in ["todo", "meeting", "message"] { XCTAssertTrue(any("plus-kind-" + k).isHittable, "the largest text: \(k) can't be tapped") }
