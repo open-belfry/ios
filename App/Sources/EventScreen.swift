@@ -1453,6 +1453,7 @@ struct EventPlus: View {
         .frame(maxHeight: .infinity, alignment: .top)
         // (what is left under the card, behind the keyboard's corners, is the card's too)
         .background(alignment: .bottom) { Color(uiColor: .systemBackground).ignoresSafeArea(edges: .bottom).padding(.top, max(0, high - 20)) }
+        .awakeSoon()
         .presentationDetents([.height(max(120, high))])
         .presentationDragIndicator(.hidden)
         .presentationBackground(.clear)

@@ -1221,6 +1221,21 @@ final class MenuShots: XCTestCase {
             // the clear room over the cards is outside them: a tap there closes the plus
             app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: at.midX, dy: at.minY - 70)).tap()
             XCTAssertTrue(title.waitForNonExistence(timeout: 5), "\(tab): a tap over the cards does not close the plus")
+            if screen == "home" {
+                // Send stands where the plus was: two quick taps on the plus send no draft
+                any("round-plus").tap()
+                XCTAssertTrue(any("plus-field").waitForExistence(timeout: 6))
+                sleep(1)
+                any("plus-field").tap()
+                any("plus-field").typeText("Only a draft")
+                app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.1)).tap()
+                XCTAssertTrue(title.waitForNonExistence(timeout: 5))
+                sleep(1)
+                any("round-plus").doubleTap()
+                sleep(3)
+                XCTAssertTrue(any("plus-field").exists, "two quick taps closed the plus or sent the draft")
+                XCTAssertTrue(((any("plus-field").value as? String) ?? "").contains("Only a draft"), "two quick taps on the plus sent the draft")
+            }
             app.terminate()
         }
     }

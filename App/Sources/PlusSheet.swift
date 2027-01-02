@@ -274,7 +274,19 @@ struct PlusDeck<K: Hashable>: View {
     }
 }
 
+/// A card of the plus takes no tap while it comes up: its Send stands where the plus was, and a second quick
+/// tap on the plus would send a draft left in it.
+private struct AwakeSoon: ViewModifier {
+    @State private var awake = false
+    func body(content: Content) -> some View {
+        content
+            .overlay { if !awake { Color.clear.contentShape(Rectangle()).onTapGesture {}.accessibilityHidden(true) } }
+            .task { try? await Task.sleep(nanoseconds: 800_000_000); awake = true }
+    }
+}
+
 extension View {
+    func awakeSoon() -> some View { modifier(AwakeSoon()) }
     /// The card under a deck's head: the sheet around it shows nothing of its own.
     func plusCard() -> some View {
         frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
@@ -429,6 +441,7 @@ struct PlusSheet: View {
                 .plusCard()
         }
         .modifier(SaysPull())
+        .awakeSoon()
         // a card above the keyboard: with .large among them the keyboard made it fill the screen
         .presentationDetents(detents)
         .presentationDragIndicator(.hidden)
