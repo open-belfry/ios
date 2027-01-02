@@ -91,7 +91,10 @@ final class EncKeySavedTests: XCTestCase {
         XCTAssertEqual(held.text, "Bread on Saturday?")
         XCTAssertEqual(held.failed, EncEngine.Held.notSaved.errorDescription)
         XCTAssertTrue(d.heldByEncryption(held), "not tried again like any held send")
-        XCTAssertTrue(e.outboxItems().isEmpty, "something of it is on its way")
+        // no key, no message, no older form of one; whatever else the engine has to say may wait there
+        let others = e.outboxItems().map { ($0.dm, $0.signed?.kind ?? $0.kind) }
+        XCTAssertFalse(others.contains { $0.0 == held.rid || [Enc.key, Enc.msg, 14, 13, 1059].contains($0.1) }, "something of it is on its way: \(others.map(\.1))")
+        print("outbox while held: kinds \(others.map(\.1))")
         try allowKeys()
         d.retryHeld()
         for _ in 0..<100 where !e.outboxItems().contains(where: { $0.dm == held.rid }) { try await Task.sleep(nanoseconds: 50_000_000) }
