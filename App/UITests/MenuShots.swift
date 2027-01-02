@@ -1373,6 +1373,7 @@ final class MenuShots: XCTestCase {
             any("round-plus").tap()
             XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 6), "\(from): the card opens without the keyboard")
             sleep(1)
+            XCTAssertTrue(any("keyboard-hides-0").exists, "\(from): the keyboard went down while the card came up")
             shot("81q-\(from)-0-open")
             let bottom = any("plus-title").frame
             for (i, k) in to.enumerated() {
@@ -1412,9 +1413,26 @@ final class MenuShots: XCTestCase {
             }
             app.terminate()
         }
-        // a field that never takes the cursor: nobody types into nothing, the keyboard goes
+        // a field that does not take the cursor by itself is given it, and the keyboard stays all along
         do {
-            let app = launch("home", ["-deaffield"])
+            let app = launch("home", ["-deaffield", "-pullprobe"])
+            func any(_ id: String) -> XCUIElement { app.descendants(matching: .any)[id].firstMatch }
+            XCTAssertTrue(any("round-plus").waitForExistence(timeout: 15))
+            any("round-plus").tap()
+            XCTAssertTrue(any("plus-title").waitForExistence(timeout: 6))
+            sleep(1)
+            any("plus-title").tap()
+            usleep(600_000)
+            any("plus-kind-meeting").tap()
+            sleep(3)
+            XCTAssertTrue(any("keyboard-hides-0").exists, "the keyboard went down before the field had the cursor")
+            app.typeText("5")
+            XCTAssertEqual(any("plus-field").value as? String, "5", "what is typed is seen nowhere")
+            app.terminate()
+        }
+        // no field at all to take it: nobody types into nothing, the keyboard goes
+        do {
+            let app = launch("home", ["-deaffield", "-nofield"])
             func any(_ id: String) -> XCUIElement { app.descendants(matching: .any)[id].firstMatch }
             XCTAssertTrue(any("round-plus").waitForExistence(timeout: 15))
             any("round-plus").tap()

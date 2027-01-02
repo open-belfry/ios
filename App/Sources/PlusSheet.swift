@@ -358,7 +358,6 @@ struct PlusAsks: ViewModifier {
 /// and the draft its field had. UPDATE: an event's update.
 struct PlaceField: View {
     @EnvironmentObject var model: AppModel
-    @Environment(\.cursorAgain) private var again
     let group: String
     var update = false
     let sent: () -> Void
@@ -367,18 +366,18 @@ struct PlaceField: View {
         let d = model.derive, g = model.group(group)
         let takes = d.webPage(g)?.takes ?? Set(WebPage.kinds)
         if update {
-            Composer(group: group, placeholder: "What is new?", autoFocus: true, topic: Derive.announcement, focusTrigger: again, draftKey: "c:" + group + ":" + Derive.announcement) { text, files, announce in
+            Composer(group: group, placeholder: "What is new?", autoFocus: true, topic: Derive.announcement, draftKey: "c:" + group + ":" + Derive.announcement) { text, files, announce in
                 model.post(text, in: group, attachments: files, announce: announce, topic: Derive.announcement)
                 sent()
             }
         } else if takes.contains("message") {
-            Composer(group: group, placeholder: "Message", canAnnounce: d.runsGroup(g), autoFocus: true, focusTrigger: again, draftKey: "c:" + group) { text, files, announce in
+            Composer(group: group, placeholder: "Message", canAnnounce: d.runsGroup(g), autoFocus: true, draftKey: "c:" + group) { text, files, announce in
                 model.post(text, in: group, attachments: files, announce: announce)
                 sent()
             }
         } else {
             // threads only: the first line is the thread's title, the rest its text
-            Composer(group: group, placeholder: "Start a thread", autoFocus: true, focusTrigger: again, draftKey: "c:" + group) { text, files, _ in
+            Composer(group: group, placeholder: "Start a thread", autoFocus: true, draftKey: "c:" + group) { text, files, _ in
                 let lines = text.split(separator: "\n", maxSplits: 1, omittingEmptySubsequences: false).map(String.init)
                 model.postThread(title: lines.first ?? text, text: lines.count > 1 ? lines[1] : "", in: group, attachments: files)
                 sent()
@@ -391,7 +390,6 @@ struct PlusSheet: View {
     @EnvironmentObject var model: AppModel
     @Environment(\.closeCard) private var dismiss
     @Environment(\.cardLock) private var lock
-    @Environment(\.cursorAgain) private var again
     @Environment(\.verticalSizeClass) private var tallness
     @Environment(\.dynamicTypeSize) private var typeSize
     let then: (PlusNext) -> Void
@@ -454,7 +452,6 @@ struct PlusSheet: View {
         }
         .modifier(SaysPull())
         .onChange(of: making) { _, m in lock.wrappedValue = m }
-        .onChange(of: again) { _, _ in typing = false; write() }
         .onAppear {
             known = PlusSheet.people(model)
             forAnybody()

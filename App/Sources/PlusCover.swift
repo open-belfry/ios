@@ -61,7 +61,6 @@ private struct CardStage<C: View>: View {
     /// How often the keyboard went since the card is there (the tests read it).
     @State private var hides = 0
     @State private var keeper = KeyboardKeeper()
-    @State private var again = 0
     @GestureState private var pulled: CGFloat = 0
     @Environment(\.accessibilityReduceMotion) private var calm
 
@@ -74,8 +73,7 @@ private struct CardStage<C: View>: View {
             card()
                 .environment(\.closeCard) { close() }
                 .environment(\.cardLock, $locked)
-                .environment(\.keepKeyboard) { keeper.take { again += 1 } }
-                .environment(\.cursorAgain, again)
+                .environment(\.keepKeyboard) { keeper.take() }
                 .overlay { if !awake { Color.clear.contentShape(Rectangle()).onTapGesture {}.accessibilityHidden(true) } }
                 .frame(maxWidth: 560)
                 .padding(.horizontal, 8)
@@ -141,28 +139,41 @@ private struct KeepsInside: UIViewRepresentable {
 }
 
 /// Holds the keyboard while one card's field goes and the next one's comes (UI-143): without it the keyboard
-/// went down and up again, and every card with it. Nothing is written in it.
-/// Never for long: what would be typed then is seen nowhere. Half a second later the card's field is asked once
-/// more (AGAIN), and if it still doesn't take the cursor, the keyboard goes.
+/// went down and up again, and every card with it. Never for long: what would be typed then is seen nowhere.
+/// Half a second later, if the card's field has not taken the cursor by itself, it is given to the card's first
+/// field directly; if there is none, the keyboard goes. (Asked through the card's focus state, which has to be
+/// cleared first, the keyboard went down for a moment on a slow phone: run 53282418058.)
 @MainActor private final class KeyboardKeeper {
     weak var field: UITextField?
     private var turn = 0
-    func take(again: @escaping () -> Void) {
+    /// For the test of a card without any field.
+    private static let blind = Set(ProcessInfo.processInfo.arguments).isSuperset(of: ["-demo", "-nofield"])
+    func take() {
         turn += 1
         let mine = turn
         field?.text = ""
         field?.becomeFirstResponder()
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak self] in
-            guard let self, self.turn == mine else { return }
-            self.field?.text = ""
-            guard self.field?.isFirstResponder == true else { return }
-            again()
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak self] in
-                guard let self, self.turn == mine else { return }
-                self.field?.text = ""
-                if self.field?.isFirstResponder == true { self.field?.resignFirstResponder() }
+        for last in [false, true] {
+            DispatchQueue.main.asyncAfter(deadline: .now() + (last ? 1 : 0.5)) { [weak self] in
+                guard let self, self.turn == mine, let f = self.field else { return }
+                f.text = ""
+                guard f.isFirstResponder else { return }
+                if last || self.first()?.becomeFirstResponder() != true { f.resignFirstResponder() }
             }
         }
+    }
+    /// The card's topmost field that can be written in.
+    private func first() -> UIView? {
+        guard !KeyboardKeeper.blind, let f = field else { return nil }
+        var root: UIView = f
+        while let s = root.superview, !(s is UIWindow) { root = s }
+        var found = [(y: CGFloat, v: UIView)](), look = [root]
+        while let v = look.popLast() {
+            guard !v.isHidden, v.alpha > 0.1, v.isUserInteractionEnabled, v !== f else { continue }
+            let writes = (v as? UITextView)?.isEditable ?? (v is UITextField)
+            if writes, v.bounds.width > 40 { found.append((v.convert(v.bounds, to: nil).minY, v)) } else { look += v.subviews }
+        }
+        return found.min { $0.y < $1.y }?.v
     }
 }
 private struct KeeperField: UIViewRepresentable {
@@ -176,11 +187,6 @@ private struct KeeperField: UIViewRepresentable {
         return f
     }
     func updateUIView(_ f: UITextField, context: Context) { keeper.field = f }
-}
-private struct CursorAgainKey: EnvironmentKey { static let defaultValue = 0 }
-extension EnvironmentValues {
-    /// Counts up when the card's field has not taken the cursor: it takes it now.
-    var cursorAgain: Int { get { self[CursorAgainKey.self] } set { self[CursorAgainKey.self] = newValue } }
 }
 private struct KeepKeyboardKey: EnvironmentKey { static let defaultValue: @MainActor () -> Void = {} }
 extension EnvironmentValues {
