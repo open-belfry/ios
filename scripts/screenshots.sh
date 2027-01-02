@@ -588,11 +588,15 @@ if [ "$UITESTS" != "none" ] && [ -n "${XCTESTRUN:-}" ] && [ -f "$XCTESTRUN" ]; t
             [ -n "$pid" ] && sample "$pid" 3 -file "$ABS/sample-$mode-$(date +%s).txt" >/dev/null 2>&1
           done ) &
     SAMPLER=$!
+    FILMING=""
+    # the tests as a film (-f film=yes): what moves, and how, no picture shows
+    if [ "${FILM:-}" = "yes" ]; then xcrun simctl io "$UDID" recordVideo --codec h264 --force "$ABS/film-$mode.mp4" >/dev/null 2>&1 & FILMING=$!; fi
     set +e
     TEST_RUNNER_SHOTS_DIR="$ABS" TEST_RUNNER_SHOTS_SUFFIX="$mode" \
       xcodebuild test-without-building -xctestrun "$XCTESTRUN" -destination "id=$UDID" $ONLY \
       -resultBundlePath "ui-$mode.xcresult" > "ui-$mode.log" 2>&1
     code=$?
+    if [ -n "$FILMING" ]; then kill -INT $FILMING 2>/dev/null; wait $FILMING 2>/dev/null; fi
     kill $SAMPLER 2>/dev/null; pkill -f "log stream --style compact --predicate subsystem" 2>/dev/null
     set -e
     grep -E "Test Case|error:" "ui-$mode.log" | tail -30 || true

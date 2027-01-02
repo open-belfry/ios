@@ -175,7 +175,7 @@ struct ActivityReactions: View {
                     .accessibilityLabel("Add a reaction")
             }
             .sheet(isPresented: $more) {
-                EmojiPicker { e in model.toggleReaction(e, onActivity: a, in: group); more = false }
+                EmojiPicker { e in model.toggleReaction(e, onActivity: a, in: group); more = false }.noPull()
             }
         }
     }

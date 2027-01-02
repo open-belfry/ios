@@ -132,13 +132,14 @@ struct MessagesView: View {
             }
         }
         .listStyle(.plain)
+        // (right on the list, before any sheet: a sheet opened from inside takes the pull to refresh along)
+        .refreshable { await model.refresh() }
         // on the list itself, before the chips: its room at the end is not for their row
         .roundPlus(.message, open: $plus)
         .pullForSearch($searching)
         .scrollDismissesKeyboard(.immediately)
         // large e-mails (kept on the file server) are fetched and opened when the list shows
         .task(id: threads.count) { await model.dms?.openLargeMails() }
-        .refreshable { await model.refresh() }
         .chipsBar { filterChips }
         .placeBar("Messages", id: "messages-title")
         .sheet(isPresented: $newOne) { NewConversation() }

@@ -16,7 +16,6 @@ struct HomeView: View {
             if model.derive.amGuest || model.guestReading { GuestHome() } else { MemberHome() }
         }
         .placeBar("Today", id: "today-belfry")
-        .refreshable { await model.refresh(); await model.loadRequests(force: true) }
         .task { await model.loadRequests() }
     }
 }
@@ -163,6 +162,8 @@ private struct MemberHome: View {
             }
         }
         .listStyle(.plain)
+        // (right on the list, before any sheet: a sheet opened from inside takes the pull to refresh along)
+        .refreshable { await model.refresh(); await model.loadRequests(force: true) }
         .roundPlus(.todo, open: $plus)
         .sheet(item: $giving) { r in TodoAssignSheet(group: r.group, t: r.task) }
         .confirmationDialog("Delete this to-do?", isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } }),
@@ -405,6 +406,7 @@ private struct GuestHome: View {
             }
         }
         .listStyle(.plain)
+        .refreshable { await model.refresh(); await model.loadRequests(force: true) }
         .sheet(isPresented: $applying) { BecomeMemberSheet() }
         .task {
             await model.loadApplyStatus()

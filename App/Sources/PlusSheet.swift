@@ -2,7 +2,7 @@ import BelfryCore
 import SwiftUI
 
 // The round plus (EV-122; web src/multi/Plus.tsx, app.openbelfry.org first, UI-132): one place to add
-// anything. At the bottom left of Today (a to-do), Calendar (an event, for the day on show) and
+// anything. At the bottom right of Today (a to-do), Calendar (an event, for the day on show) and
 // Messages (a message); the row on top turns it into another kind and what was typed stays. The
 // iPhone's own parts: a short sheet over the keyboard, the system's date pickers and menus. What was
 // typed is kept until it is made (a dot on the plus says so), per account like every draft.
@@ -101,7 +101,7 @@ struct RoundPlus: ViewModifier {
             // the last row can be scrolled clear of the plus
             // (a feed has rows that scroll sideways, which would take the margin too: the room there is the feed's own)
             .contentMargins(.bottom, offered && place == nil ? 76 : 0, for: .scrollContent)
-            .overlay(alignment: .bottomLeading) {
+            .overlay(alignment: .bottomTrailing) {
                 if offered, model.heldDecisions.isEmpty {
                     PlusButton(waits: waits) { hideKeyboard(); open = PlusStart(kind: kind, day: day, place: place) }
                     .accessibilityLabel(waits ? kind.newWords + ". Something typed is not sent yet." : kind.newWords)
@@ -144,7 +144,7 @@ struct RoundPlus: ViewModifier {
     }
 }
 
-/// The round plus itself, at the bottom left. WAITS: something typed isn't sent yet.
+/// The round plus itself, at the bottom right (UI-137). WAITS: something typed isn't sent yet.
 struct PlusButton: View {
     let waits: Bool
     let action: () -> Void
@@ -160,7 +160,7 @@ struct PlusButton: View {
                 .contentShape(Circle())
         }
         .buttonStyle(.plain)
-        .padding(.leading, 16).padding(.bottom, 12)
+        .padding(.trailing, 16).padding(.bottom, 12)
     }
 }
 
@@ -190,35 +190,41 @@ enum PlusColor {
 /// The head of a card of the plus (UI-137): the type of the card in front, and behind it the other types,
 /// each a few points of its colour. A tap anywhere on the title or on those edges spreads them with their
 /// names, and never picks; a tap on a name brings that card to the front, in exchange with the one there.
+/// The room the names take is there from the start, clear: the card in front never moves, only the others
+/// rise from behind it. A tap in that room closes the plus, as one outside it does.
 struct PlusDeck<K: Hashable>: View {
     struct Card { let key: K; let title: String; let tint: Color; let edge: Color; let id: String }
     let cards: [Card]
     @Binding var picked: K
-    @Binding var spread: Bool
+    let close: () -> Void
+    @State private var spread = false
     /// The cards behind, from the back; the one in front is not among them.
     @State private var behind: [K] = []
     @ScaledMetric(relativeTo: .body) private var row: CGFloat = 48
 
     static var edge: CGFloat { 6 }
-    /// How tall N cards' head is; ROW: a name's height.
-    static func height(_ n: Int, spread: Bool, row: CGFloat) -> CGFloat { row + 2 + CGFloat(max(0, n - 1)) * (spread ? row : edge) }
+    /// How tall N cards' head is, the room for their names included; ROW: a name's height.
+    static func height(_ n: Int, row: CGFloat) -> CGFloat { row + 2 + CGFloat(max(0, n - 1)) * row }
 
     var body: some View {
         let front = cards.first { $0.key == picked } ?? cards[0]
         let known = behind.filter { k in k != front.key && cards.contains { $0.key == k } }
         let order = known + cards.map(\.key).filter { $0 != front.key && !known.contains($0) }
-        VStack(spacing: 0) {
-            ForEach(order, id: \.self) { k in
+        ZStack(alignment: .bottom) {
+            Color.clear.contentShape(Rectangle()).onTapGesture(perform: close).accessibilityHidden(true)
+            ForEach(Array(order.enumerated()), id: \.element) { i, k in
                 if let c = cards.first(where: { $0.key == k }) {
                     Button { tap(k, order, front.key) } label: {
                         name(c.title, chevron: false)
                             .opacity(spread ? 1 : 0)
-                            .frame(height: spread ? row : PlusDeck.edge)
-                            .clipped()
-                            .background(alignment: .top) { top(spread ? c.tint : c.edge).frame(height: (spread ? row : PlusDeck.edge) + 28) }
+                            .frame(height: row)
+                            .frame(height: row + 2, alignment: .top)
+                            // on under the card before it, whose corners are round
+                            .background(alignment: .top) { top(spread ? c.tint : c.edge).frame(height: row + 30) }
                             .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
+                    .offset(y: -CGFloat(order.count - i) * (spread ? row : PlusDeck.edge))
                     .accessibilityHidden(!spread)
                     .accessibilityIdentifier(c.id)
                 }
@@ -235,6 +241,7 @@ struct PlusDeck<K: Hashable>: View {
             .accessibilityHint(cards.count < 2 ? "" : spread ? "Hides the other types" : "Shows the other types")
             .accessibilityIdentifier("plus-title")
         }
+        .frame(height: PlusDeck.height(cards.count, row: row))
     }
 
     private func turn(_ change: () -> Void) { withAnimation(.easeOut(duration: 0.28), change) }
@@ -394,8 +401,6 @@ struct PlusSheet: View {
     @State private var said: String?
     /// How tall a message's card is.
     @State private var field: CGFloat = 104
-    /// The other types are spread, with their names.
-    @State private var spread = false
     @ScaledMetric(relativeTo: .body) private var row: CGFloat = 48
     @FocusState private var typing: Bool
     @ScaledMetric(relativeTo: .body) private var low: CGFloat = 290
@@ -418,11 +423,12 @@ struct PlusSheet: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            PlusDeck(cards: kinds.map { .init(key: $0, title: $0.title, tint: $0.tint, edge: $0.edge, id: "plus-kind-" + $0.rawValue) }, picked: $kind, spread: $spread)
+            PlusDeck(cards: kinds.map { .init(key: $0, title: $0.title, tint: $0.tint, edge: $0.edge, id: "plus-kind-" + $0.rawValue) }, picked: $kind) { if !making { dismiss() } }
                 .disabled(making)
             VStack(spacing: 0) { if let channel, kind == .message { message(channel) } else { form } }
                 .plusCard()
         }
+        .modifier(SaysPull())
         // a card above the keyboard: with .large among them the keyboard made it fill the screen
         .presentationDetents(detents)
         .presentationDragIndicator(.hidden)
@@ -461,11 +467,12 @@ struct PlusSheet: View {
     }
 
     private var detents: Set<PresentationDetent> {
-        let head = PlusDeck<PlusKind>.height(kinds.count, spread: spread, row: row)
+        // the same spread or not: the card in front never moves
+        let head = PlusDeck<PlusKind>.height(kinds.count, row: row)
         if channel != nil, kind == .message { return [.height(max(130, field + head))] }
         if typeSize.isAccessibilitySize { return [.large] }
-        // what the names take when they are spread
-        let more = head - PlusDeck<PlusKind>.height(kinds.count, spread: false, row: row)
+        // the room for the names, over what a card with its edges takes
+        let more = CGFloat(kinds.count - 1) * (row - PlusDeck<PlusKind>.edge)
         if let d = shows { return [.height((d.picture == nil ? high : found) + more)] }
         if asksAddress, reading == nil, error == nil { return [.height(asks + more)] }
         return [.height((kind == .meeting || kind == .event && step == .fresh ? high : low) + more)]

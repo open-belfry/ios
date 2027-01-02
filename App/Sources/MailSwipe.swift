@@ -164,6 +164,7 @@ struct MailFeedRow: View {
             AssignPickerSheet(subtitle: t.subject.isEmpty ? "(no subject)" : t.subject, group: group, current: t.state.assignee,
                               secondary: { pk in MailAssign.hasWords(model.derive, group, pk) },
                               assign: { pk in if let root = t.root, t.state.assignee != pk { model.assignCard(root, in: group, to: pk) } })
+                .noPull()
         }
         .alert(deleteFailed == .notAllowed ? "You can't delete this thread" : "Couldn't delete this thread",
                isPresented: Binding(get: { deleteFailed != nil }, set: { if !$0 { deleteFailed = nil } })) {

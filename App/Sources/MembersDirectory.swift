@@ -44,6 +44,8 @@ struct MembersDirectory: View {
             }
         }
         .listStyle(.plain)
+        // (right on the list, before any sheet: a sheet opened from inside takes the pull to refresh along)
+        .refreshable { await load() }
         .pullForSearch($searching)
         .onDisappear { if query.isEmpty { searching = false } }
         .sectionIndex()
@@ -77,7 +79,6 @@ struct MembersDirectory: View {
         // screenshots of the request boards (demo data only)
         .task { await demoRequestScreen() }
         .task { await load() }
-        .refreshable { await load() }
     }
 
     @ViewBuilder private func letterSection(_ l: String, _ people: [DirMember]) -> some View {

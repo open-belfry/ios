@@ -93,7 +93,7 @@ struct ActivityPreviewRow: View {
         ActivityReactions(a: a, group: group).padding(.leading, 28)
         }
         .padding(.horizontal).padding(.vertical, 4)
-        .sheet(isPresented: $more) { EmojiPicker { e in model.toggleReaction(e, onActivity: a, in: group); more = false } }
+        .sheet(isPresented: $more) { EmojiPicker { e in model.toggleReaction(e, onActivity: a, in: group); more = false }.noPull() }
     }
 
     /// The item a link points at (the to-do, else the line's own event).

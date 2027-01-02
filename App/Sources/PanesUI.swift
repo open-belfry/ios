@@ -27,6 +27,8 @@ struct AllChannelsScreen: View {
             if !q.isEmpty { found(q, guest: guest) } else if guest { guestList } else { memberList }
         }
         .listStyle(.insetGrouped)
+        // (right on the list, before any sheet: a sheet opened from inside takes the pull to refresh along)
+        .refreshable { await model.refresh() }
         .scrollDismissesKeyboard(.immediately)
         .navigationTitle("All channels")
         .navigationBarTitleDisplayMode(.inline)
@@ -40,7 +42,6 @@ struct AllChannelsScreen: View {
             }
         }
         .sheet(item: $adding) { c in NewChannelSheet(category: c.id) { id in openChannel(id, nil) } }
-        .refreshable { await model.refresh() }
     }
 
     @ViewBuilder private var memberList: some View {

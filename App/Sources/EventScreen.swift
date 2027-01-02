@@ -162,7 +162,7 @@ struct EventScreenBody: View {
                     if EventStatusControl.late, page.height == 0 { DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { page = p } } else { page = p }
                 }
         )
-        .overlay(alignment: .bottomLeading) {
+        .overlay(alignment: .bottomTrailing) {
             if access, writes {
                 PlusButton(waits: false) { hideKeyboard(); plus = part == .updates && hostsIt ? .update : .message }
                     .accessibilityLabel("New message, update or to-do")
@@ -1431,14 +1431,13 @@ struct EventPlus: View {
     let hosts: Bool
     /// It was sent: the part of the event it stands in.
     let sent: (EventPart) -> Void
-    @State private var high: CGFloat = 150
-    @State private var spread = false
+    @State private var high: CGFloat = 250
 
     var body: some View {
         let id = e.groupId, mine = model.mayEditTodo(in: id)
         let kinds: [Kind] = [.message] + (hosts ? [.update] : []) + (mine ? [.todo] : [])
         VStack(spacing: 0) {
-            PlusDeck(cards: kinds.map { .init(key: $0, title: $0.title, tint: $0.tint, edge: $0.edge, id: "event-plus-" + $0.rawValue) }, picked: $kind, spread: $spread)
+            PlusDeck(cards: kinds.map { .init(key: $0, title: $0.title, tint: $0.tint, edge: $0.edge, id: "event-plus-" + $0.rawValue) }, picked: $kind) { dismiss() }
             VStack(spacing: 8) {
                 field(id)
                 Text(note).font(.footnote).foregroundStyle(.secondary)

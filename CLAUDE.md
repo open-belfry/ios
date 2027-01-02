@@ -360,8 +360,11 @@ show the sign-in's code screen / the older-belfry state with made-up values (not
   reads the page (`GET /event-details`), never this app; of the address only the domain is shown; its picture is the
   belfry's copy, uploaded as the cover; the call's link never comes from a page.
 - The plus is a deck of cards (UI-137, `PlusDeck`, the event's own plus too): the type in front, the others behind it as a
-  few points of their colour; a tap on the title or those edges spreads them with their names. The sheet is clear
-  (`presentationBackground(.clear)`): each card draws its own background. Rows of Messages never name a community
+  few points of their colour; a tap on the title or those edges spreads them with their names. The card in front never
+  moves: the sheet has the names' room from the start, clear (a tap there closes), and only the others are offset. The
+  sheet is clear (`presentationBackground(.clear)`): each card draws its own background. The plus stands at the bottom right.
+  A sheet inherits `.refreshable` from the view it hangs on: put `.refreshable` right on the list, every `.sheet` after
+  it; a sheet opened from inside a row gets `.noPull()`. Rows of Messages never name a community
   (MSG-118); it stands on the profile.
 - The version only goes up: TestFlight offers a build only above the one installed, version first,
   then build number (2026-12-31: main's 0.9.0 builds never reached phones that had the trial's 0.10.0).

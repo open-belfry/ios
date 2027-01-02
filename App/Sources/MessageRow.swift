@@ -394,7 +394,7 @@ struct ReactionBar: View {
             }
         }
         .sheet(item: Binding(get: { showing.map(ReactorsPick.init) }, set: { showing = $0?.emoji })) { p in
-            ReactorsSheet(reactions: reactions, start: p.emoji)
+            ReactorsSheet(reactions: reactions, start: p.emoji).noPull()
                 .presentationDetents([.medium, .large])
                 .presentationDragIndicator(.visible)
         }

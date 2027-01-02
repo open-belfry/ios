@@ -1194,6 +1194,37 @@ final class MenuShots: XCTestCase {
         shot("80-place-Town-garden-menu")
     }
 
+    /// UI-137: the plus stands at the bottom right; spread, the card in front does not move; nothing in a card,
+    /// or in a sheet opened from a row, can be pulled to refresh. (-f film=yes records it.)
+    func testTheCardInFrontStays() {
+        for (screen, tab) in [("home", "Today"), ("messages", "Messages"), ("townall", "Town")] {
+            let app = launch(screen, ["-pullprobe"])
+            func any(_ id: String) -> XCUIElement { app.descendants(matching: .any)[id].firstMatch }
+            XCTAssertTrue(any("round-plus").waitForExistence(timeout: 15), "\(tab) has no plus")
+            XCTAssertGreaterThan(any("round-plus").frame.midX, app.frame.midX, "\(tab): the plus is not at the right")
+            any("round-plus").tap()
+            let title = any("plus-title")
+            XCTAssertTrue(title.waitForExistence(timeout: 6), "\(tab): the plus opened nothing")
+            sleep(2)
+            XCTAssertTrue(any("pull-none").exists, "\(tab): the card can be pulled to refresh")
+            let at = title.frame
+            title.tap()
+            sleep(2)
+            XCTAssertTrue(any("plus-kind-event").isHittable, "\(tab): the other cards are not shown")
+            XCTAssertEqual(title.frame.minY, at.minY, accuracy: 0.5, "\(tab): the card in front moved")
+            XCTAssertLessThan(any("plus-kind-event").frame.minY, at.minY, "\(tab): the others do not rise above it")
+            shot("81m-spread-\(tab)")
+            title.tap()
+            sleep(2)
+            XCTAssertEqual(title.frame.minY, at.minY, accuracy: 0.5, "\(tab): the card in front moved back")
+            shot("81m-closed-\(tab)")
+            // the clear room over the cards is outside them: a tap there closes the plus
+            app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: at.midX, dy: at.minY - 70)).tap()
+            XCTAssertTrue(title.waitForNonExistence(timeout: 5), "\(tab): a tap over the cards does not close the plus")
+            app.terminate()
+        }
+    }
+
     /// EV-122: the round plus: a to-do from Today, what was typed stays when the kind changes and
     /// when it is closed; an event from Calendar opens once made; a message goes to one person.
     func testRoundPlus() {
@@ -1754,7 +1785,7 @@ final class MenuShots: XCTestCase {
     /// MSG-23: a long press on a reaction chip opens its own menu (who reacted, All reactions), never
     /// the message's; All reactions opens the sheet.
     func testReactorsLongPress() {
-        let app = launch("feed")
+        let app = launch("feed", ["-pullprobe"])
         let chip = app.buttons["reaction-chip"].firstMatch
         XCTAssertTrue(chip.waitForExistence(timeout: 10), "no reaction chip in the feed")
         chip.press(forDuration: 1.0)
@@ -1763,6 +1794,7 @@ final class MenuShots: XCTestCase {
         XCTAssertFalse(app.buttons["More reactions"].exists, "the message’s menu opened instead")
         all.tap()
         XCTAssertTrue(app.descendants(matching: .any)["reactors-sheet"].firstMatch.waitForExistence(timeout: 5), "All reactions opened no sheet")
+        XCTAssertTrue(app.descendants(matching: .any)["pull-none"].firstMatch.exists, "the sheet took the feed's pull to refresh along")
         sleep(1)
         shot("135c-reactors-longpress")
     }

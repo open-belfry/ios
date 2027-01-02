@@ -372,6 +372,30 @@ struct FeedGeometry: Equatable {
     var pastEnd: Bool { content + top + bottom > container && shownEnd > content + 24 }
 }
 
+extension View {
+    /// What a sheet opened from a row of a list shows has no pull to refresh of its own: a sheet takes the
+    /// list's along (UI-137). A sheet of the screen itself stands outside the list's `.refreshable` instead.
+    @ViewBuilder func noPull() -> some View {
+        if let key = \EnvironmentValues.refresh as? WritableKeyPath<EnvironmentValues, RefreshAction?> {
+            modifier(SaysPull()).environment(key, nil)
+        } else { modifier(SaysPull()) }
+    }
+}
+
+/// For the tests: whether what stands here can be pulled to refresh ("pull-none" / "pull-here").
+struct SaysPull: ViewModifier {
+    static let on = Set(ProcessInfo.processInfo.arguments).isSuperset(of: ["-demo", "-pullprobe"])
+    @Environment(\.refresh) private var refresh
+    func body(content: Content) -> some View {
+        content.overlay(alignment: .topLeading) {
+            if SaysPull.on {
+                Color.clear.frame(width: 2, height: 2).accessibilityElement().accessibilityLabel("pull probe")
+                    .accessibilityIdentifier(refresh == nil ? "pull-none" : "pull-here")
+            }
+        }
+    }
+}
+
 /// Hands over the UIScrollView a SwiftUI ScrollView is made of: put it in the background of the
 /// scroll view's CONTENT. It reads nothing and writes no view state.
 struct ScrollViewFinder: UIViewRepresentable {
