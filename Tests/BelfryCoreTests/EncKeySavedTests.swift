@@ -97,7 +97,8 @@ final class EncKeySavedTests: XCTestCase {
         print("outbox while held: kinds \(others.map(\.1))")
         try allowKeys()
         d.retryHeld()
-        for _ in 0..<100 where !e.outboxItems().contains(where: { $0.dm == held.rid }) { try await Task.sleep(nanoseconds: 50_000_000) }
+        // (its key's envelopes are queued first, one by one: until the message itself is there too)
+        for _ in 0..<100 where named(e.outboxItems().filter { $0.dm == held.rid }.compactMap(\.signed)).isEmpty { try await Task.sleep(nanoseconds: 50_000_000) }
         let sent = e.outboxItems().filter { $0.dm == held.rid }.compactMap(\.signed)
         XCTAssertFalse(sent.isEmpty, "the write works again, and it did not go")
         XCTAssertEqual(named(sent), namesOnDisk(e))
