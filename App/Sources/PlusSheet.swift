@@ -385,6 +385,7 @@ struct PlusSheet: View {
     @EnvironmentObject var model: AppModel
     @Environment(\.closeCard) private var dismiss
     @Environment(\.cardLock) private var lock
+    @Environment(\.verticalSizeClass) private var tallness
     @Environment(\.dynamicTypeSize) private var typeSize
     let then: (PlusNext) -> Void
     /// The channel the plus stands in (Town); nil: none.
@@ -480,6 +481,8 @@ struct PlusSheet: View {
     /// How tall a card is under its title; less where the keyboard leaves less: what is in it then scrolls.
     private var tall: CGFloat {
         if typeSize.isAccessibilitySize { return .infinity }
+        // a turned phone: as tall as leaves the other cards their names
+        if tallness == .compact { return 210 }
         if let d = shows { return d.picture == nil ? high : found }
         if asksAddress, reading == nil, error == nil { return asks }
         return kind == .meeting || kind == .event && step == .fresh ? high : low

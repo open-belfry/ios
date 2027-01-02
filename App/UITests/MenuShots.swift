@@ -19,6 +19,7 @@ final class MenuShots: XCTestCase {
     private func turn(_ app: XCUIApplication, _ id: String) {
         let title = app.descendants(matching: .any)["plus-title"].firstMatch
         XCTAssertTrue(title.waitForExistence(timeout: 6), "the plus has no title to tap")
+        usleep(900_000) // (the card takes no tap while it comes up)
         title.tap()
         let card = app.descendants(matching: .any)[id].firstMatch
         // the card in front already: nothing to take

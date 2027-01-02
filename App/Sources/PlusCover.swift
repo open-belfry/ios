@@ -31,6 +31,8 @@ private struct PlusCover<I: Identifiable, C: View>: ViewModifier {
 
     func body(content: Content) -> some View {
         content
+            // VoiceOver stays in the card
+            .accessibilityHidden(shown != nil)
             .onChange(of: item?.id) { _, _ in still { shown = item } }
             .onAppear { if shown == nil, item != nil { still { shown = item } } }
             .fullScreenCover(item: $shown, onDismiss: { item = nil; onDismiss() }) { i in
@@ -90,11 +92,11 @@ private struct CardStage<C: View>: View {
         .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { _ in withAnimation(.easeOut(duration: 0.25)) { keyboard = true } }
         .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { _ in withAnimation(.easeOut(duration: 0.25)) { keyboard = false } }
         .accessibilityAction(.escape) { leave() }
-        .accessibilityAddTraits(.isModal)
+        .background(KeepsInside().frame(width: 0, height: 0))
         // a tapped notification or a link opens something else: the card goes, what was typed stays
         .onChange(of: model.leavePlus) { _, _ in leave() }
         .onAppear { withAnimation(.easeOut(duration: 0.28)) { up = true } }
-        .task { try? await Task.sleep(nanoseconds: 700_000_000); awake = true }
+        .task { try? await Task.sleep(nanoseconds: 500_000_000); awake = true }
     }
 
     /// The person leaves it.
@@ -105,6 +107,20 @@ private struct CardStage<C: View>: View {
         hideKeyboard()
         withAnimation(.easeIn(duration: 0.22)) { up = false }
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.24) { gone() }
+    }
+}
+
+/// The cover's own view says that VoiceOver stays in it: the places' bar under it is another view's.
+private struct KeepsInside: UIViewRepresentable {
+    func makeUIView(context: Context) -> Probe { Probe() }
+    func updateUIView(_ v: Probe, context: Context) {}
+    final class Probe: UIView {
+        override func didMoveToWindow() {
+            super.didMoveToWindow()
+            var v: UIView = self
+            while let s = v.superview, !(s is UIWindow) { v = s }
+            if window != nil, v !== self { v.accessibilityViewIsModal = true }
+        }
     }
 }
 
