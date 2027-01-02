@@ -1502,7 +1502,7 @@ final class MenuShots: XCTestCase {
         func any(_ id: String) -> XCUIElement { app.descendants(matching: .any)[id].firstMatch }
         XCTAssertTrue(any("round-plus").waitForExistence(timeout: 15))
         any("round-plus").tap()
-        XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 6))
+        XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 25), "no keyboard") // (the first keyboard of a machine just started took 8 s: run 53310289910)
         sleep(1)
         app.typeText("nothing.example/page\n")
         XCTAssertTrue(any("plus-said").waitForExistence(timeout: 8), "Return does not ask for the page")
