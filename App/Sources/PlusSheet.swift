@@ -181,6 +181,9 @@ enum PlusColor {
     /// Behind another card, closed: in the dark a few points of the card's own colour are not told apart.
     static let messageEdge = of(0xd9e7fc, 0x4a80c8), todoEdge = of(0xd5efdb, 0x459a5e), expenseEdge = of(0xfbe7b8, 0xb98d2b),
                eventEdge = of(0xfcdcd6, 0xc96655), meetingEdge = of(0xe6dcfa, 0x8a68cf)
+    /// A card's own ground: in the dark lifted off the black screen, as the system lifts a sheet; WELL: a field on it.
+    static let body = Color(uiColor: UIColor { $0.userInterfaceStyle == .dark ? .secondarySystemBackground : .systemBackground })
+    static let well = Color(uiColor: UIColor { $0.userInterfaceStyle == .dark ? .tertiarySystemBackground : .secondarySystemBackground })
     private static func of(_ light: UInt32, _ dark: UInt32) -> Color {
         func c(_ x: UInt32) -> UIColor { UIColor(red: CGFloat(x >> 16 & 255) / 255, green: CGFloat(x >> 8 & 255) / 255, blue: CGFloat(x & 255) / 255, alpha: 1) }
         return Color(uiColor: UIColor { $0.userInterfaceStyle == .dark ? c(dark) : c(light) })
@@ -292,12 +295,12 @@ extension View {
     /// The card under a deck's head.
     func plusCard() -> some View {
         frame(maxWidth: .infinity, alignment: .top)
-            .background(Color(uiColor: .systemBackground))
+            .background(PlusColor.body)
             .clipShape(UnevenRoundedRectangle(bottomLeadingRadius: 26, bottomTrailingRadius: 26, style: .continuous))
             .background {
                 // one thin shadow, and in the dark a light line, as the cards behind have
                 UnevenRoundedRectangle(bottomLeadingRadius: 26, bottomTrailingRadius: 26, style: .continuous)
-                    .fill(Color(uiColor: .systemBackground)).shadow(color: .black.opacity(0.18), radius: 10, y: 3)
+                    .fill(PlusColor.body).shadow(color: .black.opacity(0.18), radius: 10, y: 3)
             }
     }
 }
@@ -588,7 +591,7 @@ struct PlusSheet: View {
                 .onSubmit { Task { await read() } }
                 .accessibilityIdentifier("plus-url")
                 .padding(.horizontal, 14).frame(minHeight: 48)
-                .background(Color(uiColor: .secondarySystemBackground), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                .background(PlusColor.well, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
             addButton
         }
         if reading != nil {
@@ -606,7 +609,7 @@ struct PlusSheet: View {
                 .frame(maxWidth: .infinity, minHeight: 48).contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .background(Color(uiColor: .secondarySystemBackground), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .background(PlusColor.well, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
         .accessibilityIdentifier("plus-new-event")
     }
 

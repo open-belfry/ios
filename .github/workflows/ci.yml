@@ -18,6 +18,9 @@ on:
       film:
         description: Say "yes" to record the UI tests as a film (few tests only, in the artifact "screenshots")
         default: ''
+      times:
+        description: How often each UI test runs, until one fails (e.g. "5", for one that comes and goes); empty = once
+        default: ''
       uimodes:
         description: The UI tests' appearance ("light dark" runs each twice, for pictures of both); empty = light
         default: ''
@@ -204,6 +207,7 @@ jobs:
           UITESTS: ${{ matrix.part.uitests }}
           UIMODES: ${{ matrix.part.uimodes }}
           FILM: ${{ inputs.film }}
+          TIMES: ${{ inputs.times }}
         run: |
           XCTESTRUN=$(ls build/Build/Products/*.xctestrun 2>/dev/null | head -1) \
             scripts/screenshots.sh build/Build/Products/Debug-iphonesimulator/Belfry.app screenshots
