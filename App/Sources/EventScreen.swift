@@ -215,8 +215,14 @@ struct EventScreenBody: View {
         .task {
             // a link to one message of its chat: the chat takes the page, the feed goes to the message
             guard focus != nil else { return }
+            // (once the page has its size: on a slow phone that is later, and a scroll before it is lost)
+            for _ in 0..<80 where page.height == 0 { try? await Task.sleep(nanoseconds: 100_000_000) }
             try? await Task.sleep(nanoseconds: 500_000_000)
-            go = "event-parts"
+            for _ in 0..<3 {
+                if compact || Task.isCancelled { return }
+                go = "event-parts"
+                try? await Task.sleep(nanoseconds: 900_000_000)
+            }
         }
         .onChange(of: model.eventAsk) { _, _ in applyAsk() }
     }
