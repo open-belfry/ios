@@ -1426,6 +1426,7 @@ struct EventPlus: View {
     }
     @EnvironmentObject var model: AppModel
     @Environment(\.closeCard) private var dismiss
+    @Environment(\.cursorAgain) private var again
     let e: CalEvent
     @State var kind: Kind
     let hosts: Bool
@@ -1460,7 +1461,7 @@ struct EventPlus: View {
         case .message: PlaceField(group: id) { done(.chat) }.id(kind)
         case .update: PlaceField(group: id, update: true) { done(.updates) }.id(kind)
         case .todo:
-            Composer(group: id, placeholder: "What needs doing?", autoFocus: true, threadMode: true, draftKey: "newtodo:" + id, typing: false,
+            Composer(group: id, placeholder: "What needs doing?", autoFocus: true, threadMode: true, focusTrigger: again, draftKey: "newtodo:" + id, typing: false,
                      audio: false, mentions: false, channels: false, preview: .off, todoTitle: true) { text, files, _ in
                 guard model.addTodo(text, in: id, files: files) else { return }
                 model.showToast("To-do added")

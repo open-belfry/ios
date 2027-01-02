@@ -1391,6 +1391,46 @@ final class MenuShots: XCTestCase {
             XCTAssertGreaterThan(bottom.width, 0)
             app.terminate()
         }
+        // the event's own plus (an event I host: a message, an update, a to-do)
+        do {
+            let app = launch("eventhost", ["-pullprobe"])
+            func any(_ id: String) -> XCUIElement { app.descendants(matching: .any)[id].firstMatch }
+            XCTAssertTrue(any("event-plus").waitForExistence(timeout: 20), "the event has no plus")
+            any("event-plus").tap()
+            XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 6), "the event's plus opens without the keyboard")
+            sleep(1)
+            for (i, k) in ["update", "todo", "message"].enumerated() {
+                any("plus-title").tap()
+                usleep(600_000)
+                any("event-plus-" + k).tap()
+                sleep(1)
+                XCTAssertTrue(any("keyboard-hides-0").exists, "event → \(k): the keyboard went down in between")
+                app.typeText("\(i)")
+                sleep(1)
+                XCTAssertTrue(((any("composer-field").value as? String) ?? "").contains("\(i)"), "event → \(k): what is typed goes elsewhere")
+                shot("81q-event-\(k)")
+            }
+            app.terminate()
+        }
+        // a field that never takes the cursor: nobody types into nothing, the keyboard goes
+        do {
+            let app = launch("home", ["-deaffield"])
+            func any(_ id: String) -> XCUIElement { app.descendants(matching: .any)[id].firstMatch }
+            XCTAssertTrue(any("round-plus").waitForExistence(timeout: 15))
+            any("round-plus").tap()
+            XCTAssertTrue(any("plus-title").waitForExistence(timeout: 6))
+            sleep(1)
+            any("plus-title").tap()
+            usleep(600_000)
+            any("plus-kind-meeting").tap()
+            sleep(3)
+            XCTAssertFalse(app.keyboards.firstMatch.exists, "the keyboard stays, and what is typed is seen nowhere")
+            any("plus-field").tap()
+            XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5), "a tap on the field brings no keyboard")
+            app.typeText("7")
+            XCTAssertEqual(any("plus-field").value as? String, "7")
+            app.terminate()
+        }
         // the largest text: the keyboard may go while the names are spread, and is back with the card picked
         let app = launch("home", ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"])
         func any(_ id: String) -> XCUIElement { app.descendants(matching: .any)[id].firstMatch }
