@@ -178,6 +178,7 @@ struct ChannelView: View {
             // the feed showed its end; nothing here writes view state
             .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { _ in
                 LoopWatch.tick("feedHeight")
+                feedPos.holdOn()
                 guard feedPos.atBottom && focus == nil && scrollTarget == nil else { return }
                 feedPos.settle { feedPos.toEnd() }
             }
@@ -590,6 +591,7 @@ struct ChannelView: View {
         feedPos.leaveEnd()
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) {
             withAnimation { proxy.scrollTo(mid, anchor: .center) }
+            feedPos.hold { proxy.scrollTo(mid, anchor: .center) }
             flash = mid
             // the flash fades after about 2 s (board channels/message-link)
             DispatchQueue.main.asyncAfter(deadline: .now() + 2) { if flash == mid { withAnimation(.easeOut(duration: 0.5)) { flash = nil } } }

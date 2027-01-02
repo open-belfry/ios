@@ -157,7 +157,9 @@ struct EventScreenBody: View {
         .background(
             Color(.systemBackground)
                 .onGeometryChange(for: PageBox.self) { PageBox(top: $0.safeAreaInsets.top.rounded(), width: $0.size.width.rounded(), height: $0.size.height.rounded()) } action: { p in
-                    if p != page { page = p }
+                    guard p != page else { return }
+                    // (a slow phone, for testLinkToAMessageOfAnEvent: the page is measured late)
+                    if EventStatusControl.late, page.height == 0 { DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { page = p } } else { page = p }
                 }
         )
         .overlay(alignment: .bottomLeading) {
@@ -644,6 +646,7 @@ struct EventInfoRows: View {
 /// application; "Check people in" on the event's days for hosts, co-hosts and stewards.
 struct EventStatusControl: View {
     /// UI tests (`-demo -madein`): the event's title says the channel a meeting was made in, which no screen shows.
+    static let late = Set(ProcessInfo.processInfo.arguments).isSuperset(of: ["-demo", "-latepage"])
     static let sayingChannel = Set(ProcessInfo.processInfo.arguments).isSuperset(of: ["-demo", "-madein"])
     @EnvironmentObject var model: AppModel
     let e: CalEvent

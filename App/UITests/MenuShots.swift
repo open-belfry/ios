@@ -774,7 +774,10 @@ final class MenuShots: XCTestCase {
         sleep(1)
         shot("75h-reading-older")
         let said = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "Built on main:")).firstMatch
-        XCTAssertTrue(said.waitForExistence(timeout: 50), "the burst did not end")
+        // looked for only once it should be over: each look runs on the app's own main thread, and on a slow
+        // Mac looking all along kept the burst from ending (testABurstInTheApp; run 53226027357)
+        sleep(8)
+        XCTAssertTrue(said.waitForExistence(timeout: 90), "the burst did not end")
         shot("75i-reading-older-after")
         let last = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", "Burst 49")).firstMatch
         XCTAssertFalse(last.exists && last.isHittable, "the feed moved under someone reading older messages")
@@ -1117,7 +1120,13 @@ final class MenuShots: XCTestCase {
     /// A link to one message of an event (SPEC 19.61): its page opens with the chat under the bar, at that
     /// message, and stays there. Then the finger still moves the chat.
     func testLinkToAMessageOfAnEvent() {
-        let app = launch("eventmessage")
+        linkToAMessage([], "")
+        // a slow phone: the page gets its size only after the link was followed (run 53226027357)
+        linkToAMessage(["-latepage"], "-slow")
+    }
+
+    private func linkToAMessage(_ more: [String], _ name: String) {
+        let app = launch("eventmessage", more)
         let parts = app.segmentedControls["event-parts"].firstMatch
         XCTAssertTrue(parts.waitForExistence(timeout: 15), "the event did not open")
         let row = app.descendants(matching: .any).matching(NSPredicate(format: "identifier == 'message-row' AND label CONTAINS %@", "Who has the soldering iron")).firstMatch
@@ -1126,14 +1135,15 @@ final class MenuShots: XCTestCase {
         func onShow() -> Bool { row.isHittable && row.frame.minY >= parts.frame.maxY - 1 && row.frame.maxY <= end }
         let until = Date().addingTimeInterval(8)
         while !onShow() && Date() < until { usleep(300_000) }
-        shot("58e-event-message-link")
-        XCTAssertTrue(onShow(), "the page is not at the message: \(row.frame), the parts \(parts.frame)")
+        shot("58e-event-message-link" + name)
+        XCTAssertTrue(onShow(), "the page is not at the message\(name): \(row.frame), the parts \(parts.frame)")
+        guard onShow() else { return }
         XCTAssertLessThan(parts.frame.minY, 170, "the parts do not stand under the bar")
         sleep(1)
         let at = row.frame.minY
         sleep(4)
         XCTAssertEqual(row.frame.minY, at, accuracy: 2, "the chat moved away from the message")
-        shot("58f-event-message-link-later")
+        shot("58f-event-message-link-later" + name)
         row.swipeDown()
         sleep(1)
         XCTAssertTrue(!row.exists || row.frame.minY > at + 40, "the chat does not follow the finger")

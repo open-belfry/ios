@@ -106,7 +106,24 @@ extension View {
     private(set) var goingToEnd = false
     private var goes = 0
     /// A jump to a message: the feed no longer follows what arrives.
-    func leaveEnd() { atBottom = false; goes += 1; goingToEnd = false }
+    func leaveEnd() { atBottom = false; goes += 1; goingToEnd = false; again = nil }
+
+    /// A jump to a message holds for its first seconds: on a slow phone the feed gets its size, and its first
+    /// place at the end, only after the jump (run 53226027357: a link to a message of an event's chat ended at
+    /// the chat's end). Done again until then; never once a finger took the feed or it was sent elsewhere.
+    private var again: (@MainActor () -> Void)?
+    func hold(_ jump: @escaping @MainActor () -> Void) {
+        let mark = goes
+        userTook = false
+        again = { [weak self] in
+            guard let self, self.goes == mark, !self.userTook, !self.moving else { return }
+            jump()
+        }
+        for t in [0.5, 1.0, 2.0, 3.5] { DispatchQueue.main.asyncAfter(deadline: .now() + t) { [weak self] in if self?.goes == mark { self?.again?() } } }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 5) { [weak self] in if self?.goes == mark { self?.again = nil } }
+    }
+    /// The feed changed its height: a jump that still holds is done again.
+    func holdOn() { if again != nil { settle { [weak self] in self?.again?() } } }
 
     /// The last movements, for testABurstInTheApp ("content/offset", ⇣ at the end).
     static var trace: [String]?
