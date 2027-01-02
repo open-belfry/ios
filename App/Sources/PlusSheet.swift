@@ -594,7 +594,8 @@ struct PlusSheet: View {
                 .focused($typing)
                 // (never disabled while the page is read: that took the keyboard, and the card with it, down)
                 .onChange(of: address) { _, _ in error = nil; reading = nil }
-                .onSubmit { Task { await read() } }
+                // (Return takes the cursor from the field, and the keyboard with it: it is held meanwhile)
+                .onSubmit { keep(); Task { await read() } }
                 .accessibilityIdentifier("plus-url")
                 .padding(.horizontal, 14).frame(minHeight: 48)
                 .background(PlusColor.well, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
