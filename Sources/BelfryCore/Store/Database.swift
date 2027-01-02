@@ -46,11 +46,13 @@ public final class Database: @unchecked Sendable {
         }
     }
 
-    private func run(_ sql: String, _ binds: [Any?], _ row: ((OpaquePointer) -> Void)? = nil) {
+    /// False: SQLite refused it (the disk is full, the file is locked or closed).
+    @discardableResult
+    private func run(_ sql: String, _ binds: [Any?], _ row: ((OpaquePointer) -> Void)? = nil) -> Bool {
         lock.lock(); defer { lock.unlock() }
-        guard db != nil else { return }
+        guard db != nil else { return false }
         var stmt: OpaquePointer?
-        guard sqlite3_prepare_v2(db, sql, -1, &stmt, nil) == SQLITE_OK else { return }
+        guard sqlite3_prepare_v2(db, sql, -1, &stmt, nil) == SQLITE_OK else { return false }
         defer { sqlite3_finalize(stmt) }
         for (i, b) in binds.enumerated() {
             let idx = Int32(i + 1)
@@ -60,7 +62,9 @@ public final class Database: @unchecked Sendable {
             default: sqlite3_bind_null(stmt, idx)
             }
         }
-        while sqlite3_step(stmt) == SQLITE_ROW { row?(stmt!) }
+        var step = sqlite3_step(stmt)
+        while step == SQLITE_ROW { row?(stmt!); step = sqlite3_step(stmt) }
+        return step == SQLITE_DONE
     }
 
     private static func text(_ stmt: OpaquePointer, _ col: Int32) -> String {
@@ -163,9 +167,11 @@ public final class Database: @unchecked Sendable {
 
     // ---- key-value --------------------------------------------------------------------------------
 
-    public func set<T: Encodable>(_ key: String, _ value: T) {
-        guard let data = try? JSONEncoder().encode(value) else { return }
-        run("INSERT OR REPLACE INTO kv (key, value) VALUES (?, ?)", [key, String(decoding: data, as: UTF8.self)])
+    /// False: VALUE is not on the disk (refused, or it can't be written down); what was there stays.
+    @discardableResult
+    public func set<T: Encodable>(_ key: String, _ value: T) -> Bool {
+        guard let data = try? JSONEncoder().encode(value) else { return false }
+        return run("INSERT OR REPLACE INTO kv (key, value) VALUES (?, ?)", [key, String(decoding: data, as: UTF8.self)])
     }
 
     public func setBatch(_ pairs: [(String, Data)]) {

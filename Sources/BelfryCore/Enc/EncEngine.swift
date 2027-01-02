@@ -49,9 +49,12 @@ public final class EncEngine: @unchecked Sendable {
             case .mail: return "mail"
             case .format: return "format unknown"
             case .noBelfry: return "no belfry key"
+            case .notSaved: return "key not saved"
             }
         }
         case noList(String?), notListed, noDevice(String), tooMany, full, fork(String), guest, cantCheckGroup, mail, format, noBelfry
+        /// A new key could not be written to this phone: nothing is encrypted with it.
+        case notSaved
         public func text(_ name: (String) -> String) -> String {
             switch self {
             case .noDevice(let who): return "\(name(who)) isn’t signed in on any device · It will be sent when they are"
@@ -62,6 +65,7 @@ public final class EncEngine: @unchecked Sendable {
             case .cantCheckGroup: return "Not sent: couldn’t check who can read this group"
             case .mail: return "E-mail from the chat waits for this belfry’s update"
             case .noBelfry: return "Not sent: this belfry’s key for e-mail isn’t known yet"
+            case .notSaved: return "Not ready to encrypt: this phone couldn’t save the key. Is its storage full?"
             default: return "Not sent: couldn’t check who can read this conversation"
             }
         }
@@ -87,6 +91,9 @@ public final class EncEngine: @unchecked Sendable {
     let device: Data
     public let devicePub: String
     private let lock = NSLock()
+    /// Over every write of the keys, with the copy it writes: two at once never leave the older one on the disk.
+    /// Taken BEFORE `lock`, never while `lock` is held; `lock` itself is not held while anything is written.
+    private let saveLock = NSLock()
     private var keys = [String: KeyRec]()
     private var byAlias = [String: String]()
     /// By K. Never in `keys`: nothing opens, encrypts or shares with one of these.
@@ -322,12 +329,24 @@ public final class EncEngine: @unchecked Sendable {
     }
 
     private func save() {
+        saveLock.lock(); defer { saveLock.unlock() }
         lock.lock(); let ks = Array(keys.values); let cs = convs; let out = Array(aside.values); let no = dropped; lock.unlock()
         engine.db.set("enc-packs-dropped", no)
         // first where they wait: a stop in between loses none
         engine.db.set("enc-keys-aside", out)
         engine.db.set("enc-keys", ks)
         engine.db.set("enc-convs", cs)
+    }
+    /// A key just made here: on the disk first, then held, so that nothing is ever encrypted with one a
+    /// restart would lose. FOUND: a key another send made meanwhile is used, and MADE is forgotten.
+    private func keepNew(_ made: KeyRec, unless found: () -> KeyRec?) throws -> KeyRec {
+        saveLock.lock(); defer { saveLock.unlock() }
+        if let k = found() { return k }
+        let ks = lock.withLock { Array(keys.values) } + [made]
+        guard engine.db.set("enc-keys", ks) else { throw Held.notSaved }
+        let cs = lock.withLock { () -> [String: Int] in _ = holdKey(made); return convs }
+        engine.db.set("enc-convs", cs)
+        return made
     }
     private func noteConv(_ c: String, _ at: Int) {
         if let was = convs[c], was <= at { return }
@@ -770,6 +789,7 @@ public final class EncEngine: @unchecked Sendable {
         // member) is used, never a new one made beside it (19.117)
         if key == nil { takeEnvelopes(); key = held() }
         if key == nil, receipt { throw Held.noList(nil) }
+        var fresh = false
         if key == nil {
             let nk = Enc.newKey()
             let r = Enc.keyRumor(maker: devicePub, k: nk.k, people: per.map { ($0.account, $0.list) })
@@ -777,18 +797,19 @@ public final class EncEngine: @unchecked Sendable {
             let envs = try Enc.peopleEnvelopes(maker: device, rumor: r, people: made)
             let rec = KeyRec(held: Enc.HeldKey(K: nk.K, k: nk.k, conv: conv, mine: true, lists: lists, at: r.createdAt), people: all, rumor: Enc.rumorJSON(r),
                              unconfirmed: envs.map(\.id), madePer: made.map { Per(account: $0.account, devices: $0.devices) })
-            lock.withLock { _ = holdKey(rec) }
-            save()
-            key = rec
-            out += envs
-        } else if let k = key, let ids = k.unconfirmed, !ids.isEmpty {
+            let kept = try keepNew(rec, unless: held)
+            key = kept
+            fresh = kept.held.K == rec.held.K
+            if fresh { out += envs }
+        }
+        if !fresh, let k = key, let ids = k.unconfirmed, !ids.isEmpty {
             // its envelopes not confirmed out: the SAME key's envelopes again with a fresh date (N1)
             let live = Set(engine.outboxItems().filter { $0.status == .queued }.compactMap { $0.signed?.id })
             if ids.contains(where: { !live.contains($0) }), let per = k.madePer, let rj = k.rumor, let r = try? Enc.rumor(rj) {
-                let fresh = try Enc.peopleEnvelopes(maker: device, rumor: r, people: per.map { (account: $0.account, devices: $0.devices) })
-                lock.withLock { keys[k.held.K]?.unconfirmed = fresh.map(\.id) }
+                let again = try Enc.peopleEnvelopes(maker: device, rumor: r, people: per.map { (account: $0.account, devices: $0.devices) })
+                lock.withLock { keys[k.held.K]?.unconfirmed = again.map(\.id) }
                 save()
-                out += fresh
+                out += again
             }
         }
         let to = all.filter { !missing.contains($0) }
@@ -1081,7 +1102,8 @@ public final class EncEngine: @unchecked Sendable {
     private func wrap(_ t: EventTemplate, group h: String, _ devs: [String], _ lines: [(account: String, id: String)]) throws -> (before: [EventTemplate], event: EventTemplate) {
         if devs.count > Enc.maxGroupDevices { throw BelfryError.relay("error: Too many devices in this group to encrypt for everyone.") }
         let set = Enc.deviceSet(devs)
-        var key = lock.withLock { Enc.pickKey(keys.values.map(\.held), conv: "g:" + h, lists: set).flatMap { keys[$0.K] } }
+        func picked() -> KeyRec? { lock.withLock { Enc.pickKey(keys.values.map(\.held), conv: "g:" + h, lists: set).flatMap { keys[$0.K] } } }
+        var key = picked()
         if var k = key, k.claimed != nil, k.unconfirmedGroup == nil {
             judgeSet(h, &k, envelopes(h, k.held.K))
             lock.withLock { keys[k.held.K] = k }
@@ -1095,9 +1117,7 @@ public final class EncEngine: @unchecked Sendable {
             let nk = Enc.newKey()
             let envs = try Enc.groupEnvelopes(maker: device, k: nk.k, group: h, devices: devs, lists: Enc.listsHash(lines))
             let rec = KeyRec(held: Enc.HeldKey(K: nk.K, k: nk.k, conv: "g:" + h, mine: true, lists: set, group: true, at: now), claimed: set, unconfirmedGroup: envs.map(Tmpl.init))
-            lock.withLock { _ = holdKey(rec) }
-            save()
-            key = rec
+            key = try keepNew(rec, unless: picked)
         }
         let before = (key!.unconfirmedGroup ?? []).map { var x = $0.template; x.createdAt = now; return x }
         let rumor = Enc.withId(NostrEvent(pubkey: me, createdAt: t.createdAt, kind: t.kind, tags: t.tags, content: t.content))
