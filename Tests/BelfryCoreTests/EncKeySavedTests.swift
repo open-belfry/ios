@@ -136,7 +136,7 @@ final class EncKeySavedTests: XCTestCase {
     func testSavesAtOnceLeaveTheNewestCopy() async throws {
         for _ in 0..<20 {
             let (e, enc) = try sam(try Database.memory())
-            let lina = K["lina"]!, belfry = v.str("belfry")
+            let lina: String = K["lina"]!, belfry = try XCTUnwrap(v["belfry"] as? String)
             try await withThrowingTaskGroup(of: Void.self) { g in
                 for people in [[lina], [], [belfry], [lina, belfry]] as [[String]] {
                     let r = rumor("To \(people.count)", to: people)
