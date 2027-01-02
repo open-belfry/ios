@@ -200,7 +200,7 @@ struct EventScreenBody: View {
         .confirmationDialog("Delete this event?", isPresented: $confirmDelete, titleVisibility: .visible) {
             Button("Delete", role: .destructive) { model.deleteEvent(e) }
         } message: { Text("It disappears for everyone. This can't be undone.") }
-        .sheet(item: $plus) { k in
+        .plusCover(item: $plus, above: 8) { k in
             EventPlus(e: e, kind: k, hosts: hostsIt) { shown in
                 part = shown
                 go = "event-parts"
@@ -1425,13 +1425,12 @@ struct EventPlus: View {
         var tint: Color { self == .message ? PlusColor.message : self == .update ? PlusColor.event : PlusColor.todo }
     }
     @EnvironmentObject var model: AppModel
-    @Environment(\.dismiss) private var dismiss
+    @Environment(\.closeCard) private var dismiss
     let e: CalEvent
     @State var kind: Kind
     let hosts: Bool
     /// It was sent: the part of the event it stands in.
     let sent: (EventPart) -> Void
-    @State private var high: CGFloat = 250
 
     var body: some View {
         let id = e.groupId, mine = model.mayEditTodo(in: id)
@@ -1444,19 +1443,9 @@ struct EventPlus: View {
                     .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 20).padding(.bottom, 8)
             }
             .padding(.top, 8)
-            .background(Color(uiColor: .systemBackground))
+            .plusCard()
         }
         .fixedSize(horizontal: false, vertical: true)
-        .onGeometryChange(for: CGFloat.self) { $0.size.height.rounded() } action: { h in
-            if abs(h - high) >= 2 { high = h }
-        }
-        .frame(maxHeight: .infinity, alignment: .top)
-        // (what is left under the card, behind the keyboard's corners, is the card's too)
-        .background(alignment: .bottom) { Color(uiColor: .systemBackground).ignoresSafeArea(edges: .bottom).padding(.top, max(0, high - 20)) }
-        .awakeSoon()
-        .presentationDetents([.height(max(120, high))])
-        .presentationDragIndicator(.hidden)
-        .presentationBackground(.clear)
     }
 
     private var note: String {

@@ -1221,6 +1221,18 @@ final class MenuShots: XCTestCase {
             // the clear room over the cards is outside them: a tap there closes the plus
             app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: at.midX, dy: at.minY - 70)).tap()
             XCTAssertTrue(title.waitForNonExistence(timeout: 5), "\(tab): a tap over the cards does not close the plus")
+            // a swipe down on the card's title closes it too; a short pull doesn't
+            any("round-plus").tap()
+            XCTAssertTrue(title.waitForExistence(timeout: 6))
+            sleep(1)
+            let c = title.coordinate(withNormalizedOffset: CGVector(dx: 0.7, dy: 0.5))
+            c.press(forDuration: 0.1, thenDragTo: c.withOffset(CGVector(dx: 0, dy: 24)), withVelocity: .slow, thenHoldForDuration: 0.3)
+            sleep(1)
+            XCTAssertTrue(title.exists, "\(tab): a short pull closed the plus")
+            XCTAssertEqual(title.frame.minY, at.minY, accuracy: 1, "\(tab): it did not spring back")
+            XCTAssertFalse(any("plus-kind-event").isHittable, "\(tab): a pull spread the cards")
+            c.press(forDuration: 0.1, thenDragTo: c.withOffset(CGVector(dx: 0, dy: 160)))
+            XCTAssertTrue(title.waitForNonExistence(timeout: 5), "\(tab): a swipe down does not close the plus")
             if screen == "home" {
                 // Send stands where the plus was: two quick taps on the plus send no draft
                 any("round-plus").tap()

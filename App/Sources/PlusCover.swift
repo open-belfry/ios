@@ -1,0 +1,109 @@
+import SwiftUI
+
+// The plus' card over the screen (UI-137; belfry-webapp's measures). Not the system's sheet: from iOS 26 that
+// draws its glass wherever a sheet is empty, also with a clear background, so the room the other cards rise
+// into showed as a grey pane. A full-screen cover with nothing of its own holds the dimmed screen and the
+// card. A tap outside, a swipe down or VoiceOver's escape closes it; what was typed is kept.
+
+private struct CloseCardKey: EnvironmentKey { static let defaultValue: @MainActor () -> Void = {} }
+private struct CardLockKey: EnvironmentKey { static let defaultValue: Binding<Bool> = .constant(false) }
+extension EnvironmentValues {
+    /// Closes the plus' card this stands in, whatever is under way in it.
+    var closeCard: @MainActor () -> Void { get { self[CloseCardKey.self] } set { self[CloseCardKey.self] = newValue } }
+    /// True: something is being made, no tap or swipe closes the card.
+    var cardLock: Binding<Bool> { get { self[CardLockKey.self] } set { self[CardLockKey.self] = newValue } }
+}
+
+extension View {
+    /// ITEM: what the card is for. ABOVE: what stays free under the card without the keyboard (the bar of places).
+    func plusCover<I: Identifiable, C: View>(item: Binding<I?>, above: CGFloat, onDismiss: @escaping () -> Void = {}, @ViewBuilder content: @escaping (I) -> C) -> some View {
+        modifier(PlusCover(item: item, above: above, onDismiss: onDismiss, card: content))
+    }
+}
+
+private struct PlusCover<I: Identifiable, C: View>: ViewModifier {
+    @Binding var item: I?
+    let above: CGFloat
+    let onDismiss: () -> Void
+    let card: (I) -> C
+    /// What is on show: set without the system's slide, the card rises by itself.
+    @State private var shown: I?
+
+    func body(content: Content) -> some View {
+        content
+            .onChange(of: item?.id) { _, _ in still { shown = item } }
+            .onAppear { if shown == nil, item != nil { still { shown = item } } }
+            .fullScreenCover(item: $shown, onDismiss: { item = nil; onDismiss() }) { i in
+                CardStage(above: above, gone: { still { shown = nil } }) { card(i) }
+                    .presentationBackground(.clear)
+            }
+    }
+    private func still(_ change: () -> Void) {
+        var t = Transaction()
+        t.disablesAnimations = true
+        withTransaction(t, change)
+    }
+}
+
+private struct CardStage<C: View>: View {
+    let above: CGFloat
+    let gone: () -> Void
+    @ViewBuilder let card: () -> C
+    @State private var up = false
+    /// The card takes no tap while it comes up: its Send stands where the plus was, and a second quick tap on
+    /// the plus would send a draft left in it.
+    @State private var awake = false
+    @State private var locked = false
+    @State private var closing = false
+    @State private var keyboard = false
+    @GestureState private var pulled: CGFloat = 0
+    @Environment(\.accessibilityReduceMotion) private var calm
+
+    var body: some View {
+        ZStack(alignment: .bottom) {
+            Color.black.opacity(up ? 0.25 : 0).ignoresSafeArea()
+                .contentShape(Rectangle())
+                .onTapGesture { if awake { leave() } }
+                .accessibilityHidden(true)
+            card()
+                .environment(\.closeCard) { close() }
+                .environment(\.cardLock, $locked)
+                .overlay { if !awake { Color.clear.contentShape(Rectangle()).onTapGesture {}.accessibilityHidden(true) } }
+                .frame(maxWidth: 560)
+                .padding(.horizontal, 8)
+                .padding(.bottom, keyboard ? 8 : above)
+                .offset(y: up ? max(0, pulled) : calm ? 0 : 900)
+                .opacity(up || !calm ? 1 : 0)
+                .animation(.spring(duration: 0.3), value: pulled == 0)
+                // (a part that scrolls keeps its own finger: only the head of the card is pulled)
+                .environment(\.cardPull, AnyGesture(DragGesture(minimumDistance: 8, coordinateSpace: .global)
+                    .updating($pulled) { v, s, _ in if !locked { s = v.translation.height } }
+                    .onEnded { v in
+                        let far = v.translation.height
+                        if far > 90 || far > 30 && v.velocity.height > 500 { leave() }
+                    }
+                    .map { _ in () }))
+        }
+        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { _ in withAnimation(.easeOut(duration: 0.25)) { keyboard = true } }
+        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { _ in withAnimation(.easeOut(duration: 0.25)) { keyboard = false } }
+        .accessibilityAction(.escape) { leave() }
+        .onAppear { withAnimation(.easeOut(duration: 0.28)) { up = true } }
+        .task { try? await Task.sleep(nanoseconds: 700_000_000); awake = true }
+    }
+
+    /// The person leaves it.
+    private func leave() { if !locked { close() } }
+    private func close() {
+        guard !closing else { return }
+        closing = true
+        hideKeyboard()
+        withAnimation(.easeIn(duration: 0.22)) { up = false }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.24) { gone() }
+    }
+}
+
+private struct CardPullKey: EnvironmentKey { static let defaultValue: AnyGesture<Void>? = nil }
+extension EnvironmentValues {
+    /// The finger that pulls the card down, for the head of the card.
+    var cardPull: AnyGesture<Void>? { get { self[CardPullKey.self] } set { self[CardPullKey.self] = newValue } }
+}

@@ -108,7 +108,7 @@ struct RoundPlus: ViewModifier {
                     .accessibilityIdentifier("round-plus")
                 }
             }
-            .sheet(item: $open, onDismiss: after) { s in PlusSheet(start: s) { next = $0 } }
+            .plusCover(item: $open, above: 44, onDismiss: after) { s in PlusSheet(start: s) { next = $0 } }
             .sheet(isPresented: $newMessage) { NewConversation() }
             // (the form forgets the words once it has made it, never when it is cancelled)
             .sheet(item: $form, onDismiss: { waits = something }) { f in
@@ -201,6 +201,7 @@ struct PlusDeck<K: Hashable>: View {
     /// The cards behind, from the back; the one in front is not among them.
     @State private var behind: [K] = []
     @ScaledMetric(relativeTo: .body) private var row: CGFloat = 48
+    @Environment(\.cardPull) private var pull
 
     static var edge: CGFloat { 6 }
     /// How tall N cards' head is, the room for their names included; ROW: a name's height.
@@ -242,6 +243,7 @@ struct PlusDeck<K: Hashable>: View {
             .accessibilityIdentifier("plus-title")
         }
         .frame(height: PlusDeck.height(cards.count, row: row))
+        .highPriorityGesture(pull ?? AnyGesture(DragGesture(minimumDistance: 10_000).map { _ in () }))
     }
 
     private func turn(_ change: () -> Void) { withAnimation(.easeOut(duration: 0.28), change) }
@@ -274,23 +276,17 @@ struct PlusDeck<K: Hashable>: View {
     }
 }
 
-/// A card of the plus takes no tap while it comes up: its Send stands where the plus was, and a second quick
-/// tap on the plus would send a draft left in it.
-private struct AwakeSoon: ViewModifier {
-    @State private var awake = false
-    func body(content: Content) -> some View {
-        content
-            .overlay { if !awake { Color.clear.contentShape(Rectangle()).onTapGesture {}.accessibilityHidden(true) } }
-            .task { try? await Task.sleep(nanoseconds: 800_000_000); awake = true }
-    }
-}
-
 extension View {
-    func awakeSoon() -> some View { modifier(AwakeSoon()) }
-    /// The card under a deck's head: the sheet around it shows nothing of its own.
+    /// The card under a deck's head.
     func plusCard() -> some View {
-        frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-            .background(Color(uiColor: .systemBackground).ignoresSafeArea(edges: .bottom))
+        frame(maxWidth: .infinity, alignment: .top)
+            .background(Color(uiColor: .systemBackground))
+            .clipShape(UnevenRoundedRectangle(bottomLeadingRadius: 26, bottomTrailingRadius: 26, style: .continuous))
+            .background {
+                // one thin shadow, and in the dark a light line, as the cards behind have
+                UnevenRoundedRectangle(bottomLeadingRadius: 26, bottomTrailingRadius: 26, style: .continuous)
+                    .fill(Color(uiColor: .systemBackground)).shadow(color: .black.opacity(0.18), radius: 10, y: 3)
+            }
     }
 }
 
@@ -377,7 +373,8 @@ struct PlaceField: View {
 
 struct PlusSheet: View {
     @EnvironmentObject var model: AppModel
-    @Environment(\.dismiss) private var dismiss
+    @Environment(\.closeCard) private var dismiss
+    @Environment(\.cardLock) private var lock
     @Environment(\.dynamicTypeSize) private var typeSize
     let then: (PlusNext) -> Void
     /// The channel the plus stands in (Town); nil: none.
@@ -411,14 +408,11 @@ struct PlusSheet: View {
     @State private var reading: UUID?
     /// What the page did not give, over what is filled in by hand.
     @State private var said: String?
-    /// How tall a message's card is.
-    @State private var field: CGFloat = 104
-    @ScaledMetric(relativeTo: .body) private var row: CGFloat = 48
     @FocusState private var typing: Bool
-    @ScaledMetric(relativeTo: .body) private var low: CGFloat = 290
-    @ScaledMetric(relativeTo: .body) private var high: CGFloat = 390
-    @ScaledMetric(relativeTo: .body) private var found: CGFloat = 500
-    @ScaledMetric(relativeTo: .body) private var asks: CGFloat = 265
+    @ScaledMetric(relativeTo: .body) private var low: CGFloat = 212
+    @ScaledMetric(relativeTo: .body) private var high: CGFloat = 300
+    @ScaledMetric(relativeTo: .body) private var found: CGFloat = 420
+    @ScaledMetric(relativeTo: .body) private var asks: CGFloat = 186
 
     init(start s: PlusStart, then: @escaping (PlusNext) -> Void) {
         self.then = then
@@ -437,17 +431,11 @@ struct PlusSheet: View {
         VStack(spacing: 0) {
             PlusDeck(cards: kinds.map { .init(key: $0, title: $0.title, tint: $0.tint, edge: $0.edge, id: "plus-kind-" + $0.rawValue) }, picked: $kind) { if !making { dismiss() } }
                 .disabled(making)
-            VStack(spacing: 0) { if let channel, kind == .message { message(channel) } else { form } }
+            VStack(spacing: 0) { if let channel, kind == .message { message(channel) } else { VStack(spacing: 0) { form }.frame(maxHeight: tall) } }
                 .plusCard()
         }
         .modifier(SaysPull())
-        .awakeSoon()
-        // a card above the keyboard: with .large among them the keyboard made it fill the screen
-        .presentationDetents(detents)
-        .presentationDragIndicator(.hidden)
-        .interactiveDismissDisabled(making)
-        // the cards behind stand against what is under the sheet
-        .presentationBackground(.clear)
+        .onChange(of: making) { _, m in lock.wrappedValue = m }
         .onAppear {
             known = PlusSheet.people(model)
             forAnybody()
@@ -479,16 +467,12 @@ struct PlusSheet: View {
         anybody = kind == .todo && mayGive
     }
 
-    private var detents: Set<PresentationDetent> {
-        // the same spread or not: the card in front never moves
-        let head = PlusDeck<PlusKind>.height(kinds.count, row: row)
-        if channel != nil, kind == .message { return [.height(max(130, field + head))] }
-        if typeSize.isAccessibilitySize { return [.large] }
-        // the room for the names, over what a card with its edges takes
-        let more = CGFloat(kinds.count - 1) * (row - PlusDeck<PlusKind>.edge)
-        if let d = shows { return [.height((d.picture == nil ? high : found) + more)] }
-        if asksAddress, reading == nil, error == nil { return [.height(asks + more)] }
-        return [.height((kind == .meeting || kind == .event && step == .fresh ? high : low) + more)]
+    /// How tall a card is under its title; less where the keyboard leaves less: what is in it then scrolls.
+    private var tall: CGFloat {
+        if typeSize.isAccessibilitySize { return .infinity }
+        if let d = shows { return d.picture == nil ? high : found }
+        if asksAddress, reading == nil, error == nil { return asks }
+        return kind == .meeting || kind == .event && step == .fresh ? high : low
     }
 
     /// A message in the channel the plus stands in, as tall as its field.
@@ -506,8 +490,6 @@ struct PlusSheet: View {
         }
         .padding(.top, 8)
         .fixedSize(horizontal: false, vertical: true)
-        .onGeometryChange(for: CGFloat.self) { $0.size.height.rounded() } action: { h in if abs(h - field) >= 2 { field = h } }
-        .frame(maxHeight: .infinity, alignment: .top)
     }
 
     @ViewBuilder private var form: some View {
