@@ -1496,6 +1496,23 @@ final class MenuShots: XCTestCase {
         shot("81q-largest-meeting")
     }
 
+    /// Return in the address field of an event's card asks for the page as Next does: the keyboard stays meanwhile.
+    func testReturnInTheAddress() {
+        let app = launch("calendar", ["-pullprobe"])
+        func any(_ id: String) -> XCUIElement { app.descendants(matching: .any)[id].firstMatch }
+        XCTAssertTrue(any("round-plus").waitForExistence(timeout: 15))
+        any("round-plus").tap()
+        XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 6))
+        sleep(1)
+        app.typeText("nothing.example/page\n")
+        XCTAssertTrue(any("plus-said").waitForExistence(timeout: 8), "Return does not ask for the page")
+        sleep(1)
+        shot("81r-return")
+        XCTAssertTrue(any("keyboard-hides-0").exists, "Return: the keyboard went down")
+        app.typeText("3")
+        XCTAssertEqual(any("plus-field").value as? String, "3", "Return: what is typed goes elsewhere")
+    }
+
     /// EV-122: the round plus: a to-do from Today, what was typed stays when the kind changes and
     /// when it is closed; an event from Calendar opens once made; a message goes to one person.
     func testRoundPlus() {
