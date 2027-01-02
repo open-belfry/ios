@@ -1503,8 +1503,8 @@ final class MenuShots: XCTestCase {
         shot("81q-largest-meeting")
         XCTAssertTrue(any("plus-more").isHittable, "the largest text: More… cannot be reached")
         // (on the card itself: the middle of the screen is the keyboard's edge here, nothing moved)
-        let from = any("plus-field").coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
-        for _ in 0..<4 where !any("plus-note").isHittable { from.press(forDuration: 0.05, thenDragTo: from.withOffset(CGVector(dx: 0, dy: -180))); sleep(1) }
+        let from = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.49))
+        for _ in 0..<5 where !any("plus-note").isHittable { from.press(forDuration: 0.05, thenDragTo: from.withOffset(CGVector(dx: 0, dy: -180))); sleep(1) }
         XCTAssertTrue(any("plus-note").isHittable, "the largest text: the line under the card cannot be read")
         shot("81q-largest-meeting-end")
     }
