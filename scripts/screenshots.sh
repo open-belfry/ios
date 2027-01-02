@@ -613,7 +613,8 @@ if [ "$UITESTS" != "none" ] && [ -n "${XCTESTRUN:-}" ] && [ -f "$XCTESTRUN" ]; t
     if [ $code -ne 0 ]; then
       sed -n '/-TREE-BEGIN/,/-TREE-END/p' "ui-$mode.log" | head -400 > "$OUT/ui-tree-$mode.txt" || true
       ls -t ~/Library/Logs/DiagnosticReports 2>/dev/null | grep -i belfry | head -5 > "$OUT/crashes-$mode.txt" || true
-      f=$(ls -t ~/Library/Logs/DiagnosticReports/*elfry* 2>/dev/null | head -1); [ -n "$f" ] && head -120 "$f" >> "$OUT/crashes-$mode.txt" || true
+      # (no crash to show is no reason to stop: the next appearance was never run after a failed test)
+      f=$(ls -t ~/Library/Logs/DiagnosticReports/*elfry* 2>/dev/null | head -1 || true); [ -n "$f" ] && head -120 "$f" >> "$OUT/crashes-$mode.txt" || true
     fi
     # the app's watchdog (App/Sources/LoopWatch.swift): redraw loops and main-thread stalls
     xcrun simctl spawn "$UDID" log show --last 30m --style compact --predicate 'subsystem == "sh.belfry.app.watchdog"' 2>/dev/null | grep -E 'STALL|LOOP|MARK' | tail -200 | tee "$OUT/watchdog-$mode.txt" || true
