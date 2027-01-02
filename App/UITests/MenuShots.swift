@@ -1325,7 +1325,8 @@ final class MenuShots: XCTestCase {
         let long = any("plus-length")
         XCTAssertTrue(long.exists, "the largest text: no length")
         XCTAssertLessThanOrEqual(long.frame.maxX, app.frame.maxX - 16, "the largest text: the length is cut at the card's edge")
-        any("plus-field").swipeUp()
+        let from = any("plus-field").coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+        from.press(forDuration: 0.05, thenDragTo: from.withOffset(CGVector(dx: 0, dy: -130)), withVelocity: .slow, thenHoldForDuration: 0.3)
         sleep(1)
         shot("81n-largest-length")
         any("plus-title").tap()
@@ -1501,8 +1502,9 @@ final class MenuShots: XCTestCase {
         sleep(1)
         shot("81q-largest-meeting")
         XCTAssertTrue(any("plus-more").isHittable, "the largest text: More… cannot be reached")
-        app.swipeUp()
-        sleep(1)
+        // (on the card itself: the middle of the screen is the keyboard's edge here, nothing moved)
+        let from = any("plus-field").coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+        for _ in 0..<4 where !any("plus-note").isHittable { from.press(forDuration: 0.05, thenDragTo: from.withOffset(CGVector(dx: 0, dy: -180))); sleep(1) }
         XCTAssertTrue(any("plus-note").isHittable, "the largest text: the line under the card cannot be read")
         shot("81q-largest-meeting-end")
     }
