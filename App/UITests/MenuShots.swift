@@ -1392,6 +1392,38 @@ final class MenuShots: XCTestCase {
             XCTAssertGreaterThan(bottom.width, 0)
             app.terminate()
         }
+        // inside one card: from the address to the event's words, and when nothing was found on the page
+        do {
+            let app = launch("calendar", ["-pullprobe"])
+            func any(_ id: String) -> XCUIElement { app.descendants(matching: .any)[id].firstMatch }
+            func open() {
+                XCTAssertTrue(any("round-plus").waitForExistence(timeout: 15))
+                any("round-plus").tap()
+                XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 6), "the event's card opens without the keyboard")
+                sleep(1)
+            }
+            open()
+            any("plus-new-event").tap()
+            sleep(1)
+            XCTAssertTrue(any("keyboard-hides-0").exists, "Create a new event: the keyboard went down")
+            app.typeText("8")
+            XCTAssertEqual(any("plus-field").value as? String, "8", "Create a new event: what is typed goes elsewhere")
+            app.typeText(XCUIKeyboardKey.delete.rawValue)
+            app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.09)).tap()
+            sleep(2)
+            open()
+            app.typeText("nothing.example/page")
+            any("plus-add").tap()
+            XCTAssertTrue(any("plus-said").waitForExistence(timeout: 8))
+            sleep(1)
+            XCTAssertTrue(any("keyboard-hides-0").exists, "nothing found on the page: the keyboard went down")
+            app.typeText("9")
+            XCTAssertEqual(any("plus-field").value as? String, "9", "nothing found: what is typed goes elsewhere")
+            any("plus-another").tap()
+            sleep(1)
+            XCTAssertTrue(any("keyboard-hides-0").exists, "Another page: the keyboard went down")
+            app.terminate()
+        }
         // the event's own plus (an event I host: a message, an update, a to-do)
         do {
             let app = launch("eventhost", ["-pullprobe"])

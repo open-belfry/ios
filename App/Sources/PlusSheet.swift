@@ -390,6 +390,8 @@ struct PlusSheet: View {
     @EnvironmentObject var model: AppModel
     @Environment(\.closeCard) private var dismiss
     @Environment(\.cardLock) private var lock
+    /// Before a field of the card goes for another one (the address, the event's words): see `KeyboardKeeper`.
+    @Environment(\.keepKeyboard) private var keep
     @Environment(\.verticalSizeClass) private var tallness
     @Environment(\.dynamicTypeSize) private var typeSize
     let then: (PlusNext) -> Void
@@ -583,8 +585,8 @@ struct PlusSheet: View {
                 .keyboardType(.URL).textContentType(.URL).textInputAutocapitalization(.never).autocorrectionDisabled()
                 .submitLabel(.next)
                 .focused($typing)
-                .disabled(reading != nil)
-                .onChange(of: address) { _, _ in error = nil }
+                // (never disabled while the page is read: that took the keyboard, and the card with it, down)
+                .onChange(of: address) { _, _ in error = nil; reading = nil }
                 .onSubmit { Task { await read() } }
                 .accessibilityIdentifier("plus-url")
                 .padding(.horizontal, 14).frame(minHeight: 48)
@@ -601,7 +603,7 @@ struct PlusSheet: View {
             VStack { Divider() }
         }
         .accessibilityElement(children: .combine)
-        Button { reading = nil; error = nil; step = .fresh; write() } label: {
+        Button { keep(); reading = nil; error = nil; step = .fresh; write() } label: {
             Label("Create a new event", systemImage: "plus").font(.body.weight(.semibold))
                 .frame(maxWidth: .infinity, minHeight: 48).contentShape(Rectangle())
         }
@@ -638,6 +640,7 @@ struct PlusSheet: View {
             Text("From " + site).font(.footnote).foregroundStyle(.secondary).accessibilityIdentifier("plus-from")
             Spacer(minLength: 8)
             Button("Another page") {
+                keep()
                 details = nil; website = ""; said = nil; step = .address
                 PlusDraft.keep(text)
                 write()
@@ -672,6 +675,7 @@ struct PlusSheet: View {
 
     private func byHand(_ why: String) {
         said = why
+        keep()
         step = .fresh
         write()
     }
