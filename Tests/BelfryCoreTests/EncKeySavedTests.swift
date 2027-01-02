@@ -138,7 +138,7 @@ final class EncKeySavedTests: XCTestCase {
             let (e, enc) = try sam(try Database.memory())
             let lina = K["lina"]!, belfry = v.str("belfry")
             try await withThrowingTaskGroup(of: Void.self) { g in
-                for people in [[lina], [], [belfry], [lina, belfry]] {
+                for people in [[lina], [], [belfry], [lina, belfry]] as [[String]] {
                     let r = rumor("To \(people.count)", to: people)
                     g.addTask {
                         let out = try await enc.encrypt(r, people: people)
